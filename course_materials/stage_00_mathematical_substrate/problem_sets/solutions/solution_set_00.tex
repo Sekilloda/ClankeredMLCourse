@@ -1,0 +1,336 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 0: Mathematical Substrate of Machine Learning} \\ 
+\large \textbf{Solution Manual 0: Rigorous Proofs and Worked Derivations}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Solution to Problem 1: Base Measure Invariance of Relative Entropy}
+
+\subsection*{Part 1: Proof of Invariance Under Dominating Measures}
+Let $\mu$ and $\lambda$ be two $\sigma$-finite measures on $(\mathcal{X}, \mathcal{E})$ such that $P \ll \mu$, $Q \ll \mu$, $P \ll \lambda$, and $Q \ll \lambda$.
+Define the sum measure $\nu = \mu + \lambda$. Clearly $\mu \ll \nu$ and $\lambda \ll \nu$, with both having strictly positive densities $\nu$-almost everywhere.
+
+By the Radon-Nikodym Chain Rule (Corollary 3.1):
+\begin{equation}
+\frac{dP}{d\nu} = \frac{dP}{d\mu} \cdot \frac{d\mu}{d\nu} \quad \text{and} \quad \frac{dQ}{d\nu} = \frac{dQ}{d\mu} \cdot \frac{d\mu}{d\nu}.
+\end{equation}
+Dividing these two equations:
+\begin{equation}
+\frac{dP/d\mu}{dQ/d\mu} = \frac{(dP/d\nu) / (d\mu/d\nu)}{(dQ/d\nu) / (d\mu/d\nu)} = \frac{dP/d\nu}{dQ/d\nu} \quad \nu\text{-almost everywhere on } \text{supp}(P).
+\end{equation}
+Similarly, for the measure $\lambda$:
+\begin{equation}
+\frac{dP/d\lambda}{dQ/d\lambda} = \frac{dP/d\nu}{dQ/d\nu} \quad \nu\text{-almost everywhere on } \text{supp}(P).
+\end{equation}
+Therefore:
+\begin{equation}
+\frac{dP/d\mu}{dQ/d\mu} = \frac{dP/d\lambda}{dQ/d\lambda} \quad P\text{-almost everywhere.}
+\end{equation}
+Now evaluate the integral with respect to $\mu$:
+\begin{equation}
+\int_{\mathcal{X}} \ln\left( \frac{dP/d\mu}{dQ/d\mu} \right) \frac{dP}{d\mu} \, d\mu = \int_{\mathcal{X}} \ln\left( \frac{dP/d\mu}{dQ/d\mu} \right) \, dP = \int_{\mathcal{X}} \ln\left( \frac{dP/d\lambda}{dQ/d\lambda} \right) \, dP = \int_{\mathcal{X}} \ln\left( \frac{dP/d\lambda}{dQ/d\lambda} \right) \frac{dP}{d\lambda} \, d\lambda.
+\end{equation}
+This completes the proof. $\mathbb{D}_{\text{KL}}(P \parallel Q)$ depends strictly on the measures $P$ and $Q$ and is entirely independent of the choice of reference measure $\mu$. \qed
+
+\subsection*{Part 2: Divergence When $P \not\ll Q$}
+If $P \not\ll Q$, there exists a measurable set $A \in \mathcal{E}$ such that $Q(A) = 0$ but $P(A) > 0$.
+Choose reference measure $\mu = P + Q$. Then $P \ll \mu$ and $Q \ll \mu$.
+Since $Q(A) = 0$, $q(x) = \frac{dQ}{d\mu}(x) = 0$ $\mu$-almost everywhere on $A$.
+However, since $P(A) > 0$, $p(x) = \frac{dP}{d\mu}(x) > 0$ on a subset $A' \subset A$ of positive $P$-measure.
+On $A'$, the integrand evaluates to:
+\begin{equation}
+\ln\left( \frac{p(x)}{q(x)} \right) = \ln\left( \frac{p(x)}{0} \right) = +\infty.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(P \parallel Q) = \int_{\mathcal{X} \setminus A} p \ln\frac{p}{q} \, d\mu + \int_A p \ln\frac{p}{q} \, d\mu = \int_{\mathcal{X} \setminus A} p \ln\frac{p}{q} \, d\mu + (+\infty) \cdot P(A) = +\infty. \qed
+\end{equation}
+
+\subsection*{Part 3: Physical Implications for GANs and Normalizing Flows}
+When data lies on a lower-dimensional manifold $\mathcal{M} \subset \mathbb{R}^D$ of dimension $d < D$, the true distribution $P_{\text{data}}$ has support $\mathcal{M}$ with Lebesgue measure $\mu(\mathcal{M}) = 0$. If a continuous density model $Q_{\boldsymbol{\theta}}$ is supported on $\mathbb{R}^D$, or if two generative distributions have supports that intersect on sets of measure zero, $P \not\ll Q$ and $Q \not\ll P$. The Kullback-Leibler divergence is identically $+\infty$, and the Jensen-Shannon divergence is maximal ($\ln 2$), providing zero useful gradient signals to guide optimization (Arjovsky et al., 2017). This necessitates Wasserstein distances and diffusion models.
+
+\newpage
+
+\section*{Solution to Problem 2: Riesz Representers and the Brownian Motion Kernel}
+
+\subsection*{Part 1: Proof of Completeness of $\mathcal{H}$}
+Let $\{f_n\}_{n=1}^\infty \subset \mathcal{H}$ be a Cauchy sequence in $\mathcal{H}$.
+By definition of the norm:
+\begin{equation}
+\|f_n - f_m\|_{\mathcal{H}}^2 = \int_0^1 (f_n'(t) - f_m'(t))^2 \, dt = \|f_n' - f_m'\|_{L^2([0, 1])}^2.
+\end{equation}
+Thus, the sequence of derivatives $\{f_n'\}$ is a Cauchy sequence in the complete space $L^2([0, 1])$.
+By completeness of $L^2$, there exists $g \in L^2([0, 1])$ such that $f_n' \to g$ in $L^2([0, 1])$.
+Define $f(t) = \int_0^t g(s) \, ds$ for $t \in [0, 1]$.
+Clearly $f(0) = 0$, $f$ is absolutely continuous by the fundamental theorem of calculus for Lebesgue integrals, and $f'(t) = g(t)$ a.e., with $f' \in L^2([0, 1])$. Thus $f \in \mathcal{H}$.
+Furthermore:
+\begin{equation}
+\|f_n - f\|_{\mathcal{H}} = \|f_n' - g\|_{L^2} \to 0 \quad \text{as } n \to \infty.
+\end{equation}
+Thus $\mathcal{H}$ is complete, establishing that $\mathcal{H}$ is a real Hilbert space. \qed
+
+\subsection*{Part 2: Boundedness and Operator Norm of $L_x$}
+For any $f \in \mathcal{H}$ and $x \in (0, 1]$, since $f(0) = 0$:
+\begin{equation}
+f(x) = f(x) - f(0) = \int_0^x f'(t) \, dt = \int_0^1 \chi_{[0, x]}(t) f'(t) \, dt.
+\end{equation}
+By the Cauchy-Schwarz inequality in $L^2([0, 1])$:
+\begin{equation}
+|f(x)| \le \left( \int_0^1 (\chi_{[0, x]}(t))^2 \, dt \right)^{1/2} \left( \int_0^1 (f'(t))^2 \, dt \right)^{1/2} = \sqrt{x} \, \|f'\|_{L^2} = \sqrt{x} \, \|f\|_{\mathcal{H}}.
+\end{equation}
+Thus $|L_x(f)| \le \sqrt{x} \|f\|_{\mathcal{H}}$, proving that $L_x$ is bounded with $\|L_x\|_{\mathcal{H}^*} \le \sqrt{x}$.
+To show equality, define the test function $f_0(t) = \min(t, x) \in \mathcal{H}$. Its derivative is $f_0'(t) = \chi_{[0, x]}(t)$.
+Then $\|f_0\|_{\mathcal{H}} = \|\chi_{[0, x]}\|_{L^2} = \sqrt{x}$, and $L_x(f_0) = f_0(x) = x$.
+Evaluating the operator norm:
+\begin{equation}
+\|L_x\|_{\mathcal{H}^*} \ge \frac{|L_x(f_0)|}{\|f_0\|_{\mathcal{H}}} = \frac{x}{\sqrt{x}} = \sqrt{x}.
+\end{equation}
+Combining both bounds proves $\|L_x\|_{\mathcal{H}^*} = \sqrt{x}$. \qed
+
+\subsection*{Part 3: Explicit Derivation of the Reproducing Kernel $K_x(t)$}
+We seek a function $K_x \in \mathcal{H}$ such that for all $f \in \mathcal{H}$:
+\begin{equation}
+\langle f, K_x \rangle_{\mathcal{H}} = \int_0^1 f'(t) K_x'(t) \, dt = f(x).
+\end{equation}
+From Part 2, we know:
+\begin{equation}
+f(x) = \int_0^1 f'(t) \chi_{[0, x]}(t) \, dt.
+\end{equation}
+Therefore, we must have:
+\begin{equation}
+K_x'(t) = \chi_{[0, x]}(t) \quad \text{almost everywhere.}
+\end{equation}
+Integrating $K_x'(t)$ with boundary condition $K_x(0) = 0$:
+\begin{equation}
+K_x(t) = \int_0^t K_x'(s) \, ds = \int_0^t \chi_{[0, x]}(s) \, ds = \int_0^{\min(t, x)} 1 \, ds = \min(t, x).
+\end{equation}
+Therefore, the unique reproducing kernel of $\mathcal{H}$ is:
+\begin{equation}
+K(x, t) = \min(x, t). \qed
+\end{equation}
+
+\subsection*{Part 4: Physical Connection to Brownian Motion}
+Let $B(t)$ be a standard 1D Wiener process (Brownian motion) with $B(0) = 0$. For $0 \le s \le t \le 1$, $B(t) = B(s) + (B(t) - B(s))$, where $B(t) - B(s)$ is independent of $B(s)$. The covariance function is:
+\begin{equation}
+\text{Cov}(B(s), B(t)) = \mathbb{E}[B(s)B(t)] = \mathbb{E}[B(s)(B(s) + B(t) - B(s))] = \mathbb{E}[B(s)^2] + 0 = s = \min(s, t).
+\end{equation}
+The reproducing kernel Hilbert space $\mathcal{H}$ constructed here is the \textbf{Cameron-Martin space} of Brownian motion: the Cameron-Martin space of paths having finite kinetic energy $\int_0^1 (\dot{w})^2 dt < \infty$ with respect to the Wiener measure.
+
+\newpage
+
+\section*{Solution to Problem 3: Hyperbolic Geometry of the Univariate Gaussian}
+
+\subsection*{Part 1: Computation of the Fisher Information Matrix}
+The log-likelihood for a single observation $x$ from $\mathcal{N}(\mu, \sigma^2)$ is:
+\begin{equation}
+\ln p(x; \mu, \sigma) = -\frac{1}{2} \ln(2\pi) - \ln \sigma - \frac{(x - \mu)^2}{2\sigma^2}.
+\end{equation}
+Compute the score functions:
+\begin{equation}
+\frac{\partial \ln p}{\partial \mu} = \frac{x - \mu}{\sigma^2}, \quad \frac{\partial \ln p}{\partial \sigma} = -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3}.
+\end{equation}
+Compute the second derivatives:
+\begin{align}
+\frac{\partial^2 \ln p}{\partial \mu^2} &= -\frac{1}{\sigma^2}, \\
+\frac{\partial^2 \ln p}{\partial \mu \partial \sigma} &= -\frac{2(x - \mu)}{\sigma^3}, \\
+\frac{\partial^2 \ln p}{\partial \sigma^2} &= \frac{1}{\sigma^2} - \frac{3(x - \mu)^2}{\sigma^4}.
+\end{align}
+Take negative expectations, noting $\mathbb{E}[x - \mu] = 0$ and $\mathbb{E}[(x - \mu)^2] = \sigma^2$:
+\begin{align}
+g_{11}(\mu, \sigma) &= -\mathbb{E}\left[ -\frac{1}{\sigma^2} \right] = \frac{1}{\sigma^2}, \\
+g_{12}(\mu, \sigma) &= g_{21}(\mu, \sigma) = -\mathbb{E}\left[ -\frac{2(x - \mu)}{\sigma^3} \right] = 0, \\
+g_{22}(\mu, \sigma) &= -\mathbb{E}\left[ \frac{1}{\sigma^2} - \frac{3(x - \mu)^2}{\sigma^4} \right] = -\frac{1}{\sigma^2} + \frac{3\sigma^2}{\sigma^4} = \frac{2}{\sigma^2}.
+\end{align}
+Therefore, the Fisher Information Matrix is diagonal:
+\begin{equation}
+\mathbf{G}(\mu, \sigma) = \begin{bmatrix} \frac{1}{\sigma^2} & 0 \\ 0 & \frac{2}{\sigma^2} \end{bmatrix}. \qed
+\end{equation}
+
+\subsection*{Part 2: Isometry to the Poincaré Upper Half-Plane}
+The Riemannian metric interval is:
+\begin{equation}
+ds^2 = g_{ij} d\theta^i d\theta^j = \frac{1}{\sigma^2} d\mu^2 + \frac{2}{\sigma^2} d\sigma^2 = \frac{d\mu^2 + 2 d\sigma^2}{\sigma^2}.
+\end{equation}
+Perform the coordinate rescale $\tilde{\sigma} = \sqrt{2} \sigma \implies d\tilde{\sigma} = \sqrt{2} d\sigma$:
+\begin{equation}
+ds^2 = \frac{d\mu^2 + (d\tilde{\sigma})^2}{(\tilde{\sigma} / \sqrt{2})^2} = 2 \left( \frac{d\mu^2 + d\tilde{\sigma}^2}{\tilde{\sigma}^2} \right).
+\end{equation}
+This is identically $2$ times the standard metric of the \textbf{Poincaré Upper Half-Plane} $\mathbb{H}^2 = \{ (\mu, \tilde{\sigma}) \in \mathbb{R}^2 \mid \tilde{\sigma} > 0 \}$ with constant negative Gaussian curvature $K = -\frac{1}{2}$. \qed
+
+\subsection*{Part 3: Christoffel Symbols}
+The inverse metric tensor is $\mathbf{G}^{-1} = \text{diag}(\sigma^2, \frac{1}{2}\sigma^2)$. The non-zero metric derivatives are:
+\begin{equation}
+\partial_\sigma g_{11} = -\frac{2}{\sigma^3}, \quad \partial_\sigma g_{22} = -\frac{4}{\sigma^3}.
+\end{equation}
+Using $\Gamma_{ij}^k = \frac{1}{2} g^{kl} (\partial_j g_{li} + \partial_i g_{lj} - \partial_l g_{ij})$:
+\begin{align}
+\Gamma_{12}^1 &= \Gamma_{21}^1 = \frac{1}{2} g^{11} (\partial_\sigma g_{11}) = \frac{1}{2} (\sigma^2) \left(-\frac{2}{\sigma^3}\right) = -\frac{1}{\sigma}, \\
+\Gamma_{11}^2 &= -\frac{1}{2} g^{22} (\partial_\sigma g_{11}) = -\frac{1}{2} \left(\frac{\sigma^2}{2}\right) \left(-\frac{2}{\sigma^3}\right) = \frac{1}{2\sigma}, \\
+\Gamma_{22}^2 &= \frac{1}{2} g^{22} (\partial_\sigma g_{22}) = \frac{1}{2} \left(\frac{\sigma^2}{2}\right) \left(-\frac{4}{\sigma^3}\right) = -\frac{1}{\sigma}.
+\end{align}
+All other four Christoffel symbols vanish: $\Gamma_{11}^1 = \Gamma_{22}^1 = \Gamma_{12}^2 = \Gamma_{21}^2 = 0$. \qed
+
+\subsection*{Part 4: Geodesic Differential Equations and Hyperbolic Arcs}
+The geodesic equations are:
+\begin{align}
+\ddot{\mu} - \frac{2}{\sigma} \dot{\mu} \dot{\sigma} &= 0, \label{eq:geo1} \\
+\ddot{\sigma} + \frac{1}{2\sigma} \dot{\mu}^2 - \frac{1}{\sigma} \dot{\sigma}^2 &= 0. \label{eq:geo2}
+\end{align}
+If $\dot{\mu} = 0$, Equation (\ref{eq:geo1}) is satisfied identically, and (\ref{eq:geo2}) becomes $\ddot{\sigma} - \frac{1}{\sigma}\dot{\sigma}^2 = 0$, whose solution is $\sigma(t) = \sigma_0 e^{c t}$. These are \textbf{vertical straight lines} $\mu = \text{const}$.
+
+For general geodesics, divide (\ref{eq:geo1}) by $\dot{\mu}$:
+\begin{equation}
+\frac{\ddot{\mu}}{\dot{\mu}} = \frac{2\dot{\sigma}}{\sigma} \implies \ln \dot{\mu} = \ln \sigma^2 + C \implies \dot{\mu} = C \sigma^2.
+\end{equation}
+Substitute into the constant speed equation $g_{11}\dot{\mu}^2 + g_{22}\dot{\sigma}^2 = 1$:
+\begin{equation}
+\frac{1}{\sigma^2}(C \sigma^2)^2 + \frac{2}{\sigma^2}\dot{\sigma}^2 = 1 \implies C^2 \sigma^2 + \frac{2\dot{\sigma}^2}{\sigma^2} = 1.
+\end{equation}
+Using the chain rule $\frac{d\sigma}{d\mu} = \frac{\dot{\sigma}}{\dot{\mu}} = \frac{\dot{\sigma}}{C\sigma^2}$:
+\begin{equation}
+\left( \frac{d\sigma}{d\mu} \right)^2 = \frac{1 - C^2\sigma^2}{2 C^2 \sigma^2} \implies 2 C^2 \sigma^2 \left(\frac{d\sigma}{d\mu}\right)^2 + C^2 \sigma^2 = 1.
+\end{equation}
+Let $\tilde{\sigma} = \sqrt{2}\sigma$:
+\begin{equation}
+\tilde{\sigma}^2 \left(\frac{d\tilde{\sigma}}{d\mu}\right)^2 + \tilde{\sigma}^2 = \frac{2}{C^2} \equiv R^2 \implies (\mu - \mu_0)^2 + \tilde{\sigma}^2 = R^2.
+\end{equation}
+These are exact \textbf{semicircles} orthogonal to the axis $\sigma = 0$. \qed
+
+\subsection*{Part 5: Exact Fisher Distance Between Two Gaussians}
+Under the Poincaré metric isometry, the geodesic distance between $p_1 = (\mu_1, \sigma_1)$ and $p_2 = (\mu_2, \sigma_2)$ is:
+\begin{equation}
+d_{\mathcal{S}}(p_1, p_2) = \sqrt{2} \, \text{arcosh}\left( 1 + \frac{(\mu_1 - \mu_2)^2 + 2(\sigma_1 - \sigma_2)^2}{4 \sigma_1 \sigma_2} \right). \qed
+\end{equation}
+
+\newpage
+
+\section*{Solution to Problem 4: Symplectic Geometry and Stability of Leapfrog}
+
+\subsection*{Part 1: Matrix Representation and Unit Determinant}
+The leapfrog updates for $H = \frac{1}{2}p^2 + \frac{1}{2}\omega_0^2 q^2$ ($\nabla U = \omega_0^2 q$, $M=1$) are:
+\begin{align}
+p_{n+1/2} &= p_n - \frac{\epsilon}{2} \omega_0^2 q_n, \\
+q_{n+1} &= q_n + \epsilon p_{n+1/2} = \left( 1 - \frac{\epsilon^2 \omega_0^2}{2} \right) q_n + \epsilon p_n, \\
+p_{n+1} &= p_{n+1/2} - \frac{\epsilon}{2} \omega_0^2 q_{n+1} = -\epsilon \omega_0^2 \left( 1 - \frac{\epsilon^2 \omega_0^2}{4} \right) q_n + \left( 1 - \frac{\epsilon^2 \omega_0^2}{2} \right) p_n.
+\end{align}
+In matrix form:
+\begin{equation}
+\mathbf{M}(\epsilon) = \begin{bmatrix} 1 - \frac{\epsilon^2 \omega_0^2}{2} & \epsilon \\ -\epsilon \omega_0^2 \left(1 - \frac{\epsilon^2 \omega_0^2}{4}\right) & 1 - \frac{\epsilon^2 \omega_0^2}{2} \end{bmatrix}.
+\end{equation}
+Compute the determinant:
+\begin{equation}
+\det \mathbf{M}(\epsilon) = \left( 1 - \frac{\epsilon^2 \omega_0^2}{2} \right)^2 - \left[ \epsilon \right] \left[ -\epsilon \omega_0^2 \left( 1 - \frac{\epsilon^2 \omega_0^2}{4} \right) \right] = 1 - \epsilon^2 \omega_0^2 + \frac{\epsilon^4 \omega_0^4}{4} + \epsilon^2 \omega_0^2 - \frac{\epsilon^4 \omega_0^4}{4} = 1.
+\end{equation}
+Thus $\det \mathbf{M}(\epsilon) = 1$ identically for all $\epsilon$. Phase space volume is preserved exactly. \qed
+
+\subsection*{Part 2: Eigenvalues and Courant Stability Criterion}
+The characteristic equation of $\mathbf{M}(\epsilon)$ is:
+\begin{equation}
+\det(\lambda \mathbf{I} - \mathbf{M}) = \lambda^2 - \text{Tr}(\mathbf{M}) \lambda + \det(\mathbf{M}) = \lambda^2 - 2 \left( 1 - \frac{\epsilon^2 \omega_0^2}{2} \right) \lambda + 1 = 0.
+\end{equation}
+Let $\xi = 1 - \frac{\epsilon^2 \omega_0^2}{2}$. The eigenvalues are $\lambda_{\pm} = \xi \pm \sqrt{\xi^2 - 1}$.
+For neutral orbital stability (trajectories remain bounded on an ellipse for all $n \in \mathbb{N}$), eigenvalues must lie on the complex unit circle ($|\lambda_{\pm}| = 1$), requiring $\xi^2 - 1 < 0 \iff |\xi| < 1$:
+\begin{equation}
+-1 < 1 - \frac{\epsilon^2 \omega_0^2}{2} < 1.
+\end{equation}
+The right inequality holds trivially for $\epsilon > 0$. The left inequality gives:
+\begin{equation}
+-1 < 1 - \frac{\epsilon^2 \omega_0^2}{2} \implies \frac{\epsilon^2 \omega_0^2}{2} < 2 \implies \epsilon^2 < \frac{4}{\omega_0^2} \implies \epsilon < \frac{2}{\omega_0}. \qed
+\end{equation}
+If $\epsilon > \frac{2}{\omega_0}$, $\xi < -1$, so $\xi^2 - 1 > 0$. The eigenvalues are real, with one eigenvalue having magnitude $|\lambda_-| > 1$. The numerical trajectory diverges exponentially to infinity ($q_n \sim \lambda_-^n$), representing explosive numerical instability.
+
+\subsection*{Part 3: Derivation of the Exact Shadow Hamiltonian}
+The invariant quadratic form conserved by $\mathbf{M}(\epsilon)$ satisfies $\mathbf{z}_{n+1}^T \mathbf{A} \mathbf{z}_{n+1} = \mathbf{z}_n^T \mathbf{M}^T \mathbf{A} \mathbf{M} \mathbf{z}_n = \mathbf{z}_n^T \mathbf{A} \mathbf{z}_n$.
+Solving $\mathbf{M}^T \mathbf{A} \mathbf{M} = \mathbf{A}$ yields:
+\begin{equation}
+\tilde{H}_\epsilon(q, p) = \frac{1}{2} p^2 + \frac{1}{2} \omega_0^2 \left( 1 - \frac{\epsilon^2 \omega_0^2}{4} \right) q^2 = H(q, p) - \frac{\epsilon^2 \omega_0^4}{8} q^2. \qed
+\end{equation}
+Because the discrete numerical steps are exact points on the continuous orbit of $\tilde{H}_\epsilon$, the true energy error $\Delta H = H(q_n, p_n) - H(q_0, p_0)$ is strictly bounded by $\mathcal{O}(\epsilon^2)$ for all $n \to \infty$.
+
+\newpage
+
+\section*{Solution to Problem 5: Fenchel Duality, Dual Norms, and Lasso}
+
+\subsection*{Part 1: Conjugate of $\frac{1}{p}\|x\|_p^p$}
+By definition of the Fenchel conjugate on $\mathbb{R}^D$:
+\begin{equation}
+f^*(y) = \sup_{x \in \mathbb{R}^D} \left( \sum_{i=1}^D x_i y_i - \frac{1}{p} \sum_{i=1}^D |x_i|^p \right) = \sum_{i=1}^D \sup_{x_i \in \mathbb{R}} \left( x_i y_i - \frac{1}{p} |x_i|^p \right).
+\end{equation}
+To maximize $x_i y_i - \frac{1}{p}|x_i|^p$, $x_i$ must have the same sign as $y_i$. Let $x_i = \text{sign}(y_i) |x_i|$:
+\begin{equation}
+\phi(|x_i|) = |x_i| |y_i| - \frac{1}{p} |x_i|^p.
+\end{equation}
+Differentiating with respect to $|x_i|$ and setting to zero:
+\begin{equation}
+|y_i| - |x_i|^{p-1} = 0 \implies |x_i| = |y_i|^{1/(p-1)}.
+\end{equation}
+Since $\frac{1}{p} + \frac{1}{q} = 1 \implies q = \frac{p}{p-1} \implies \frac{1}{p-1} = q - 1$:
+\begin{equation}
+|x_i^*| = |y_i|^{q - 1}.
+\end{equation}
+Substitute $|x_i^*|$ back into the objective:
+\begin{equation}
+|x_i^*| |y_i| - \frac{1}{p} |x_i^*|^p = |y_i|^q - \frac{1}{p} (|y_i|^{q-1})^p = |y_i|^q - \frac{1}{p} |y_i|^q = \left( 1 - \frac{1}{p} \right) |y_i|^q = \frac{1}{q} |y_i|^q.
+\end{equation}
+Summing over all coordinates $i=1, \dots, D$:
+\begin{equation}
+f^*(y) = \frac{1}{q} \sum_{i=1}^D |y_i|^q = \frac{1}{q} \|y\|_q^q. \qed
+\end{equation}
+
+\subsection*{Part 2: Conjugate of the Indicator Function of the Unit Ball}
+By definition:
+\begin{equation}
+\iota_{\mathcal{B}}^*(y) = \sup_{x \in \mathbb{R}^D} \left( \langle y, x \rangle - \iota_{\mathcal{B}}(x) \right).
+\end{equation}
+When $x \notin \mathcal{B}$, $\iota_{\mathcal{B}}(x) = +\infty$, so $\langle y, x \rangle - \infty = -\infty$.
+Thus the supremum restricts to $x \in \mathcal{B} \iff \|x\| \le 1$:
+\begin{equation}
+\iota_{\mathcal{B}}^*(y) = \sup_{x \in \mathbb{R}^D, \|x\| \le 1} \langle y, x \rangle \equiv \|y\|_*. \qed
+\end{equation}
+The convex conjugate of the indicator function of the unit ball is the dual norm function.
+
+\subsection*{Part 3: Derivation of the Fenchel Dual of Lasso}
+The primal Lasso problem is:
+\begin{equation}
+\min_{w \in \mathbb{R}^D} \left( \frac{1}{2} \|y - Xw\|_2^2 + \lambda \|w\|_1 \right).
+\end{equation}
+Introduce auxiliary variable $u = y - Xw$:
+\begin{equation}
+\min_{w, u} \frac{1}{2} \|u\|_2^2 + \lambda \|w\|_1 \quad \text{s.t.} \quad u + Xw - y = \mathbf{0}.
+\end{equation}
+Formulate the Lagrangian with dual vector $\nu \in \mathbb{R}^N$:
+\begin{equation}
+\mathcal{L}(w, u, \nu) = \frac{1}{2} \|u\|_2^2 + \lambda \|w\|_1 + \langle \nu, y - Xw - u \rangle = \left( \frac{1}{2} \|u\|_2^2 - \langle \nu, u \rangle \right) + \left( \lambda \|w\|_1 - \langle X^T \nu, w \rangle \right) + \langle \nu, y \rangle.
+\end{equation}
+The dual objective is $g(\nu) = \inf_u \left( \frac{1}{2} \|u\|_2^2 - \langle \nu, u \rangle \right) + \inf_w \left( \lambda \|w\|_1 - \langle X^T \nu, w \rangle \right) + \langle \nu, y \rangle$.
+\begin{enumerate}
+    \item Minimizing over $u$: $\nabla_u \mathcal{L} = u - \nu = 0 \implies u^* = \nu$, giving $\frac{1}{2}\|\nu\|^2 - \|\nu\|^2 = -\frac{1}{2}\|\nu\|_2^2$.
+    \item Minimizing over $w$: $\inf_w (\lambda \|w\|_1 - \langle X^T \nu, w \rangle) = -\sup_w (\langle X^T \nu, w \rangle - \lambda \|w\|_1) = -\lambda (\lambda \|\cdot\|_1)^*(X^T \nu / \lambda)$.
+    From Part 2, the conjugate of a norm is the indicator function of the dual unit ball:
+    \begin{equation}
+    \inf_w \left( \lambda \|w\|_1 - \langle X^T \nu, w \rangle \right) = \begin{cases} 0, & \|X^T \nu\|_\infty \le \lambda \\ -\infty, & \|X^T \nu\|_\infty > \lambda \end{cases}
+    \end{equation}
+\end{enumerate}
+Therefore, the exact Fenchel Dual Problem is:
+\begin{equation}
+\max_{\nu \in \mathbb{R}^N} \left( -\frac{1}{2} \|\nu\|_2^2 + \langle y, \nu \rangle \right) \quad \text{s.t.} \quad \|X^T \nu\|_\infty \le \lambda.
+\end{equation}
+Equivalently:
+\begin{equation}
+\min_{\nu \in \mathbb{R}^N} \frac{1}{2} \|\nu - y\|_2^2 \quad \text{s.t.} \quad |(X^T \nu)_j| \le \lambda, \quad \forall j = 1, \dots, D. \qed
+\end{equation}
+Geometrically, the constraint region in dual space is a hypercube (the $L_\infty$ ball). By complementary slackness, whenever $|(X^T \nu)_j| < \lambda$ (the dual solution lies strictly inside the facet), the primal weight is strictly zero ($w_j = 0$). Only coordinates that saturate the flat dual boundary $|(X^T \nu)_j| = \lambda$ can have non-zero primal weights, proving why $L_1$ regularization mathematically forces exact coordinate sparsity.
+
+\end{document}

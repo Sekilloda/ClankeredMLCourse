@@ -1,0 +1,433 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 9: Non-Equilibrium Generative Modeling \& Diffusion SDEs} \\
+\Large Solution Set 09: Complete Master Proofs \& Thermodynamic Derivations}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Problem 1: Gaussian-Bernoulli Restricted Boltzmann Machines}
+
+\subsection*{Part (a): Analytical Marginalization and Visible Free Energy}
+
+\begin{proof}
+The joint probability distribution of visible state $\mathbf{v} \in \mathbb{R}^D$ and binary hidden spins $\mathbf{h} \in \{0, 1\}^H$ is:
+\begin{equation}
+p(\mathbf{v}, \mathbf{h}) = \frac{1}{Z} \exp\left( -E(\mathbf{v}, \mathbf{h}) \right),
+\end{equation}
+with the Gaussian-Bernoulli Hamiltonian:
+\begin{equation}
+E(\mathbf{v}, \mathbf{h}) = \sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} - \sum_{j=1}^H c_j h_j - \sum_{i=1}^D \sum_{j=1}^H \frac{v_i}{\sigma_i^2} W_{ij} h_j.
+\end{equation}
+The marginal probability of visible state $\mathbf{v}$ is obtained by summing over all $2^H$ binary spin configurations $\mathbf{h} \in \{0, 1\}^H$:
+\begin{align}
+p(\mathbf{v}) &= \sum_{\mathbf{h} \in \{0, 1\}^H} p(\mathbf{v}, \mathbf{h}) \nonumber \\
+&= \frac{1}{Z} \exp\left( -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} \right) \sum_{h_1 \in \{0, 1\}} \dots \sum_{h_H \in \{0, 1\}} \exp\left( \sum_{j=1}^H h_j \left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right).
+\end{align}
+Because there are no hidden-to-hidden interactions ($h_j \leftrightarrow h_{j'}$), the exponential of the sum factors into a product of exponentials, allowing the multidimensional sum over configurations to factor into a product of 1D sums:
+\begin{align}
+p(\mathbf{v}) &= \frac{1}{Z} \exp\left( -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} \right) \prod_{j=1}^H \left( \sum_{h_j \in \{0, 1\}} \exp\left( h_j \left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right) \right) \nonumber \\
+&= \frac{1}{Z} \exp\left( -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} \right) \prod_{j=1}^H \left( e^0 + \exp\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right) \nonumber \\
+&= \frac{1}{Z} \exp\left( -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} \right) \prod_{j=1}^H \left( 1 + \exp\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right).
+\end{align}
+We define the marginal Free Energy $\mathcal{F}(\mathbf{v})$ such that $p(\mathbf{v}) \equiv \frac{1}{Z} e^{-\mathcal{F}(\mathbf{v})}$:
+\begin{align}
+-\mathcal{F}(\mathbf{v}) &= \ln\left[ \exp\left( -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} \right) \prod_{j=1}^H \left( 1 + \exp\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right) \right] \nonumber \\
+&= -\sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} + \sum_{j=1}^H \ln\left( 1 + \exp\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right).
+\end{align}
+Multiplying by $-1$ yields the exact visible free energy:
+\begin{equation}
+\mathcal{F}(\mathbf{v}) = \sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} - \sum_{j=1}^H \ln\left( 1 + \exp\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right) \right).
+\end{equation}
+\end{proof}
+
+\subsection*{Part (b): Exact Factorized Conditional Distributions}
+
+\begin{proof}
+\textbf{1. The Hidden Conditional $p(\mathbf{h} \mid \mathbf{v})$:} \\
+By Bayes' rule:
+\begin{equation}
+p(\mathbf{h} \mid \mathbf{v}) = \frac{p(\mathbf{v}, \mathbf{h})}{p(\mathbf{v})} = \frac{\frac{1}{Z} e^{-E(\mathbf{v}, \mathbf{h})}}{\frac{1}{Z} e^{-\mathcal{F}(\mathbf{v})}} = \prod_{j=1}^H \frac{\exp\left( h_j \left( c_j + \sum_i \frac{v_i}{\sigma_i^2} W_{ij} \right) \right)}{1 + \exp\left( c_j + \sum_i \frac{v_i}{\sigma_i^2} W_{ij} \right)}.
+\end{equation}
+For $h_j = 1$:
+\begin{equation}
+p(h_j = 1 \mid \mathbf{v}) = \frac{\exp\left( c_j + \sum_i \frac{v_i}{\sigma_i^2} W_{ij} \right)}{1 + \exp\left( c_j + \sum_i \frac{v_i}{\sigma_i^2} W_{ij} \right)} = \sigma\left( c_j + \sum_{i=1}^D \frac{v_i}{\sigma_i^2} W_{ij} \right),
+\end{equation}
+where $\sigma(a) = (1 + e^{-a})^{-1}$ is the logistic sigmoid. Because the joint factors, the hidden units are mutually independent: $p(\mathbf{h} \mid \mathbf{v}) = \prod_{j=1}^H p(h_j \mid \mathbf{v})$.
+
+\textbf{2. The Visible Conditional $p(\mathbf{v} \mid \mathbf{h})$:} \\
+Conditioned on a fixed spin configuration $\mathbf{h}$, the unnormalized density over $\mathbf{v}$ is proportional to $\exp(-E(\mathbf{v}, \mathbf{h}))$. Isolating the terms involving visible coordinate $v_i$:
+\begin{align}
+-\frac{(v_i - b_i)^2}{2\sigma_i^2} + \frac{v_i}{\sigma_i^2} \sum_{j=1}^H W_{ij} h_j &= -\frac{1}{2\sigma_i^2} \left[ v_i^2 - 2 v_i b_i + b_i^2 - 2 v_i \sum_{j=1}^H W_{ij} h_j \right] \nonumber \\
+&= -\frac{1}{2\sigma_i^2} \left[ v_i^2 - 2 v_i \left( b_i + \sum_{j=1}^H W_{ij} h_j \right) + b_i^2 \right].
+\end{align}
+Complete the square inside the bracket by adding and subtracting $\left( b_i + \sum_j W_{ij} h_j \right)^2$:
+\begin{equation}
+= -\frac{1}{2\sigma_i^2} \left( v_i - \left[ b_i + \sum_{j=1}^H W_{ij} h_j \right] \right)^2 + C(\mathbf{h}),
+\end{equation}
+where $C(\mathbf{h})$ is independent of $\mathbf{v}$.
+Normalizing this Gaussian distribution:
+\begin{equation}
+p(v_i \mid \mathbf{h}) = \frac{1}{\sqrt{2\pi \sigma_i^2}} \exp\left( -\frac{\left( v_i - \left[ b_i + \sum_{j=1}^H W_{ij} h_j \right] \right)^2}{2\sigma_i^2} \right).
+\end{equation}
+In vector notation, the visible units are mutually independent Gaussians:
+\begin{equation}
+p(\mathbf{v} \mid \mathbf{h}) = \mathcal{N}\left( \mathbf{v}; \mathbf{b} + \mathbf{W}\mathbf{h}, \operatorname{diag}(\boldsymbol{\sigma}^2) \right).
+\end{equation}
+This proves that the conditional mean is an affine transformation of the hidden spins: $\boldsymbol{\mu}_{\mathbf{v} \mid \mathbf{h}} = \mathbf{b} + \mathbf{W}\mathbf{h}$.
+\end{proof}
+
+\subsection*{Part (c): Weight Gradients and Block Gibbs Sampling}
+
+\begin{proof}
+Using the free energy representation $p(\mathbf{v}) = \frac{e^{-\mathcal{F}(\mathbf{v})}}{Z}$:
+\begin{equation}
+\frac{\partial \ln p(\mathbf{v})}{\partial W_{ij}} = -\frac{\partial \mathcal{F}(\mathbf{v})}{\partial W_{ij}} - \frac{\partial \ln Z}{\partial W_{ij}} = -\frac{\partial \mathcal{F}(\mathbf{v})}{\partial W_{ij}} + \mathbb{E}_{\mathbf{v}' \sim p}\left[ \frac{\partial \mathcal{F}(\mathbf{v}')}{\partial W_{ij}} \right].
+\end{equation}
+We evaluate the derivative of $\mathcal{F}(\mathbf{v})$ with respect to $W_{ij}$:
+\begin{align}
+\frac{\partial \mathcal{F}(\mathbf{v})}{\partial W_{ij}} &= -\frac{\partial}{\partial W_{ij}} \ln\left( 1 + \exp\left( c_j + \sum_k \frac{v_k}{\sigma_k^2} W_{kj} \right) \right) \nonumber \\
+&= -\frac{\exp\left( c_j + \sum_k \frac{v_k}{\sigma_k^2} W_{kj} \right)}{1 + \exp\left( c_j + \sum_k \frac{v_k}{\sigma_k^2} W_{kj} \right)} \cdot \frac{\partial}{\partial W_{ij}}\left( \sum_k \frac{v_k}{\sigma_k^2} W_{kj} \right) \nonumber \\
+&= -p(h_j = 1 \mid \mathbf{v}) \cdot \frac{v_i}{\sigma_i^2}.
+\end{align}
+Substituting this back into the log-likelihood gradient:
+\begin{equation}
+\frac{\partial \ln p(\mathbf{v})}{\partial W_{ij}} = \underbrace{\frac{v_i}{\sigma_i^2} \, p(h_j = 1 \mid \mathbf{v})}_{\text{Positive (Clamped) Phase}} - \underbrace{\mathbb{E}_{\mathbf{v}' \sim p}\left[ \frac{v'_i}{\sigma_i^2} \, p(h_j = 1 \mid \mathbf{v}') \right]}_{\text{Negative (Free) Phase}}.
+\end{equation}
+
+\textbf{Block Gibbs Sampling for GB-RBMs:} \\
+Because of the mutual conditional independences established in Part (b), Block Gibbs sampling is executed in alternating parallel matrix operations:
+\begin{enumerate}
+    \item \textbf{Hidden Update Step:} Given current continuous vector $\mathbf{v}^{(t)} \in \mathbb{R}^D$, compute the activation probability vector $\hat{\mathbf{h}} = \sigma\left( \mathbf{c} + \mathbf{W}^\top (\mathbf{v}^{(t)} \oslash \boldsymbol{\sigma}^2) \right)$, and sample binary spins:
+    \begin{equation}
+    \mathbf{h}^{(t)} \sim \operatorname{Bernoulli}(\hat{\mathbf{h}}).
+    \end{equation}
+    \item \textbf{Visible Update Step:} Given binary spins $\mathbf{h}^{(t)} \in \{0, 1\}^H$, compute the mean vector $\boldsymbol{\mu}^{(t+1)} = \mathbf{b} + \mathbf{W}\mathbf{h}^{(t)}$, and sample continuous coordinates from the Gaussian distribution:
+    \begin{equation}
+    \mathbf{v}^{(t+1)} \sim \mathcal{N}\left( \boldsymbol{\mu}^{(t+1)}, \operatorname{diag}(\boldsymbol{\sigma}^2) \right) \iff \mathbf{v}^{(t+1)} = \mathbf{b} + \mathbf{W}\mathbf{h}^{(t)} + \boldsymbol{\sigma} \odot \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}).
+    \end{equation}
+\end{enumerate}
+\end{proof}
+
+\newpage
+\section*{Problem 2: Asymptotic Variance Scaling: Reparameterization vs. REINFORCE}
+
+\subsection*{Part (a): Score Function (REINFORCE) Estimator}
+
+\begin{proof}
+Let $z \sim q_\mu(z) = \mathcal{N}(\mu, \sigma^2)$ and $f(z) = \frac{1}{2}(z - z^*)^2$.
+The log-density of the 1D Gaussian is:
+\begin{equation}
+\ln q_\mu(z) = -\frac{1}{2}\ln(2\pi \sigma^2) - \frac{(z - \mu)^2}{2\sigma^2}.
+\end{equation}
+Its derivative with respect to the parameter $\mu$ is the score:
+\begin{equation}
+\nabla_\mu \ln q_\mu(z) = \frac{z - \mu}{\sigma^2}.
+\end{equation}
+The single-sample score function estimator is:
+\begin{equation}
+\hat{g}_{\text{score}} \equiv f(z) \nabla_\mu \ln q_\mu(z) = \frac{1}{2}(z - z^*)^2 \left( \frac{z - \mu}{\sigma^2} \right).
+\end{equation}
+We now compute its expectation $\mathbb{E}_{z \sim \mathcal{N}(\mu, \sigma^2)}[\hat{g}_{\text{score}}]$.
+Let $\delta \equiv \mu - z^*$. We reparameterize $z = \mu + \sigma \epsilon$, where $\epsilon \sim \mathcal{N}(0, 1)$.
+Then:
+\begin{equation}
+z - z^* = (\mu + \sigma \epsilon) - z^* = \delta + \sigma \epsilon, \quad \text{and} \quad \frac{z - \mu}{\sigma^2} = \frac{\sigma \epsilon}{\sigma^2} = \frac{\epsilon}{\sigma}.
+\end{equation}
+Substituting these expressions:
+\begin{align}
+\hat{g}_{\text{score}} &= \frac{1}{2}(\delta + \sigma \epsilon)^2 \left( \frac{\epsilon}{\sigma} \right) \nonumber \\
+&= \frac{1}{2\sigma} \left( \delta^2 + 2\delta \sigma \epsilon + \sigma^2 \epsilon^2 \right) \epsilon \nonumber \\
+&= \frac{1}{2\sigma} \left( \delta^2 \epsilon + 2\delta \sigma \epsilon^2 + \sigma^2 \epsilon^3 \right).
+\end{align}
+Recall the moments of the standard normal distribution $\epsilon \sim \mathcal{N}(0, 1)$:
+\begin{equation}
+\mathbb{E}[\epsilon] = 0, \quad \mathbb{E}[\epsilon^2] = 1, \quad \mathbb{E}[\epsilon^3] = 0, \quad \mathbb{E}[\epsilon^4] = 3, \quad \mathbb{E}[\epsilon^6] = 15.
+\end{equation}
+Taking the expectation:
+\begin{equation}
+\mathbb{E}[\hat{g}_{\text{score}}] = \frac{1}{2\sigma} \left( \delta^2 (0) + 2\delta \sigma (1) + \sigma^2 (0) \right) = \frac{2\delta \sigma}{2\sigma} = \delta = \mu - z^*.
+\end{equation}
+On the other hand, the true analytical gradient is:
+\begin{equation}
+\nabla_\mu \mathcal{L}(\mu) = \nabla_\mu \mathbb{E}\left[ \frac{1}{2}(z - z^*)^2 \right] = \nabla_\mu \left( \frac{1}{2}(\mu - z^*)^2 + \frac{1}{2}\sigma^2 \right) = \mu - z^*.
+\end{equation}
+Thus, $\mathbb{E}[\hat{g}_{\text{score}}] = \nabla_\mu \mathcal{L}(\mu)$, confirming that REINFORCE is unbiased.
+\end{proof}
+
+\subsection*{Part (b): Pathwise Reparameterization Estimator}
+
+\begin{proof}
+Under pathwise reparameterization, $z = g(\epsilon, \mu) = \mu + \sigma \epsilon$ with $\epsilon \sim \mathcal{N}(0, 1)$.
+The single-sample pathwise estimator is:
+\begin{equation}
+\hat{g}_{\text{path}} \equiv \nabla_z f(z) \cdot \nabla_\mu g(\epsilon, \mu).
+\end{equation}
+Evaluating each derivative:
+\begin{align}
+\nabla_z f(z) &= \frac{d}{dz}\left( \frac{1}{2}(z - z^*)^2 \right) = z - z^*, \\
+\nabla_\mu g(\epsilon, \mu) &= \frac{\partial}{\partial \mu}(\mu + \sigma \epsilon) = 1.
+\end{align}
+Therefore:
+\begin{equation}
+\hat{g}_{\text{path}} = z - z^* = (\mu + \sigma \epsilon) - z^* = (\mu - z^*) + \sigma \epsilon = \delta + \sigma \epsilon.
+\end{equation}
+Taking the expectation:
+\begin{equation}
+\mathbb{E}[\hat{g}_{\text{path}}] = \mathbb{E}[\delta + \sigma \epsilon] = \delta + \sigma \, \mathbb{E}[\epsilon] = \delta = \mu - z^*.
+\end{equation}
+Thus, $\mathbb{E}[\hat{g}_{\text{path}}] = \nabla_\mu \mathcal{L}(\mu)$, confirming that the pathwise estimator is unbiased.
+\end{proof}
+
+\subsection*{Part (c): Exact Analytical Variances}
+
+\begin{proof}
+\textbf{1. Variance of Pathwise Estimator:} \\
+Since $\hat{g}_{\text{path}} = \delta + \sigma \epsilon$ where $\delta$ is deterministic and $\epsilon \sim \mathcal{N}(0, 1)$:
+\begin{equation}
+\operatorname{Var}(\hat{g}_{\text{path}}) = \operatorname{Var}(\delta + \sigma \epsilon) = \sigma^2 \operatorname{Var}(\epsilon) = \sigma^2 (1) = \sigma^2.
+\end{equation}
+Notice that the variance is completely independent of the distance $\delta = \mu - z^*$!
+
+\textbf{2. Variance of Score Function Estimator:} \\
+Recall that $\operatorname{Var}(\hat{g}_{\text{score}}) = \mathbb{E}[\hat{g}_{\text{score}}^2] - (\mathbb{E}[\hat{g}_{\text{score}}])^2 = \mathbb{E}[\hat{g}_{\text{score}}^2] - \delta^2$.
+We square $\hat{g}_{\text{score}} = \frac{1}{2\sigma}(\delta^2 \epsilon + 2\delta \sigma \epsilon^2 + \sigma^2 \epsilon^3)$:
+\begin{align}
+\hat{g}_{\text{score}}^2 &= \frac{1}{4\sigma^2} \left( \delta^2 \epsilon + 2\delta \sigma \epsilon^2 + \sigma^2 \epsilon^3 \right)^2 \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \delta^4 \epsilon^2 + 4\delta^2 \sigma^2 \epsilon^4 + \sigma^4 \epsilon^6 + 2(\delta^2 \epsilon)(2\delta \sigma \epsilon^2) + 2(\delta^2 \epsilon)(\sigma^2 \epsilon^3) + 2(2\delta \sigma \epsilon^2)(\sigma^2 \epsilon^3) \right] \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \delta^4 \epsilon^2 + 4\delta^2 \sigma^2 \epsilon^4 + \sigma^4 \epsilon^6 + 4\delta^3 \sigma \epsilon^3 + 2\delta^2 \sigma^2 \epsilon^4 + 4\delta \sigma^3 \epsilon^5 \right] \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \delta^4 \epsilon^2 + 6\delta^2 \sigma^2 \epsilon^4 + \sigma^4 \epsilon^6 + 4\delta^3 \sigma \epsilon^3 + 4\delta \sigma^3 \epsilon^5 \right].
+\end{align}
+Taking the expectation, noting that all odd Gaussian moments vanish ($\mathbb{E}[\epsilon^3] = \mathbb{E}[\epsilon^5] = 0$):
+\begin{align}
+\mathbb{E}[\hat{g}_{\text{score}}^2] &= \frac{1}{4\sigma^2} \left[ \delta^4 \, \mathbb{E}[\epsilon^2] + 6\delta^2 \sigma^2 \, \mathbb{E}[\epsilon^4] + \sigma^4 \, \mathbb{E}[\epsilon^6] \right] \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \delta^4 (1) + 6\delta^2 \sigma^2 (3) + \sigma^4 (15) \right] \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \delta^4 + 18\delta^2 \sigma^2 + 15\sigma^4 \right] \nonumber \\
+&= \frac{\delta^4}{4\sigma^2} + \frac{9}{2}\delta^2 + \frac{15}{4}\sigma^2.
+\end{align}
+Subtracting $(\mathbb{E}[\hat{g}_{\text{score}}])^2 = \delta^2$:
+\begin{align}
+\operatorname{Var}(\hat{g}_{\text{score}}) &= \left( \frac{\delta^4}{4\sigma^2} + \frac{9}{2}\delta^2 + \frac{15}{4}\sigma^2 \right) - \delta^2 \nonumber \\
+&= \frac{\delta^4}{4\sigma^2} + \frac{7}{2}\delta^2 + \frac{15}{4}\sigma^2 \nonumber \\
+&= \frac{(\mu - z^*)^4}{4\sigma^2} + \frac{7}{2}(\mu - z^*)^2 + \frac{15}{4}\sigma^2.
+\end{align}
+\end{proof}
+
+\subsection*{Part (d): Asymptotic Ratio and Physical Catastrophe}
+
+\begin{proof}
+We evaluate the variance ratio:
+\begin{equation}
+\frac{\operatorname{Var}(\hat{g}_{\text{score}})}{\operatorname{Var}(\hat{g}_{\text{path}})} = \frac{\frac{(\mu - z^*)^4}{4\sigma^2} + \frac{7}{2}(\mu - z^*)^2 + \frac{15}{4}\sigma^2}{\sigma^2} = \frac{1}{4}\left( \frac{\mu - z^*}{\sigma} \right)^4 + \frac{7}{2}\left( \frac{\mu - z^*}{\sigma} \right)^2 + \frac{15}{4}.
+\end{equation}
+Taking the asymptotic limit as the distance to the optimum $|z^* - \mu| \to \infty$:
+\begin{equation}
+\lim_{|z^* - \mu| \to \infty} \frac{\operatorname{Var}(\hat{g}_{\text{score}})}{\operatorname{Var}(\hat{g}_{\text{path}})} = \mathcal{O}\left( \frac{(\mu - z^*)^4}{\sigma^4} \right).
+\end{equation}
+
+\textbf{Physical Interpretation:} \\
+The variance ratio diverges \textbf{quartically} with distance!
+In the score function estimator, the magnitude of the loss $f(z)$ multiplies the score. When the model is far from convergence ($\mu \not\approx z^*$), $f(z) \sim \delta^2$ is large. Every Monte Carlo sample produces a massive, erratic kick whose magnitude scales with the square of the distance, completely drowning out the signal in noise.
+Conversely, the pathwise reparameterization estimator evaluates $\nabla_z f(z) = z - z^*$, which scales linearly with distance and possesses a variance $\sigma^2$ that is completely independent of the distance to the optimum! This explains why deep latent variable models cannot be trained with REINFORCE without extensive baseline subtractors.
+\end{proof}
+
+\newpage
+\section*{Problem 3: Continuous Normalizing Flows and Monge-Amp\`{e}re Potentials}
+
+\subsection*{Part (a): Solving the Monge-Amp\`{e}re Equation}
+
+\begin{proof}
+Let $p_0(\mathbf{z}) = \frac{1}{2\pi} e^{-\frac{1}{2}(z_1^2 + z_2^2)}$ and $p_1(\mathbf{x}) = \frac{1}{2\pi \sigma_1 \sigma_2} e^{-\frac{1}{2}\left( \frac{x_1^2}{\sigma_1^2} + \frac{x_2^2}{\sigma_2^2} \right)}$.
+We hypothesize a separable quadratic potential:
+\begin{equation}
+\psi(\mathbf{z}) = \frac{1}{2} c_1 z_1^2 + \frac{1}{2} c_2 z_2^2.
+\end{equation}
+The transport map is the gradient:
+\begin{equation}
+\mathbf{T}(\mathbf{z}) = \nabla \psi(\mathbf{z}) = \begin{pmatrix} c_1 z_1 \\ c_2 z_2 \end{pmatrix}.
+\end{equation}
+The Hessian matrix is:
+\begin{equation}
+\nabla^2 \psi(\mathbf{z}) = \begin{bmatrix} c_1 & 0 \\ 0 & c_2 \end{bmatrix} \implies \det\left( \nabla^2 \psi(\mathbf{z}) \right) = c_1 c_2.
+\end{equation}
+For $\psi$ to be strictly convex, we require $c_1 > 0$ and $c_2 > 0$.
+Now evaluate $p_1(\nabla \psi(\mathbf{z}))$:
+\begin{equation}
+p_1(\mathbf{T}(\mathbf{z})) = \frac{1}{2\pi \sigma_1 \sigma_2} \exp\left( -\frac{1}{2} \left[ \frac{(c_1 z_1)^2}{\sigma_1^2} + \frac{(c_2 z_2)^2}{\sigma_2^2} \right] \right).
+\end{equation}
+The Monge-Amp\`{e}re equation requires:
+\begin{equation}
+\det\left( \nabla^2 \psi(\mathbf{z}) \right) = \frac{p_0(\mathbf{z})}{p_1(\nabla \psi(\mathbf{z}))}.
+\end{equation}
+Substituting the densities:
+\begin{equation}
+c_1 c_2 = \frac{\frac{1}{2\pi} \exp\left( -\frac{1}{2}(z_1^2 + z_2^2) \right)}{\frac{1}{2\pi \sigma_1 \sigma_2} \exp\left( -\frac{1}{2}\left( \frac{c_1^2}{\sigma_1^2} z_1^2 + \frac{c_2^2}{\sigma_2^2} z_2^2 \right) \right)} = \sigma_1 \sigma_2 \exp\left( -\frac{1}{2}\left( 1 - \frac{c_1^2}{\sigma_1^2} \right) z_1^2 - \frac{1}{2}\left( 1 - \frac{c_2^2}{\sigma_2^2} \right) z_2^2 \right).
+\end{equation}
+For this equation to hold identically for all $(z_1, z_2) \in \mathbb{R}^2$, the exponent must vanish identically:
+\begin{equation}
+1 - \frac{c_1^2}{\sigma_1^2} = 0 \implies c_1 = \sigma_1, \quad \text{and} \quad 1 - \frac{c_2^2}{\sigma_2^2} = 0 \implies c_2 = \sigma_2.
+\end{equation}
+Checking the prefactor: $c_1 c_2 = \sigma_1 \sigma_2$, which matches identically!
+Therefore, the unique Brenier convex potential is:
+\begin{equation}
+\psi(\mathbf{z}) = \frac{1}{2} \sigma_1 z_1^2 + \frac{1}{2} \sigma_2 z_2^2.
+\end{equation}
+Its Hessian $\nabla^2 \psi = \operatorname{diag}(\sigma_1, \sigma_2)$ is positive-definite since $\sigma_1, \sigma_2 > 0$.
+\end{proof}
+
+\subsection*{Part (b): Exact 2-Wasserstein Distance}
+
+\begin{proof}
+By definition of the 2-Wasserstein distance under the optimal transport map $\mathbf{T}(\mathbf{z}) = (\sigma_1 z_1, \sigma_2 z_2)^\top$:
+\begin{align}
+\mathcal{W}_2^2(p_0, p_1) &= \int_{\mathbb{R}^2} \frac{1}{2} \|\mathbf{z} - \mathbf{T}(\mathbf{z})\|_2^2 \, p_0(\mathbf{z}) d\mathbf{z} \nonumber \\
+&= \frac{1}{2} \mathbb{E}_{\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})}\left[ (z_1 - \sigma_1 z_1)^2 + (z_2 - \sigma_2 z_2)^2 \right] \nonumber \\
+&= \frac{1}{2} \left[ (1 - \sigma_1)^2 \mathbb{E}[z_1^2] + (1 - \sigma_2)^2 \mathbb{E}[z_2^2] \right].
+\end{align}
+Since $\mathbb{E}[z_1^2] = \mathbb{E}[z_2^2] = 1$:
+\begin{equation}
+\mathcal{W}_2^2(p_0, p_1) = \frac{1}{2} (1 - \sigma_1)^2 + \frac{1}{2} (1 - \sigma_2)^2.
+\end{equation}
+Taking the square root (under standard conventions for $\mathcal{W}_2$):
+\begin{equation}
+\mathcal{W}_2(p_0, p_1) = \sqrt{(1 - \sigma_1)^2 + (1 - \sigma_2)^2}.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Continuous Velocity Field and Continuity Verification}
+
+\begin{proof}
+Under the Benamou-Brenier formulation, particles travel along constant-velocity straight lines:
+\begin{equation}
+\mathbf{z}(t) = (1 - t) \mathbf{z}_0 + t \, \mathbf{T}(\mathbf{z}_0) = \begin{pmatrix} (1 - t + t \sigma_1) z_{0, 1} \\ (1 - t + t \sigma_2) z_{0, 2} \end{pmatrix} = \begin{pmatrix} (1 + t(\sigma_1 - 1)) z_{0, 1} \\ (1 + t(\sigma_2 - 1)) z_{0, 2} \end{pmatrix}.
+\end{equation}
+Let $a_1(t) \equiv 1 + t(\sigma_1 - 1)$ and $a_2(t) \equiv 1 + t(\sigma_2 - 1)$. Then $\mathbf{z}(t) = \operatorname{diag}(a_1(t), a_2(t)) \mathbf{z}_0$.
+The Eulerian velocity field $\mathbf{v}(\mathbf{z}, t)$ is $\dot{\mathbf{z}}(t)$ expressed in terms of $\mathbf{z}(t)$:
+\begin{align}
+\dot{z}_1(t) &= (\sigma_1 - 1) z_{0, 1} = \frac{\sigma_1 - 1}{a_1(t)} z_1(t), \\
+\dot{z}_2(t) &= (\sigma_2 - 1) z_{0, 2} = \frac{\sigma_2 - 1}{a_2(t)} z_2(t).
+\end{align}
+Thus, the velocity field is:
+\begin{equation}
+\mathbf{v}(\mathbf{z}, t) = \begin{pmatrix} \frac{\sigma_1 - 1}{1 + t(\sigma_1 - 1)} z_1 \\ \frac{\sigma_2 - 1}{1 + t(\sigma_2 - 1)} z_2 \end{pmatrix}.
+\end{equation}
+The time-dependent marginal distribution is $p_t(\mathbf{z}) = \mathcal{N}\left( \mathbf{0}, \operatorname{diag}(a_1(t)^2, a_2(t)^2) \right)$:
+\begin{equation}
+\ln p_t(\mathbf{z}) = -\ln(2\pi) - \ln a_1(t) - \ln a_2(t) - \frac{z_1^2}{2 a_1(t)^2} - \frac{z_2^2}{2 a_2(t)^2}.
+\end{equation}
+Differentiating with respect to time:
+\begin{equation}
+\frac{\partial p_t}{\partial t} = p_t \left[ -\frac{\dot{a}_1}{a_1} - \frac{\dot{a}_2}{a_2} + \frac{z_1^2 \dot{a}_1}{a_1^3} + \frac{z_2^2 \dot{a}_2}{a_2^3} \right].
+\end{equation}
+Now evaluate the divergence of the mass flux $\nabla \cdot (p_t \mathbf{v}) = p_t \nabla \cdot \mathbf{v} + \mathbf{v} \cdot \nabla p_t$:
+\begin{align}
+\nabla \cdot \mathbf{v} &= \frac{\dot{a}_1}{a_1} + \frac{\dot{a}_2}{a_2}, \\
+\mathbf{v} \cdot \nabla \ln p_t &= \left( \frac{\dot{a}_1}{a_1} z_1 \right) \left( -\frac{z_1}{a_1^2} \right) + \left( \frac{\dot{a}_2}{a_2} z_2 \right) \left( -\frac{z_2}{a_2^2} \right) = -\frac{\dot{a}_1 z_1^2}{a_1^3} - \frac{\dot{a}_2 z_2^2}{a_2^3}.
+\end{align}
+Summing these terms:
+\begin{equation}
+\nabla \cdot (p_t \mathbf{v}) = p_t \left[ \frac{\dot{a}_1}{a_1} + \frac{\dot{a}_2}{a_2} - \frac{z_1^2 \dot{a}_1}{a_1^3} - \frac{z_2^2 \dot{a}_2}{a_2^3} \right] = -\frac{\partial p_t}{\partial t}.
+\end{equation}
+Therefore, $\frac{\partial p_t}{\partial t} + \nabla \cdot (p_t \mathbf{v}) = 0$, confirming exact continuity conservation.
+\end{proof}
+
+\newpage
+\section*{Problem 4: Anderson Reverse-Time SDE for a Charged Brownian Particle}
+
+\subsection*{Part (a): Forward Transition Probability Density}
+
+\begin{proof}
+The SDE is $d\mathbf{x} = -\mathbf{A}\mathbf{x} dt + \sigma d\mathbf{w}_t$ with $\mathbf{A} = \begin{bmatrix} \gamma & \omega \\ -\omega & \gamma \end{bmatrix} = \gamma \mathbf{I} + \omega \mathbf{J}$, where $\mathbf{J} = \begin{bmatrix} 0 & 1 \\ -1 & 0 \end{bmatrix}$.
+Notice that $\mathbf{J}^2 = -\mathbf{I}$. The matrix exponential is:
+\begin{align}
+\exp(-\mathbf{A} t) &= \exp(-\gamma t \mathbf{I} - \omega t \mathbf{J}) = e^{-\gamma t} \exp(-\omega t \mathbf{J}) \nonumber \\
+&= e^{-\gamma t} \left( \cos(\omega t)\mathbf{I} - \sin(\omega t)\mathbf{J} \right) = e^{-\gamma t} \begin{bmatrix} \cos(\omega t) & -\sin(\omega t) \\ \sin(\omega t) & \cos(\omega t) \end{bmatrix} \equiv e^{-\gamma t} \mathbf{R}(\omega t).
+\end{align}
+By Theorem 2.1, the conditional mean is:
+\begin{equation}
+\boldsymbol{\mu}(t) = \exp(-\mathbf{A} t) \mathbf{x}_0 = e^{-\gamma t} \mathbf{R}(\omega t) \mathbf{x}_0.
+\end{equation}
+The covariance matrix is:
+\begin{equation}
+\boldsymbol{\Sigma}(t) = \sigma^2 \int_0^t \exp(-\mathbf{A}(t - s)) \left( \exp(-\mathbf{A}(t - s)) \right)^\top ds.
+\end{equation}
+Notice that $\mathbf{R}(\theta) \mathbf{R}(\theta)^\top = \mathbf{I}$ (rotation matrices are orthogonal!). Therefore:
+\begin{equation}
+\exp(-\mathbf{A} u) \exp(-\mathbf{A}^\top u) = e^{-2\gamma u} \mathbf{R}(\omega u) \mathbf{R}(\omega u)^\top = e^{-2\gamma u} \mathbf{I}_2.
+\end{equation}
+The rotation completely cancels out from the covariance!
+\begin{equation}
+\boldsymbol{\Sigma}(t) = \sigma^2 \left( \int_0^t e^{-2\gamma(t - s)} ds \right) \mathbf{I}_2 = \frac{\sigma^2}{2\gamma}\left( 1 - e^{-2\gamma t} \right) \mathbf{I}_2 \equiv \sigma_t^2 \mathbf{I}_2.
+\end{equation}
+The forward transition distribution is an isotropic Gaussian with rotating mean:
+\begin{equation}
+p_t(\mathbf{x} \mid \mathbf{x}_0) = \mathcal{N}\left( \mathbf{x}; e^{-\gamma t} \mathbf{R}(\omega t)\mathbf{x}_0, \frac{\sigma^2}{2\gamma}(1 - e^{-2\gamma t}) \mathbf{I}_2 \right).
+\end{equation}
+\end{proof}
+
+\subsection*{Part (b): Exact Analytical Score Function}
+
+\begin{proof}
+Because the covariance is isotropic $\boldsymbol{\Sigma}(t) = \sigma_t^2 \mathbf{I}_2$, the score is:
+\begin{equation}
+\nabla_{\mathbf{x}} \ln p_t(\mathbf{x} \mid \mathbf{x}_0) = -\boldsymbol{\Sigma}(t)^{-1} (\mathbf{x} - \boldsymbol{\mu}(t)) = -\frac{\mathbf{x} - e^{-\gamma t}\mathbf{R}(\omega t)\mathbf{x}_0}{\frac{\sigma^2}{2\gamma}(1 - e^{-2\gamma t})} = -\frac{2\gamma}{\sigma^2(1 - e^{-2\gamma t})} \left( \mathbf{x} - e^{-\gamma t}\mathbf{R}(\omega t)\mathbf{x}_0 \right).
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Anderson Reverse-Time SDE}
+
+\begin{proof}
+Applying Anderson's theorem with forward drift $\mathbf{f}(\mathbf{x}) = -\mathbf{A}\mathbf{x}$ and diffusion coefficient $g(t) = \sigma$:
+\begin{align}
+d\mathbf{x} &= \left[ -\mathbf{A}\mathbf{x} - \sigma^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x} \mid \mathbf{x}_0) \right] dt + \sigma d\bar{\mathbf{w}}_t \nonumber \\
+&= \left[ -\mathbf{A}\mathbf{x} + \frac{2\gamma}{1 - e^{-2\gamma t}} \left( \mathbf{x} - e^{-\gamma t}\mathbf{R}(\omega t)\mathbf{x}_0 \right) \right] dt + \sigma d\bar{\mathbf{w}}_t.
+\end{align}
+Decomposing into physical components:
+\begin{equation}
+d\mathbf{x} = \underbrace{\left[ \left( \frac{2\gamma}{1 - e^{-2\gamma t}} - \gamma \right)\mathbf{x} - \frac{2\gamma e^{-\gamma t}}{1 - e^{-2\gamma t}}\mathbf{R}(\omega t)\mathbf{x}_0 \right] dt}_{\text{Dissipative Reversal Drift}} - \underbrace{\omega \mathbf{J} \mathbf{x} \, dt}_{\text{Rotational Magnetic Drift}} + \underbrace{\sigma d\bar{\mathbf{w}}_t}_{\text{Thermal Fluctuations}}.
+\end{equation}
+Notice that the magnetic Lorentz force $-\omega \mathbf{J} \mathbf{x}$ is non-dissipative and preserves energy, while the radial drift reverses thermal expansion.
+\end{proof}
+
+\subsection*{Part (d): Probability Flow ODE and Vorticity Analysis}
+
+\begin{proof}
+Applying the Song et al. Probability Flow ODE formula with factor $\frac{1}{2}\sigma^2$:
+\begin{align}
+\frac{d\mathbf{x}}{dt} &= -\mathbf{A}\mathbf{x} - \frac{1}{2}\sigma^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x} \mid \mathbf{x}_0) \nonumber \\
+&= -\begin{bmatrix} \gamma & \omega \\ -\omega & \gamma \end{bmatrix} \mathbf{x} + \frac{\gamma}{1 - e^{-2\gamma t}}\left( \mathbf{x} - e^{-\gamma t}\mathbf{R}(\omega t)\mathbf{x}_0 \right) \nonumber \\
+&= \gamma \left( \frac{1 + e^{-2\gamma t}}{1 - e^{-2\gamma t}} \right) \mathbf{x} - \frac{\gamma e^{-\gamma t}}{1 - e^{-2\gamma t}}\mathbf{R}(\omega t)\mathbf{x}_0 - \omega \begin{pmatrix} x_2 \\ -x_1 \end{pmatrix}.
+\end{align}
+Let $\mathbf{v}_{\text{ODE}} = (v_1, v_2)^\top$. In 2D, the scalar curl (vorticity) is:
+\begin{equation}
+\operatorname{curl}(\mathbf{v}_{\text{ODE}}) \equiv \frac{\partial v_2}{\partial x_1} - \frac{\partial v_1}{\partial x_2}.
+\end{equation}
+Evaluating each partial derivative:
+\begin{align}
+\frac{\partial v_2}{\partial x_1} &= \frac{\partial}{\partial x_1}\left( \dots + \omega x_1 \right) = \omega, \\
+\frac{\partial v_1}{\partial x_2} &= \frac{\partial}{\partial x_2}\left( \dots - \omega x_2 \right) = -\omega.
+\end{align}
+Therefore:
+\begin{equation}
+\operatorname{curl}(\mathbf{v}_{\text{ODE}}) = \omega - (-\omega) = 2\omega.
+\end{equation}
+The curl of the deterministic velocity field is identically zero if and only if $\omega = 0$ (the magnetic field vanishes). In the presence of a non-equilibrium circulating current ($\omega \neq 0$), the Probability Flow ODE exhibits steady rotational vorticity $2\omega$, proving that probability flow ODEs can model non-conservative solenoidal probability currents!
+\end{proof}
+
+\end{document}

@@ -1,0 +1,488 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{solution}{Solution to Examination Question}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Comprehensive Qualifying Examination: Master Solutions \& Grading Rubrics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides the official, publication-grade solutions and analytical grading rubrics for the Comprehensive Qualifying Examination in Stage 7 (Optimization Dynamics \& Loss Surface Topography). Every derivation is presented from first principles, establishing the continuous-time dissipative mechanics of gradient flows, the random matrix spectral topology of high-dimensional non-convex loss surfaces, the variational and symplectic foundations of Nesterov accelerated gradient flows, and the non-equilibrium Langevin diffusion thermodynamics governing flat minima selection in deep neural networks.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{solution}[Continuous-Time Gradient Flows and Polyak Momentum Mechanics]
+\label{sol:q1}
+\leavevmode
+
+\paragraph{Part 1: Global Exponential Convergence and Finite Arc Length under PL Inequality [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Proof of Exponential Suboptimality Decay [3 points]:}
+    Let $E(t) \triangleq \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \ge 0$.
+    Differentiating $E(t)$ with respect to time along the continuous gradient flow $\dot{\mathbf{w}}(t) = -\nabla \mathcal{L}(\mathbf{w}(t))$:
+    \begin{equation}
+    \frac{dE}{dt} = \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle = \langle \nabla \mathcal{L}(\mathbf{w}(t)), -\nabla \mathcal{L}(\mathbf{w}(t)) \rangle = -\|\nabla \mathcal{L}(\mathbf{w}(t))\|^2.
+    \end{equation}
+    By the Polyak-Łojasiewicz inequality, $\|\nabla \mathcal{L}(\mathbf{w})\|^2 \ge 2\mu (\mathcal{L}(\mathbf{w}) - \mathcal{L}^*) = 2\mu E(t)$.
+    Substituting this into the derivative:
+    \begin{equation}
+    \frac{dE}{dt} \le -2\mu E(t) \iff \frac{d}{dt}\left( e^{2\mu t} E(t) \right) \le 0.
+    \end{equation}
+    Integrating from $0$ to $t$ yields the exponential decay:
+    \begin{equation}
+    E(t) \le E(0) e^{-2\mu t} \iff \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le e^{-2\mu t}(\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*).
+    \end{equation}
+
+    \item \textbf{Proof of Finite Trajectory Arc Length [3 points]:}
+    The total arc length of the trajectory from $t = 0$ to $t = \infty$ is given by the integral of the speed:
+    \begin{equation}
+    \operatorname{Length}(\mathbf{w}) \triangleq \int_0^\infty \|\dot{\mathbf{w}}(t)\| \, dt = \int_0^\infty \|\nabla \mathcal{L}(\mathbf{w}(t))\| \, dt.
+    \end{equation}
+    Notice that:
+    \begin{equation}
+    \|\nabla \mathcal{L}(\mathbf{w}(t))\| = \frac{\|\nabla \mathcal{L}(\mathbf{w}(t))\|^2}{\|\nabla \mathcal{L}(\mathbf{w}(t))\|} = -\frac{1}{\|\nabla \mathcal{L}(\mathbf{w}(t))\|} \frac{dE}{dt}.
+    \end{equation}
+    Using the PL lower bound $\|\nabla \mathcal{L}(\mathbf{w}(t))\| \ge \sqrt{2\mu E(t)}$:
+    \begin{equation}
+    \|\dot{\mathbf{w}}(t)\| \le -\frac{1}{\sqrt{2\mu E(t)}} \frac{dE}{dt} = -\sqrt{\frac{2}{\mu}} \frac{d}{dt}\left( \sqrt{E(t)} \right).
+    \end{equation}
+    Integrating over $t \in [0, \infty)$:
+    \begin{equation}
+    \int_0^\infty \|\dot{\mathbf{w}}(t)\| \, dt \le -\sqrt{\frac{2}{\mu}} \left( \lim_{t \to \infty} \sqrt{E(t)} - \sqrt{E(0)} \right) = \sqrt{\frac{2 E(0)}{\mu}} = \sqrt{\frac{2(\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*)}{\mu}} < \infty.
+    \end{equation}
+    Because $\mathbb{R}^D$ is complete and the path length is finite, the limit $\lim_{t \to \infty}\mathbf{w}(t) = \mathbf{w}^*$ exists and converges to a global minimizer.
+\end{itemize}
+
+\paragraph{Part 2: Discrete Gradient Descent Complexity and Optimal Tuning [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Modal Contraction Factor [3 points]:}
+    In the orthonormal eigenbasis $\mathbf{u}_k = \mathbf{Q}^\top \mathbf{w}_k$, discrete gradient descent decomposes into scalar recurrences:
+    \begin{equation}
+    u_{i, k+1} = (1 - \eta \lambda_i) u_{i, k}, \quad \lambda_i \in [\mu, L].
+    \end{equation}
+    For stability and monotonic convergence, $|1 - \eta \lambda_i| < 1$ for all $\lambda_i \in [\mu, L]$.
+    The worst-case spectral contraction factor is:
+    \begin{equation}
+    \rho(\eta) = \max_{\lambda \in [\mu, L]} |1 - \eta \lambda| = \max\{ 1 - \eta \mu, \, \eta L - 1 \}.
+    \end{equation}
+    Minimizing $\rho(\eta)$ requires balancing the two extremes:
+    \begin{equation}
+    1 - \eta^* \mu = \eta^* L - 1 \implies \eta^*(L + \mu) = 2 \implies \eta^* = \frac{2}{L + \mu}.
+    \end{equation}
+    The optimal contraction factor is:
+    \begin{equation}
+    \rho^* = 1 - \eta^* \mu = 1 - \frac{2\mu}{L + \mu} = \frac{L - \mu}{L + \mu} = \frac{\kappa - 1}{\kappa + 1} = 1 - \frac{2}{\kappa + 1}.
+    \end{equation}
+
+    \item \textbf{Iteration Complexity [4 points]:}
+    To reduce the initial distance to the minimum by factor $\epsilon \in (0, 1)$ ($\|\mathbf{w}_K - \mathbf{w}^*\| \le \epsilon \|\mathbf{w}_0 - \mathbf{w}^*\|$):
+    \begin{equation}
+    (\rho^*)^K \le \epsilon \implies K \ge \frac{\ln(1/\epsilon)}{-\ln(\rho^*)}.
+    \end{equation}
+    Using the inequality $-\ln(1 - x) > x$ for $x \in (0, 1)$:
+    \begin{equation}
+    -\ln(\rho^*) = -\ln\left( 1 - \frac{2}{\kappa + 1} \right) > \frac{2}{\kappa + 1}.
+    \end{equation}
+    Therefore:
+    \begin{equation}
+    K \ge \frac{\kappa + 1}{2} \ln\left( \frac{1}{\epsilon} \right) = \mathcal{O}\left( \kappa \ln\left( \frac{1}{\epsilon} \right) \right).
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 3: Derivation of Polyak Minimax Momentum Parameters [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Transfer Matrix Form [2 points]:}
+    The modal recurrence $u_{k+1} - (1 + \beta - \alpha \lambda) u_k + \beta u_{k-1} = 0$ is governed by:
+    \begin{equation}
+    \mathbf{T}_\lambda = \begin{pmatrix} 1 + \beta - \alpha \lambda & -\beta \\ 1 & 0 \end{pmatrix}.
+    \end{equation}
+    The characteristic equation is $\det(z\mathbf{I} - \mathbf{T}_\lambda) = z^2 - (1 + \beta - \alpha \lambda)z + \beta = 0$.
+    When $\Delta(\lambda) \triangleq (1 + \beta - \alpha \lambda)^2 - 4\beta \le 0$, the eigenvalues are complex conjugate pairs with $|z_1| = |z_2| = \sqrt{z_1 z_2} = \sqrt{\beta}$.
+
+    \item \textbf{Minimax Spectral Boundary Saturation [3 points]:}
+    To minimize the worst-case spectral radius $\max_{\lambda \in [\mu, L]} \rho(\mathbf{T}_\lambda)$, the discriminant condition $\Delta(\lambda) \le 0$ must hold across $[\mu, L]$, requiring:
+    \begin{equation}
+    -2\sqrt{\beta} \le 1 + \beta - \alpha \lambda \le 2\sqrt{\beta}, \quad \forall \lambda \in [\mu, L].
+    \end{equation}
+    Saturating the boundaries at $\lambda = \mu$ (maximum) and $\lambda = L$ (minimum):
+    \begin{align}
+    1 + \beta - \alpha \mu &= 2\sqrt{\beta}, \\
+    1 + \beta - \alpha L &= -2\sqrt{\beta}.
+    \end{align}
+
+    \item \textbf{Exact Algebraic Solution [2 points]:}
+    Subtracting the equations gives $\alpha(L - \mu) = 4\sqrt{\beta} \implies \alpha = \frac{4\sqrt{\beta}}{L - \mu}$.
+    Adding the equations gives $2(1 + \beta) = \alpha(L + \mu) = \frac{4\sqrt{\beta}(L + \mu)}{L - \mu} = 4\sqrt{\beta} \frac{\kappa + 1}{\kappa - 1}$.
+    Thus:
+    \begin{equation}
+    1 + \beta = 2\sqrt{\beta}\left( \frac{\kappa + 1}{\kappa - 1} \right) \implies (\sqrt{\beta})^2 - 2\left(\frac{\kappa+1}{\kappa-1}\right)\sqrt{\beta} + 1 = 0.
+    \end{equation}
+    Solving for $\sqrt{\beta} < 1$:
+    \begin{equation}
+    \sqrt{\beta^*} = \frac{\kappa + 1 - \sqrt{(\kappa+1)^2 - (\kappa-1)^2}}{\kappa - 1} = \frac{\kappa - 2\sqrt{\kappa} + 1}{\kappa - 1} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}.
+    \end{equation}
+    Hence:
+    \begin{equation}
+    \beta^* = \left( \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \right)^2, \quad \alpha^* = \frac{4\sqrt{\beta^*}}{L - \mu} = \frac{4}{(\sqrt{L} + \sqrt{\mu})^2}.
+    \end{equation}
+    The optimal spectral radius is $\rho^* = \sqrt{\beta^*} = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \approx 1 - \frac{2}{\sqrt{\kappa}}$.
+\end{itemize}
+
+\paragraph{Part 4: Defective Jordan Canonical Form at Criticality [5 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Jordan Form [3 points]:}
+    At $\lambda = \mu$, $1 + \beta^* - \alpha^* \mu = 2\sqrt{\beta^*}$.
+    The characteristic polynomial is $(z - \sqrt{\beta^*})^2 = 0$.
+    The sole eigenvalue is $z_0 = \sqrt{\beta^*}$ with algebraic multiplicity 2.
+    The transfer matrix is $\mathbf{T}_\mu = \begin{pmatrix} 2\sqrt{\beta^*} & -\beta^* \\ 1 & 0 \end{pmatrix}$.
+    Subtracting $z_0 \mathbf{I}$:
+    \begin{equation}
+    \mathbf{T}_\mu - \sqrt{\beta^*}\mathbf{I} = \begin{pmatrix} \sqrt{\beta^*} & -\beta^* \\ 1 & -\sqrt{\beta^*} \end{pmatrix}.
+    \end{equation}
+    The rank is 1, so the geometric multiplicity is $\dim(\ker(\mathbf{T}_\mu - z_0\mathbf{I})) = 2 - 1 = 1 < 2$.
+    $\mathbf{T}_\mu$ is non-diagonalizable. Its Jordan canonical form is:
+    \begin{equation}
+    \mathbf{J} = \begin{pmatrix} \sqrt{\beta^*} & 1 \\ 0 & \sqrt{\beta^*} \end{pmatrix}.
+    \end{equation}
+
+    \item \textbf{Physical Origin of Secular Prefactor [2 points]:}
+    The $k$-th power of the Jordan block is:
+    \begin{equation}
+    \mathbf{J}^k = \begin{pmatrix} (\sqrt{\beta^*})^k & k(\sqrt{\beta^*})^{k-1} \\ 0 & (\sqrt{\beta^*})^k \end{pmatrix}.
+    \end{equation}
+    Transforming back yields state trajectories of the form $u_k = (C_1 + C_2 k)(\sqrt{\beta^*})^k$.
+    The secular prefactor $(1 + k)$ arises from the degeneracy of the characteristic roots, directly mirroring the $(C_1 + C_2 t)e^{-\sqrt{\mu} t}$ polynomial envelope of a \textbf{critically damped physical harmonic oscillator} ($\gamma = 2\sqrt{\mu}$).
+\end{itemize}
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[Loss Surface Geometry, Random Matrices, and Cubic Regularization]
+\label{sol:q2}
+\leavevmode
+
+\paragraph{Part 1: Kac-Rice Integral, Bray-Moore Scaling, and Saddle Domination [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Kac-Rice Formula [2 points]:}
+    For a smooth Gaussian random field $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$, the expected number of critical points of Morse index $k$ in domain $\mathcal{D}$ with loss in $[E_1, E_2]$ is:
+    \begin{equation}
+    \mathbb{E}\left[ \mathcal{N}_k([E_1, E_2], \mathcal{D}) \right] = \int_{\mathcal{D}} d\mathbf{w} \int_{E_1}^{E_2} dE \, p_{\nabla \mathcal{L}, \mathcal{L}}(\mathbf{0}, E) \, \mathbb{E}\left[ |\det(\nabla^2 \mathcal{L}(\mathbf{w}))| \cdot \mathbf{1}_{\{\operatorname{ind}(\nabla^2 \mathcal{L}) = k\}} \;\middle|\; \nabla \mathcal{L} = \mathbf{0}, \, \mathcal{L} = E \right].
+    \end{equation}
+
+    \item \textbf{Bray-Moore Scaling Law [2 points]:}
+    Evaluating the determinant expectation via Random Matrix Theory reveals that the total number of critical points scales exponentially with dimension:
+    \begin{equation}
+    \mathcal{N}_{\text{crit}} \sim \exp(\alpha D), \quad \alpha > 0.
+    \end{equation}
+
+    \item \textbf{Loss vs. Index Correlation [2 points]:}
+    The expected Morse index $\operatorname{ind}(\mathbf{w}_c)$ correlates monotonically with loss height:
+    \begin{equation}
+    \frac{\mathbb{E}[\operatorname{ind}(\mathbf{w}_c) \mid \mathcal{L}(\mathbf{w}_c) = E]}{D} \approx \frac{E - E_{\min}}{E_{\max} - E_{\min}}.
+    \end{equation}
+    At high energies ($E \gg E_{\min}$), approximately $50\%$ of the Hessian eigenvalues are negative, so stationary points are saddles of index $k \approx D/2$.
+    Local minima ($k = 0$) exist almost exclusively in an exponentially thin energy band near the absolute global infimum $E_{\min}$.
+\end{itemize}
+
+\paragraph{Part 2: Random Matrix Spectra and the BBP Phase Transition [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Wigner Semicircle and Marchenko-Pastur Laws [3 points]:}
+    The Gaussian Orthogonal Ensemble $\operatorname{GOE}(D)$ has limiting spectral density:
+    \begin{equation}
+    \rho_{\text{sc}}(\lambda) = \frac{1}{2\pi \sigma^2} \sqrt{4\sigma^2 - \lambda^2} \, \mathbf{1}_{[-2\sigma, 2\sigma]}(\lambda).
+    \end{equation}
+    The sample covariance matrix $\mathbf{S}_N = \frac{1}{N}\mathbf{X}\mathbf{X}^\top \in \mathbb{R}^{P \times P}$ with aspect ratio $\gamma = P/N \in (0, 1)$ has Marchenko-Pastur density:
+    \begin{equation}
+    \rho_{\text{MP}}(\lambda) = \frac{1}{2\pi \gamma \sigma^2 \lambda}\sqrt{(\lambda_+ - \lambda)(\lambda - \lambda_-)} \, \mathbf{1}_{[\lambda_-, \lambda_+]}(\lambda), \quad \lambda_\pm = \sigma^2(1 \pm \sqrt{\gamma})^2.
+    \end{equation}
+
+    \item \textbf{BBP Phase Transition Mechanism [3 points]:}
+    When a low-rank signal perturbation with eigenvalue $\theta$ is added to the noise matrix ($\mathbf{S} + \theta \mathbf{v}\mathbf{v}^\top$), the Baik-Ben Arous-P\'ech\'e (BBP) transition states that an isolated outlier eigenvalue detaches from the continuous bulk if and only if:
+    \begin{equation}
+    \theta > \theta_c \triangleq \sigma^2 \sqrt{\gamma}.
+    \end{equation}
+    If $\theta > \theta_c$, the outlier spike lands at $\lambda_{\text{spike}} = (\theta + \sigma^2)\left(1 + \frac{\gamma \sigma^2}{\theta}\right) > \lambda_+$.
+    In deep neural networks, this explains why the Hessian decomposes into a continuous Marchenko-Pastur bulk of near-zero noise modes and a handful of isolated outlier spikes capturing principal task directions.
+\end{itemize}
+
+\paragraph{Part 3: Perturbed Gradient Descent Saddle Escape Time [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Unstable Projection Recurrence [3 points]:}
+    Linearizing around $\mathbf{w}_c = \mathbf{0}$ with $\mathbf{H}\mathbf{u}_1 = -\gamma \mathbf{u}_1$:
+    \begin{equation}
+    x_{k+1} = \langle \mathbf{w}_{k+1}, \mathbf{u}_1 \rangle = \langle \mathbf{w}_k - \eta \mathbf{H}\mathbf{w}_k, \mathbf{u}_1 \rangle = x_k - \eta (-\gamma x_k) = (1 + \eta \gamma) x_k.
+    \end{equation}
+    By induction, $x_t = (1 + \eta \gamma)^t x_0$.
+
+    \item \textbf{Logarithmic Dimension Complexity [4 points]:}
+    For $\mathbf{w}_0 \sim \operatorname{Uniform}(\mathcal{B}_D(\mathbf{0}, r))$, anti-concentration guarantees $|x_0| \ge \frac{c \, r}{\sqrt{D}}$ with probability at least $1 - \delta$.
+    To reach macroscopic distance $|x_T| \ge R$:
+    \begin{equation}
+    (1 + \eta \gamma)^T \frac{c \, r}{\sqrt{D}} \ge R \implies T \ln(1 + \eta \gamma) \ge \ln\left( \frac{R \sqrt{D}}{c \, r} \right).
+    \end{equation}
+    Since $\ln(1 + \eta \gamma) \approx \eta \gamma$:
+    \begin{equation}
+    T \ge \frac{1}{\eta \gamma} \left( \frac{1}{2}\ln D + \ln\left( \frac{R}{c \, r} \right) \right) = \mathcal{O}\left( \frac{1}{\eta \gamma} \ln D \right).
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 4: Nesterov-Polyak Cubic Regularization Guarantees [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{First-Order Optimality of Cubic Surrogate [2 points]:}
+    The cubic surrogate is $m_M(\mathbf{s}) = \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{s} \rangle + \frac{1}{2}\mathbf{s}^\top \nabla^2 \mathcal{L}(\mathbf{w})\mathbf{s} + \frac{M}{6}\|\mathbf{s}\|^3$.
+    Differentiating with respect to $\mathbf{s}$:
+    \begin{equation}
+    \nabla_{\mathbf{s}} m_M(\mathbf{s}) = \nabla \mathcal{L}(\mathbf{w}) + \nabla^2 \mathcal{L}(\mathbf{w})\mathbf{s} + \frac{M}{2}\|\mathbf{s}\|\mathbf{s} = \mathbf{0}.
+    \end{equation}
+
+    \item \textbf{Second-Order PSD Condition and Eigenvector Step [2 points]:}
+    At a saddle point where $\nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$, the optimality condition reduces to $(\nabla^2 \mathcal{L} + \frac{M}{2}\|\mathbf{s}\|\mathbf{I})\mathbf{s} = \mathbf{0}$.
+    Global minimality requires $\nabla^2 \mathcal{L} + \frac{M}{2}\|\mathbf{s}\|\mathbf{I} \succeq \mathbf{0}$.
+    The smallest eigenvalue of the shifted matrix must be non-negative: $-\gamma + \frac{M}{2}\|\mathbf{s}\| \ge 0 \implies \|\mathbf{s}\| = \frac{2\gamma}{M}$.
+    Thus, $\mathbf{s}^* = \pm \frac{2\gamma}{M}\mathbf{u}_1$ aligns with the negative curvature eigenvector.
+
+    \item \textbf{Guaranteed Loss Decrease [2 points]:}
+    Evaluating the cubic surrogate at $\mathbf{s}^*$:
+    \begin{align}
+    m_M(\mathbf{s}^*) &= \frac{1}{2}(-\gamma)\|\mathbf{s}^*\|^2 + \frac{M}{6}\|\mathbf{s}^*\|^3 = -\frac{\gamma}{2}\left(\frac{2\gamma}{M}\right)^2 + \frac{M}{6}\left(\frac{2\gamma}{M}\right)^3 \notag \\
+    &= -\frac{2\gamma^3}{M^2} + \frac{4\gamma^3}{3M^2} = -\frac{2\gamma^3}{3M^2}.
+    \end{align}
+    Because $m_M(\mathbf{s})$ upper-bounds the true loss change under $\rho$-Lipschitz Hessian ($M \ge \rho$), the true loss decreases by at least $\Delta \mathcal{L} \le -\frac{2\gamma^3}{3M^2} < 0$.
+\end{itemize}
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[Nesterov Acceleration as a Vanishing-Friction Symplectic Flow]
+\label{sol:q3}
+\leavevmode
+
+\paragraph{Part 1: Asymptotic Derivation of Su-Boyd-Candès ODE [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Hyperparameter Expansion [2 points]:}
+    Set $h = \sqrt{s}$ with $t = k h \implies k = t / h$.
+    Expand the momentum coefficient $\beta_k$:
+    \begin{equation}
+    \beta_k = \frac{k - 1}{k + 2} = \frac{t/h - 1}{t/h + 2} = \frac{t - h}{t + 2h} = \left( 1 - \frac{h}{t} \right)\left( 1 - \frac{2h}{t} + \mathcal{O}(h^2) \right) = 1 - \frac{3h}{t} + \mathcal{O}(h^2).
+    \end{equation}
+
+    \item \textbf{Look-Ahead Expansion [2 points]:}
+    Expand the backward difference: $\mathbf{w}_k - \mathbf{w}_{k-1} = h \dot{\mathbf{w}}(t) - \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^3)$.
+    The look-ahead position is:
+    \begin{align}
+    \mathbf{y}_k &= \mathbf{w}(t) + \beta_k(\mathbf{w}_k - \mathbf{w}_{k-1}) \notag \\
+    &= \mathbf{w}(t) + \left(1 - \frac{3h}{t} + \mathcal{O}(h^2)\right)\left( h \dot{\mathbf{w}}(t) - \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^3) \right) \notag \\
+    &= \mathbf{w}(t) + h \dot{\mathbf{w}}(t) - \frac{3h^2}{t}\dot{\mathbf{w}}(t) - \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^3).
+    \end{align}
+    Thus $\nabla \mathcal{L}(\mathbf{y}_k) = \nabla \mathcal{L}(\mathbf{w}(t)) + \mathcal{O}(h)$.
+
+    \item \textbf{Continuum Limit [3 points]:}
+    Expand $\mathbf{w}_{k+1} = \mathbf{w}(t) + h\dot{\mathbf{w}}(t) + \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^3)$.
+    Substitute into the main update $\mathbf{w}_{k+1} - \mathbf{y}_k + s \nabla \mathcal{L}(\mathbf{y}_k) = \mathbf{0}$:
+    \begin{equation}
+    \left( h^2 \ddot{\mathbf{w}}(t) + \frac{3h^2}{t}\dot{\mathbf{w}}(t) \right) + h^2 \nabla \mathcal{L}(\mathbf{w}(t)) + \mathcal{O}(h^3) = \mathbf{0}.
+    \end{equation}
+    Dividing by $h^2$ and taking $h \to 0$ yields:
+    \begin{equation}
+    \ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 2: Su-Boyd-Candès Lyapunov Dissipation Proof [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Derivative of First Term [2 points]:}
+    Let $\mathcal{E}(t) = t^2(\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + 2\|\mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^*\|^2$.
+    Differentiating the first term:
+    \begin{equation}
+    \frac{d}{dt}\left( t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) \right) = 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + t^2 \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle.
+    \end{equation}
+
+    \item \textbf{Derivative of Second Term [3 points]:}
+    Define $\mathbf{v}(t) \triangleq \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^*$.
+    Differentiating $\mathbf{v}(t)$:
+    \begin{equation}
+    \dot{\mathbf{v}}(t) = \dot{\mathbf{w}} + \frac{1}{2}\dot{\mathbf{w}} + \frac{t}{2}\ddot{\mathbf{w}} = \frac{t}{2}\left( \ddot{\mathbf{w}} + \frac{3}{t}\dot{\mathbf{w}} \right) = -\frac{t}{2}\nabla \mathcal{L}(\mathbf{w}(t)).
+    \end{equation}
+    Differentiating $2\|\mathbf{v}(t)\|^2$:
+    \begin{align}
+    \frac{d}{dt}\left( 2\|\mathbf{v}(t)\|^2 \right) &= 4 \langle \mathbf{v}(t), \dot{\mathbf{v}}(t) \rangle = 4 \left\langle \mathbf{w} + \frac{t}{2}\dot{\mathbf{w}} - \mathbf{w}^*, \, -\frac{t}{2}\nabla \mathcal{L}(\mathbf{w}) \right\rangle \notag \\
+    &= -2t \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w} - \mathbf{w}^* \rangle - t^2 \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle.
+    \end{align}
+
+    \item \textbf{Summation and Convexity Bound [2 points]:}
+    Summing the derivatives:
+    \begin{align}
+    \frac{d\mathcal{E}}{dt} &= 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) - 2t \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle \notag \\
+    &= 2t \left( \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle \right).
+    \end{align}
+    By convexity of $\mathcal{L}$, $\mathcal{L}^* \ge \mathcal{L}(\mathbf{w}) + \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w}^* - \mathbf{w} \rangle \iff \mathcal{L}(\mathbf{w}) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w} - \mathbf{w}^* \rangle \le 0$.
+    Since $t > 0$, $\frac{d\mathcal{E}}{dt} \le 0$.
+    Therefore, $\mathcal{E}(t) \le \mathcal{E}(0) = 2\|\mathbf{w}_0 - \mathbf{w}^*\|^2$, which proves:
+    \begin{equation}
+    t^2(\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) \le 2\|\mathbf{w}_0 - \mathbf{w}^*\|^2 \implies \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le \frac{2\|\mathbf{w}_0 - \mathbf{w}^*\|^2}{t^2}.
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 3: Nemirovski-Yudin-Nesterov Lower Complexity Bound [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Tridiagonal Construction [3 points]:}
+    Nesterov defines the tridiagonal quadratic function in $\mathbb{R}^{2k+1}$:
+    \begin{equation}
+    \mathcal{L}(\mathbf{w}) = \frac{L}{8} \mathbf{w}^\top \mathbf{A} \mathbf{w} - \frac{L}{4} \mathbf{e}_1^\top \mathbf{w}, \quad A_{ii} = 2, \, A_{i, i+1} = A_{i+1, i} = -1.
+    \end{equation}
+    Since $\lambda_{\max}(\mathbf{A}) < 4$, $\|\nabla^2 \mathcal{L}\| < L/2 < L$.
+
+    \item \textbf{Krylov Subspace Propagation and Lower Bound [3 points]:}
+    Starting from $\mathbf{w}_0 = \mathbf{0}$, $\nabla \mathcal{L}(\mathbf{0}) \propto \mathbf{e}_1$.
+    Because $\mathbf{A}$ is tridiagonal, multiplying by $\mathbf{A}$ can expand non-zero coordinates by at most 1 dimension per step:
+    \begin{equation}
+    \mathbf{w}_m \in \operatorname{span}\{\mathbf{e}_1, \dots, \mathbf{e}_m\}, \quad \forall m \le k.
+    \end{equation}
+    After $k$ steps, coordinates $w_{k, j} = 0$ for all $j \ge k + 1$.
+    The global minimizer has entries $w_j^* = 1 - \frac{j}{2k+2}$.
+    Evaluating the residual loss on the unreached coordinates $j \in \{k+1, \dots, 2k+1\}$ proves:
+    \begin{equation}
+    \mathcal{L}(\mathbf{w}_k) - \mathcal{L}^* \ge \frac{3L \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{32 (k+1)^2} = \Omega\left( \frac{1}{k^2} \right).
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 4: Bregman Hamiltonian and Symplectic Volume Preservation [5 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Canonical Momentum and Hamiltonian [3 points]:}
+    From $L_{\text{Breg}} = e^{\gamma_t - \alpha_t}\left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - e^{\alpha_t + \beta_t}\mathcal{L}(\mathbf{w}) \right)$:
+    \begin{equation}
+    \mathbf{p} \triangleq \frac{\partial L}{\partial \dot{\mathbf{w}}} = e^{\gamma_t - \alpha_t}\dot{\mathbf{w}} \implies \dot{\mathbf{w}} = e^{\alpha_t - \gamma_t}\mathbf{p}.
+    \end{equation}
+    The canonical Hamiltonian is:
+    \begin{equation}
+    \mathcal{H}_{\text{Breg}}(\mathbf{w}, \mathbf{p}, t) = \langle \mathbf{p}, \dot{\mathbf{w}} \rangle - L = \frac{1}{2}e^{\alpha_t - \gamma_t}\|\mathbf{p}\|^2 + e^{\gamma_t + \beta_t}\mathcal{L}(\mathbf{w}).
+    \end{equation}
+
+    \item \textbf{Zero Divergence and Symplectic Conservation [2 points]:}
+    The Hamiltonian equations are $\dot{\mathbf{w}} = e^{\alpha_t - \gamma_t}\mathbf{p}$ and $\dot{\mathbf{p}} = -e^{\gamma_t + \beta_t}\nabla \mathcal{L}(\mathbf{w})$.
+    The phase space divergence is:
+    \begin{equation}
+    \operatorname{div}(\mathbf{X}_H) = \sum_{i=1}^D \frac{\partial \dot{w}_i}{\partial w_i} + \sum_{i=1}^D \frac{\partial \dot{p}_i}{\partial p_i} = 0 + 0 = 0.
+    \end{equation}
+    By Liouville's theorem, phase space volume is strictly conserved: $\det\left(\frac{\partial(\mathbf{w}(t), \mathbf{p}(t))}{\partial(\mathbf{w}(0), \mathbf{p}(0))}\right) = 1$.
+\end{itemize}
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[Langevin Thermodynamics of SGD and Flat Minima Selection]
+\label{sol:q4}
+\leavevmode
+
+\paragraph{Part 1: CLT Derivation of Langevin SDE and Effective Temperature [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Central Limit Theorem on Mini-Batches [3 points]:}
+    The mini-batch gradient estimator $\mathbf{g}_B(\mathbf{w}) = \frac{1}{B}\sum_{i \in \mathcal{B}}\nabla \ell_i(\mathbf{w})$ has mean $\nabla \mathcal{L}(\mathbf{w})$ and covariance $\frac{\sigma^2}{B}\mathbf{I}$.
+    By the CLT:
+    \begin{equation}
+    \mathbf{g}_B(\mathbf{w}) = \nabla \mathcal{L}(\mathbf{w}) + \sqrt{\frac{\sigma^2}{B}} \boldsymbol{\zeta}, \quad \boldsymbol{\zeta} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_D).
+    \end{equation}
+
+    \item \textbf{Continuous SDE Limit [3 points]:}
+    The discrete update is $\mathbf{w}_{k+1} - \mathbf{w}_k = -\eta \nabla \mathcal{L}(\mathbf{w}_k) - \eta \sqrt{\frac{\sigma^2}{B}}\boldsymbol{\zeta}_k$.
+    Setting $\Delta t = \eta$, the Wiener increment is $\Delta \mathbf{W}_k = \sqrt{\eta}\boldsymbol{\zeta}_k$.
+    Substituting this gives $\Delta \mathbf{w} = -\nabla \mathcal{L}\Delta t + \sqrt{\frac{\eta \sigma^2}{B}}\Delta \mathbf{W}$.
+    Taking $\Delta t \to 0$ yields:
+    \begin{equation}
+    d\mathbf{w}_t = -\nabla \mathcal{L}(\mathbf{w}_t) dt + \sqrt{2 T_{\text{eff}}} d\mathbf{W}_t, \quad \text{where } T_{\text{eff}} \triangleq \frac{\eta \sigma^2}{2B}.
+    \end{equation}
+\end{itemize}
+
+\paragraph{Part 2: Fokker-Planck Equation and Stationary Gibbs Distribution [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Fokker-Planck Formulation [3 points]:}
+    Applying Itô's lemma to an arbitrary test function $\phi(\mathbf{w})$ and integrating by parts yields:
+    \begin{equation}
+    \frac{\partial p(\mathbf{w}, t)}{\partial t} = \nabla \cdot \left( p \nabla \mathcal{L}(\mathbf{w}) + T_{\text{eff}} \nabla p \right) = -\nabla \cdot \mathbf{J}(\mathbf{w}, t).
+    \end{equation}
+
+    \item \textbf{Stationary Detailed Balance [3 points]:}
+    Detailed balance requires vanishing probability current: $\mathbf{J} = \mathbf{0} \iff p \nabla \mathcal{L} + T_{\text{eff}}\nabla p = \mathbf{0}$.
+    Dividing by $p$:
+    \begin{equation}
+    \nabla \ln p(\mathbf{w}) = -\frac{\nabla \mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \implies p_\infty(\mathbf{w}) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right),
+    \end{equation}
+    proving that SGD converges to the canonical Gibbs-Boltzmann distribution.
+\end{itemize}
+
+\paragraph{Part 3: Derivation of Kramers' Reaction-Rate Formula [7 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Flux Integration across Barrier [3 points]:}
+    In 1D, steady-state probability current $J = \text{const}$ satisfies $J = -T_{\text{eff}} e^{-\mathcal{L}/T_{\text{eff}}} \frac{d}{dw}(p e^{\mathcal{L}/T_{\text{eff}}})$.
+    Integrating from minimum $w_a$ to beyond barrier $w_c$ with absorbing boundary $p(w_c) = 0$:
+    \begin{equation}
+    J \int_{w_a}^{w_c} e^{\mathcal{L}(w)/T_{\text{eff}}} dw = T_{\text{eff}} p(w_a) e^{\mathcal{L}(w_a)/T_{\text{eff}}}.
+    \end{equation}
+    Evaluating the peak integral via Laplace's method with $\mathcal{L}(w) \approx \mathcal{L}(w_b) - \frac{1}{2}\omega_b^2(w - w_b)^2$:
+    \begin{equation}
+    \int_{w_a}^{w_c} e^{\mathcal{L}(w)/T_{\text{eff}}} dw \approx e^{\mathcal{L}(w_b)/T_{\text{eff}}} \sqrt{\frac{2\pi T_{\text{eff}}}{\omega_b^2}}.
+    \end{equation}
+
+    \item \textbf{Trapped Population and Escape Rate [4 points]:}
+    The trapped mass around $w_a$ is $N_a = \int_{\text{well}} p(w) dw \approx p(w_a) e^{\mathcal{L}(w_a)/T_{\text{eff}}} \sqrt{\frac{2\pi T_{\text{eff}}}{\omega_a^2}} e^{-\mathcal{L}(w_a)/T_{\text{eff}}}$.
+    The escape rate is:
+    \begin{equation}
+    \Gamma \triangleq \frac{J}{N_a} = \frac{\omega_a \omega_b}{2\pi} \exp\left( -\frac{\mathcal{L}(w_b) - \mathcal{L}(w_a)}{T_{\text{eff}}} \right) = \frac{\omega_a \omega_b}{2\pi} \exp\left( -\frac{2B \Delta V}{\eta \sigma^2} \right).
+    \end{equation}
+    Because escape times $\tau \propto \exp\left( \frac{2B \Delta V}{\eta \sigma^2} \right)$ scale exponentially with batch size $B$, shallow traps with small barriers $\Delta V$ are purged in milliseconds, while deep, wide basins retain probability for millions of steps, functioning as a thermodynamic ratchet.
+\end{itemize}
+
+\paragraph{Part 4: Helmholtz Free Energy and Entropic Flat Minima Selection [6 points]}
+\leavevmode
+\begin{itemize}
+    \item \textbf{Basin Partition Function and Free Energy [3 points]:}
+    Under local quadratic expansion around minimum $\mathbf{w}^*$:
+    \begin{equation}
+    \mathcal{Z}_{\text{basin}} \approx \int \exp\left( -\frac{\mathcal{L}^* + \frac{1}{2}\mathbf{u}^\top \mathbf{H} \mathbf{u}}{T_{\text{eff}}} \right) d\mathbf{u} = e^{-\mathcal{L}^*/T_{\text{eff}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H})^{-1/2}.
+    \end{equation}
+    The Helmholtz Free Energy is $F \triangleq -T_{\text{eff}}\ln \mathcal{Z}_{\text{basin}}$:
+    \begin{equation}
+    F = \mathcal{L}^* + \frac{T_{\text{eff}}}{2}\ln \det \mathbf{H} - \frac{D T_{\text{eff}}}{2}\ln(2\pi T_{\text{eff}}).
+    \end{equation}
+
+    \item \textbf{Entropic Ratio in High Dimensions [3 points]:}
+    The relative probability of two basins with equal loss $\mathcal{L}^*$ is:
+    \begin{equation}
+    \frac{\mathbb{P}(\text{Flat})}{\mathbb{P}(\text{Sharp})} = \frac{\mathcal{Z}_{\text{flat}}}{\mathcal{Z}_{\text{sharp}}} = \sqrt{\frac{\det \mathbf{H}_{\text{sharp}}}{\det \mathbf{H}_{\text{flat}}}} = \prod_{i=1}^D \sqrt{\frac{\lambda_{\text{sharp}, i}}{\lambda_{\text{flat}, i}}}.
+    \end{equation}
+    In $D \sim 10^7$ dimensions, even a tiny $20\%$ reduction in average curvature yields a probability ratio of $(1.25)^{5 \times 10^6} \approx 10^{484\,500} \to \infty$.
+    At any non-zero temperature $T_{\text{eff}} > 0$, phase space volume entropy completely overpowers bare potential depth, compelling small-batch SGD to select flat, generalizing minima with statistical certainty.
+\end{itemize}
+\end{solution}
+
+\end{document}

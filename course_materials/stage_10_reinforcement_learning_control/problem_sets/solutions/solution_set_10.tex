@@ -1,0 +1,673 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\
+\Large Solution Set 10: Complete Master Proofs \& Control Theoretic Derivations}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Problem 1: Resolvent Neumann Series, Spectral Gap \& Value Variance Bounds}
+
+\subsection*{Part (a): Neumann Resolvent Operator and Operator Norm Bound}
+
+\begin{proof}
+Let $(\mathbb{R}^S, \|\cdot\|_\infty)$ be the Banach space of state-value vectors equipped with the infinity norm:
+\begin{equation}
+\|\mathbf{v}\|_\infty = \max_{i \in \{1, \dots, S\}} |v_i|.
+\end{equation}
+The induced operator norm of a real matrix $\mathbf{M} \in \mathbb{R}^{S \times S}$ is the maximum absolute row sum:
+\begin{equation}
+\|\mathbf{M}\|_\infty = \sup_{\mathbf{v} \neq \mathbf{0}} \frac{\|\mathbf{M}\mathbf{v}\|_\infty}{\|\mathbf{v}\|_\infty} = \max_{i \in \{1, \dots, S\}} \sum_{j=1}^S |M_{ij}|.
+\end{equation}
+Because $\mathbf{P}_\pi$ is a valid transition probability matrix, all entries are non-negative ($P_{ij} \ge 0$) and every row sums to unity ($\sum_{j=1}^S P_{ij} = 1$).
+Therefore, the operator norm of $\mathbf{P}_\pi$ is:
+\begin{equation}
+\|\mathbf{P}_\pi\|_\infty = \max_{i \in \{1, \dots, S\}} \sum_{j=1}^S P_{ij} = 1.
+\end{equation}
+
+Now consider the scaled matrix $\gamma \mathbf{P}_\pi$ with discount factor $\gamma \in [0, 1)$:
+\begin{equation}
+\|\gamma \mathbf{P}_\pi\|_\infty = \gamma \|\mathbf{P}_\pi\|_\infty = \gamma < 1.
+\end{equation}
+By Gelfand's spectral radius formula, the spectral radius $\rho(\mathbf{M}) \equiv \max_i |\lambda_i(\mathbf{M})|$ is bounded by any induced matrix norm:
+\begin{equation}
+\rho(\gamma \mathbf{P}_\pi) \le \|\gamma \mathbf{P}_\pi\|_\infty = \gamma < 1.
+\end{equation}
+
+Because $\rho(\gamma \mathbf{P}_\pi) < 1$, the spectrum of $\gamma \mathbf{P}_\pi$ lies strictly inside the open unit disk in the complex plane:
+\begin{equation}
+\lambda \in \sigma(\gamma \mathbf{P}_\pi) \implies |\lambda| \le \gamma < 1.
+\end{equation}
+Hence, $\lambda = 1$ is not an eigenvalue of $\gamma \mathbf{P}_\pi$, which guarantees that the matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is non-singular and invertible.
+
+We construct the Neumann series:
+\begin{equation}
+\mathbf{S}_N \equiv \sum_{k=0}^N (\gamma \mathbf{P}_\pi)^k.
+\end{equation}
+For any $N \ge M$:
+\begin{equation}
+\|\mathbf{S}_N - \mathbf{S}_M\|_\infty = \left\| \sum_{k=M+1}^N (\gamma \mathbf{P}_\pi)^k \right\|_\infty \le \sum_{k=M+1}^N \|\gamma \mathbf{P}_\pi\|_\infty^k = \sum_{k=M+1}^N \gamma^k.
+\end{equation}
+Because $\gamma < 1$, the geometric series $\sum_{k=0}^\infty \gamma^k = \frac{1}{1-\gamma}$ converges absolutely. Hence, $\{\mathbf{S}_N\}$ is a Cauchy sequence in the complete Banach space of bounded operators $\mathcal{B}(\mathbb{R}^S)$.
+Therefore, the infinite sum converges to a well-defined limit:
+\begin{equation}
+\sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}.
+\end{equation}
+
+Finally, taking the operator norm of the resolvent:
+\begin{equation}
+\|(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}\|_\infty = \left\| \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k \right\|_\infty \le \sum_{k=0}^\infty \|\gamma \mathbf{P}_\pi\|_\infty^k = \sum_{k=0}^\infty \gamma^k = \frac{1}{1 - \gamma}.
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\subsection*{Part (b): Bellman Equation for Return Variance and Closed-Form Solution}
+
+\begin{proof}
+The total discounted return is $G_t = R_{t+1} + \gamma G_{t+1}$.
+We apply the Law of Total Variance conditioned on the current state $S_t = s$:
+\begin{equation}
+\operatorname{Var}(G_t \mid S_t = s) = \mathbb{E}\left[ \operatorname{Var}(G_t \mid S_{t+1}, R_{t+1}) \;\middle|\; S_t = s \right] + \operatorname{Var}\left( \mathbb{E}[G_t \mid S_{t+1}, R_{t+1}] \;\middle|\; S_t = s \right).
+\end{equation}
+
+Evaluate the two terms separately:
+\begin{enumerate}
+    \item \textbf{Inner Conditional Variance:}
+    Conditioned on the next state $S_{t+1} = s'$ and immediate reward $R_{t+1} = r$, the reward $R_{t+1}$ is a deterministic constant:
+    \begin{equation}
+    \operatorname{Var}(G_t \mid S_{t+1} = s', R_{t+1} = r) = \operatorname{Var}(r + \gamma G_{t+1} \mid S_{t+1} = s') = \gamma^2 \operatorname{Var}(G_{t+1} \mid S_{t+1} = s') = \gamma^2 W_\pi(s').
+    \end{equation}
+    Taking the outer expectation over next states:
+    \begin{equation}
+    \mathbb{E}\left[ \gamma^2 W_\pi(S_{t+1}) \;\middle|\; S_t = s \right] = \gamma^2 \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) W_\pi(s') = \gamma^2 (\mathbf{P}_\pi \mathbf{W}_\pi)_s.
+    \end{equation}
+
+    \item \textbf{Variance of the Conditional Expectation:}
+    The conditional expectation is:
+    \begin{equation}
+    \mathbb{E}[G_t \mid S_{t+1} = s', R_{t+1} = r] = r + \gamma \mathbb{E}[G_{t+1} \mid S_{t+1} = s'] = r + \gamma v_\pi(s').
+    \end{equation}
+    The variance of this quantity over $(R_{t+1}, S_{t+1})$ given $S_t = s$ is:
+    \begin{align}
+    s_\pi(s) &\equiv \operatorname{Var}\left( R_{t+1} + \gamma v_\pi(S_{t+1}) \;\middle|\; S_t = s \right) \nonumber \\
+    &= \mathbb{E}\left[ (R_{t+1} + \gamma v_\pi(S_{t+1}))^2 \;\middle|\; S_t = s \right] - \left( \mathbb{E}[R_{t+1} + \gamma v_\pi(S_{t+1}) \mid S_t = s] \right)^2.
+    \end{align}
+    Notice that the second term is precisely the squared Bellman expectation:
+    \begin{equation}
+    \mathbb{E}[R_{t+1} + \gamma v_\pi(S_{t+1}) \mid S_t = s] = v_\pi(s) \implies \left( \mathbb{E}[R_{t+1} + \gamma v_\pi(S_{t+1}) \mid S_t = s] \right)^2 = v_\pi(s)^2.
+    \end{equation}
+    Expanding the first term:
+    \begin{align}
+    \mathbb{E}\left[ (R_{t+1} + \gamma v_\pi(S_{t+1}))^2 \;\middle|\; S_t = s \right] &= \mathbb{E}[R_{t+1}^2 \mid s] + 2\gamma \mathbb{E}[R_{t+1} v_\pi(S_{t+1}) \mid s] + \gamma^2 \mathbb{E}[v_\pi(S_{t+1})^2 \mid s] \nonumber \\
+    &= r_\pi^{(2)}(s) + 2\gamma \sum_{s'} P_\pi(s' \mid s) \mathcal{R}(s, \pi(s), s') v_\pi(s') + \gamma^2 \sum_{s'} P_\pi(s' \mid s) v_\pi(s')^2.
+    \end{align}
+    This constitutes the localized variance source vector $\mathbf{s}_\pi \in \mathbb{R}^S$.
+\end{enumerate}
+
+Combining the two terms yields the linear Bellman equation for return variance:
+\begin{equation}
+W_\pi(s) = s_\pi(s) + \gamma^2 \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) W_\pi(s') \implies \mathbf{W}_\pi = \mathbf{s}_\pi + \gamma^2 \mathbf{P}_\pi \mathbf{W}_\pi.
+\end{equation}
+
+Subtracting $\gamma^2 \mathbf{P}_\pi \mathbf{W}_\pi$ from both sides:
+\begin{equation}
+(\mathbf{I} - \gamma^2 \mathbf{P}_\pi) \mathbf{W}_\pi = \mathbf{s}_\pi.
+\end{equation}
+Because $\gamma^2 < 1$, the operator $(\mathbf{I} - \gamma^2 \mathbf{P}_\pi)$ is invertible by Part (a).
+The unique closed-form solution is:
+\begin{equation}
+\mathbf{W}_\pi = (\mathbf{I} - \gamma^2 \mathbf{P}_\pi)^{-1} \mathbf{s}_\pi = \sum_{k=0}^\infty (\gamma^2 \mathbf{P}_\pi)^k \mathbf{s}_\pi.
+\end{equation}
+
+Now bound $\|\mathbf{W}_\pi\|_\infty$:
+Notice that $0 \le G_t \le \frac{R_{\max}}{1 - \gamma}$. For any bounded random variable $Y \in [0, M]$, Popoviciu's inequality guarantees $\operatorname{Var}(Y) \le \frac{M^2}{4}$, but we can obtain the direct bound:
+\begin{equation}
+s_\pi(s) \le \mathbb{E}[(R_{t+1} + \gamma v_\pi(S_{t+1}))^2 \mid s] \le \left( R_{\max} + \gamma \frac{R_{\max}}{1-\gamma} \right)^2 = \left( \frac{R_{\max}}{1-\gamma} \right)^2.
+\end{equation}
+Therefore:
+\begin{equation}
+\|\mathbf{s}_\pi\|_\infty \le \frac{R_{\max}^2}{(1 - \gamma)^2}.
+\end{equation}
+Applying the operator norm bound from Part (a) with discount factor $\gamma^2$:
+\begin{equation}
+\|\mathbf{W}_\pi\|_\infty \le \|(\mathbf{I} - \gamma^2 \mathbf{P}_\pi)^{-1}\|_\infty \|\mathbf{s}_\pi\|_\infty \le \frac{1}{1 - \gamma^2} \frac{R_{\max}^2}{(1 - \gamma)^2} = \frac{R_{\max}^2}{(1 - \gamma)^2 (1 - \gamma^2)}.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Spectral Gap and Dirichlet Energy}
+
+\begin{proof}
+Let $\mathbf{D}_\pi = \operatorname{diag}(\mathbf{d}_\pi)$ where $\mathbf{d}_\pi^\top \mathbf{P}_\pi = \mathbf{d}_\pi^\top$.
+The reversibility condition (detailed balance) states:
+\begin{equation}
+d_\pi(s) P_\pi(s' \mid s) = d_\pi(s') P_\pi(s \mid s') \iff \mathbf{D}_\pi \mathbf{P}_\pi = \mathbf{P}_\pi^\top \mathbf{D}_\pi.
+\end{equation}
+Define the Hilbert space $L^2(\mathcal{S}, \mathbf{d}_\pi)$ equipped with inner product:
+\begin{equation}
+\langle f, g \rangle_{\mathbf{d}_\pi} \equiv \sum_{s \in \mathcal{S}} d_\pi(s) f(s) g(s) = \mathbf{f}^\top \mathbf{D}_\pi \mathbf{g}.
+\end{equation}
+Under this inner product, the transition operator $\mathbf{P}_\pi$ is self-adjoint:
+\begin{equation}
+\langle \mathbf{P}_\pi f, g \rangle_{\mathbf{d}_\pi} = (\mathbf{P}_\pi \mathbf{f})^\top \mathbf{D}_\pi \mathbf{g} = \mathbf{f}^\top \mathbf{P}_\pi^\top \mathbf{D}_\pi \mathbf{g} = \mathbf{f}^\top \mathbf{D}_\pi \mathbf{P}_\pi \mathbf{g} = \langle f, \mathbf{P}_\pi g \rangle_{\mathbf{d}_\pi}.
+\end{equation}
+By the Spectral Theorem for self-adjoint operators on finite-dimensional Hilbert spaces, $\mathbf{P}_\pi$ possesses $S$ real eigenvalues:
+\begin{equation}
+1 = \lambda_1 > \lambda_2 \ge \lambda_3 \ge \dots \ge \lambda_S > -1,
+\end{equation}
+with corresponding orthonormal eigenfunctions $\mathbf{u}_1, \dots, \mathbf{u}_S$, where $\mathbf{u}_1 = \mathbf{1}$ corresponds to $\lambda_1 = 1$.
+
+The discrete Dirichlet form $\mathcal{E}(f, f)$ associated with $\mathbf{P}_\pi$ is:
+\begin{align}
+\mathcal{E}(f, f) &\equiv \frac{1}{2} \sum_{s, s'} d_\pi(s) P_\pi(s' \mid s) (f(s) - f(s'))^2 \nonumber \\
+&= \frac{1}{2} \sum_{s, s'} d_\pi(s) P_\pi(s' \mid s) \left( f(s)^2 - 2 f(s) f(s') + f(s')^2 \right) \nonumber \\
+&= \sum_s d_\pi(s) f(s)^2 - \sum_{s, s'} d_\pi(s) f(s) P_\pi(s' \mid s) f(s') \nonumber \\
+&= \langle f, f \rangle_{\mathbf{d}_\pi} - \langle f, \mathbf{P}_\pi f \rangle_{\mathbf{d}_\pi} = \langle (\mathbf{I} - \mathbf{P}_\pi) f, f \rangle_{\mathbf{d}_\pi}.
+\end{align}
+
+Now expand $f$ in the orthonormal eigenbasis: $f = \sum_{i=1}^S c_i \mathbf{u}_i$.
+Notice that $c_1 = \langle f, \mathbf{u}_1 \rangle_{\mathbf{d}_\pi} = \langle f, \mathbf{1} \rangle_{\mathbf{d}_\pi} = \mathbb{E}_{\mathbf{d}_\pi}[f]$.
+The variance of $f$ under $\mathbf{d}_\pi$ is:
+\begin{equation}
+\operatorname{Var}_{\mathbf{d}_\pi}(f) = \|f - \mathbb{E}_{\mathbf{d}_\pi}[f]\mathbf{1}\|_{\mathbf{d}_\pi}^2 = \sum_{i=2}^S c_i^2.
+\end{equation}
+Now evaluate the Dirichlet form in this eigenbasis:
+\begin{equation}
+\mathcal{E}(f, f) = \sum_{i=1}^S (1 - \lambda_i) c_i^2 = \sum_{i=2}^S (1 - \lambda_i) c_i^2,
+\end{equation}
+since $1 - \lambda_1 = 1 - 1 = 0$.
+Because $\lambda_2 \ge \lambda_i$ for all $i \ge 2$, we have $1 - \lambda_i \ge 1 - \lambda_2 = \Delta_\pi$.
+Therefore:
+\begin{equation}
+\mathcal{E}(f, f) = \sum_{i=2}^S (1 - \lambda_i) c_i^2 \ge (1 - \lambda_2) \sum_{i=2}^S c_i^2 = \Delta_\pi \operatorname{Var}_{\mathbf{d}_\pi}(f).
+\end{equation}
+Dividing by $\Delta_\pi > 0$ yields the discrete Poincar\'e inequality:
+\begin{equation}
+\operatorname{Var}_{\mathbf{d}_\pi}(f) \le \frac{1}{\Delta_\pi} \mathcal{E}(f, f).
+\end{equation}
+
+\textbf{Physical Meaning:} The spectral gap $\Delta_\pi$ sets the rate of energy dissipation on the Markov graph. The relaxation time $\tau_{\text{rel}} = \frac{1}{\Delta_\pi}$ represents the physical mixing timescale of the Markov chain. In asynchronous value iteration or TD learning, the non-stationary policy distribution equilibrates at rate $(1 - \Delta_\pi)^t = e^{-t / \tau_{\text{rel}}}$. If the chain has a bottleneck (small $\Delta_\pi \ll 1$), $\tau_{\text{rel}} \gg 1$, causing policy evaluation to stall in quasi-stationary metastable states.
+\end{proof}
+
+---
+
+\section*{Problem 2: Contraction Modulus \& Statistical Physics of Soft Bellman Operators}
+
+\subsection*{Part (a): Strict Contraction Mapping Proof}
+
+\begin{proof}
+We first prove the \textbf{Log-Sum-Exp Non-Expansiveness Lemma}.
+Let $\mathbf{x}, \mathbf{y} \in \mathbb{R}^A$, and define the smooth Log-Sum-Exp operator $\operatorname{LSE}_\tau: \mathbb{R}^A \to \mathbb{R}$ by:
+\begin{equation}
+\operatorname{LSE}_\tau(\mathbf{x}) \equiv \tau \ln \sum_{i=1}^A \exp(x_i / \tau).
+\end{equation}
+For any $i \in \{1, \dots, A\}$:
+\begin{equation}
+x_i = y_i + (x_i - y_i) \le y_i + \|\mathbf{x} - \mathbf{y}\|_\infty.
+\end{equation}
+Dividing by $\tau > 0$ and exponentiating:
+\begin{equation}
+\exp(x_i / \tau) \le \exp\left( \frac{y_i + \|\mathbf{x} - \mathbf{y}\|_\infty}{\tau} \right) = \exp(y_i / \tau) \exp\left( \frac{\|\mathbf{x} - \mathbf{y}\|_\infty}{\tau} \right).
+\end{equation}
+Summing over all $i = 1, \dots, A$:
+\begin{equation}
+\sum_{i=1}^A \exp(x_i / \tau) \le \exp\left( \frac{\|\mathbf{x} - \mathbf{y}\|_\infty}{\tau} \right) \sum_{i=1}^A \exp(y_i / \tau).
+\end{equation}
+Taking the natural logarithm and multiplying by $\tau$:
+\begin{align}
+\tau \ln \sum_{i=1}^A \exp(x_i / \tau) &\le \tau \ln \left[ \exp\left( \frac{\|\mathbf{x} - \mathbf{y}\|_\infty}{\tau} \right) \sum_{i=1}^A \exp(y_i / \tau) \right] \nonumber \\
+&= \|\mathbf{x} - \mathbf{y}\|_\infty + \tau \ln \sum_{i=1}^A \exp(y_i / \tau).
+\end{align}
+Subtracting $\operatorname{LSE}_\tau(\mathbf{y})$:
+\begin{equation}
+\operatorname{LSE}_\tau(\mathbf{x}) - \operatorname{LSE}_\tau(\mathbf{y}) \le \|\mathbf{x} - \mathbf{y}\|_\infty.
+\end{equation}
+Reversing the roles of $\mathbf{x}$ and $\mathbf{y}$ yields $\operatorname{LSE}_\tau(\mathbf{y}) - \operatorname{LSE}_\tau(\mathbf{x}) \le \|\mathbf{x} - \mathbf{y}\|_\infty$.
+Hence:
+\begin{equation}
+|\operatorname{LSE}_\tau(\mathbf{x}) - \operatorname{LSE}_\tau(\mathbf{y})| \le \|\mathbf{x} - \mathbf{y}\|_\infty.
+\end{equation}
+
+Now let $u, v \in \mathbb{R}^S$. Define the action-value vectors $\mathbf{q}_u(s), \mathbf{q}_v(s) \in \mathbb{R}^A$ for state $s$:
+\begin{align}
+q_u(s, a) &\equiv r(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) u(s'), \\
+q_v(s, a) &\equiv r(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s').
+\end{align}
+By definition: $(\mathcal{T}_{\text{soft}}^* u)(s) = \operatorname{LSE}_\tau(\mathbf{q}_u(s))$ and $(\mathcal{T}_{\text{soft}}^* v)(s) = \operatorname{LSE}_\tau(\mathbf{q}_v(s))$.
+Applying the lemma:
+\begin{equation}
+|(\mathcal{T}_{\text{soft}}^* u)(s) - (\mathcal{T}_{\text{soft}}^* v)(s)| \le \|\mathbf{q}_u(s) - \mathbf{q}_v(s)\|_\infty = \max_{a \in \mathcal{A}} |q_u(s, a) - q_v(s, a)|.
+\end{equation}
+Evaluate the difference:
+\begin{align}
+|q_u(s, a) - q_v(s, a)| &= \left| \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) (u(s') - v(s')) \right| \nonumber \\
+&\le \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) |u(s') - v(s')| \nonumber \\
+&\le \gamma \|u - v\|_\infty \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) = \gamma \|u - v\|_\infty.
+\end{align}
+Because this upper bound holds for all $a \in \mathcal{A}$ and all $s \in \mathcal{S}$:
+\begin{equation}
+\|\mathcal{T}_{\text{soft}}^* u - \mathcal{T}_{\text{soft}}^* v\|_\infty \le \gamma \|u - v\|_\infty.
+\end{equation}
+Since $\gamma < 1$, $\mathcal{T}_{\text{soft}}^*$ is a strict $\gamma$-contraction mapping under the infinity norm.
+By the Banach Fixed-Point Theorem, there exists a unique soft value function $v_{\text{soft}}^*$ such that $\mathcal{T}_{\text{soft}}^* v_{\text{soft}}^* = v_{\text{soft}}^*$, and soft value iteration converges geometrically.
+\end{proof}
+
+\subsection*{Part (b): Free Energy and Boltzmann Optimal Policy}
+
+\begin{proof}
+We maximize the regularized objective over the probability simplex $\Delta(\mathcal{A}) = \{ \boldsymbol{\pi} \in \mathbb{R}^A \mid \pi_a \ge 0, \sum_a \pi_a = 1 \}$:
+\begin{equation}
+\max_{\boldsymbol{\pi} \in \Delta(\mathcal{A})} \left\{ \sum_{a \in \mathcal{A}} \pi_a q(s, a) - \tau \sum_{a \in \mathcal{A}} \pi_a \ln \pi_a \right\}.
+\end{equation}
+Formulate the Lagrangian with Lagrange multiplier $\lambda \in \mathbb{R}$ enforcing $\sum_a \pi_a = 1$:
+\begin{equation}
+\mathcal{L}(\boldsymbol{\pi}, \lambda) = \sum_{a \in \mathcal{A}} \pi_a q(s, a) - \tau \sum_{a \in \mathcal{A}} \pi_a \ln \pi_a - \lambda \left( \sum_{a \in \mathcal{A}} \pi_a - 1 \right).
+\end{equation}
+Differentiating with respect to $\pi_a$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \pi_a} = q(s, a) - \tau (\ln \pi_a + 1) - \lambda = 0.
+\end{equation}
+Solving for $\ln \pi_a$:
+\begin{equation}
+\ln \pi_a = \frac{q(s, a) - \lambda - \tau}{\tau} \implies \pi_a^* = \exp\left( -\frac{\lambda + \tau}{\tau} \right) \exp\left( \frac{q(s, a)}{\tau} \right).
+\end{equation}
+Enforcing the normalization condition $\sum_a \pi_a^* = 1$:
+\begin{equation}
+\exp\left( -\frac{\lambda + \tau}{\tau} \right) \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right) = 1 \implies \exp\left( -\frac{\lambda + \tau}{\tau} \right) = \frac{1}{\sum_{a'} \exp(q(s, a')/\tau)}.
+\end{equation}
+Substituting this back yields the unique optimal policy:
+\begin{equation}
+\pi^*(a \mid s) = \frac{\exp(q(s, a)/\tau)}{\sum_{a' \in \mathcal{A}} \exp(q(s, a')/\tau)}.
+\end{equation}
+This is precisely the \textbf{Boltzmann Gibbs Distribution}!
+
+Now evaluate the maximum value of the objective:
+\begin{align}
+\sum_a \pi_a^* q(s, a) - \tau \sum_a \pi_a^* \ln \pi_a^* &= \sum_a \pi_a^* \left[ q(s, a) - \tau \left( \frac{q(s, a)}{\tau} - \ln \sum_{a'} \exp(q(s, a')/\tau) \right) \right] \nonumber \\
+&= \sum_a \pi_a^* \left[ q(s, a) - q(s, a) + \tau \ln \sum_{a'} \exp(q(s, a')/\tau) \right] \nonumber \\
+&= \tau \ln \sum_{a' \in \mathcal{A}} \exp\left( \frac{q(s, a')}{\tau} \right) \sum_a \pi_a^* \nonumber \\
+&= \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right).
+\end{align}
+
+\textbf{Thermodynamic Identification:}
+In statistical mechanics, a system with microstates $a \in \mathcal{A}$ and energies $E_a = -q(s, a)$ at temperature $T = \tau / k_B$ has partition function:
+\begin{equation}
+Z = \sum_{a \in \mathcal{A}} \exp\left( -\frac{E_a}{k_B T} \right) = \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right).
+\end{equation}
+The Helmholtz Free Energy is:
+\begin{equation}
+F = -k_B T \ln Z = -\tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right).
+\end{equation}
+Therefore, the soft Bellman operator is identical to the \textbf{negative Helmholtz free energy}:
+\begin{equation}
+(\mathcal{T}_{\text{soft}}^* v)(s) = -F(s).
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Zero-Temperature Limit}
+
+\begin{proof}
+Let $q^*(s) \equiv \max_{a \in \mathcal{A}} q(s, a)$.
+Factor out $\exp(q^*(s)/\tau)$ from the sum:
+\begin{align}
+(\mathcal{T}_{\text{soft}}^* v)(s) &= \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right) \nonumber \\
+&= \tau \ln \left[ \exp\left( \frac{q^*(s)}{\tau} \right) \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a) - q^*(s)}{\tau} \right) \right] \nonumber \\
+&= q^*(s) + \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a) - q^*(s)}{\tau} \right).
+\end{align}
+Notice that for all $a \in \mathcal{A}$, $q(s, a) \le q^*(s)$, so $q(s, a) - q^*(s) \le 0$, which implies:
+\begin{equation}
+0 < \exp\left( \frac{q(s, a) - q^*(s)}{\tau} \right) \le 1.
+\end{equation}
+For any maximizing action $a^* = \arg\max_a q(s, a)$, the exponent is zero: $\exp(0) = 1$.
+Therefore, the sum satisfies the strict bounds:
+\begin{equation}
+1 \le \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a) - q^*(s)}{\tau} \right) \le |\mathcal{A}|.
+\end{equation}
+Taking the natural logarithm and multiplying by $\tau > 0$:
+\begin{equation}
+0 \le \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a) - q^*(s)}{\tau} \right) \le \tau \ln |\mathcal{A}|.
+\end{equation}
+Adding $q^*(s) = (\mathcal{T}^* v)(s)$:
+\begin{equation}
+(\mathcal{T}^* v)(s) \le (\mathcal{T}_{\text{soft}}^* v)(s) \le (\mathcal{T}^* v)(s) + \tau \ln |\mathcal{A}|.
+\end{equation}
+Equivalently:
+\begin{equation}
+0 \le (\mathcal{T}_{\text{soft}}^* v)(s) - (\mathcal{T}^* v)(s) \le \tau \ln |\mathcal{A}|.
+\end{equation}
+Taking the limit as $\tau \to 0^+$:
+\begin{equation}
+\lim_{\tau \to 0^+} |(\mathcal{T}_{\text{soft}}^* v)(s) - (\mathcal{T}^* v)(s)| \le \lim_{\tau \to 0^+} \tau \ln |\mathcal{A}| = 0.
+\end{equation}
+Because the bound $\tau \ln |\mathcal{A}|$ is independent of state $s$, the convergence is completely uniform over the entire state space $\mathcal{S}$.
+\end{proof}
+
+---
+
+\section*{Problem 3: Exact Offline Equivalence of TD($\lambda$) \& The Deadly Triad}
+
+\subsection*{Part (a): The Exact Offline Equivalence Theorem}
+
+\begin{proof}
+Let $\tau = (S_0, A_0, R_1, \dots, S_T)$ be a finite trajectory of length $T$.
+In the offline formulation, value function weights remain fixed at their initial values $\mathbf{w}_0$ throughout the episode, so $V(S_t) = \mathbf{w}_0^\top \mathbf{x}(S_t)$ for all $t$.
+The 1-step TD errors are:
+\begin{equation}
+\delta_t \equiv R_{t+1} + \gamma V(S_{t+1}) - V(S_t), \quad t \in \{0, \dots, T-1\}.
+\end{equation}
+
+The backward accumulating eligibility trace updates as:
+\begin{equation}
+\mathbf{z}_t = \gamma \lambda \mathbf{z}_{t-1} + \mathbf{x}(S_t), \quad \mathbf{z}_{-1} = \mathbf{0}.
+\end{equation}
+Unrolling this linear recurrence from $t=0$:
+\begin{equation}
+\mathbf{z}_t = \sum_{k=0}^t (\gamma \lambda)^{t - k} \mathbf{x}(S_k).
+\end{equation}
+
+Now sum the backward updates over the entire episode:
+\begin{equation}
+\sum_{t=0}^{T-1} \delta_t \mathbf{z}_t = \sum_{t=0}^{T-1} \delta_t \sum_{k=0}^t (\gamma \lambda)^{t - k} \mathbf{x}(S_k).
+\end{equation}
+Interchange the order of summation (Fubini's theorem for finite sums):
+\begin{equation}
+\sum_{t=0}^{T-1} \delta_t \mathbf{z}_t = \sum_{k=0}^{T-1} \mathbf{x}(S_k) \sum_{t=k}^{T-1} (\gamma \lambda)^{t - k} \delta_t.
+\end{equation}
+Make the change of indexing variable $m = t - k \implies t = k + m$:
+\begin{equation}
+\sum_{t=k}^{T-1} (\gamma \lambda)^{t - k} \delta_t = \sum_{m=0}^{T - 1 - k} (\gamma \lambda)^m \delta_{k + m}.
+\end{equation}
+
+We now prove that this inner sum is identically equal to $G_k^\lambda - V(S_k)$.
+Recall the $n$-step return:
+\begin{equation}
+G_{k:k+n} = \sum_{l=0}^{n-1} \gamma^l R_{k+l+1} + \gamma^n V(S_{k+n}).
+\end{equation}
+Notice that the difference between the $n$-step return and $V(S_k)$ is a telescoping sum of 1-step TD errors:
+\begin{align}
+\sum_{l=0}^{n-1} \gamma^l \delta_{k+l} &= \sum_{l=0}^{n-1} \gamma^l \left( R_{k+l+1} + \gamma V(S_{k+l+1}) - V(S_{k+l}) \right) \nonumber \\
+&= \sum_{l=0}^{n-1} \gamma^l R_{k+l+1} + \sum_{l=0}^{n-1} \gamma^{l+1} V(S_{k+l+1}) - \sum_{l=0}^{n-1} \gamma^l V(S_{k+l}) \nonumber \\
+&= \sum_{l=0}^{n-1} \gamma^l R_{k+l+1} + \gamma^n V(S_{k+n}) - V(S_k) \nonumber \\
+&= G_{k:k+n} - V(S_k).
+\end{align}
+
+Now express the compound forward $\lambda$-return:
+\begin{equation}
+G_k^\lambda - V(S_k) = (1 - \lambda) \sum_{n=1}^{T - 1 - k} \lambda^{n-1} \left( G_{k:k+n} - V(S_k) \right) + \lambda^{T - 1 - k} \left( G_k - V(S_k) \right).
+\end{equation}
+Substitute the TD error expansions $G_{k:k+n} - V(S_k) = \sum_{l=0}^{n-1} \gamma^l \delta_{k+l}$:
+\begin{align}
+G_k^\lambda - V(S_k) &= (1 - \lambda) \sum_{n=1}^{T - 1 - k} \lambda^{n-1} \sum_{l=0}^{n-1} \gamma^l \delta_{k+l} + \lambda^{T - 1 - k} \sum_{l=0}^{T - 1 - k} \gamma^l \delta_{k+l} \nonumber \\
+&= \sum_{l=0}^{T - 1 - k} \gamma^l \delta_{k+l} \left[ (1 - \lambda) \sum_{n=l+1}^{T - 1 - k} \lambda^{n-1} + \lambda^{T - 1 - k} \right].
+\end{align}
+Evaluate the bracketed sum:
+\begin{equation}
+(1 - \lambda) \sum_{n=l+1}^{T - 1 - k} \lambda^{n-1} = (1 - \lambda) \lambda^l \frac{1 - \lambda^{T - 1 - k - l}}{1 - \lambda} = \lambda^l - \lambda^{T - 1 - k}.
+\end{equation}
+Adding $\lambda^{T - 1 - k}$:
+\begin{equation}
+\lambda^l - \lambda^{T - 1 - k} + \lambda^{T - 1 - k} = \lambda^l.
+\end{equation}
+Therefore, the bracket simplifies exactly to $\lambda^l$:
+\begin{equation}
+G_k^\lambda - V(S_k) = \sum_{l=0}^{T - 1 - k} \gamma^l \lambda^l \delta_{k+l} = \sum_{m=0}^{T - 1 - k} (\gamma \lambda)^m \delta_{k+m}.
+\end{equation}
+
+Substituting this back into the double sum:
+\begin{equation}
+\sum_{t=0}^{T-1} \delta_t \mathbf{z}_t = \sum_{k=0}^{T-1} \left( G_k^\lambda - V(S_k) \right) \mathbf{x}(S_k).
+\end{equation}
+Multiplying by step size $\alpha > 0$ yields the Exact Offline Equivalence Theorem.
+\end{proof}
+
+\subsection*{Part (b): The Deadly Triad on Baird's Counterexample}
+
+\begin{proof}
+Let the 8-dimensional weight vector be $\boldsymbol{\theta} = (\theta_1, \theta_2, \theta_3, \theta_4, \theta_5, \theta_6, \theta_7, \theta_8)^\top \in \mathbb{R}^8$.
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Feature Matrix and Transition Matrix:}
+    For states $s \in \{1, \dots, 6\}$, $\mathbf{x}(s) = 2 \mathbf{e}_s + \mathbf{e}_8$. For state 7, $\mathbf{x}(7) = 2 \mathbf{e}_8$.
+    Thus, the feature matrix $\mathbf{X} \in \mathbb{R}^{7 \times 8}$ is:
+    \begin{equation}
+    \mathbf{X} = \begin{pmatrix}
+    2 & 0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 2 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 2 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 2 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 2 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 2 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 0 & 2
+    \end{pmatrix}.
+    \end{equation}
+    The target policy $\pi$ always selects the solid action, which transitions to state 7 from every state:
+    \begin{equation}
+    \mathbf{P}_\pi = \begin{pmatrix}
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1 \\
+    0 & 0 & 0 & 0 & 0 & 0 & 1
+    \end{pmatrix} = \mathbf{1} \mathbf{e}_7^\top.
+    \end{equation}
+    The behavior policy visits each state with stationary distribution $b(s) = 1/7$, so $\mathbf{D} = \frac{1}{7}\mathbf{I}_7$.
+
+    \item \textbf{Instability Analysis and Eigenvalue Evaluation:}
+    The expected semi-gradient off-policy TD(0) update matrix is:
+    \begin{equation}
+    \mathbf{A} = \mathbf{X}^\top \mathbf{D} (\gamma \mathbf{P}_\pi - \mathbf{I}) \mathbf{X} = \frac{1}{7} \mathbf{X}^\top (\gamma \mathbf{P}_\pi - \mathbf{I}) \mathbf{X}.
+    \end{equation}
+    Notice that for any $s \in \{1, \dots, 6\}$:
+    \begin{equation}
+    V_{\boldsymbol{\theta}}(s) = 2 \theta_s + \theta_8, \quad V_{\boldsymbol{\theta}}(7) = 2 \theta_8.
+    \end{equation}
+    The target transition always leads to state 7, where the bootstrapped value is $\gamma V(7) = 2\gamma \theta_8$.
+    The TD error in state $s \in \{1, \dots, 6\}$ is:
+    \begin{equation}
+    \delta(s) = 2\gamma \theta_8 - (2\theta_s + \theta_8) = (2\gamma - 1)\theta_8 - 2\theta_s.
+    \end{equation}
+    The TD error in state 7 is:
+    \begin{equation}
+    \delta(7) = 2\gamma \theta_8 - 2\theta_8 = 2(\gamma - 1)\theta_8.
+    \end{equation}
+    The expected update for parameter $\theta_s$ ($s \in \{1, \dots, 6\}$) comes only from visiting state $s$, where $\nabla_{\theta_s} V(s) = 2$:
+    \begin{equation}
+    \dot{\theta}_s = \frac{1}{7} \cdot 2 \delta(s) = \frac{2}{7} \left( (2\gamma - 1)\theta_8 - 2\theta_s \right).
+    \end{equation}
+    The expected update for parameter $\theta_8$ receives contributions from all 7 states:
+    \begin{align}
+    \dot{\theta}_8 &= \frac{1}{7} \left[ \sum_{s=1}^6 1 \cdot \delta(s) + 2 \cdot \delta(7) \right] \nonumber \\
+    &= \frac{1}{7} \left[ 6(2\gamma - 1)\theta_8 - 2\sum_{s=1}^6 \theta_s + 4(\gamma - 1)\theta_8 \right] \nonumber \\
+    &= \frac{1}{7} \left[ (16\gamma - 10)\theta_8 - 2\sum_{s=1}^6 \theta_s \right].
+    \end{align}
+
+    Now, consider a symmetric perturbation where $\theta_1 = \theta_2 = \dots = \theta_6 = \bar{\theta}$.
+    The 8-dimensional dynamical system reduces to a 2D planar linear system for $(\bar{\theta}, \theta_8)^\top$:
+    \begin{align}
+    \dot{\bar{\theta}} &= -\frac{4}{7}\bar{\theta} + \frac{2(2\gamma - 1)}{7} \theta_8, \\
+    \dot{\theta}_8 &= -\frac{12}{7}\bar{\theta} + \frac{16\gamma - 10}{7} \theta_8.
+    \end{align}
+    Substitute $\gamma = 0.99$:
+    \begin{align}
+    2(2\gamma - 1) &= 2(1.98 - 1) = 2(0.98) = 1.96, \\
+    16\gamma - 10 &= 16(0.99) - 10 = 15.84 - 10 = 5.84.
+    \end{align}
+    The $2 \times 2$ reduced matrix is:
+    \begin{equation}
+    \mathbf{A}_{\text{red}} = \frac{1}{7} \begin{pmatrix} -4 & 1.96 \\ -12 & 5.84 \end{pmatrix}.
+    \end{equation}
+    Compute the trace and determinant of $7 \mathbf{A}_{\text{red}}$:
+    \begin{align}
+    \operatorname{tr}(7 \mathbf{A}_{\text{red}}) &= -4 + 5.84 = +1.84 > 0, \\
+    \det(7 \mathbf{A}_{\text{red}}) &= (-4)(5.84) - (1.96)(-12) = -23.36 + 23.52 = +0.16 > 0.
+    \end{align}
+    Because both the trace and determinant are strictly positive, the eigenvalues of $\mathbf{A}_{\text{red}}$ are real and strictly positive!
+    Solving the characteristic equation $\lambda^2 - 1.84 \lambda + 0.16 = 0$:
+    \begin{equation}
+    \lambda_{1, 2} = \frac{1.84 \pm \sqrt{1.84^2 - 4(0.16)}}{2} = \frac{1.84 \pm \sqrt{3.3856 - 0.64}}{2} = \frac{1.84 \pm \sqrt{2.7456}}{2} \approx \frac{1.84 \pm 1.657}{2}.
+    \end{equation}
+    Thus:
+    \begin{equation}
+    \lambda_1 \approx \frac{3.497}{2 \times 7} \approx +0.250 > 0.
+    \end{equation}
+    Because $\mathbf{A}$ has an eigenvalue with strictly positive real part ($\lambda \approx +0.25 > 0$), the linear ODE $\dot{\boldsymbol{\theta}} = \mathbf{A} \boldsymbol{\theta}$ is unstable.
+    The trajectory evolves as $\boldsymbol{\theta}_t \propto e^{0.25 \alpha t} \to \infty$.
+    This rigorously proves exponential divergence of off-policy linear TD under Baird's counterexample!
+\end{enumerate}
+\end{proof}
+
+---
+
+\section*{Problem 4: Stochastic HJB, Cole-Hopf \& Feynman Path Integral Control}
+
+\subsection*{Part (a): Stochastic HJB Formulation}
+
+\begin{proof}
+The controlled SDE is $dx = (u - x) dt + \sigma dW_t$.
+The cost functional to minimize is $J[u] = \mathbb{E}\left[ \int_0^\infty \left( q(x) + \frac{1}{2} r u^2 \right) dt \right]$.
+The stationary stochastic HJB equation for the optimal cost-to-go function $V(x)$ with zero discounting ($\rho = 0$) is:
+\begin{equation}
+0 = \min_u \left\{ q(x) + \frac{1}{2} r u^2 + V'(x)(u - x) + \frac{1}{2}\sigma^2 V''(x) \right\}.
+\end{equation}
+Pulling terms independent of $u$ outside the minimization:
+\begin{equation}
+0 = q(x) - x V'(x) + \frac{1}{2}\sigma^2 V''(x) + \min_u \left\{ \frac{1}{2} r u^2 + V'(x) u \right\}.
+\end{equation}
+
+The term inside the brackets is convex and quadratic in $u$. Differentiating with respect to $u$:
+\begin{equation}
+\frac{d}{du}\left( \frac{1}{2} r u^2 + V'(x) u \right) = r u + V'(x) = 0 \implies u^*(x) = -\frac{1}{r} V'(x).
+\end{equation}
+Substituting $u^*(x)$ back into the minimization term:
+\begin{equation}
+\frac{1}{2} r \left( -\frac{1}{r} V'(x) \right)^2 + V'(x) \left( -\frac{1}{r} V'(x) \right) = \frac{1}{2r}(V'(x))^2 - \frac{1}{r}(V'(x))^2 = -\frac{1}{2r}(V'(x))^2.
+\end{equation}
+Substitute this into the HJB equation:
+\begin{equation}
+\frac{1}{2}\sigma^2 V''(x) - x V'(x) - \frac{1}{2r}(V'(x))^2 + q(x) = 0.
+\end{equation}
+This is a non-linear second-order ordinary differential equation for $V(x)$.
+\end{proof}
+
+\subsection*{Part (b): Cole-Hopf Linearization}
+
+\begin{proof}
+We introduce the logarithmic transformation:
+\begin{equation}
+\psi(x) \equiv \exp\left( -\frac{1}{\lambda} V(x) \right) \iff V(x) = -\lambda \ln \psi(x).
+\end{equation}
+Differentiating $V(x)$ with respect to $x$:
+\begin{align}
+V'(x) &= -\lambda \frac{\psi'(x)}{\psi(x)}, \\
+V''(x) &= -\lambda \left( \frac{\psi''(x)}{\psi(x)} - \frac{(\psi'(x))^2}{\psi(x)^2} \right) = -\lambda \frac{\psi''(x)}{\psi(x)} + \lambda \frac{(\psi'(x))^2}{\psi(x)^2}.
+\end{align}
+
+Now substitute $V'(x)$ and $V''(x)$ into the non-linear HJB equation:
+\begin{equation}
+\frac{1}{2}\sigma^2 \left( -\lambda \frac{\psi''(x)}{\psi(x)} + \lambda \frac{(\psi'(x))^2}{\psi(x)^2} \right) - x \left( -\lambda \frac{\psi'(x)}{\psi(x)} \right) - \frac{1}{2r} \left( -\lambda \frac{\psi'(x)}{\psi(x)} \right)^2 + q(x) = 0.
+\end{equation}
+Multiply the entire equation by $-\frac{\psi(x)}{\lambda}$:
+\begin{equation}
+\frac{1}{2}\sigma^2 \psi''(x) - x \psi'(x) - \frac{1}{2}\sigma^2 \frac{(\psi'(x))^2}{\psi(x)} + \frac{\lambda}{2r} \frac{(\psi'(x))^2}{\psi(x)} - \frac{q(x)}{\lambda}\psi(x) = 0.
+\end{equation}
+Group the non-linear quadratic gradient terms:
+\begin{equation}
+\frac{1}{2}\sigma^2 \psi''(x) - x \psi'(x) + \left( \frac{\lambda}{2r} - \frac{1}{2}\sigma^2 \right) \frac{(\psi'(x))^2}{\psi(x)} - \frac{q(x)}{\lambda}\psi(x) = 0.
+\end{equation}
+The non-linear term vanishes identically if and only if its coefficient is zero:
+\begin{equation}
+\frac{\lambda}{2r} - \frac{1}{2}\sigma^2 = 0 \implies \lambda = r \sigma^2.
+\end{equation}
+Under this matching condition, the non-linear HJB equation linearizes into:
+\begin{equation}
+\frac{1}{2}\sigma^2 \psi''(x) - x \psi'(x) - \frac{q(x)}{r \sigma^2} \psi(x) = 0.
+\end{equation}
+This is a stationary linear Schr\"odinger diffusion equation with potential $U(x) = \frac{q(x)}{r \sigma^2}$.
+\end{proof}
+
+\subsection*{Part (c): Feynman-Kac Path Integral Control}
+
+\begin{proof}
+By the Feynman-Kac theorem, the solution $\psi(x)$ to the linear diffusion PDE with potential $q(x)/\lambda$ is the path integral expectation over uncontrolled passive stochastic paths:
+\begin{equation}
+dx = -x \, dt + \sigma \, dW_t, \quad x(0) = x.
+\end{equation}
+The solution is:
+\begin{equation}
+\psi(x) = \mathbb{E}_{\text{passive}} \left[ \exp\left( -\frac{1}{\lambda} \int_0^\infty q(x(\tau)) \, d\tau \right) \;\middle|\; x(0) = x \right].
+\end{equation}
+
+Now express the optimal control:
+\begin{equation}
+u^*(x) = -\frac{1}{r} V'(x) = -\frac{1}{r} \left( -\lambda \frac{\psi'(x)}{\psi(x)} \right) = \frac{\lambda}{r} \frac{\psi'(x)}{\psi(x)}.
+\end{equation}
+Using $\lambda = r \sigma^2$:
+\begin{equation}
+u^*(x) = \sigma^2 \frac{\psi'(x)}{\psi(x)}.
+\end{equation}
+
+Using the path integral definition and Malliavin differentiation:
+\begin{equation}
+\psi'(x) = \frac{1}{\sigma^2} \mathbb{E}_{\text{passive}} \left[ \exp\left( -\frac{1}{\lambda} S[\tau] \right) \sigma \frac{dW_0}{dt} \right],
+\end{equation}
+where $S[\tau] = \int_0^\infty q(x(t)) dt$ is the uncontrolled trajectory state action.
+Dividing by $\psi(x) = \mathbb{E}[\exp(-S/\lambda)]$:
+\begin{equation}
+u^*(x) = \frac{\mathbb{E}_{\text{passive}}\left[ \exp\left( -\frac{1}{\lambda} S[\tau] \right) u_{\text{sample}}(\tau) \right]}{\mathbb{E}_{\text{passive}}\left[ \exp\left( -\frac{1}{\lambda} S[\tau] \right) \right]}.
+\end{equation}
+Approximating the expectation with $K$ independent sampled Brownian paths $\{\tau^{(k)}\}_{k=1}^K$:
+\begin{equation}
+u^*(x) = \lim_{K \to \infty} \sum_{k=1}^K w(\tau^{(k)}) u_{\text{sample}}(\tau^{(k)}),
+\end{equation}
+where the trajectory weights are normalized Boltzmann probabilities:
+\begin{equation}
+w(\tau^{(k)}) = \frac{\exp\left( -\frac{1}{r\sigma^2} S[\tau^{(k)}] \right)}{\sum_{j=1}^K \exp\left( -\frac{1}{r\sigma^2} S[\tau^{(j)}] \right)}.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (d): Curse of Dimensionality Analysis}
+
+\begin{proof}
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Grid-Based Finite Difference Methods:}
+    To solve the HJB PDE on a bounded domain $[-L, L]^D \subset \mathbb{R}^D$ with spatial resolution $\Delta x = 2L / N$, the number of spatial grid nodes is:
+    \begin{equation}
+    M_{\text{grid}} = N^D.
+    \end{equation}
+    The computational time and memory scale as $\mathcal{O}(N^D)$.
+    For $D = 10$ and $N = 100$, $M_{\text{grid}} = 100^{10} = 10^{20}$ grid points. Storing a single floating-point array of this size requires $8 \times 10^8$ terabytes of RAM! This is the essence of Bellman's \textbf{Curse of Dimensionality}.
+    
+    \item \textbf{Monte Carlo Path Integral Control:}
+    In Path Integral Control, the agent draws $K$ forward trajectory samples of length $T / \Delta t$ from the passive SDE:
+    \begin{equation}
+    d\mathbf{x} = \mathbf{f}_0(\mathbf{x}) dt + \boldsymbol{\Sigma} d\mathbf{W}_t.
+    \end{equation}
+    The computational cost of simulating one trajectory is $\mathcal{O}(D \cdot (T / \Delta t))$, which is strictly linear in the dimension $D$.
+    By the Central Limit Theorem, the statistical error in estimating the Boltzmann path integral scales as:
+    \begin{equation}
+    \text{Error} \propto \frac{\sigma_{\text{eff}}}{\sqrt{K}}.
+    \end{equation}
+    Notice that the convergence rate $\mathcal{O}(1/\sqrt{K})$ is \textbf{strictly independent of the state dimension $D$}!
+    Furthermore, each trajectory is completely independent, allowing thousands of trajectories to be simulated simultaneously in parallel on modern GPUs.
+    Consequently, Path Integral Control bypasses global grid discretization entirely, enabling optimal non-linear continuous control in high-dimensional state spaces ($D \ge 30$).
+\end{enumerate}
+\end{proof}
+
+\end{document}

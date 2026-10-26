@@ -1,0 +1,44 @@
+# ==============================================================================
+# Physics-Scaffolded Machine Learning Curriculum (.gitignore)
+# ==============================================================================
+
+# LaTeX Auxiliary and Temporary Compilation Files
+*.aux
+*.log
+*.out
+*.toc
+*.nav
+*.snm
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.vrb
+
+# Python Caches & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Jupyter Notebook Checkpoints
+.ipynb_checkpoints/
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+venv_*/
+
+# Operating System & IDE
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

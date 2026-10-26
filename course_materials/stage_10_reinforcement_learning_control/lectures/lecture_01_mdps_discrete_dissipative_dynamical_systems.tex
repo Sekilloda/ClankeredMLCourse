@@ -1,0 +1,850 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}{Remark}[section]
+\newtheorem{example}{Example}[section]
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Lecture 10.1: Markov Decision Processes as Discrete Dissipative Dynamical Systems}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise establishes the foundational bridge between analytical classical mechanics, non-equilibrium dissipative dynamics, and sequential decision-making under uncertainty. We formalize Markov Decision Processes (MDPs) as controlled Markovian stochastic flows on state manifolds. By drawing a precise isomorphism between Hamilton's Principle of Least Action and the maximization of expected cumulative return, we reveal that the environmental discount factor $\gamma \in [0, 1)$ acts as a microscopic thermodynamic dissipation rate (or finite particle half-life) guaranteeing the convergence of infinite-horizon action integrals. We derive the Bellman expectation equations from first principles, formulate policy evaluation as an operator equation on the Banach space $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$, prove the convergence of the Neumann series resolvent $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ via spectral radius bounds, and analyze discounted stationary occupancy measures as non-equilibrium steady states. An analytical physical case study of a damped harmonic oscillator subject to stochastic control demonstrates the complete theoretical substrate.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: From Analytical Mechanics to Sequential Decision Processes}
+
+In classical theoretical physics, the trajectory of a conservative dynamical system in configuration space $\mathcal{Q}$ is dictated by Hamilton's Principle of Stationary Action:
+\begin{equation}
+\delta S[\mathbf{q}] = \delta \int_{t_0}^{t_1} L(\mathbf{q}(t), \dot{\mathbf{q}}(t), t) \, dt = 0,
+\end{equation}
+where $L = T - V$ is the classical Lagrangian function. The resulting equations of motion---the Euler-Lagrange equations---determine a deterministic, time-reversible path along which the mechanical action is stationary.
+
+However, physical reality diverges from this idealized paradigm in three fundamental ways:
+\begin{enumerate}
+    \item \textbf{Dissipation and Irreversibility:} Real systems exchange energy, momentum, and entropy with unobserved degrees of freedom in an ambient thermal bath. Kinetic energy is dissipated into heat, breaking time-reversal symmetry and giving rise to an effective arrow of time governed by non-conservative frictional forces $\mathbf{F}_{\text{diss}} = -\gamma \dot{\mathbf{q}}$.
+    \item \textbf{Stochastic Fluctuations:} Microscopic collisions from the thermal environment inject Langevin noise into the generalized coordinates, transforming deterministic trajectories into stochastic diffusions governed by transition probability densities $p(\mathbf{x}_{t+\Delta t} \mid \mathbf{x}_t)$.
+    \item \textbf{Active Control and Feedback:} A macroscopic observer or agent is capable of intervening in the system by applying generalized control forces $\mathbf{u}(t) \in \mathcal{A}$ based on measured state feedback, with the explicit goal of minimizing cumulative operational costs or maximizing energetic yield over an extended temporal horizon.
+\end{enumerate}
+
+Reinforcement Learning (RL) is the mathematical theory of optimal sequential control in the presence of stochasticity, unknown environmental dynamics, and delayed evaluative feedback. The foundational mathematical formalism underlying all modern reinforcement learning is the \textbf{Markov Decision Process (MDP)}. 
+
+Far from being an ad-hoc computer science heuristic, an MDP is a controlled, dissipative discrete-time dynamical system. In this lecture, we develop the theory of MDPs from first principles, establishing rigorous connections to Hamiltonian phase space geometry, operator theory on Banach spaces, and non-equilibrium statistical mechanics.
+
+---
+
+\section{Formal Specification of Markov Decision Processes}
+
+\subsection{The Controlled Markovian Tuple}
+
+\begin{definition}[Markov Decision Process]
+A discrete-time Markov Decision Process is formally defined by a 5-tuple:
+\begin{equation}
+\mathcal{M} = \left( \mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma \right),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathcal{S}$ is the \textbf{state space}, representing the set of all valid microstates of the environment. In discrete problems, $\mathcal{S}$ is a countable set with cardinality $|\mathcal{S}| = S$; in continuous robotics and physics simulations, $\mathcal{S}$ is a smooth, connected $D$-dimensional Riemannian manifold embedded in $\mathbb{R}^D$.
+    \item $\mathcal{A}$ is the \textbf{action space}, representing the admissible generalized control inputs available to the agent.
+    \item $\mathcal{P}: \mathcal{S} \times \mathcal{A} \times \mathcal{S} \to [0, 1]$ is the \textbf{transition probability kernel}. For discrete states, $\mathcal{P}(s' \mid s, a) = \mathbb{P}(S_{t+1} = s' \mid S_t = s, A_t = a)$ satisfies the standard Kolmogorov axioms of probability:
+    \begin{equation}
+    \mathcal{P}(s' \mid s, a) \ge 0, \quad \forall s, s' \in \mathcal{S}, \, a \in \mathcal{A}, \qquad \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) = 1, \quad \forall s \in \mathcal{S}, \, a \in \mathcal{A}.
+    \end{equation}
+    In continuous configuration spaces, $\mathcal{P}(\cdot \mid s, a)$ is a transition probability measure satisfying $\int_{\mathcal{S}} \mathcal{P}(d\mathbf{s}' \mid \mathbf{s}, \mathbf{a}) = 1$.
+    \item $\mathcal{R}: \mathcal{S} \times \mathcal{A} \to \mathbb{R}$ is the \textbf{reward function}, where $R_{t+1} \in \mathbb{R}$ is a real-valued scalar feedback signal emitted by the environment following the transition $(S_t, A_t) \to S_{t+1}$. The expected reward is denoted $\mathcal{R}(s, a) = \mathbb{E}[R_{t+1} \mid S_t = s, A_t = a]$.
+    \item $\gamma \in [0, 1)$ is the dimensionless \textbf{temporal discount factor}.
+\end{itemize}
+\end{definition}
+
+\subsection{The Markov Property as State-Space Sufficiency}
+
+The bedrock assumption enabling analytical tractability in sequential decision-making is the \textbf{Markov Property}.
+
+\begin{definition}[The Markov Property]
+A discrete stochastic process $\{S_t\}_{t \in \mathbb{N}_0}$ taking values in $\mathcal{S}$ possesses the Markov property with respect to action sequence $\{A_t\}_{t \in \mathbb{N}_0}$ and reward sequence $\{R_t\}_{t \in \mathbb{N}}$ if the joint conditional distribution of the next microstate and reward depends exclusively upon the instantaneous current state and action, being completely independent of the past historical trajectory:
+\begin{align}
+\mathbb{P}(S_{t+1} = s_{t+1}, R_{t+1} = r_{t+1} \mid S_t = s_t, A_t = a_t, S_{t-1} = s_{t-1}, A_{t-1} = a_{t-1}, \dots, S_0 = s_0, A_0 = a_0) \nonumber \\
+= \mathbb{P}(S_{t+1} = s_{t+1}, R_{t+1} = r_{t+1} \mid S_t = s_t, A_t = a_t).
+\end{align}
+\end{definition}
+
+\begin{remark}[Physical Meaning of the Markov State]
+In Newtonian mechanics, knowledge of a particle's generalized position $\mathbf{q}(t)$ alone is insufficient to predict its future trajectory; one requires both generalized position and generalized momentum:
+\begin{equation}
+\mathbf{x}(t) \equiv (\mathbf{q}(t), \mathbf{p}(t)) \in T^* \mathcal{Q},
+\end{equation}
+which defines a complete microstate in symplectic phase space. Once the complete phase space coordinates $(\mathbf{q}, \mathbf{p})$ are specified, Hamilton's equations $\dot{\mathbf{q}} = \frac{\partial H}{\partial \mathbf{p}}$ and $\dot{\mathbf{p}} = -\frac{\partial H}{\partial \mathbf{q}}$ uniquely determine the entire future evolution without referencing the acceleration history $\ddot{\mathbf{q}}(t')$ for $t' < t$. 
+
+In reinforcement learning, the state $s \in \mathcal{S}$ must similarly contain all sufficient statistics of historical observations. If an agent observes only positions $\mathbf{q}$ without velocities $\dot{\mathbf{q}}$, the process violates the Markov property, resulting in a \textit{Partially Observable Markov Decision Process} (POMDP). Throughout this stage, we assume complete state observability.
+\end{remark}
+
+---
+
+\section{The Physical Scaffold: The Discount Factor as Thermodynamic Dissipation}
+
+\subsection{Returns and Action Functionals}
+
+In an episodic or continuing control task, the agent's fundamental objective is to maximize the cumulative return accumulated over time. At time step $t$, the future return $G_t$ is defined as the discounted infinite sum:
+\begin{equation}
+G_t \equiv \sum_{k=0}^\infty \gamma^k R_{t+k+1} = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots
+\end{equation}
+
+Why must we introduce the discount factor $\gamma < 1$? In standard computer science textbooks, $\gamma$ is frequently introduced as an economic convenience (e.g., ``a dollar today is worth more than a dollar tomorrow'') or purely to prevent infinite sums $\sum R_t = \infty$. 
+
+For a theoretical physicist, the discount factor has a profound, non-trivial mechanical origin: \textbf{$\gamma$ represents an energetic dissipation rate, a finite particle lifetime, or an absorption probability per unit time}.
+
+\subsection{Derivation of the Continuous Dissipation Limit}
+
+Consider a continuous physical trajectory $\mathbf{x}(\tau)$ evolving under time $\tau \in [t, \infty)$ with an instantaneous continuous reward rate (or negative Lagrangian cost rate) $r(\mathbf{x}(\tau), \mathbf{u}(\tau))$.
+Let $\Delta t$ be an infinitesimal discretization time step, such that continuous time is discretized as $\tau_k = t + k \Delta t$.
+The discrete reward received at step $k$ over the interval $[\tau_k, \tau_{k+1}]$ is:
+\begin{equation}
+R_{k+1} \approx r(\mathbf{x}(\tau_k), \mathbf{u}(\tau_k)) \Delta t.
+\end{equation}
+Let $\rho > 0$ be a continuous physical decay rate (or friction coefficient) with dimensions of $[\text{time}]^{-1}$.
+We parameterize the discrete discount factor as:
+\begin{equation}
+\gamma = e^{-\rho \Delta t} = 1 - \rho \Delta t + \mathcal{O}(\Delta t^2).
+\end{equation}
+Now evaluate the discrete return $G_t$:
+\begin{align}
+G_t &= \sum_{k=0}^\infty \gamma^k R_{k+1} = \sum_{k=0}^\infty \left( e^{-\rho \Delta t} \right)^k r(\mathbf{x}(t + k \Delta t), \mathbf{u}(t + k \Delta t)) \Delta t \nonumber \\
+&= \sum_{k=0}^\infty e^{-\rho (k \Delta t)} r(\mathbf{x}(t + k \Delta t), \mathbf{u}(t + k \Delta t)) \Delta t.
+\end{align}
+Taking the continuous-time limit $\Delta t \to 0$ (such that $k \Delta t \to \tau - t$ and $\Delta t \to d\tau$):
+\begin{equation}
+\lim_{\Delta t \to 0} G_t = \int_t^\infty e^{-\rho (\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau.
+\end{equation}
+This is the continuous discounted action integral!
+
+\begin{proposition}[Physical Interpretations of Temporal Discounting]
+The continuous discounted action integral reveals three equivalent physical interpretations of the discount factor $\gamma = e^{-\rho \Delta t}$:
+\begin{enumerate}
+    \item \textbf{Viscous Energy Dissipation:} In a damped mechanical system governed by Rayleigh dissipation functions, the total mechanical energy decays exponentially as $E(t) = E(0) e^{-\rho t}$. The discount factor $\gamma$ ensures that actions taken in the far distant future contribute negligibly to present mechanical work.
+    \item \textbf{Radiative Particle Decay / Poisson Termination:} Consider a relativistic particle (or radioactive nucleus) with constant decay rate $\rho$ and half-life $\tau_{1/2} = \frac{\ln 2}{\rho}$. The probability that the particle survives unabsorbed up to time $\tau$ without annihilation is given by the Poisson survival probability:
+    \begin{equation}
+    P_{\text{survive}}(\tau) = e^{-\rho (\tau - t)}.
+    \end{equation}
+    In an MDP, discounting at rate $\gamma$ is mathematically isomorphic to an undiscounted absorbing MDP in which the system transitions to a terminal absorbing graveyard state at every time step with constant probability $p_{\text{die}} = 1 - \gamma$.
+    \item \textbf{Effective Horizon and Correlation Length:} The effective temporal horizon (or thermodynamic correlation length) of the decision process is:
+    \begin{equation}
+    H_{\text{eff}} \equiv \sum_{k=0}^\infty \gamma^k = \frac{1}{1 - \gamma}.
+    \end{equation}
+    For $\gamma = 0.99$, $H_{\text{eff}} = 100$ steps; as $\gamma \to 1$, $H_{\text{eff}} \to \infty$, recovering conservative, undiscounted Hamiltonian dynamics.
+\end{enumerate}
+\end{proposition}
+
+---
+
+\section{Policies, Value Functions, and Bellman Expectation Equations}
+
+\subsection{Stationary Markovian Policies}
+
+An agent interacts with the MDP by executing actions according to a control policy.
+
+\begin{definition}[Stationary Stochastic Policy]
+A stationary stochastic policy $\pi: \mathcal{S} \times \mathcal{A} \to [0, 1]$ specifies a conditional probability distribution over actions given the current state:
+\begin{equation}
+\pi(a \mid s) \equiv \mathbb{P}(A_t = a \mid S_t = s), \quad \text{such that} \quad \sum_{a \in \mathcal{A}} \pi(a \mid s) = 1, \quad \forall s \in \mathcal{S}.
+\end{equation}
+A policy is termed \textbf{deterministic} if the distribution degenerates to a Dirac delta measure: $\pi(a \mid s) = \delta(a - \mu(s))$ for some mapping $\mu: \mathcal{S} \to \mathcal{A}$.
+\end{definition}
+
+Fixing a stationary policy $\pi$ induces a closed-loop Markov chain on the state space $\mathcal{S}$ with stationary transition probability matrix $\mathbf{P}_\pi \in \mathbb{R}^{S \times S}$:
+\begin{equation}
+P_\pi(s' \mid s) \equiv \sum_{a \in \mathcal{A}} \pi(a \mid s) \mathcal{P}(s' \mid s, a).
+\end{equation}
+Similarly, the expected instantaneous reward earned in state $s$ under policy $\pi$ is:
+\begin{equation}
+r_\pi(s) \equiv \sum_{a \in \mathcal{A}} \pi(a \mid s) \mathcal{R}(s, a) = \sum_{a \in \mathcal{A}} \pi(a \mid s) \sum_{s', r} p(s', r \mid s, a) r.
+\end{equation}
+
+\subsection{State-Value and Action-Value Functions}
+
+To quantify the expected future utility of states and action choices, we define two fundamental value functions.
+
+\begin{definition}[State-Value Function]
+The state-value function $v_\pi: \mathcal{S} \to \mathbb{R}$ of an MDP under policy $\pi$ is the expected discounted cumulative return starting from state $s$ and following policy $\pi$ thereafter:
+\begin{equation}
+v_\pi(s) \equiv \mathbb{E}_\pi \left[ G_t \;\middle|\; S_t = s \right] = \mathbb{E}_\pi \left[ \sum_{k=0}^\infty \gamma^k R_{t+k+1} \;\middle|\; S_t = s \right].
+\end{equation}
+\end{definition}
+
+\begin{definition}[Action-Value Function]
+The action-value (or quality) function $q_\pi: \mathcal{S} \times \mathcal{A} \to \mathbb{R}$ is the expected discounted cumulative return starting from state $s$, taking arbitrary action $a$, and subsequently adhering to policy $\pi$:
+\begin{equation}
+q_\pi(s, a) \equiv \mathbb{E}_\pi \left[ G_t \;\middle|\; S_t = s, A_t = a \right] = \mathbb{E}_\pi \left[ \sum_{k=0}^\infty \gamma^k R_{t+k+1} \;\middle|\; S_t = s, A_t = a \right].
+\end{equation}
+\end{definition}
+
+Notice that $v_\pi(s)$ is the expectation of $q_\pi(s, a)$ averaged over policy $\pi$:
+\begin{equation}
+v_\pi(s) = \sum_{a \in \mathcal{A}} \pi(a \mid s) q_\pi(s, a).
+\end{equation}
+
+\subsection{First-Principles Derivation of the Bellman Expectation Equations}
+
+The core mathematical engine of dynamic programming is the recursive decomposition of value functions into an immediate reward plus the discounted value of the successor state.
+
+\begin{theorem}[Bellman Expectation Equation for $v_\pi$]
+For any MDP $\mathcal{M}$ and stationary policy $\pi$, the state-value function $v_\pi(s)$ satisfies the recursive functional equation:
+\begin{equation}
+v_\pi(s) = \sum_{a \in \mathcal{A}} \pi(a \mid s) \sum_{s' \in \mathcal{S}} \sum_{r \in \mathbb{R}} p(s', r \mid s, a) \left[ r + \gamma v_\pi(s') \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By definition of the return $G_t$:
+\begin{align}
+v_\pi(s) &= \mathbb{E}_\pi \left[ G_t \;\middle|\; S_t = s \right] \nonumber \\
+&= \mathbb{E}_\pi \left[ R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots \;\middle|\; S_t = s \right] \nonumber \\
+&= \mathbb{E}_\pi \left[ R_{t+1} + \gamma \left( R_{t+2} + \gamma R_{t+3} + \dots \right) \;\middle|\; S_t = s \right] \nonumber \\
+&= \mathbb{E}_\pi \left[ R_{t+1} + \gamma G_{t+1} \;\middle|\; S_t = s \right].
+\end{align}
+We now expand this expectation by conditioning on the action selected $A_t = a$, the subsequent state $S_{t+1} = s'$, and the received reward $R_{t+1} = r$. Applying the Law of Total Probability:
+\begin{align}
+v_\pi(s) &= \sum_{a \in \mathcal{A}} \mathbb{P}(A_t = a \mid S_t = s) \, \mathbb{E}_\pi \left[ R_{t+1} + \gamma G_{t+1} \;\middle|\; S_t = s, A_t = a \right] \nonumber \\
+&= \sum_{a \in \mathcal{A}} \pi(a \mid s) \sum_{s' \in \mathcal{S}} \sum_{r \in \mathbb{R}} \mathbb{P}(S_{t+1} = s', R_{t+1} = r \mid S_t = s, A_t = a) \, \mathbb{E}_\pi \left[ R_{t+1} + \gamma G_{t+1} \;\middle|\; S_t = s, A_t = a, S_{t+1} = s', R_{t+1} = r \right].
+\end{align}
+By linearity of expectation, inside the sum $R_{t+1}$ evaluates to the deterministic realization $r$.
+Furthermore, by the Markov Property, the conditional distribution of future return $G_{t+1}$ depends strictly on $S_{t+1} = s'$, being entirely independent of $S_t = s$, $A_t = a$, or $R_{t+1} = r$:
+\begin{equation}
+\mathbb{E}_\pi \left[ G_{t+1} \;\middle|\; S_t = s, A_t = a, S_{t+1} = s', R_{t+1} = r \right] = \mathbb{E}_\pi \left[ G_{t+1} \;\middle|\; S_{t+1} = s' \right] = v_\pi(s').
+\end{equation}
+Substituting this simplification:
+\begin{align}
+v_\pi(s) &= \sum_{a \in \mathcal{A}} \pi(a \mid s) \sum_{s' \in \mathcal{S}} \sum_{r \in \mathbb{R}} p(s', r \mid s, a) \left[ r + \gamma v_\pi(s') \right] \nonumber \\
+&= \sum_{a \in \mathcal{A}} \pi(a \mid s) \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v_\pi(s') \right] \nonumber \\
+&= r_\pi(s) + \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) v_\pi(s').
+\end{align}
+This completes the derivation.
+\end{proof}
+
+\begin{corollary}[Bellman Expectation Equation for $q_\pi$]
+By an identical unrolling, the action-value function satisfies:
+\begin{align}
+q_\pi(s, a) &= \sum_{s', r} p(s', r \mid s, a) \left[ r + \gamma v_\pi(s') \right] \nonumber \\
+&= \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \sum_{a' \in \mathcal{A}} \pi(a' \mid s') q_\pi(s', a').
+\end{align}
+\end{corollary}
+
+---
+
+\section{Operator-Theoretic Formulation \& The Resolvent Equation}
+
+\subsection{The Bellman Expectation Operator on Banach Spaces}
+
+Let $\mathcal{B}(\mathcal{S})$ denote the vector space of bounded, real-valued functions $v: \mathcal{S} \to \mathbb{R}$ equipped with the supremum norm (Chebyshev norm):
+\begin{equation}
+\|v\|_\infty \equiv \sup_{s \in \mathcal{S}} |v(s)|.
+\end{equation}
+Under this norm, $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$ is a complete normed vector space---a \textbf{Banach space}.
+
+\begin{definition}[Bellman Expectation Operator]
+For a given stationary policy $\pi$, the Bellman expectation operator $\mathcal{T}^\pi: \mathcal{B}(\mathcal{S}) \to \mathcal{B}(\mathcal{S})$ is defined as:
+\begin{equation}
+(\mathcal{T}^\pi v)(s) \equiv r_\pi(s) + \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) v(s').
+\end{equation}
+\end{definition}
+
+In vector notation, treating $\mathbf{v} \in \mathbb{R}^S$ as a column vector and $\mathbf{P}_\pi \in \mathbb{R}^{S \times S}$ as the stochastic transition matrix:
+\begin{equation}
+\mathcal{T}^\pi \mathbf{v} = \mathbf{r}_\pi + \gamma \mathbf{P}_\pi \mathbf{v}.
+\end{equation}
+
+\subsection{Matrix Formulation and the Neumann Series Inversion}
+
+The Bellman expectation equation can be written compactly as a linear operator equation:
+\begin{equation}
+\mathbf{v}_\pi = \mathbf{r}_\pi + \gamma \mathbf{P}_\pi \mathbf{v}_\pi.
+\end{equation}
+Rearranging terms yields the homogeneous linear system:
+\begin{equation}
+\left( \mathbf{I} - \gamma \mathbf{P}_\pi \right) \mathbf{v}_\pi = \mathbf{r}_\pi,
+\end{equation}
+where $\mathbf{I} \in \mathbb{R}^{S \times S}$ is the identity matrix.
+
+Does a unique solution $\mathbf{v}_\pi$ always exist? To prove this, we examine the invertibility of the linear operator $(\mathbf{I} - \gamma \mathbf{P}_\pi)$.
+
+\begin{theorem}[Neumann Series Resolvent Inversion]
+Let $\mathbf{P}_\pi$ be any valid row-stochastic transition matrix ($\sum_{j} P_{ij} = 1$ and $P_{ij} \ge 0$), and let $\gamma \in [0, 1)$.
+Then the matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is strictly non-singular, and its inverse is given by the absolutely convergent Neumann series:
+\begin{equation}
+\left( \mathbf{I} - \gamma \mathbf{P}_\pi \right)^{-1} = \sum_{k=0}^\infty \left( \gamma \mathbf{P}_\pi \right)^k = \mathbf{I} + \gamma \mathbf{P}_\pi + \gamma^2 \mathbf{P}_\pi^2 + \gamma^3 \mathbf{P}_\pi^3 + \dots
+\end{equation}
+Consequently, the exact unique state-value function is:
+\begin{equation}
+\mathbf{v}_\pi = \left( \mathbf{I} - \gamma \mathbf{P}_\pi \right)^{-1} \mathbf{r}_\pi.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We evaluate the induced matrix infinity norm of the stochastic matrix $\mathbf{P}_\pi$:
+\begin{equation}
+\|\mathbf{P}_\pi\|_\infty \equiv \max_{i=1,\dots,S} \sum_{j=1}^S |P_{\pi}(j \mid i)| = \max_{i=1,\dots,S} \sum_{j=1}^S P_{\pi}(j \mid i) = \max_{i=1,\dots,S} 1 = 1.
+\end{equation}
+By Gelfand's Spectral Radius Formula, the spectral radius $\rho(\mathbf{A}) \equiv \max_i |\lambda_i(\mathbf{A})|$ satisfies $\rho(\mathbf{A}) \le \|\mathbf{A}\|$ for any induced matrix norm.
+Therefore:
+\begin{equation}
+\rho(\mathbf{P}_\pi) \le \|\mathbf{P}_\pi\|_\infty = 1.
+\end{equation}
+Now consider the scaled matrix $\mathbf{M} \equiv \gamma \mathbf{P}_\pi$. Its spectral radius satisfies:
+\begin{equation}
+\rho(\gamma \mathbf{P}_\pi) = \gamma \rho(\mathbf{P}_\pi) \le \gamma < 1.
+\end{equation}
+Because the spectral radius of $\gamma \mathbf{P}_\pi$ is strictly strictly less than unity ($\rho < 1$), all eigenvalues of $\gamma \mathbf{P}_\pi$ lie strictly inside the open unit disk in the complex plane: $|\lambda_i| < 1$.
+Therefore:
+\begin{equation}
+\det(\mathbf{I} - \gamma \mathbf{P}_\pi) = \prod_{i=1}^S (1 - \gamma \lambda_i) \neq 0,
+\end{equation}
+proving that $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is strictly invertible.
+
+To prove the series expansion, consider the partial sum $\mathbf{S}_N \equiv \sum_{k=0}^N (\gamma \mathbf{P}_\pi)^k$.
+Multiply $\mathbf{S}_N$ by $(\mathbf{I} - \gamma \mathbf{P}_\pi)$:
+\begin{align}
+(\mathbf{I} - \gamma \mathbf{P}_\pi) \mathbf{S}_N &= (\mathbf{I} - \gamma \mathbf{P}_\pi) \left( \mathbf{I} + \gamma \mathbf{P}_\pi + \dots + (\gamma \mathbf{P}_\pi)^N \right) \nonumber \\
+&= \left( \mathbf{I} + \gamma \mathbf{P}_\pi + \dots + (\gamma \mathbf{P}_\pi)^N \right) - \left( \gamma \mathbf{P}_\pi + (\gamma \mathbf{P}_\pi)^2 + \dots + (\gamma \mathbf{P}_\pi)^{N+1} \right) \nonumber \\
+&= \mathbf{I} - (\gamma \mathbf{P}_\pi)^{N+1}.
+\end{align}
+Taking the limit as $N \to \infty$:
+\begin{equation}
+\|(\gamma \mathbf{P}_\pi)^{N+1}\|_\infty \le \gamma^{N+1} \|\mathbf{P}_\pi\|_\infty^{N+1} = \gamma^{N+1} \xrightarrow{N \to \infty} 0.
+\end{equation}
+Therefore, $\lim_{N \to \infty} (\mathbf{I} - (\gamma \mathbf{P}_\pi)^{N+1}) = \mathbf{I}$.
+Multiplying by $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ on both sides yields the Neumann series:
+\begin{equation}
+(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} = \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k.
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\begin{remark}[Resolvent Operators in Quantum Mechanics and MDPs]
+In quantum scattering theory and functional analysis, given an unperturbed Hamiltonian $H_0$ and perturbation $V$, the \textit{resolvent operator} is defined as $G(z) = (z I - H_0)^{-1}$.
+The Neumann series expansion of the resolvent corresponds to the Born series of scattering amplitudes:
+\begin{equation}
+(I - \epsilon A)^{-1} = \sum_{k=0}^\infty \epsilon^k A^k.
+\end{equation}
+In an MDP, the term $(\mathbf{P}_\pi^k)_{ij}$ represents the probability of transitioning from state $i$ to state $j$ in exactly $k$ time steps.
+Thus, the Neumann resolvent $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}_{ij} = \sum_{k=0}^\infty \gamma^k \mathbb{P}(S_k = j \mid S_0 = i)$ evaluates the total expected discounted time spent in state $j$ starting from state $i$!
+\end{remark}
+
+---
+
+\section{Discounted Stationary Occupancy Measures and Green's Functions}
+
+\subsection{Definition of the State Occupancy Measure}
+
+When optimizing policies or computing expectations over infinite horizons, we frequently encounter sums of expectations along Markovian trajectories. This motivates the definition of the \textbf{discounted state distribution}.
+
+\begin{definition}[Discounted Stationary State Distribution]
+Let $p_0(s) = \mathbb{P}(S_0 = s)$ be the initial state distribution of the MDP. The normalized discounted state occupancy measure $d^\pi: \mathcal{S} \to [0, 1]$ under policy $\pi$ is defined as:
+\begin{equation}
+d^\pi(s) \equiv (1 - \gamma) \sum_{t=0}^\infty \gamma^t \mathbb{P}(S_t = s \mid S_0 \sim p_0).
+\end{equation}
+In vector notation:
+\begin{equation}
+\mathbf{d}_\pi^\top = (1 - \gamma) \mathbf{p}_0^\top \sum_{t=0}^\infty (\gamma \mathbf{P}_\pi)^t = (1 - \gamma) \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}.
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Normalization of $d^\pi$]
+The measure $d^\pi$ is a rigorous probability distribution: $d^\pi(s) \ge 0$ for all $s \in \mathcal{S}$ and $\sum_{s \in \mathcal{S}} d^\pi(s) = 1$.
+\end{proposition}
+
+\begin{proof}
+Positivity is obvious since $\gamma \in [0, 1)$, $\mathbf{p}_0 \ge \mathbf{0}$, and $\mathbf{P}_\pi \ge \mathbf{0}$.
+Summing over all states:
+\begin{align}
+\sum_{s \in \mathcal{S}} d^\pi(s) &= \mathbf{d}_\pi^\top \mathbf{1} = (1 - \gamma) \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \mathbf{1}.
+\end{align}
+Notice that for any stochastic matrix $\mathbf{P}_\pi$, $\mathbf{P}_\pi \mathbf{1} = \mathbf{1}$. Therefore:
+\begin{equation}
+(\mathbf{I} - \gamma \mathbf{P}_\pi) \mathbf{1} = \mathbf{1} - \gamma \mathbf{P}_\pi \mathbf{1} = \mathbf{1} - \gamma \mathbf{1} = (1 - \gamma) \mathbf{1}.
+\end{equation}
+Multiplying both sides by $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$:
+\begin{equation}
+\mathbf{1} = (1 - \gamma) (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \mathbf{1} \implies (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \mathbf{1} = \frac{1}{1 - \gamma} \mathbf{1}.
+\end{equation}
+Substituting this identity:
+\begin{equation}
+\mathbf{d}_\pi^\top \mathbf{1} = (1 - \gamma) \mathbf{p}_0^\top \left( \frac{1}{1 - \gamma} \mathbf{1} \right) = \mathbf{p}_0^\top \mathbf{1} = 1,
+\end{equation}
+since $\mathbf{p}_0$ is a normalized probability distribution.
+\end{proof}
+
+\subsection{The Green's Function Perspective on Value Functions}
+
+In electrostatic field theory, Poisson's equation $\nabla^2 \Phi(\mathbf{x}) = -\frac{\rho(\mathbf{x})}{\epsilon_0}$ is solved using Green's functions $G(\mathbf{x}, \mathbf{x}')$:
+\begin{equation}
+\Phi(\mathbf{x}) = \int G(\mathbf{x}, \mathbf{x}') \rho(\mathbf{x}') \, d\mathbf{x}', \quad \text{where } \nabla^2 G(\mathbf{x}, \mathbf{x}') = -\frac{1}{\epsilon_0} \delta(\mathbf{x} - \mathbf{x}').
+\end{equation}
+We can view the Bellman equation in the identical light:
+\begin{equation}
+(\mathbf{I} - \gamma \mathbf{P}_\pi) \mathbf{v}_\pi = \mathbf{r}_\pi \iff \mathbf{v}_\pi = \mathbf{G}_\gamma \mathbf{r}_\pi,
+\end{equation}
+where the \textbf{Markov Green's Matrix} is:
+\begin{equation}
+\mathbf{G}_\gamma \equiv (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} = \sum_{k=0}^\infty \gamma^k \mathbf{P}_\pi^k.
+\end{equation}
+The value at state $s$ is the integral (convolution) of the source rewards $\mathbf{r}_\pi$ against the propagator $\mathbf{G}_\gamma(s, s')$:
+\begin{equation}
+v_\pi(s) = \sum_{s' \in \mathcal{S}} G_\gamma(s, s') r_\pi(s').
+\end{equation}
+Furthermore, the scalar expected return of the policy from initial distribution $\mathbf{p}_0$ is:
+\begin{equation}
+J(\pi) \equiv \mathbb{E}_{S_0 \sim p_0}[v_\pi(S_0)] = \mathbf{p}_0^\top \mathbf{v}_\pi = \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \mathbf{r}_\pi = \frac{1}{1 - \gamma} \mathbf{d}_\pi^\top \mathbf{r}_\pi.
+\end{equation}
+This establishes that optimizing the expected return $J(\pi)$ is equivalent to maximizing the spatial inner product of the reward field $\mathbf{r}_\pi$ with the non-equilibrium steady-state distribution $\mathbf{d}_\pi$.
+
+---
+
+\section{Iterative Policy Evaluation \& Geometric Convergence}
+
+\subsection{Algorithm and Fixed-Point Mechanics}
+
+While exact policy evaluation via matrix inversion $\mathbf{v}_\pi = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}\mathbf{r}_\pi$ is theoretically complete, it carries a cubic computational complexity $\mathcal{O}(S^3)$. For large state spaces, we instead employ \textbf{Iterative Policy Evaluation}:
+\begin{equation}
+\mathbf{v}_{k+1} = \mathcal{T}^\pi \mathbf{v}_k = \mathbf{r}_\pi + \gamma \mathbf{P}_\pi \mathbf{v}_k.
+\end{equation}
+
+\begin{theorem}[Contraction and Geometric Convergence of Iterative Policy Evaluation]
+The Bellman expectation operator $\mathcal{T}^\pi: (\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty) \to (\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$ is a strict $\gamma$-contraction mapping:
+\begin{equation}
+\|\mathcal{T}^\pi u - \mathcal{T}^\pi v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in \mathcal{B}(\mathcal{S}).
+\end{equation}
+Consequently, starting from any arbitrary initial vector $\mathbf{v}_0 \in \mathbb{R}^S$, the sequence of iterates $\mathbf{v}_k = (\mathcal{T}^\pi)^k \mathbf{v}_0$ converges geometrically to the unique fixed point $\mathbf{v}_\pi$:
+\begin{equation}
+\|\mathbf{v}_k - \mathbf{v}_\pi\|_\infty \le \frac{\gamma^k}{1 - \gamma} \|\mathbf{v}_1 - \mathbf{v}_0\|_\infty.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $u, v \in \mathcal{B}(\mathcal{S})$. For any state $s \in \mathcal{S}$:
+\begin{align}
+|(\mathcal{T}^\pi u)(s) - (\mathcal{T}^\pi v)(s)| &= \left| \left( r_\pi(s) + \gamma \sum_{s'} P_\pi(s' \mid s) u(s') \right) - \left( r_\pi(s) + \gamma \sum_{s'} P_\pi(s' \mid s) v(s') \right) \right| \nonumber \\
+&= \gamma \left| \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) \left( u(s') - v(s') \right) \right|.
+\end{align}
+Applying the triangle inequality:
+\begin{align}
+|(\mathcal{T}^\pi u)(s) - (\mathcal{T}^\pi v)(s)| &\le \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) |u(s') - v(s')| \nonumber \\
+&\le \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) \left( \sup_{s'' \in \mathcal{S}} |u(s'') - v(s'')| \right) \nonumber \\
+&= \gamma \|u - v\|_\infty \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) \nonumber \\
+&= \gamma \|u - v\|_\infty (1) = \gamma \|u - v\|_\infty.
+\end{align}
+Taking the supremum over all $s \in \mathcal{S}$ on the left-hand side:
+\begin{equation}
+\|\mathcal{T}^\pi u - \mathcal{T}^\pi v\|_\infty \le \gamma \|u - v\|_\infty.
+\end{equation}
+Because $\gamma < 1$, $\mathcal{T}^\pi$ is a strict contraction on the Banach space $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$.
+By the Banach Fixed-Point Theorem (Contraction Mapping Theorem):
+\begin{enumerate}
+    \item There exists a unique fixed point $\mathbf{v}_\pi \in \mathcal{B}(\mathcal{S})$ satisfying $\mathcal{T}^\pi \mathbf{v}_\pi = \mathbf{v}_\pi$.
+    \item The sequence $\mathbf{v}_k = \mathcal{T}^\pi \mathbf{v}_{k-1}$ converges to $\mathbf{v}_\pi$ with geometric error bound:
+    \begin{equation}
+    \|\mathbf{v}_k - \mathbf{v}_\pi\|_\infty \le \gamma^k \|\mathbf{v}_0 - \mathbf{v}_\pi\|_\infty \le \frac{\gamma^k}{1 - \gamma} \|\mathbf{v}_1 - \mathbf{v}_0\|_\infty.
+    \end{equation}
+\end{enumerate}
+This completes the proof.
+\end{proof}
+
+---
+
+\section{Spectral Theory of Markov Transition Operators, Dirichlet Forms \& Ergodicity}
+
+\subsection{Perron-Frobenius Spectrum and Mixing Times}
+
+The convergence dynamics of policy evaluation and the geometric distribution of value functions are intrinsically dictated by the spectral properties of the closed-loop transition operator $\mathbf{P}_\pi \in \mathbb{R}^{S \times S}$.
+
+\begin{theorem}[Perron-Frobenius Theorem for Row-Stochastic Matrices]
+Let $\mathbf{P}_\pi$ be an irreducible, aperiodic row-stochastic matrix. Then:
+\begin{enumerate}
+    \item $\lambda_1 = 1$ is an eigenvalue of $\mathbf{P}_\pi$ with right eigenvector $\mathbf{1} = (1, 1, \dots, 1)^\top$:
+    \begin{equation}
+    \mathbf{P}_\pi \mathbf{1} = \mathbf{1}.
+    \end{equation}
+    \item The left eigenvector corresponding to $\lambda_1 = 1$ is the unique stationary probability distribution $\boldsymbol{\mu}_\pi^\top > \mathbf{0}$:
+    \begin{equation}
+    \boldsymbol{\mu}_\pi^\top \mathbf{P}_\pi = \boldsymbol{\mu}_\pi^\top, \quad \text{with } \sum_{i=1}^S \mu_\pi(i) = 1.
+    \end{equation}
+    \item All other eigenvalues lie strictly inside the unit circle:
+    \begin{equation}
+    |\lambda_i| < 1, \quad \forall i = 2, 3, \dots, S.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{definition}[Spectral Gap and Relaxation Time]
+The absolute spectral gap $\Delta_\pi$ of the Markov chain induced by policy $\pi$ is defined as:
+\begin{equation}
+\Delta_\pi \equiv 1 - \max_{i \ge 2} |\lambda_i(\mathbf{P}_\pi)|.
+\end{equation}
+The asymptotic relaxation time $\tau_{\text{rel}}$ characterizing exponential mixing towards equilibrium is:
+\begin{equation}
+\tau_{\text{rel}} \equiv \frac{1}{\Delta_\pi}.
+\end{equation}
+\end{definition}
+
+In undiscounted Markov chains ($\gamma = 1$), the existence of the unit eigenvalue $\lambda_1 = 1$ prevents $(\mathbf{I} - \mathbf{P}_\pi)$ from being invertible, reflecting the conservation of total probability mass. When discounting $\gamma < 1$ is introduced, the spectrum of the resolvent operator $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ shifts:
+\begin{equation}
+\sigma(\mathbf{I} - \gamma \mathbf{P}_\pi) = \left\{ 1 - \gamma \lambda_i \;\middle|\; \lambda_i \in \sigma(\mathbf{P}_\pi) \right\}.
+\end{equation}
+The smallest eigenvalue of $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ in absolute value corresponds to the principal mode $\lambda_1 = 1$:
+\begin{equation}
+\lambda_{\min}(\mathbf{I} - \gamma \mathbf{P}_\pi) = 1 - \gamma > 0.
+\end{equation}
+Hence, the operator condition number is bounded by:
+\begin{equation}
+\kappa(\mathbf{I} - \gamma \mathbf{P}_\pi) \le \frac{1 + \gamma}{1 - \gamma} = \mathcal{O}\left( \frac{1}{1 - \gamma} \right).
+\end{equation}
+This establishes that as the discount factor $\gamma \to 1$, the linear system governing the value function becomes ill-conditioned, mirroring the critical slowing down of physical systems approaching second-order thermodynamic phase transitions.
+
+\subsection{Detailed Balance, Dirichlet Forms, and Value Function Variance}
+
+In classical statistical mechanics, a physical system in thermal equilibrium satisfies the condition of microscopic reversibility or \textbf{detailed balance}:
+\begin{equation}
+\mu(s) P_\pi(s' \mid s) = \mu(s') P_\pi(s \mid s'), \quad \forall s, s' \in \mathcal{S}.
+\end{equation}
+When detailed balance holds, the transition operator $\mathbf{P}_\pi$ is self-adjoint on the Hilbert space $L^2(\mathcal{S}, \boldsymbol{\mu})$ equipped with the weighted inner product:
+\begin{equation}
+\langle f, g \rangle_{\boldsymbol{\mu}} \equiv \sum_{s \in \mathcal{S}} \mu(s) f(s) g(s).
+\end{equation}
+
+\begin{definition}[Discrete Dirichlet Form]
+The Dirichlet form $\mathcal{E}_\pi: L^2(\mathcal{S}, \boldsymbol{\mu}) \times L^2(\mathcal{S}, \boldsymbol{\mu}) \to \mathbb{R}$ associated with transition operator $\mathbf{P}_\pi$ is the non-negative quadratic form:
+\begin{equation}
+\mathcal{E}_\pi(f, f) \equiv \langle (\mathbf{I} - \mathbf{P}_\pi) f, f \rangle_{\boldsymbol{\mu}} = \frac{1}{2} \sum_{s, s' \in \mathcal{S}} \mu(s) P_\pi(s' \mid s) \left( f(s) - f(s') \right)^2.
+\end{equation}
+\end{definition}
+
+In continuum field theory, the Dirichlet energy $\frac{1}{2}\int \|\nabla \phi\|^2 dx$ measures the total elastic bending energy of a field. In an MDP, the Dirichlet form $\mathcal{E}_\pi(v_\pi, v_\pi)$ measures the total expected squared spatial fluctuations of the value field across single-step transitions:
+\begin{equation}
+\mathcal{E}_\pi(v_\pi, v_\pi) = \frac{1}{2} \mathbb{E}_{s \sim \boldsymbol{\mu}, s' \sim P_\pi(\cdot \mid s)}\left[ \left( v_\pi(s) - v_\pi(s') \right)^2 \right].
+\end{equation}
+By the Poincaré inequality on Markov graphs:
+\begin{equation}
+\operatorname{Var}_{\boldsymbol{\mu}}(v_\pi) \le \frac{1}{\Delta_\pi} \mathcal{E}_\pi(v_\pi, v_\pi).
+\end{equation}
+This bound proves that value functions are spatially smooth: rapid oscillations of $v_\pi(s)$ across neighboring microstates are heavily penalized by the spectral gap of the environment.
+
+---
+
+\section{The Discrete Maximum Principle \& Monotonicity of Value Operators}
+
+In partial differential equations, elliptic operators such as the Laplace-Beltrami operator $\Delta \phi = f$ satisfy the Maximum Principle: subharmonic functions achieve their maxima on the spatial boundary. A discrete analogue governs Markov Decision Processes.
+
+\subsection{The Discrete Maximum Principle}
+
+Define the discrete linear differential operator:
+\begin{equation}
+\mathcal{L}_\pi \equiv \mathbf{I} - \gamma \mathbf{P}_\pi.
+\end{equation}
+The Bellman expectation equation is $\mathcal{L}_\pi \mathbf{v}_\pi = \mathbf{r}_\pi$.
+
+\begin{theorem}[Discrete Maximum Principle]
+Let $\mathbf{v} \in \mathbb{R}^S$ satisfy $\mathcal{L}_\pi \mathbf{v} \le \mathbf{0}$ component-wise:
+\begin{equation}
+(\mathcal{L}_\pi \mathbf{v})(s) = v(s) - \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) v(s') \le 0, \quad \forall s \in \mathcal{S}.
+\end{equation}
+Then:
+\begin{equation}
+\max_{s \in \mathcal{S}} v(s) \le 0.
+\end{equation}
+Conversely, if $\mathcal{L}_\pi \mathbf{v} \ge \mathbf{0}$ component-wise, then $\min_{s \in \mathcal{S}} v(s) \ge 0$.
+\end{theorem}
+
+\begin{proof}
+Let $s^* \in \arg\max_{s \in \mathcal{S}} v(s)$, and denote $M \equiv v(s^*) = \max_{s \in \mathcal{S}} v(s)$.
+Assume, for the sake of contradiction, that $M > 0$.
+Evaluating the operator at $s^*$:
+\begin{align}
+(\mathcal{L}_\pi \mathbf{v})(s^*) &= v(s^*) - \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s^*) v(s') \nonumber \\
+&= M - \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s^*) v(s').
+\end{align}
+Since $v(s') \le M$ for all $s'$, and $P_\pi(s' \mid s^*) \ge 0$:
+\begin{equation}
+\sum_{s' \in \mathcal{S}} P_\pi(s' \mid s^*) v(s') \le M \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s^*) = M (1) = M.
+\end{equation}
+Therefore:
+\begin{equation}
+(\mathcal{L}_\pi \mathbf{v})(s^*) \ge M - \gamma M = (1 - \gamma) M.
+\end{equation}
+Since $\gamma \in [0, 1)$ and $M > 0$, we have $(1 - \gamma)M > 0$.
+Hence, $(\mathcal{L}_\pi \mathbf{v})(s^*) > 0$, which directly contradicts the assumption that $(\mathcal{L}_\pi \mathbf{v})(s) \le 0$ for all $s \in \mathcal{S}$.
+Thus, $M \le 0$, which completes the proof.
+\end{proof}
+
+\subsection{Monotonicity of the Resolvent and Comparison Theorems}
+
+A direct consequence of the Maximum Principle is that the resolvent operator $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ is a \textbf{monotone (positive) operator}.
+
+\begin{corollary}[Positivity of the Resolvent Matrix]
+Every element of the inverse matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ is strictly non-negative:
+\begin{equation}
+\left( \mathbf{I} - \gamma \mathbf{P}_\pi \right)^{-1}_{ij} \ge 0, \quad \forall i, j \in \{1, \dots, S\}.
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+This follows immediately from the Neumann series expansion:
+\begin{equation}
+\left( \mathbf{I} - \gamma \mathbf{P}_\pi \right)^{-1} = \sum_{k=0}^\infty \gamma^k \mathbf{P}_\pi^k.
+\end{equation}
+Since $\gamma \ge 0$, and every power of a non-negative stochastic matrix $\mathbf{P}_\pi^k$ has non-negative entries, every entry in the infinite sum is non-negative.
+\end{proof}
+
+\begin{theorem}[Comparison Theorem for Value Functions]
+Let $\mathbf{r}_1, \mathbf{r}_2 \in \mathbb{R}^S$ be two reward functions satisfying $\mathbf{r}_1 \le \mathbf{r}_2$ component-wise ($r_1(s) \le r_2(s)$ for all $s$). Let $\mathbf{v}_1, \mathbf{v}_2$ be the corresponding state-value functions under policy $\pi$.
+Then:
+\begin{equation}
+\mathbf{v}_1 \le \mathbf{v}_2 \quad \text{component-wise: } v_1(s) \le v_2(s), \quad \forall s \in \mathcal{S}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Subtracting the two Bellman equations:
+\begin{equation}
+(\mathbf{I} - \gamma \mathbf{P}_\pi) (\mathbf{v}_2 - \mathbf{v}_1) = \mathbf{r}_2 - \mathbf{r}_1.
+\end{equation}
+Multiplying by the non-negative matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$:
+\begin{equation}
+\mathbf{v}_2 - \mathbf{v}_1 = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} (\mathbf{r}_2 - \mathbf{r}_1) \ge \mathbf{0},
+\end{equation}
+because the product of a non-negative matrix with a non-negative vector is non-negative.
+\end{proof}
+
+\begin{definition}[Subharmonic and Superharmonic Functions]
+A vector $\mathbf{v} \in \mathbb{R}^S$ is termed:
+\begin{enumerate}
+    \item \textbf{Subharmonic} if $\mathbf{v} \le \mathcal{T}^\pi \mathbf{v} \iff (\mathbf{I} - \gamma \mathbf{P}_\pi)\mathbf{v} \le \mathbf{r}_\pi$.
+    \item \textbf{Superharmonic} if $\mathbf{v} \ge \mathcal{T}^\pi \mathbf{v} \iff (\mathbf{I} - \gamma \mathbf{P}_\pi)\mathbf{v} \ge \mathbf{r}_\pi$.
+\end{enumerate}
+By the comparison theorem, any subharmonic function serves as a point-wise lower bound on the true value function ($\mathbf{v} \le \mathbf{v}_\pi$), while any superharmonic function serves as an upper bound ($\mathbf{v} \ge \mathbf{v}_\pi$).
+\end{definition}
+
+---
+
+\section{Pedagogical Case Study: Dissipative Harmonic Oscillator Under Stochastic Control}
+
+To crystallize the physical equivalence between Markov Decision Processes and dissipative dynamical systems, we analyze an unabridged physical case study.
+
+\subsection{Physical Configuration}
+Consider a 1D damped harmonic oscillator governed by mass $m = 1$, spring constant $k_s$, and viscous damping coefficient $\beta_{\text{fric}} > 0$. The particle is subjected to an external stochastic force and a discrete feedback control force $u \in \{-u_0, 0, +u_0\}$.
+
+In phase space coordinates $\mathbf{x} = (q, p)^\top = (x, \dot{x})^\top$, Hamilton's equations with friction yield:
+\begin{equation}
+\dot{q} = p, \qquad \dot{p} = -k_s q - \beta_{\text{fric}} p + u(t) + \xi(t),
+\end{equation}
+where $\xi(t)$ is Gaussian white noise with $\mathbb{E}[\xi(t)\xi(t')] = 2 D \delta(t - t')$.
+
+\subsection{Discrete-Time Markov Discretization}
+Discretize time into increments $\Delta t$. By Forward-Euler / symplectic Euler integration:
+\begin{align}
+q_{t+1} &= q_t + p_t \Delta t, \\
+p_{t+1} &= p_t - k_s q_t \Delta t - \beta_{\text{fric}} p_t \Delta t + u_t \Delta t + \sqrt{2 D \Delta t} \, \epsilon_t,
+\end{align}
+where $\epsilon_t \sim \mathcal{N}(0, 1)$.
+In matrix state-space notation:
+\begin{equation}
+\mathbf{x}_{t+1} = \mathbf{A} \mathbf{x}_t + \mathbf{B} u_t + \mathbf{w}_t,
+\end{equation}
+where:
+\begin{equation}
+\mathbf{A} = \begin{bmatrix} 1 & \Delta t \\ -k_s \Delta t & 1 - \beta_{\text{fric}} \Delta t \end{bmatrix}, \qquad \mathbf{B} = \begin{bmatrix} 0 \\ \Delta t \end{bmatrix}, \qquad \mathbf{w}_t \sim \mathcal{N}\left( \mathbf{0}, \begin{bmatrix} 0 & 0 \\ 0 & 2 D \Delta t \end{bmatrix} \right).
+\end{equation}
+
+\subsection{Reward Formulation: Energetic Cooling}
+The control objective is to cool the oscillator to its ground state at the origin $(q, p) = (0, 0)$ while penalizing excessive control effort:
+\begin{equation}
+r(\mathbf{x}, u) = -E_{\text{mech}}(\mathbf{x}) - \frac{\alpha}{2} u^2 = -\left( \frac{1}{2} k_s q^2 + \frac{1}{2} p^2 \right) - \frac{\alpha}{2} u^2.
+\end{equation}
+This reward represents the negative mechanical Hamiltonian of the oscillator.
+
+\subsection{Analytical Solution of the Bellman Equation for Linear State-Feedback}
+Consider a linear feedback policy $u_t = -\mathbf{K} \mathbf{x}_t = -(k_q q_t + k_p p_t)$.
+The closed-loop dynamics become:
+\begin{equation}
+\mathbf{x}_{t+1} = (\mathbf{A} - \mathbf{B}\mathbf{K}) \mathbf{x}_t + \mathbf{w}_t \equiv \mathbf{A}_{\text{cl}} \mathbf{x}_t + \mathbf{w}_t.
+\end{equation}
+Under quadratic reward $r(\mathbf{x}) = -\frac{1}{2} \mathbf{x}^\top \mathbf{Q} \mathbf{x}$ where $\mathbf{Q} = \operatorname{diag}(k_s, 1) + \alpha \mathbf{K}^\top \mathbf{K}$, we hypothesize an analytical quadratic value function:
+\begin{equation}
+v(\mathbf{x}) = -\frac{1}{2} \mathbf{x}^\top \mathbf{M} \mathbf{x} - c,
+\end{equation}
+where $\mathbf{M} \succ 0$ is a symmetric positive-definite $2 \times 2$ matrix, and $c \ge 0$ is a scalar constant representing stochastic noise penalty.
+
+Substituting this ansatz into the Bellman expectation equation:
+\begin{align}
+v(\mathbf{x}) &= r(\mathbf{x}) + \gamma \, \mathbb{E}_{\mathbf{w}} \left[ v(\mathbf{x}') \right] \nonumber \\
+-\frac{1}{2}\mathbf{x}^\top \mathbf{M} \mathbf{x} - c &= -\frac{1}{2}\mathbf{x}^\top \mathbf{Q} \mathbf{x} + \gamma \, \mathbb{E}_{\mathbf{w}} \left[ -\frac{1}{2}(\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w})^\top \mathbf{M} (\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w}) - c \right].
+\end{align}
+Expanding the quadratic expectation over the zero-mean noise $\mathbf{w}$:
+\begin{align}
+\mathbb{E}_{\mathbf{w}}\left[ (\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w})^\top \mathbf{M} (\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w}) \right] &= \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} + 2 \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \, \mathbb{E}[\mathbf{w}] + \mathbb{E}[\mathbf{w}^\top \mathbf{M} \mathbf{w}] \nonumber \\
+&= \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} + \operatorname{tr}\left( \mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}} \right).
+\end{align}
+Substituting this back into the Bellman equation:
+\begin{equation}
+-\frac{1}{2}\mathbf{x}^\top \mathbf{M} \mathbf{x} - c = -\frac{1}{2}\mathbf{x}^\top \mathbf{Q} \mathbf{x} - \frac{\gamma}{2}\mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} - \frac{\gamma}{2}\operatorname{tr}(\mathbf{M}\boldsymbol{\Sigma}_{\mathbf{w}}) - \gamma c.
+\end{equation}
+Equating the state-dependent quadratic forms:
+\begin{equation}
+\mathbf{M} = \mathbf{Q} + \gamma \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}}.
+\end{equation}
+This is the discrete \textbf{Lyapunov Matrix Equation}!
+Equating the state-independent scalar terms:
+\begin{equation}
+c = \frac{\gamma}{2}\operatorname{tr}(\mathbf{M}\boldsymbol{\Sigma}_{\mathbf{w}}) + \gamma c \implies (1 - \gamma)c = \frac{\gamma}{2}\operatorname{tr}(\mathbf{M}\boldsymbol{\Sigma}_{\mathbf{w}}) \implies c = \frac{\gamma}{2(1 - \gamma)}\operatorname{tr}(\mathbf{M}\boldsymbol{\Sigma}_{\mathbf{w}}).
+\end{equation}
+
+\textbf{Physical Insights:}
+\begin{enumerate}
+    \item \textbf{Curvature of Value Function as Energy Metric:} The matrix $\mathbf{M} = \sum_{k=0}^\infty \gamma^k (\mathbf{A}_{\text{cl}}^\top)^k \mathbf{Q} \mathbf{A}_{\text{cl}}^k$ acts as a Riemannian metric tensor on phase space measuring the cumulative dissipated energy along the trajectory.
+    \item \textbf{Thermodynamic Fluctuation-Dissipation Cost:} The constant $c = \frac{\gamma D \Delta t}{1 - \gamma} M_{22}$ diverges as the noise power $D \to \infty$ or as the discount factor $\gamma \to 1$. In the absence of dissipation ($\gamma = 1$), continuous Brownian bombardment injects unbounded energy into the system, causing the value function to plunge to $-\infty$. The discount factor $\gamma < 1$ acts precisely as the thermal dissipation rate keeping the total cost finite!
+\end{enumerate}
+
+---
+
+\section{Duality Theory: Kolmogorov Backward Equations vs. Fokker-Planck Forward Density PDEs}
+
+To conclude this mathematical foundation, we establish the continuous-space duality theorem connecting value functions to probability densities. This duality bridges reinforcement learning to non-equilibrium statistical mechanics and quantum field theory.
+
+\subsection{The Infinitesimal Generator and Kolmogorov Backward Equation}
+
+Consider a continuous state space $\mathcal{S} = \mathbb{R}^D$ and a controlled stochastic diffusion process governed by the It\^{o} stochastic differential equation:
+\begin{equation}
+d\mathbf{x}(t) = \mathbf{f}(\mathbf{x}(t), \mathbf{u}(\mathbf{x}(t))) \, dt + \boldsymbol{\sigma}(\mathbf{x}(t)) \, d\mathbf{w}_t,
+\end{equation}
+where $\mathbf{w}_t$ is standard $M$-dimensional Brownian motion, $\mathbf{f}: \mathbb{R}^D \times \mathcal{A} \to \mathbb{R}^D$ is the drift vector, and $\boldsymbol{\sigma}: \mathbb{R}^D \to \mathbb{R}^{D \times M}$ is the diffusion tensor. Let $\mathbf{D}(\mathbf{x}) \equiv \frac{1}{2}\boldsymbol{\sigma}(\mathbf{x})\boldsymbol{\sigma}(\mathbf{x})^\top$ denote the spatial diffusion matrix.
+
+\begin{definition}[Infinitesimal Generator of Controlled Diffusion]
+For any test function $\phi \in C_b^2(\mathbb{R}^D)$, the infinitesimal Markov generator $\mathcal{A}_{\mathbf{u}}$ is defined as:
+\begin{equation}
+\mathcal{A}_{\mathbf{u}} \phi(\mathbf{x}) \equiv \lim_{\Delta t \to 0} \frac{\mathbb{E}\left[ \phi(\mathbf{x}(t+\Delta t)) \;\middle|\; \mathbf{x}(t) = \mathbf{x} \right] - \phi(\mathbf{x})}{\Delta t}.
+\end{equation}
+Applying It\^{o}'s Lemma, the generator expands explicitly as the second-order linear differential operator:
+\begin{equation}
+\mathcal{A}_{\mathbf{u}} \phi(\mathbf{x}) = \sum_{i=1}^D f_i(\mathbf{x}, \mathbf{u}(\mathbf{x})) \frac{\partial \phi(\mathbf{x})}{\partial x_i} + \sum_{i=1}^D \sum_{j=1}^D D_{ij}(\mathbf{x}) \frac{\partial^2 \phi(\mathbf{x})}{\partial x_i \partial x_j} = \mathbf{f} \cdot \nabla \phi + \operatorname{tr}\left( \mathbf{D} \nabla^2 \phi \right).
+\end{equation}
+\end{definition}
+
+Now, consider the continuous discounted value function under discount rate $\rho > 0$:
+\begin{equation}
+v(\mathbf{x}) \equiv \mathbb{E}\left[ \int_0^\infty e^{-\rho t} r(\mathbf{x}(t), \mathbf{u}(\mathbf{x}(t))) \, dt \;\middle|\; \mathbf{x}(0) = \mathbf{x} \right].
+\end{equation}
+Applying dynamic programming over a differential time increment $dt$:
+\begin{align}
+v(\mathbf{x}) &= r(\mathbf{x}, \mathbf{u}(\mathbf{x})) dt + e^{-\rho dt} \mathbb{E}\left[ v(\mathbf{x}(dt)) \;\middle|\; \mathbf{x}(0) = \mathbf{x} \right] \nonumber \\
+&= r(\mathbf{x}, \mathbf{u}) dt + (1 - \rho dt) \left( v(\mathbf{x}) + \mathcal{A}_{\mathbf{u}} v(\mathbf{x}) dt \right) + \mathcal{O}(dt^2) \nonumber \\
+&= v(\mathbf{x}) + \left[ r(\mathbf{x}, \mathbf{u}) - \rho v(\mathbf{x}) + \mathcal{A}_{\mathbf{u}} v(\mathbf{x}) \right] dt + \mathcal{O}(dt^2).
+\end{align}
+Subtracting $v(\mathbf{x})$ and dividing by $dt \to 0$ yields the continuous Bellman expectation equation:
+\begin{equation}
+\rho v(\mathbf{x}) - \mathcal{A}_{\mathbf{u}} v(\mathbf{x}) = r(\mathbf{x}, \mathbf{u}(\mathbf{x})).
+\end{equation}
+In operator notation:
+\begin{equation}
+\left( \rho \mathbf{I} - \mathcal{A}_{\mathbf{u}} \right) v(\mathbf{x}) = r(\mathbf{x}).
+\end{equation}
+This is an elliptic \textbf{Kolmogorov Backward Equation} with killing rate $\rho$. Notice the exact correspondence with the discrete system:
+\begin{equation}
+\text{Discrete: } (\mathbf{I} - \gamma \mathbf{P}_\pi) \mathbf{v}_\pi = \mathbf{r}_\pi \quad \longleftrightarrow \quad \text{Continuous: } (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}) v = r.
+\end{equation}
+
+\subsection{The Adjoint Generator and Stationary Fokker-Planck Equation}
+
+In $L^2(\mathbb{R}^D)$ equipped with standard Lebesgue measure, the formal adjoint (dual) operator $\mathcal{A}_{\mathbf{u}}^*$ is defined via integration by parts:
+\begin{equation}
+\int_{\mathbb{R}^D} \psi(\mathbf{x}) \left( \mathcal{A}_{\mathbf{u}} \phi(\mathbf{x}) \right) d\mathbf{x} = \int_{\mathbb{R}^D} \left( \mathcal{A}_{\mathbf{u}}^* \psi(\mathbf{x}) \right) \phi(\mathbf{x}) \, d\mathbf{x}.
+\end{equation}
+Applying the divergence theorem twice under vanishing boundary conditions at infinity:
+\begin{equation}
+\mathcal{A}_{\mathbf{u}}^* \psi(\mathbf{x}) = -\sum_{i=1}^D \frac{\partial}{\partial x_i} \left[ f_i(\mathbf{x}, \mathbf{u}(\mathbf{x})) \psi(\mathbf{x}) \right] + \sum_{i=1}^D \sum_{j=1}^D \frac{\partial^2}{\partial x_i \partial x_j} \left[ D_{ij}(\mathbf{x}) \psi(\mathbf{x}) \right] = -\nabla \cdot (\mathbf{f} \psi) + \nabla^2 : (\mathbf{D} \psi).
+\end{equation}
+This is the Fokker-Planck (forward Kolmogorov) differential operator!
+
+Now consider the continuous discounted state occupancy density $\rho_d(\mathbf{x})$ initialized from $p_0(\mathbf{x})$:
+\begin{equation}
+\rho_d(\mathbf{x}) \equiv \rho \int_0^\infty e^{-\rho t} p(\mathbf{x}, t) \, dt,
+\end{equation}
+where $p(\mathbf{x}, t)$ satisfies the time-dependent Fokker-Planck equation: $\frac{\partial p}{\partial t} = \mathcal{A}_{\mathbf{u}}^* p$ with $p(\mathbf{x}, 0) = p_0(\mathbf{x})$.
+Integrating both sides against $e^{-\rho t}$:
+\begin{equation}
+\int_0^\infty e^{-\rho t} \frac{\partial p(\mathbf{x}, t)}{\partial t} dt = \mathcal{A}_{\mathbf{u}}^* \left( \int_0^\infty e^{-\rho t} p(\mathbf{x}, t) dt \right) = \frac{1}{\rho} \mathcal{A}_{\mathbf{u}}^* \rho_d(\mathbf{x}).
+\end{equation}
+Integrating by parts on the left-hand side:
+\begin{equation}
+\int_0^\infty e^{-\rho t} \frac{\partial p}{\partial t} dt = \left. e^{-\rho t} p(\mathbf{x}, t) \right|_0^\infty + \rho \int_0^\infty e^{-\rho t} p(\mathbf{x}, t) dt = -p_0(\mathbf{x}) + \rho_d(\mathbf{x}).
+\end{equation}
+Therefore:
+\begin{equation}
+-p_0(\mathbf{x}) + \rho_d(\mathbf{x}) = \frac{1}{\rho} \mathcal{A}_{\mathbf{u}}^* \rho_d(\mathbf{x}) \implies \left( \rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^* \right) \rho_d(\mathbf{x}) = \rho p_0(\mathbf{x}).
+\end{equation}
+
+\begin{theorem}[Duality Theorem of Value Functions and State Occupancy Measures]
+The expected cumulative discounted return of policy $\mathbf{u}$ from initial distribution $p_0$ can be evaluated equivalently in the state-value picture (Kolmogorov backward) or in the density picture (Fokker-Planck forward):
+\begin{equation}
+J(\mathbf{u}) \equiv \int_{\mathbb{R}^D} p_0(\mathbf{x}) v(\mathbf{x}) \, d\mathbf{x} = \frac{1}{\rho} \int_{\mathbb{R}^D} \rho_d(\mathbf{x}) r(\mathbf{x}, \mathbf{u}(\mathbf{x})) \, d\mathbf{x}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Using the continuous resolvent equations $v = (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}})^{-1} r$ and $\rho_d = \rho (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*)^{-1} p_0$:
+\begin{align}
+J(\mathbf{u}) &= \langle p_0, v \rangle = \left\langle p_0, (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}})^{-1} r \right\rangle \nonumber \\
+&= \left\langle \left( (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}})^{-1} \right)^* p_0, r \right\rangle = \left\langle (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*)^{-1} p_0, r \right\rangle \nonumber \\
+&= \left\langle \frac{1}{\rho} \rho_d, r \right\rangle = \frac{1}{\rho} \int_{\mathbb{R}^D} \rho_d(\mathbf{x}) r(\mathbf{x}, \mathbf{u}(\mathbf{x})) \, d\mathbf{x}.
+\end{align}
+This proves the fundamental duality.
+\end{proof}
+
+\textbf{Physical Significance:}
+This duality theorem is the exact mathematical counterpart of the equivalence between the \textbf{Schr\"{o}dinger picture} (where quantum states/densities evolve forward in time) and the \textbf{Heisenberg picture} (where observables/operators evolve backward in time). In reinforcement learning:
+\begin{itemize}
+    \item Value-based methods (e.g., Q-learning, TD learning) solve the backward Kolmogorov equation for the observable $v(\mathbf{x})$.
+    \item Occupancy-based methods (e.g., Dual RL, stationary distribution matching) solve the forward Fokker-Planck equation for the probability fluid $\rho_d(\mathbf{x})$.
+\end{itemize}
+
+---
+
+\section{Summary \& Outlook}
+
+In this opening treatise of Stage 10, we have established:
+\begin{enumerate}
+    \item The rigorous formulation of Markov Decision Processes $(\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$ as controlled dissipative dynamical systems.
+    \item The physical scaffold identifying the discount factor $\gamma = e^{-\rho \Delta t}$ with macroscopic energy dissipation, particle half-life, and finite thermodynamic correlation lengths.
+    \item The step-by-step derivation of the Bellman Expectation Equations for state and action values.
+    \item The operator formulation on Banach spaces, proving that $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ is an absolutely convergent Neumann series resolvent operator with spectral radius bounded by $\gamma < 1$.
+    \item The formulation of discounted stationary occupancy measures $d^\pi(s)$ and Green's function representation of value fields.
+    \item The contraction mapping property of the Bellman expectation operator ensuring geometric convergence of iterative policy evaluation.
+\end{enumerate}
+
+In the next treatise, \textbf{Lecture 10.2}, we advance from policy evaluation under fixed controllers to policy optimization: formulating Richard Bellman's \textbf{Principle of Optimality}, proving that the non-linear Bellman Optimality Operator $\mathcal{T}^*$ is a $\gamma$-contraction in the infinity norm, establishing the existence of a unique optimal value function $v^*$, and deriving value iteration and policy iteration algorithms.
+
+\end{document}

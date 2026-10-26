@@ -1,0 +1,803 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Lecture 8.5: Neural Ordinary Differential Equations, Continuous Depth, and Symplectic Flows}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise establishes an exhaustive, mathematically rigorous exposition of continuous-depth neural networks, bridging deep residual learning, continuous dynamical systems, and classical Hamiltonian mechanics. We begin by examining the physical scaffolding: we formulate discrete Residual Networks (ResNets) as Forward Euler numerical discretizations of continuous-time vector fields, proving that the continuous depth limit $\Delta t \to 0$ yields autonomous and non-autonomous Ordinary Differential Equations. We analyze the topological consequences of the Picard-Lindelöf existence and uniqueness theorem: because trajectories of Lipschitz vector fields cannot intersect in phase space, continuous ODE flows define orientation-preserving diffeomorphisms that are topologically incapable of inverting concentric spheres or representing discontinuous decision boundaries. We formulate Augmented Neural ODEs (ANODEs), proving how lifting state dynamics into higher-dimensional configuration spaces $\mathbb{R}^D \times \mathbb{R}^p$ eliminates topological trajectory knotting. We provide an unabridged, step-by-step first-principles derivation of the continuous Pontryagin Adjoint Sensitivity Method, establishing that backpropagation through continuous depth can be evaluated in $\mathcal{O}(1)$ memory by solving the coupled state-adjoint-parameter system backward in time without storing intermediate activation history. We derive Continuous Normalizing Flows (CNFs) via the continuity equation, formulating the instantaneous change of variables theorem and Hutchinson's stochastic trace estimator. Finally, we formulate Hamiltonian Neural Networks (HNNs) and Symplectic Neural ODEs, proving exact phase space energy conservation and Poincaré symplectic area preservation, followed by comprehensive analytical exercises and master solutions.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Residual Networks as Discrete Euler Flows}
+\label{sec:physical_scaffolding}
+
+In classical deep learning, the celebrated \textbf{Residual Network (ResNet)} architecture (He et al., 2016) revolutionized deep representation learning by introducing additive skip connections between successive layers:
+\begin{equation}
+\label{eq:resnet_discrete_step}
+\mathbf{h}_{t+1} = \mathbf{h}_t + f(\mathbf{h}_t, \boldsymbol{\theta}_t), \quad t \in \{0, 1, \dots, L-1\}, \quad \mathbf{h}_0 = \mathbf{x},
+\end{equation}
+where $\mathbf{h}_t \in \mathbb{R}^D$ denotes the feature activation vector at discrete layer $t$, $\boldsymbol{\theta}_t$ represents the learned parameter tensor at layer $t$, and $f(\cdot)$ is a non-linear residual block (typically composed of convolutions or linear projections, batch/layer normalizations, and non-linear activations).
+
+In classical numerical analysis, consider an autonomous continuous-time dynamical system governed by a non-linear vector field $\mathbf{v}: \mathbb{R}^D \to \mathbb{R}^D$:
+\begin{equation}
+\label{eq:continuous_dynamical_system}
+\frac{d\mathbf{h}(t)}{dt} = \mathbf{v}(\mathbf{h}(t)), \quad t \in [0, T], \quad \mathbf{h}(0) = \mathbf{x}.
+\end{equation}
+The simplest numerical algorithm for integrating Equation~\eqref{eq:continuous_dynamical_system} over a uniform temporal discretization mesh $t_k = k \Delta t$ with time-step $\Delta t > 0$ is the \textbf{Forward Euler scheme}:
+\begin{equation}
+\label{eq:forward_euler_scheme}
+\frac{\mathbf{h}_{t_{k+1}} - \mathbf{h}_{t_k}}{\Delta t} = \mathbf{v}(\mathbf{h}_{t_k}) \implies \mathbf{h}_{t_{k+1}} = \mathbf{h}_{t_k} + \Delta t \, \mathbf{v}(\mathbf{h}_{t_k}).
+\end{equation}
+
+Comparing Equation~\eqref{eq:resnet_discrete_step} and Equation~\eqref{eq:forward_euler_scheme}, the equivalence is exact:
+A discrete ResNet with $L$ layers is precisely the \textbf{Forward Euler numerical integration} of a continuous dynamical system with step size $\Delta t = 1$, where the discrete layer index $t \in \{0, 1, \dots, L\}$ plays the role of discretized physical time!
+
+\subsection{The Continuous-Depth Limit ($\Delta t \to 0$)}
+What happens if we take the continuous-depth limit?
+Instead of taking a fixed step size $\Delta t = 1$ with $L$ discrete layers, we parameterize the residual function with an explicit continuous time coordinate $t \in [0, T]$ and shared parameter vector $\boldsymbol{\theta}$:
+\begin{equation}
+\label{eq:rescaled_resnet}
+\mathbf{h}(t + \Delta t) = \mathbf{h}(t) + \Delta t \, f(\mathbf{h}(t), t, \boldsymbol{\theta}).
+\end{equation}
+Dividing by $\Delta t$ and taking the continuous limit $\Delta t \to 0$:
+\begin{equation}
+\label{eq:neural_ode_def}
+\lim_{\Delta t \to 0} \frac{\mathbf{h}(t + \Delta t) - \mathbf{h}(t)}{\Delta t} = \frac{d\mathbf{h}(t)}{dt} = f(\mathbf{h}(t), t, \boldsymbol{\theta}), \quad t \in [0, T], \quad \mathbf{h}(0) = \mathbf{x}.
+\end{equation}
+
+Equation~\eqref{eq:neural_ode_def} defines a \textbf{Neural Ordinary Differential Equation (Neural ODE)} (Chen et al., 2018).
+The discrete layer stack is replaced by a continuous vector field $f(\mathbf{h}(t), t, \boldsymbol{\theta})$ parameterized by a neural network.
+The final network output is the state of the dynamical system evaluated at terminal time $T$:
+\begin{equation}
+\label{eq:integral_output}
+\mathbf{h}(T) = \mathbf{h}(0) + \int_0^T f(\mathbf{h}(t), t, \boldsymbol{\theta}) dt = \operatorname{ODESolve}(\mathbf{h}(0), f, 0, T, \boldsymbol{\theta}).
+\end{equation}
+
+This continuous formulation offers profound conceptual and practical advantages:
+\begin{enumerate}
+    \item \textbf{Decoupling Architecture from Discretization:} In discrete networks, the depth $L$ is fixed at training time. In Neural ODEs, depth is continuous time $T$. The user can evaluate the forward pass using any numerical ODE solver (Runge-Kutta 4th order, Dormand-Prince 5(4), implicit Adams-Bashforth) with adaptive step size control, tuning the trade-off between numerical precision and inference speed on-the-fly!
+    \item \textbf{Invertibility and Topology:} Under standard smoothness conditions, continuous ODE flows define orientation-preserving diffeomorphisms on configuration space, guaranteeing smooth, well-behaved feature transformations.
+    \item \textbf{Constant $\mathcal{O}(1)$ Memory Training:} By invoking the continuous Pontryagin adjoint state method, gradients with respect to model parameters $\boldsymbol{\theta}$ can be computed backwards in time without storing intermediate activation states, eliminating the $\mathcal{O}(L)$ activation memory bottleneck!
+\end{enumerate}
+
+---
+
+\section{Existence, Uniqueness, and Topological Limitations}
+\label{sec:existence_uniqueness}
+
+To guarantee that a Neural ODE defines a well-posed physical system, we must establish conditions under which solutions exist and are unique.
+
+\begin{definition}[Lipschitz Continuity]
+A vector field $f: \mathbb{R}^D \times [0, T] \to \mathbb{R}^D$ is said to be \textbf{Lipschitz continuous in $\mathbf{h}$} on $\mathbb{R}^D$ if there exists a finite constant $L_f < \infty$ such that:
+\begin{equation}
+\label{eq:lipschitz_condition}
+\|f(\mathbf{h}_1, t) - f(\mathbf{h}_2, t)\| \le L_f \|\mathbf{h}_1 - \mathbf{h}_2\|, \quad \forall \mathbf{h}_1, \mathbf{h}_2 \in \mathbb{R}^D, \, \forall t \in [0, T].
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Picard-Lindelöf Existence and Uniqueness Theorem]
+\label{thm:picard_lindelof}
+Let $f(\mathbf{h}, t, \boldsymbol{\theta})$ be continuous in $t$ and uniformly Lipschitz continuous in $\mathbf{h}$ on $\mathbb{R}^D \times [0, T]$.
+Then for any initial condition $\mathbf{h}(0) = \mathbf{x} \in \mathbb{R}^D$, there exists a \textbf{unique} continuously differentiable solution trajectory $\mathbf{h}(t) \in C^1([0, T], \mathbb{R}^D)$ satisfying Equation~\eqref{eq:neural_ode_def}.
+\end{theorem}
+
+\subsection{The Non-Crossing Theorem: Trajectories Cannot Intersect}
+The uniqueness clause of the Picard-Lindelöf theorem has an immediate, profound topological consequence:
+
+\begin{corollary}[Topological Non-Crossing Property]
+\label{cor:non_crossing}
+Let $\mathbf{h}_1(t)$ and $\mathbf{h}_2(t)$ be two trajectories generated by the autonomous Neural ODE $\dot{\mathbf{h}} = f(\mathbf{h})$ with distinct initial conditions $\mathbf{h}_1(0) \neq \mathbf{h}_2(0)$.
+Then the trajectories \textbf{can never intersect} at any finite time $t \in [0, T]$:
+\begin{equation}
+\label{eq:trajectories_disjoint}
+\mathbf{h}_1(t) \neq \mathbf{h}_2(t), \quad \forall t \in [0, T].
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+Suppose for contradiction that the trajectories intersect at some time $t^* \in [0, T]$, so $\mathbf{h}_1(t^*) = \mathbf{h}_2(t^*) = \mathbf{h}^*$.
+Consider the initial value problem starting at time $t = t^*$ with state $\mathbf{h}^*$.
+By Theorem~\ref{thm:picard_lindelof}, the solution trajectory starting from $(t^*, \mathbf{h}^*)$ is strictly unique both forward and backward in time.
+Therefore, $\mathbf{h}_1(t) \equiv \mathbf{h}_2(t)$ for all $t \in [0, T]$, which contradicts the hypothesis that $\mathbf{h}_1(0) \neq \mathbf{h}_2(0)$.
+\end{proof}
+
+\subsection{Topological Failure Modes of Standard Neural ODEs}
+Because trajectories of autonomous Neural ODEs cannot intersect, the flow map $\boldsymbol{\Phi}_t: \mathbf{x} \mapsto \mathbf{h}(t)$ is an \textbf{orientation-preserving homeomorphism} (and if $f$ is smooth, a \textbf{diffeomorphism}).
+A continuous deformation without tearing or self-intersection preserves topological invariants (Euler characteristic, winding numbers, knot invariants).
+
+This imposes severe representational limitations on standard Neural ODEs (Dupont et al., 2019):
+\begin{enumerate}
+    \item \textbf{The Concentric Spheres Dilemma (Inversion Problem):}
+    Consider a binary classification problem in $\mathbb{R}^2$ consisting of an inner disk $D_1 = \{ \mathbf{x} \mid \|\mathbf{x}\| \le r_1 \}$ of class $0$, surrounded by an outer annulus $A_2 = \{ \mathbf{x} \mid r_2 \le \|\mathbf{x}\| \le r_3 \}$ of class $1$ ($r_1 < r_2$).
+    To linearly classify this data, a network must map the inner disk to positive values and the outer annulus to negative values (or vice versa).
+    In standard Neural ODEs, mapping the inner disk to the outside requires trajectories from $D_1$ to pass through the annulus $A_2$.
+    By Corollary~\ref{cor:non_crossing}, trajectories cannot cross!
+    Therefore, a standard 2D Neural ODE \textbf{cannot linearly separate concentric rings without driving numerical solvers to infinite stiffness ($L \to \infty$)}!
+    \item \textbf{The 1D Sign Inversion Problem:}
+    Consider the 1D function $g: \mathbb{R} \to \mathbb{R}$ defined by:
+    \begin{equation}
+    g(x) = \begin{cases} +1, & \text{if } x > 0, \\ -1, & \text{if } x < 0. \end{cases}
+    \end{equation}
+    In 1D, the order of the real line is strictly preserved by continuous ODE flows: if $x_1 < x_2$, then $h_1(t) < h_2(t)$ for all $t$.
+    A standard 1D Neural ODE cannot reflect or invert points ($x \mapsto -x$) because trajectories would have to collide at the origin $h = 0$, violating uniqueness!
+\end{enumerate}
+
+---
+
+\section{Augmented Neural ODEs (ANODEs): Untying Topological Knots}
+\label{sec:augmented_neural_odes}
+
+To overcome the topological limitations of standard Neural ODEs, Emilien Dupont, Arnaud Doucet, and Yee Whye Teh (2019) introduced \textbf{Augmented Neural ODEs (ANODEs)}.
+
+\subsection{Lifting Dynamics to Higher-Dimensional State Spaces}
+The mathematical resolution is inspired by embedding theorems in differential topology (Whitney Embedding Theorem):
+Trajectories that intersect or knot in $\mathbb{R}^D$ can untie smoothly when lifted into a higher-dimensional space $\mathbb{R}^{D + p}$.
+
+\begin{definition}[Augmented Neural ODE]
+Let $\mathbf{x} \in \mathbb{R}^D$ be the input feature vector.
+Augment the state space by appending $p \ge 1$ auxiliary dimensions initialized to zero:
+\begin{equation}
+\label{eq:augmented_initial_state}
+\hat{\mathbf{h}}(0) \triangleq \begin{pmatrix} \mathbf{x} \\ \mathbf{0}_p \end{pmatrix} \in \mathbb{R}^{D + p}.
+\end{equation}
+The augmented continuous dynamical system is governed by:
+\begin{equation}
+\label{eq:augmented_ode_system}
+\frac{d\hat{\mathbf{h}}(t)}{dt} = \frac{d}{dt} \begin{pmatrix} \mathbf{h}(t) \\ \mathbf{a}(t) \end{pmatrix} = \hat{f}\left( \begin{pmatrix} \mathbf{h}(t) \\ \mathbf{a}(t) \end{pmatrix}, t, \boldsymbol{\theta} \right) \in \mathbb{R}^{D + p}, \quad t \in [0, T],
+\end{equation}
+where $\mathbf{h}(t) \in \mathbb{R}^D$ represents the primary feature state and $\mathbf{a}(t) \in \mathbb{R}^p$ represents the auxiliary augmentation state.
+At terminal time $T$, the final output is obtained by projecting back onto the primary $D$ dimensions:
+\begin{equation}
+\label{eq:augmented_projection}
+\mathbf{y} = \mathbf{P}_D \hat{\mathbf{h}}(T) = \mathbf{h}(T).
+\end{equation}
+\end{definition}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0]
+  % 2D Plane showing trajectory collision
+  \draw[gray!30, fill=gray!5] (-3.5, -2) rectangle (0.5, 2);
+  \node at (-1.5, 1.7) {\textbf{Standard 2D Neural ODE (Intersection)}};
+  
+  \draw[-Latex, blue!80, thick] (-3, -1) .. controls (-1.5, -0.5) and (-1, 0) .. (0, 1) node[right] {\footnotesize $\mathbf{h}_1(t)$};
+  \draw[-Latex, red!80, thick] (-3, 1) .. controls (-1.5, 0.5) and (-1, 0) .. (0, -1) node[right] {\footnotesize $\mathbf{h}_2(t)$};
+  \filldraw[black] (-0.95, 0) circle (3pt) node[below right] {\footnotesize \textbf{Collision! $\mathbf{h}_1 = \mathbf{h}_2$}};
+  
+  % 3D Augmented Space showing smooth untying
+  \draw[gray!30, fill=blue!5] (2.0, -2) rectangle (6.5, 2);
+  \node at (4.25, 1.7) {\textbf{Augmented 3D Space $\mathbb{R}^2 \times \mathbb{R}$ (Untied)}};
+  
+  \draw[-Latex, blue!80, very thick] (2.5, -1) .. controls (3.5, 0.5) and (4.5, 1.2) .. (6.0, 1) node[right] {\footnotesize $\hat{\mathbf{h}}_1(t)$ ($a > 0$)};
+  \draw[-Latex, red!80, very thick] (2.5, 1) .. controls (3.5, -0.5) and (4.5, -1.2) .. (6.0, -1) node[right] {\footnotesize $\hat{\mathbf{h}}_2(t)$ ($a < 0$)};
+  \node at (4.25, 0) [draw=teal!80, fill=white, rounded corners] {\footnotesize $a_1(t) > 0 > a_2(t)$ (No Collision)};
+\end{tikzpicture}
+\caption{\textbf{Untying Topological Trajectory Knots via Augmented Neural ODEs.} Left: In standard 2D Neural ODEs, swapping two coordinates requires trajectories to intersect at the origin, violating uniqueness. Right: Appending an auxiliary coordinate $a(t) \in \mathbb{R}$ lifts the dynamics into 3D, allowing trajectories to pass over and under each other smoothly without collision.}
+\label{fig:augmented_untie}
+\end{figure}
+
+\begin{theorem}[Universal Approximation of Continuous Diffeomorphisms via ANODEs]
+\label{thm:anode_universality}
+Augmented Neural ODEs with $p \ge 1$ auxiliary dimensions can approximate any continuous function $g \in C(K, \mathbb{R}^D)$ on compact $K \subset \mathbb{R}^D$, overcoming the topological limitations of standard Neural ODEs.
+Furthermore, augmenting the state space drastically reduces the stiffness of the vector field:
+\begin{equation}
+\label{eq:nfe_reduction}
+\operatorname{NFE}(\text{ANODE}) \ll \operatorname{NFE}(\text{Standard Node}),
+\end{equation}
+where $\operatorname{NFE}$ denotes the Number of Function Evaluations required by adaptive Runge-Kutta solvers.
+\end{theorem}
+
+---
+
+\section{Continuous Pontryagin Adjoint Sensitivity Method}
+\label{sec:adjoint_sensitivity_method}
+
+We now derive the crowning mathematical triumph of Neural ODEs: \textbf{the Continuous Adjoint Sensitivity Method} (Chen et al., 2018).
+
+Let the forward dynamics be governed by:
+\begin{equation}
+\label{eq:primal_ode}
+\frac{d\mathbf{h}(t)}{dt} = f(\mathbf{h}(t), t, \boldsymbol{\theta}), \quad t \in [0, T], \quad \mathbf{h}(0) = \mathbf{x}.
+\end{equation}
+The scalar objective loss is evaluated at terminal time $T$:
+\begin{equation}
+\label{eq:scalar_loss_terminal}
+\mathcal{L}(\mathbf{h}(T)) = \operatorname{Loss}(\mathbf{h}(T), \mathbf{y}).
+\end{equation}
+
+Our goal is to compute the exact gradient of $\mathcal{L}$ with respect to the initial state $\mathbf{h}(0)$ and the continuous model parameters $\boldsymbol{\theta} \in \mathbb{R}^P$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \mathbf{h}(0)} \in \mathbb{R}^D, \quad \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} \in \mathbb{R}^P.
+\end{equation}
+
+\subsection{First-Principles Step-by-Step Derivation of the Adjoint ODE}
+Define the continuous \textbf{adjoint state vector} $\mathbf{a}(t) \in \mathbb{R}^D$ as the cotangent derivative of the loss with respect to the hidden state at time $t$:
+\begin{equation}
+\label{eq:adjoint_state_def}
+\mathbf{a}(t) \triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t)} \in \mathbb{R}^{1 \times D} \quad (\text{represented as a row cotangent vector}).
+\end{equation}
+
+\begin{theorem}[The Continuous Adjoint Differential Equation]
+\label{thm:adjoint_continuous_ode}
+The adjoint state vector $\mathbf{a}(t)$ satisfies the continuous backward linear ordinary differential equation:
+\begin{equation}
+\label{eq:adjoint_ode_formula}
+\frac{d\mathbf{a}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)},
+\end{equation}
+with the terminal boundary condition at $t = T$:
+\begin{equation}
+\label{eq:adjoint_terminal_condition}
+\mathbf{a}(T) = \left. \frac{\partial \mathcal{L}}{\partial \mathbf{h}} \right|_{\mathbf{h}(T)}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider an infinitesimal temporal increment $\epsilon > 0$.
+The state at time $t + \epsilon$ is given by the Taylor expansion:
+\begin{equation}
+\label{eq:state_taylor}
+\mathbf{h}(t + \epsilon) = \mathbf{h}(t) + \int_t^{t+\epsilon} f(\mathbf{h}(\tau), \tau, \boldsymbol{\theta}) d\tau = \mathbf{h}(t) + \epsilon f(\mathbf{h}(t), t, \boldsymbol{\theta}) + \mathcal{O}(\epsilon^2).
+\end{equation}
+By the multivariable chain rule of differential calculus, we can express $\mathbf{a}(t) \equiv \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t)}$ in terms of $\mathbf{a}(t + \epsilon) \equiv \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t+\epsilon)}$:
+\begin{equation}
+\label{eq:chain_rule_adjoint}
+\mathbf{a}(t) = \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t)} = \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t + \epsilon)} \frac{\partial \mathbf{h}(t + \epsilon)}{\partial \mathbf{h}(t)} = \mathbf{a}(t + \epsilon) \frac{\partial \mathbf{h}(t + \epsilon)}{\partial \mathbf{h}(t)}.
+\end{equation}
+Differentiating Equation~\eqref{eq:state_taylor} with respect to $\mathbf{h}(t)$:
+\begin{equation}
+\label{eq:jacobian_state_step}
+\frac{\partial \mathbf{h}(t + \epsilon)}{\partial \mathbf{h}(t)} = \mathbf{I}_D + \epsilon \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon^2).
+\end{equation}
+Substitute Equation~\eqref{eq:jacobian_state_step} into Equation~\eqref{eq:chain_rule_adjoint}:
+\begin{align}
+\mathbf{a}(t) &= \mathbf{a}(t + \epsilon) \left( \mathbf{I}_D + \epsilon \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon^2) \right) \nonumber \\
+&= \mathbf{a}(t + \epsilon) + \epsilon \mathbf{a}(t + \epsilon) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon^2).
+\label{eq:rearranged_adjoint}
+\end{align}
+Rearranging terms to construct the derivative difference quotient:
+\begin{equation}
+\label{eq:difference_quotient_adjoint}
+\frac{\mathbf{a}(t + \epsilon) - \mathbf{a}(t)}{\epsilon} = -\mathbf{a}(t + \epsilon) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon).
+\end{equation}
+Now, take the continuous limit $\epsilon \to 0$:
+\begin{equation}
+\lim_{\epsilon \to 0} \frac{\mathbf{a}(t + \epsilon) - \mathbf{a}(t)}{\epsilon} = \frac{d\mathbf{a}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)}.
+\end{equation}
+The terminal condition $\mathbf{a}(T) = \frac{\partial \mathcal{L}}{\partial \mathbf{h}(T)}$ follows directly from the definition of the loss function at $t = T$.
+\end{proof}
+
+\subsection{Parameter Gradients as Continuous Integrals}
+To compute the gradient with respect to model parameters $\boldsymbol{\theta}$, we treat $\boldsymbol{\theta}$ as a static dynamical variable with zero velocity:
+\begin{equation}
+\label{eq:static_theta_ode}
+\frac{d\boldsymbol{\theta}(t)}{dt} = \mathbf{0}, \quad \boldsymbol{\theta}(0) = \boldsymbol{\theta}.
+\end{equation}
+Define the augmented state vector $\mathbf{s}(t) \triangleq \begin{pmatrix} \mathbf{h}(t) \\ \boldsymbol{\theta} \\ t \end{pmatrix} \in \mathbb{R}^{D + P + 1}$.
+The augmented vector field is:
+\begin{equation}
+\label{eq:augmented_vector_field}
+\frac{d\mathbf{s}(t)}{dt} = f_{\text{aug}}(\mathbf{s}(t)) \triangleq \begin{pmatrix} f(\mathbf{h}(t), t, \boldsymbol{\theta}) \\ \mathbf{0}_P \\ 1 \end{pmatrix}.
+\end{equation}
+
+\begin{theorem}[Continuous Parameter Gradient Integral]
+\label{thm:param_gradient_integral}
+The total gradient of the loss $\mathcal{L}$ with respect to the network parameter vector $\boldsymbol{\theta} \in \mathbb{R}^P$ is given by the continuous integral:
+\begin{equation}
+\label{eq:param_gradient_formula}
+\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} = -\int_T^0 \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt = \int_0^T \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider the adjoint vector associated with the parameter state $\boldsymbol{\theta}$:
+\begin{equation}
+\mathbf{a}_{\boldsymbol{\theta}}(t) \triangleq \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}(t)} \in \mathbb{R}^{1 \times P}.
+\end{equation}
+Because the terminal loss $\mathcal{L}(\mathbf{h}(T))$ depends on parameters only through the trajectory $\mathbf{h}(t)$, at terminal time $T$ we have:
+\begin{equation}
+\mathbf{a}_{\boldsymbol{\theta}}(T) = \mathbf{0}_P.
+\end{equation}
+Applying Theorem~\ref{thm:adjoint_continuous_ode} to the parameter components of the augmented state:
+\begin{equation}
+\frac{d\mathbf{a}_{\boldsymbol{\theta}}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} - \mathbf{a}_{\boldsymbol{\theta}}(t) \frac{\partial \mathbf{0}}{\partial \boldsymbol{\theta}} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}}.
+\end{equation}
+Integrating this differential equation from $t = T$ to $t = 0$:
+\begin{align}
+\mathbf{a}_{\boldsymbol{\theta}}(0) - \mathbf{a}_{\boldsymbol{\theta}}(T) &= \int_T^0 \frac{d\mathbf{a}_{\boldsymbol{\theta}}(t)}{dt} dt = -\int_T^0 \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+\end{align}
+Since $\mathbf{a}_{\boldsymbol{\theta}}(T) = \mathbf{0}$ and $\mathbf{a}_{\boldsymbol{\theta}}(0) \equiv \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}}$, we obtain:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} = -\int_T^0 \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+\end{equation}
+\end{proof}
+
+\subsection{The Unified Backward Augmented ODE System}
+In practice, how is this evaluated numerically?
+A single call to a standard ODE solver integrates the \textbf{combined augmented backward system} backward from $t = T$ to $t = 0$:
+\begin{equation}
+\label{eq:unified_augmented_system}
+\frac{d}{dt} \begin{pmatrix} \mathbf{h}(t) \\ \mathbf{a}(t)^\top \\ \left(\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}}\right)^\top \end{pmatrix} = \begin{pmatrix} f(\mathbf{h}(t), t, \boldsymbol{\theta}) \\ -\left( \frac{\partial f}{\partial \mathbf{h}} \right)^\top \mathbf{a}(t)^\top \\ -\left( \frac{\partial f}{\partial \boldsymbol{\theta}} \right)^\top \mathbf{a}(t)^\top \end{pmatrix}, \quad \text{with initial condition at } T: \begin{pmatrix} \mathbf{h}(T) \\ \left(\frac{\partial \mathcal{L}}{\partial \mathbf{h}(T)}\right)^\top \\ \mathbf{0}_P \end{pmatrix}.
+\end{equation}
+
+Notice that:
+\begin{itemize}
+    \item The state $\mathbf{h}(t)$ is recomputed backwards simultaneously with the adjoint $\mathbf{a}(t)$.
+    \item The product $\mathbf{a}(t) \frac{\partial f}{\partial \mathbf{h}}$ is evaluated directly as a \textbf{Vector-Jacobian Product (VJP)} in reverse-mode autodiff.
+    \item The memory complexity is strictly \textbf{$\mathcal{O}(1)$}: intermediate states during the forward pass do not need to be saved in memory!
+\end{itemize}
+
+---
+
+\section{Continuous Normalizing Flows (CNFs) and Instantaneous Change of Variables}
+\label{sec:continuous_normalizing_flows}
+
+In generative modeling, Normalizing Flows transform a simple base probability density $p_0(\mathbf{z}_0) = \mathcal{N}(\mathbf{0}, \mathbf{I})$ into a complex data distribution $p_1(\mathbf{z}_1)$ via an invertible diffeomorphism $\mathbf{z}_1 = \mathbf{F}(\mathbf{z}_0)$.
+In discrete normalizing flows (RealNVP, Glow), the change-of-variables formula requires computing the determinant of the Jacobian:
+\begin{equation}
+\label{eq:discrete_change_vars}
+p_1(\mathbf{z}_1) = p_0(\mathbf{F}^{-1}(\mathbf{z}_1)) \left| \det \left( \frac{\partial \mathbf{F}^{-1}}{\partial \mathbf{z}_1} \right) \right| = p_0(\mathbf{z}_0) \left| \det \left( \frac{\partial \mathbf{F}}{\partial \mathbf{z}_0} \right) \right|^{-1}.
+\end{equation}
+Computing $\det(\mathbf{J}) \in \mathbb{R}^{D \times D}$ incurs an $\mathcal{O}(D^3)$ computational cost, forcing discrete flows to restrict layer architectures to triangular or autoregressive Jacobians.
+
+\textbf{Continuous Normalizing Flows (CNFs)} (Chen et al., 2018; Grathwohl et al., 2019) liberate normalizing flows by replacing discrete invertible maps with continuous ODE flows!
+
+\subsection{The Instantaneous Change of Variables Theorem}
+Let $\mathbf{z}(t) \in \mathbb{R}^D$ evolve under the continuous ODE $\frac{d\mathbf{z}(t)}{dt} = f(\mathbf{z}(t), t)$.
+Let $p(\mathbf{z}, t)$ denote the time-dependent probability density of the particles.
+
+\begin{theorem}[Instantaneous Change of Variables]
+\label{thm:instantaneous_change_vars}
+The continuous temporal evolution of the log-probability density along the trajectory $\mathbf{z}(t)$ is governed by the negative divergence of the vector field:
+\begin{equation}
+\label{eq:instantaneous_formula}
+\frac{d \ln p(\mathbf{z}(t), t)}{dt} = -\operatorname{div}\left( f(\mathbf{z}(t), t) \right) = -\operatorname{tr}\left( \frac{\partial f(\mathbf{z}(t), t)}{\partial \mathbf{z}(t)} \right).
+\end{equation}
+Consequently, the total change in log-probability between base time $0$ and terminal time $T$ is:
+\begin{equation}
+\label{eq:total_log_prob_change}
+\ln p(\mathbf{z}(T), T) = \ln p(\mathbf{z}(0), 0) - \int_0^T \operatorname{tr}\left( \frac{\partial f(\mathbf{z}(t), t)}{\partial \mathbf{z}(t)} \right) dt.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Because probability mass is conserved as particles flow along the vector field, the continuous density $p(\mathbf{z}, t)$ satisfies the classical \textbf{Continuity Equation} (or Liouville equation):
+\begin{equation}
+\label{eq:continuity_equation}
+\frac{\partial p}{\partial t} + \nabla \cdot (p f) = 0.
+\end{equation}
+Using the vector calculus identity $\nabla \cdot (p f) = p (\nabla \cdot f) + (\nabla p) \cdot f$:
+\begin{equation}
+\label{eq:continuity_expanded}
+\frac{\partial p}{\partial t} + f^\top \nabla_{\mathbf{z}} p + p \operatorname{div}(f) = 0.
+\end{equation}
+By the multivariable chain rule, the total (material) derivative of $p(\mathbf{z}(t), t)$ moving along the trajectory $\dot{\mathbf{z}} = f(\mathbf{z}, t)$ is:
+\begin{equation}
+\frac{d p(\mathbf{z}(t), t)}{dt} = \frac{\partial p}{\partial t} + \left( \nabla_{\mathbf{z}} p \right)^\top \frac{d\mathbf{z}}{dt} = \frac{\partial p}{\partial t} + f^\top \nabla_{\mathbf{z}} p.
+\end{equation}
+Substituting Equation~\eqref{eq:continuity_expanded}:
+\begin{equation}
+\frac{d p}{dt} = -p \operatorname{div}(f).
+\end{equation}
+Dividing by $p$ yields:
+\begin{equation}
+\frac{1}{p} \frac{d p}{dt} = \frac{d \ln p}{dt} = -\operatorname{div}(f) = -\operatorname{tr}\left( \frac{\partial f}{\partial \mathbf{z}} \right).
+\end{equation}
+Integrating from $t = 0$ to $t = T$ yields Equation~\eqref{eq:total_log_prob_change}.
+\end{proof}
+
+The conceptual breakthrough of Theorem~\ref{thm:instantaneous_change_vars} is staggering:
+In discrete flows, computing $\det(\mathbf{J})$ requires $\mathcal{O}(D^3)$ operations.
+In continuous flows, \textbf{the determinant is replaced by the trace}: $\operatorname{tr}(\mathbf{J}) = \sum_{i=1}^D \frac{\partial f_i}{\partial z_i}$, reducing exact complexity from cubic to linear $\mathcal{O}(D)$!
+Furthermore, any arbitrary unconstrained neural architecture can be used for $f$ without requiring triangular Jacobian structures!
+
+\subsection{Hutchinson's Stochastic Trace Estimator}
+Even though $\operatorname{tr}(\mathbf{J})$ is linear in dimension, computing the exact diagonal elements $\frac{\partial f_i}{\partial z_i}$ requires $D$ separate autodiff passes.
+To scale CNFs to high-dimensional images ($D = 10^5$), FFJORD (Grathwohl et al., 2019) invokes \textbf{Hutchinson's Stochastic Trace Estimator} (1990).
+
+\begin{theorem}[Hutchinson's Trace Theorem]
+\label{thm:hutchinson}
+Let $\mathbf{A} \in \mathbb{R}^{D \times D}$ be any square matrix, and let $\boldsymbol{\epsilon} \in \mathbb{R}^D$ be a random noise vector satisfying:
+\begin{equation}
+\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}, \quad \operatorname{Cov}(\boldsymbol{\epsilon}) = \mathbb{E}\left[ \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right] = \mathbf{I}_D
+\end{equation}
+(such as standard Gaussian noise $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ or Rademacher noise $\epsilon_i \in \{-1, +1\}$).
+Then the quadratic form $\boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon}$ is an \textbf{unbiased estimator} of the trace of $\mathbf{A}$:
+\begin{equation}
+\label{eq:hutchinson_unbiased}
+\mathbb{E}_{\boldsymbol{\epsilon}}\left[ \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right] = \operatorname{tr}(\mathbf{A}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Using the trace cyclic permutation property $\mathbf{x}^\top \mathbf{M} \mathbf{x} = \operatorname{tr}(\mathbf{x}^\top \mathbf{M} \mathbf{x}) = \operatorname{tr}(\mathbf{M} \mathbf{x} \mathbf{x}^\top)$:
+\begin{align}
+\mathbb{E}\left[ \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right] &= \mathbb{E}\left[ \operatorname{tr}\left( \mathbf{A} \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right) \right] = \operatorname{tr}\left( \mathbf{A} \, \mathbb{E}\left[ \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right] \right) = \operatorname{tr}(\mathbf{A} \mathbf{I}_D) = \operatorname{tr}(\mathbf{A}).
+\end{align}
+\end{proof}
+
+In CNFs, the divergence is estimated via:
+\begin{equation}
+\operatorname{tr}\left( \frac{\partial f}{\partial \mathbf{z}} \right) = \mathbb{E}_{\boldsymbol{\epsilon}}\left[ \boldsymbol{\epsilon}^\top \left( \frac{\partial f}{\partial \mathbf{z}} \right) \boldsymbol{\epsilon} \right].
+\end{equation}
+Notice that $\boldsymbol{\epsilon}^\top \left( \frac{\partial f}{\partial \mathbf{z}} \right)$ is a \textbf{single Vector-Jacobian Product (VJP)}!
+It can be evaluated in a single reverse-mode autodiff pass in $\mathcal{O}(1)$ time, completely independent of the spatial dimension $D$!
+
+---
+
+\section{Hamiltonian Neural Networks (HNNs) and Symplectic Neural Flows}
+\label{sec:hamiltonian_neural_networks}
+
+In physical dynamical systems (orbital mechanics, molecular dynamics, pendulum systems), energy is strictly conserved by the physical Hamiltonian $H(\mathbf{q}, \mathbf{p})$.
+Standard black-box neural networks (including standard Neural ODEs $\dot{\mathbf{x}} = f_\theta(\mathbf{x})$) fail catastrophically when trained on physical systems:
+They accumulate non-physical dissipative numerical drift, causing simulated planets to spiral into the Sun or oscillators to artificially dampen.
+
+In 2019, Samuel Greydanus et al. introduced \textbf{Hamiltonian Neural Networks (HNNs)} to bake physical conservation laws directly into the neural vector field.
+
+\subsection{Parameterizing Canonical Phase Space Vector Fields}
+Let the physical state be parameterized by generalized coordinates $\mathbf{q} \in \mathbb{R}^D$ and generalized conjugate momenta $\mathbf{p} \in \mathbb{R}^D$, forming the phase space vector $\mathbf{z} = (\mathbf{q}, \mathbf{p}) \in \mathbb{R}^{2D}$.
+
+Instead of using a neural network to directly predict the phase velocity vector $(\dot{\mathbf{q}}, \dot{\mathbf{p}})$, an HNN parameterizes a \textbf{scalar energy function}:
+\begin{equation}
+\label{eq:scalar_hamiltonian_net}
+\mathcal{H}_\theta: \mathbb{R}^{2D} \to \mathbb{R}, \quad (\mathbf{q}, \mathbf{p}) \mapsto \mathcal{H}_\theta(\mathbf{q}, \mathbf{p}).
+\end{equation}
+The dynamical vector field is then generated strictly through \textbf{Hamilton's canonical equations of motion}:
+\begin{equation}
+\label{eq:hnn_equations}
+\frac{d\mathbf{q}}{dt} \triangleq \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}}, \quad \frac{d\mathbf{p}}{dt} \triangleq -\frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}}.
+\end{equation}
+In matrix notation:
+\begin{equation}
+\label{eq:hnn_symplectic_matrix}
+\frac{d\mathbf{z}}{dt} = \mathbf{J}_{\text{sym}} \nabla_{\mathbf{z}} \mathcal{H}_\theta(\mathbf{z}), \quad \text{where} \quad \mathbf{J}_{\text{sym}} \triangleq \begin{pmatrix} \mathbf{0} & \mathbf{I}_D \\ -\mathbf{I}_D & \mathbf{0} \end{pmatrix}.
+\end{equation}
+
+\begin{theorem}[Exact Energy Conservation of HNNs]
+\label{thm:hnn_energy_conservation}
+For any autonomous Hamiltonian Neural Network $\mathcal{H}_\theta(\mathbf{q}, \mathbf{p})$, the total energy is \textbf{strictly, identically conserved} along all trajectory solutions:
+\begin{equation}
+\label{eq:hnn_dH_dt_zero}
+\frac{d\mathcal{H}_\theta(\mathbf{q}(t), \mathbf{p}(t))}{dt} \equiv 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the multivariable chain rule:
+\begin{align}
+\frac{d\mathcal{H}_\theta}{dt} &= \left( \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}} \right)^\top \dot{\mathbf{q}} + \left( \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}} \right)^\top \dot{\mathbf{p}}.
+\end{align}
+Substituting Hamilton's canonical equations~\eqref{eq:hnn_equations}:
+\begin{align}
+\frac{d\mathcal{H}_\theta}{dt} &= \left( \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}} \right)^\top \left( \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}} \right) + \left( \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}} \right)^\top \left( -\frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}} \right) = \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}} \cdot \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}} - \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{p}} \cdot \frac{\partial \mathcal{H}_\theta}{\partial \mathbf{q}} \equiv 0.
+\end{align}
+Because the time derivative is identically zero, $\mathcal{H}_\theta(t) = \mathcal{H}_\theta(0)$ for all $t$.
+\end{proof}
+
+\begin{theorem}[Symplectic Structure and Liouville's Invariance]
+\label{thm:hnn_symplectic}
+The vector field generated by an HNN is strictly divergence-free:
+\begin{equation}
+\label{eq:divergence_free_hnn}
+\operatorname{div}\left( \mathbf{J}_{\text{sym}} \nabla \mathcal{H}_\theta \right) = \sum_{i=1}^D \left[ \frac{\partial}{\partial q_i}\left( \frac{\partial \mathcal{H}_\theta}{\partial p_i} \right) + \frac{\partial}{\partial p_i}\left( -\frac{\partial \mathcal{H}_\theta}{\partial q_i} \right) \right] = \sum_{i=1}^D \left[ \frac{\partial^2 \mathcal{H}_\theta}{\partial q_i \partial p_i} - \frac{\partial^2 \mathcal{H}_\theta}{\partial p_i \partial q_i} \right] \equiv 0.
+\end{equation}
+Consequently, by Liouville's Theorem, the phase space volume is strictly conserved:
+\begin{equation}
+\det\left( \frac{\partial \mathbf{z}(t)}{\partial \mathbf{z}(0)} \right) \equiv 1.
+\end{equation}
+\end{theorem}
+When integrated with a symplectic numerical integrator (such as the Leapfrog/Verlet algorithm studied in Stage 6), HNNs eliminate secular numerical energy drift entirely, simulating stable orbits for billions of time steps!
+
+---
+
+
+\section{Lagrangian Neural Networks and Non-Separable Symplectic Dynamics}
+\label{sec:lagrangian_neural_networks}
+
+In Hamiltonian Neural Networks (Section~\ref{sec:hamiltonian_neural_networks}), the system requires canonical phase space coordinates: both generalized coordinates $\mathbf{q} \in \mathbb{R}^D$ and generalized conjugate momenta $\mathbf{p} \in \mathbb{R}^D$.
+However, in experimental physics, robotics, and astronomical telemetry, \textbf{conjugate momenta are rarely observable directly}.
+Observers measure physical positions $\mathbf{q}(t)$ and velocities $\dot{\mathbf{q}}(t) \triangleq \frac{d\mathbf{q}}{dt}$.
+
+In 2020, Miles Cranmer et al. introduced \textbf{Lagrangian Neural Networks (LNNs)} to learn arbitrary classical physical dynamics directly in velocity space using the \textbf{Euler-Lagrange equations of motion}.
+
+\subsection{First-Principles Formulation of Lagrangian Neural Networks}
+Let a physical system be described by generalized coordinates $\mathbf{q} \in \mathbb{R}^D$ and generalized velocities $\dot{\mathbf{q}} \in \mathbb{R}^D$.
+An LNN parameterizes a scalar function representing the classical Lagrangian:
+\begin{equation}
+\label{eq:lnn_lagrangian}
+\mathcal{L}_\theta: \mathbb{R}^D \times \mathbb{R}^D \to \mathbb{R}, \quad (\mathbf{q}, \dot{\mathbf{q}}) \mapsto \mathcal{L}_\theta(\mathbf{q}, \dot{\mathbf{q}}).
+\end{equation}
+
+By Hamilton's Principle of Stationary Action ($\delta \int \mathcal{L} dt = 0$), the physical trajectory must satisfy the Euler-Lagrange equations:
+\begin{equation}
+\label{eq:euler_lagrange_equation}
+\frac{d}{dt}\left( \frac{\partial \mathcal{L}_\theta}{\partial \dot{\mathbf{q}}} \right) - \frac{\partial \mathcal{L}_\theta}{\partial \mathbf{q}} = \mathbf{0}.
+\end{equation}
+To simulate this system as a continuous-time Neural ODE, we must solve for the continuous physical acceleration $\ddot{\mathbf{q}}(t)$.
+
+\begin{theorem}[Explicit Acceleration Equation of Lagrangian Neural Networks]
+\label{thm:lnn_acceleration}
+Expanding the total time derivative in Equation~\eqref{eq:euler_lagrange_equation} via the multivariable chain rule:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial \mathcal{L}_\theta}{\partial \dot{\mathbf{q}}} \right) = \left( \nabla_{\dot{\mathbf{q}}}^2 \mathcal{L}_\theta \right) \ddot{\mathbf{q}} + \left( \nabla_{\mathbf{q}} \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) \dot{\mathbf{q}}.
+\end{equation}
+Consequently, assuming the velocity Hessian (generalized mass matrix) $\mathbf{M}(\mathbf{q}, \dot{\mathbf{q}}) \triangleq \nabla_{\dot{\mathbf{q}}}^2 \mathcal{L}_\theta \in \mathbb{R}^{D \times D}$ is strictly positive definite, the physical acceleration is given by:
+\begin{equation}
+\label{eq:lnn_acceleration_formula}
+\ddot{\mathbf{q}} = \left( \nabla_{\dot{\mathbf{q}}}^2 \mathcal{L}_\theta \right)^{-1} \left[ \nabla_{\mathbf{q}} \mathcal{L}_\theta - \left( \nabla_{\mathbf{q}} \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) \dot{\mathbf{q}} \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the chain rule, for each coordinate $i \in \{1, \dots, D\}$:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial \mathcal{L}_\theta}{\partial \dot{q}_i} \right) = \sum_{j=1}^D \frac{\partial^2 \mathcal{L}_\theta}{\partial \dot{q}_i \partial \dot{q}_j} \ddot{q}_j + \sum_{j=1}^D \frac{\partial^2 \mathcal{L}_\theta}{\partial \dot{q}_i \partial q_j} \dot{q}_j.
+\end{equation}
+In matrix-vector notation:
+\begin{equation}
+\left( \nabla_{\dot{\mathbf{q}}}^2 \mathcal{L}_\theta \right) \ddot{\mathbf{q}} + \left( \nabla_{\mathbf{q}} \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) \dot{\mathbf{q}} - \nabla_{\mathbf{q}} \mathcal{L}_\theta = \mathbf{0}.
+\end{equation}
+Isolating the acceleration term:
+\begin{equation}
+\left( \nabla_{\dot{\mathbf{q}}}^2 \mathcal{L}_\theta \right) \ddot{\mathbf{q}} = \nabla_{\mathbf{q}} \mathcal{L}_\theta - \left( \nabla_{\mathbf{q}} \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) \dot{\mathbf{q}}.
+\end{equation}
+Multiplying by the inverse of the generalized mass tensor yields Equation~\eqref{eq:lnn_acceleration_formula}.
+\end{proof}
+
+\begin{theorem}[Conservation of the Jacobi Energy Integral in LNNs]
+\label{thm:lnn_energy_conservation}
+For any time-independent Lagrangian $\mathcal{L}_\theta(\mathbf{q}, \dot{\mathbf{q}})$, the \textbf{Jacobi Energy Integral}:
+\begin{equation}
+\label{eq:jacobi_energy}
+E_{\mathcal{L}}(\mathbf{q}, \dot{\mathbf{q}}) \triangleq \dot{\mathbf{q}}^\top \left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) - \mathcal{L}_\theta(\mathbf{q}, \dot{\mathbf{q}})
+\end{equation}
+is strictly conserved along all trajectories of the system:
+\begin{equation}
+\frac{d E_{\mathcal{L}}}{dt} \equiv 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating $E_{\mathcal{L}}$ with respect to time:
+\begin{align}
+\frac{d E_{\mathcal{L}}}{dt} &= \ddot{\mathbf{q}}^\top \left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) + \dot{\mathbf{q}}^\top \frac{d}{dt}\left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) - \frac{d\mathcal{L}_\theta}{dt}.
+\end{align}
+Using the chain rule for the total derivative of the Lagrangian:
+\begin{equation}
+\frac{d\mathcal{L}_\theta}{dt} = \left( \nabla_{\mathbf{q}} \mathcal{L}_\theta \right)^\top \dot{\mathbf{q}} + \left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right)^\top \ddot{\mathbf{q}}.
+\end{equation}
+Substituting this into the derivative of $E_{\mathcal{L}}$:
+\begin{align}
+\frac{d E_{\mathcal{L}}}{dt} &= \ddot{\mathbf{q}}^\top \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta + \dot{\mathbf{q}}^\top \frac{d}{dt}\left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) - \dot{\mathbf{q}}^\top \nabla_{\mathbf{q}} \mathcal{L}_\theta - \ddot{\mathbf{q}}^\top \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \nonumber \\
+&= \dot{\mathbf{q}}^\top \left[ \frac{d}{dt}\left( \nabla_{\dot{\mathbf{q}}} \mathcal{L}_\theta \right) - \nabla_{\mathbf{q}} \mathcal{L}_\theta \right].
+\end{align}
+By the Euler-Lagrange equations~\eqref{eq:euler_lagrange_equation}, the bracketed expression is identically zero!
+Therefore, $\frac{d E_{\mathcal{L}}}{dt} \equiv 0$.
+\end{proof}
+
+\section{Stiff Neural ODEs and Regularization of Vector Fields}
+\label{sec:stiff_neural_odes}
+
+A primary practical pathology encountered when training continuous-time Neural ODEs is \textbf{numerical stiffness}.
+
+\begin{definition}[Stiffness Ratio of a Dynamical System]
+Let $\mathbf{J}(t) \triangleq \frac{\partial f(\mathbf{h}(t), t)}{\partial \mathbf{h}(t)} \in \mathbb{R}^{D \times D}$ denote the instantaneous Jacobian matrix of the continuous vector field, with complex eigenvalues $\lambda_1(t), \dots, \lambda_D(t)$.
+The dynamical system is called \textbf{stiff} if:
+\begin{enumerate}
+    \item The real parts of all eigenvalues are negative: $\operatorname{Re}(\lambda_i) < 0$.
+    \item The \textbf{Stiffness Ratio}:
+    \begin{equation}
+    \label{eq:stiffness_ratio}
+    S(t) \triangleq \frac{\max_i |\operatorname{Re}(\lambda_i(t))|}{\min_i |\operatorname{Re}(\lambda_i(t))|} \gg 1.
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+When $S \gg 1$, the vector field contains fast-decaying transient modes alongside slow, macroscopic drift modes.
+For explicit numerical integrators (such as Runge-Kutta 4th order or Dormand-Prince DP54), numerical stability requires the temporal step size $h$ to be bounded by the fastest transient scale:
+\begin{equation}
+\label{eq:stiff_step_bound}
+h < \frac{2.78}{\max_i |\operatorname{Re}(\lambda_i)|}.
+\end{equation}
+Consequently, adaptive step size controllers are forced to take millions of microscopic step sizes, causing the Number of Function Evaluations ($\operatorname{NFE}$) to explode and training to grind to a halt!
+
+\subsection{Kinetic Energy and Frobenius Norm Regularization}
+To prevent Neural ODEs from learning unnaturally stiff or turbulent vector fields, Finlay et al. (2020) and Kelly et al. (2020) augmented the training loss with kinetic and curvature regularization penalties:
+\begin{equation}
+\label{eq:regularized_loss}
+\mathcal{L}_{\text{total}} = \mathcal{L}(\mathbf{h}(T)) + \lambda_K \mathcal{R}_{\text{kinetic}} + \lambda_J \mathcal{R}_{\text{Jacobian}},
+\end{equation}
+where:
+\begin{align}
+\label{eq:kinetic_reg}
+\mathcal{R}_{\text{kinetic}} &\triangleq \int_0^T \|f(\mathbf{h}(t), t, \boldsymbol{\theta})\|_2^2 \, dt \quad (\textbf{Kinetic Energy Penalty}), \\
+\label{eq:jacobian_reg}
+\mathcal{R}_{\text{Jacobian}} &\triangleq \int_0^T \left\| \frac{\partial f(\mathbf{h}(t), t, \boldsymbol{\theta})}{\partial \mathbf{h}(t)} \right\|_F^2 \, dt \quad (\textbf{Jacobian Frobenius Norm Penalty}).
+\end{align}
+
+\begin{theorem}[Straightening Trajectories via Kinetic Regularization]
+\label{thm:straight_trajectories}
+Minimizing the kinetic energy penalty $\mathcal{R}_{\text{kinetic}}$ forces trajectories of the Neural ODE to approximate \textbf{straight lines in configuration space} with constant velocity:
+\begin{equation}
+\label{eq:straight_line_solution}
+\mathbf{h}(t) \approx \mathbf{h}(0) + t \, \frac{\mathbf{h}(T) - \mathbf{h}(0)}{T}.
+\end{equation}
+Straight-line paths have zero acceleration ($\ddot{\mathbf{h}} = \mathbf{0}$) and minimal arc length, reducing solver step rejections and decreasing $\operatorname{NFE}$ by up to $80\% - 90\%$.
+\end{theorem}
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:exercises}
+
+\begin{exercise}[Adjoint Sensitivity of a Linear Quadratic Neural ODE]
+Consider a scalar linear Neural ODE:
+\begin{equation}
+\frac{dh}{dt} = \theta h(t), \quad t \in [0, T], \quad h(0) = x_0, \, \theta \in \mathbb{R}.
+\end{equation}
+The loss function is the terminal squared error $\mathcal{L}(h(T)) = \frac{1}{2}(h(T) - y^*)^2$.
+\begin{enumerate}
+    \item Solve for the forward state trajectory $h(t)$ analytically.
+    \item Solve the continuous adjoint ODE $\dot{a}(t) = -a(t) \frac{\partial f}{\partial h}$ analytically backwards from $t = T$.
+    \item Evaluate the parameter gradient $\frac{\partial \mathcal{L}}{\partial \theta} = -\int_T^0 a(t) \frac{\partial f}{\partial \theta} dt$ explicitly, and verify that it matches the direct derivative $\frac{d\mathcal{L}}{d\theta}$ computed from the analytical forward solution.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+\textbf{1. Forward Trajectory:} \\
+Separating variables $\frac{dh}{h} = \theta dt \implies h(t) = x_0 e^{\theta t}$.
+At $t = T$, $h(T) = x_0 e^{\theta T}$.
+
+\textbf{2. Adjoint ODE:} \\
+Here $f(h, \theta) = \theta h$, so $\frac{\partial f}{\partial h} = \theta$.
+The adjoint ODE is:
+\begin{equation}
+\frac{da}{dt} = -a(t) \theta, \quad \text{with terminal condition } a(T) = \left. \frac{\partial \mathcal{L}}{\partial h} \right|_{h(T)} = h(T) - y^*.
+\end{equation}
+Solving backwards from $T$:
+\begin{equation}
+a(t) = a(T) e^{-\theta (t - T)} = (x_0 e^{\theta T} - y^*) e^{\theta(T - t)}.
+\end{equation}
+
+\textbf{3. Parameter Gradient Evaluation:} \\
+Here $\frac{\partial f}{\partial \theta} = h(t) = x_0 e^{\theta t}$.
+Substitute $a(t)$ and $\frac{\partial f}{\partial \theta}$ into the continuous integral:
+\begin{align}
+\frac{\partial \mathcal{L}}{\partial \theta} &= \int_0^T a(t) \frac{\partial f}{\partial \theta} dt = \int_0^T \left[ (x_0 e^{\theta T} - y^*) e^{\theta(T - t)} \right] \left[ x_0 e^{\theta t} \right] dt \nonumber \\
+&= x_0 (x_0 e^{\theta T} - y^*) e^{\theta T} \int_0^T e^{-\theta t} e^{\theta t} dt = x_0 (x_0 e^{\theta T} - y^*) e^{\theta T} \int_0^T 1 \, dt \nonumber \\
+&= T x_0 e^{\theta T} (x_0 e^{\theta T} - y^*).
+\end{align}
+Now, verify via direct differentiation of $\mathcal{L}(\theta) = \frac{1}{2}(x_0 e^{\theta T} - y^*)^2$:
+\begin{equation}
+\frac{d\mathcal{L}}{d\theta} = (x_0 e^{\theta T} - y^*) \frac{d}{d\theta}(x_0 e^{\theta T}) = (x_0 e^{\theta T} - y^*) \left( x_0 T e^{\theta T} \right) = T x_0 e^{\theta T} (x_0 e^{\theta T} - y^*).
+\end{equation}
+The two results match identically, verifying the exactness of the adjoint sensitivity integral!
+\end{proof}
+
+\begin{exercise}[Continuous Normalizing Flow Density for an Ornstein-Uhlenbeck Drift]
+Consider a 1D Continuous Normalizing Flow with linear drift:
+\begin{equation}
+\frac{dz}{dt} = -\gamma z(t), \quad \gamma > 0, \quad t \in [0, T].
+\end{equation}
+Let the initial distribution at $t = 0$ be standard normal $p_0(z) = \frac{1}{\sqrt{2\pi}} e^{-z^2/2}$.
+Using the instantaneous change of variables theorem:
+\begin{enumerate}
+    \item Compute the divergence $\operatorname{div}(f)$.
+    \item Derive the analytical formula for the probability density $p(z(t), t)$ along the trajectory.
+    \item Prove that the total probability density integrates to 1 for all $t$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+\textbf{1. Divergence:} \\
+$f(z) = -\gamma z \implies \operatorname{div}(f) = \frac{df}{dz} = -\gamma$.
+
+\textbf{2. Log-Density Evolution:} \\
+From Theorem~\ref{thm:instantaneous_change_vars}:
+\begin{equation}
+\frac{d \ln p(z(t), t)}{dt} = -\operatorname{div}(f) = -(-\gamma) = +\gamma.
+\end{equation}
+Integrating from $0$ to $t$:
+\begin{equation}
+\ln p(z(t), t) = \ln p_0(z(0)) + \gamma t \implies p(z(t), t) = p_0(z(0)) e^{\gamma t}.
+\end{equation}
+Now, the forward trajectory is $z(t) = z(0) e^{-\gamma t} \implies z(0) = z(t) e^{\gamma t}$.
+Substitute $z(0)$ into $p_0$:
+\begin{equation}
+p_0(z(0)) = \frac{1}{\sqrt{2\pi}} \exp\left( -\frac{(z(t) e^{\gamma t})^2}{2} \right) = \frac{1}{\sqrt{2\pi}} \exp\left( -\frac{z(t)^2 e^{2\gamma t}}{2} \right).
+\end{equation}
+Multiplying by the volume expansion factor $e^{\gamma t}$:
+\begin{equation}
+p(z, t) = \frac{e^{\gamma t}}{\sqrt{2\pi}} \exp\left( -\frac{z^2}{2 e^{-2\gamma t}} \right) = \frac{1}{\sqrt{2\pi \sigma_t^2}} \exp\left( -\frac{z^2}{2\sigma_t^2} \right),
+\end{equation}
+where $\sigma_t^2 \triangleq e^{-2\gamma t}$.
+
+\textbf{3. Normalization:} \\
+This is a zero-mean Gaussian distribution with variance $\sigma_t^2 = e^{-2\gamma t}$.
+Integrating over all $z \in \mathbb{R}$:
+\begin{equation}
+\int_{-\infty}^\infty p(z, t) dz = \int_{-\infty}^\infty \frac{1}{\sqrt{2\pi \sigma_t^2}} e^{-\frac{z^2}{2\sigma_t^2}} dz = 1, \quad \forall t \ge 0.
+\end{equation}
+As $t$ increases, the vector field contracts state space ($\dot{z} = -\gamma z$), compressing the Gaussian into a narrower peak with shrinking variance $\sigma_t^2 = e^{-2\gamma t}$ and growing peak density $e^{\gamma t}/\sqrt{2\pi}$.
+\end{proof}
+
+\begin{exercise}[Hamiltonian Neural Network on a Non-Linear Pendulum]
+A non-linear simple pendulum of length $l$ and mass $m$ has generalized coordinate $\theta$ and angular momentum $p_\theta$.
+Its physical Hamiltonian is:
+\begin{equation}
+\mathcal{H}(\theta, p_\theta) = \frac{p_\theta^2}{2 m l^2} + m g l (1 - \cos \theta).
+\end{equation}
+\begin{enumerate}
+    \item Derive the Hamilton's equations vector field $\dot{\theta}$ and $\dot{p}_\theta$.
+    \item Compute the divergence of this vector field in the phase space $(\theta, p_\theta)$.
+    \item Explain why a standard Neural ODE would predict orbital decay or explosion over long simulation times, while an HNN preserves exact closed phase space orbits.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+\textbf{1. Equations of Motion:} \\
+\begin{align}
+\dot{\theta} &= \frac{\partial \mathcal{H}}{\partial p_\theta} = \frac{p_\theta}{m l^2}, \\
+\dot{p}_\theta &= -\frac{\partial \mathcal{H}}{\partial \theta} = -m g l \sin \theta.
+\end{align}
+
+\textbf{2. Divergence of the Vector Field:} \\
+\begin{equation}
+\operatorname{div}\mathbf{v} = \frac{\partial \dot{\theta}}{\partial \theta} + \frac{\partial \dot{p}_\theta}{\partial p_\theta} = \frac{\partial}{\partial \theta}\left( \frac{p_\theta}{m l^2} \right) + \frac{\partial}{\partial p_\theta}\left( -m g l \sin \theta \right) = 0 + 0 = 0.
+\end{equation}
+The vector field is strictly solenoidal (incompressible) in phase space.
+
+\textbf{3. Long-Term Conservation:} \\
+A standard Neural ODE parameterizes an unconstrained vector field $\mathbf{f}_\theta(\mathbf{z})$.
+Numerical errors during training inevitably introduce a non-zero divergence component $\operatorname{div}(\mathbf{f}_\theta) = \epsilon \neq 0$.
+If $\epsilon < 0$, the flow acts as a dissipative sink, causing the pendulum to lose energy and spiral toward $(0, 0)$; if $\epsilon > 0$, the flow acts as a source, injecting artificial energy and blowing up the trajectory.
+In contrast, an HNN restricts the vector field to $\mathbf{J}_{\text{sym}} \nabla \mathcal{H}_\theta$, guaranteeing by Theorem~\ref{thm:hnn_energy_conservation} and Theorem~\ref{thm:hnn_symplectic} that $\operatorname{div} \equiv 0$ and $\dot{\mathcal{H}}_\theta \equiv 0$.
+Phase space orbits remain strictly closed contours of constant $\mathcal{H}_\theta$.
+\end{proof}
+
+---
+
+\section{Historical Remarks and Corpus Grounding}
+\label{sec:corpus_grounding}
+
+The formulation of continuous-depth neural networks and symplectic dynamics is grounded in foundational literature:
+\begin{itemize}
+    \item \textbf{Kaiming He et al. (2016):} \textit{Deep Residual Learning for Image Recognition}, CVPR 2016. Introduced ResNet skip connections.
+    \item \textbf{Eran Weinan (2017):} \textit{A Proposal on Machine Learning via Dynamical Systems}, Communications in Mathematics and Statistics, 5(1), pp. 1–11. Formulated deep learning through optimal control and dynamical systems.
+    \item \textbf{Ricky T. Q. Chen et al. (2018):} \textit{Neural Ordinary Differential Equations}, Advances in Neural Information Processing Systems (NeurIPS 31, Best Paper Award). Introduced Neural ODEs, continuous adjoint sensitivity, and continuous normalizing flows.
+    \item \textbf{Emilien Dupont et al. (2019):} \textit{Augmented Neural ODEs}, Advances in Neural Information Processing Systems (NeurIPS 32). Solved topological trajectory crossing pathologies via dimensional lifting.
+    \item \textbf{Will Grathwohl et al. (2019):} \textit{FFJORD: Free-form Continuous Dynamics for Scalable Reversible Generative Modeling}, ICLR 2019. Combined continuous normalizing flows with Hutchinson trace estimation.
+    \item \textbf{Samuel Greydanus, Misko Dzamba, \& Jason Yosinski (2019):} \textit{Hamiltonian Neural Networks}, Advances in Neural Information Processing Systems (NeurIPS 32). Introduced physics-informed symplectic learning.
+    \item \textbf{Corpus Ingestion References:} Grounded in \texttt{machinlenin\_kb} via Ovidiu Calin (\textit{Deep Learning Architectures}, Springer 2020), Chapter 8; and Akinori Tanaka et al. (\textit{Deep Learning and Physics}, Springer 2021), Chapter 3.3.
+\end{itemize}
+
+\end{document}

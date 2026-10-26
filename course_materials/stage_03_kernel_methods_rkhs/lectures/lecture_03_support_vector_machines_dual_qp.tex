@@ -1,0 +1,1084 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Lecture 3.3: Support Vector Machines: Dual Quadratic Programs, Convex Duality, and the Geometry of Separation}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Support Vector Machines (SVMs) grounded in classical mechanics, variational convex duality, and functional analysis. We introduce the maximum-margin principle via the physical scaffold of rigid mechanical boundary contact and Signorini equilibrium conditions, wherein Lagrange multipliers emerge as normal contact pressures exerted by confining plates against elastic data particles. We formulate the primal hard-margin and soft-margin quadratic optimization problems and carry out unabridged derivations of their Wolfe dual programs. We dissect the Karush-Kuhn-Tucker (KKT) complementary slackness conditions, demonstrating how sparsity arises naturally from equilibrium mechanics. We extend the linear theory to arbitrary Reproducing Kernel Hilbert Spaces via the canonical kernel trick. For algorithmic computation, we derive the Sequential Minimal Optimization (SMO) coordinate ascent scheme from first principles, obtaining closed-form two-multiplier updates and analytic clipping bounds. Finally, we explore foundational generalizations including Schölkopf's $\nu$-SVM and Vapnik's $\epsilon$-insensitive Support Vector Regression ($\epsilon$-SVR).
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Contact Mechanics, Signorini Conditions, and Electrostatic Energy}
+\label{sec:physical_scaffolding}
+
+In machine learning textbooks, Support Vector Machines (SVMs) are typically motivated by geometric intuition: finding a hyperplane that maximizes the minimum Euclidean distance to the nearest training points. While visually intuitive, this geometric picture obscures the profound physical structure underlying convex optimization, Lagrange multipliers, and sparsity.
+
+\subsection{Mechanical Contact and Signorini Boundary Conditions}
+
+Consider a classical physical system consisting of two ensembles of rigid, incompressible particles embedded in a physical medium $\mathbb{R}^d$:
+\begin{itemize}
+    \item A positive ensemble of particles located at positions $\{\mathbf{x}_i\}_{i: y_i = +1}$.
+    \item A negative ensemble of particles located at positions $\{\mathbf{x}_i\}_{i: y_i = -1}$.
+\end{itemize}
+We wish to insert two parallel, infinitely rigid planar plates between the two ensembles:
+\begin{align}
+\Pi_+ &\triangleq \left\{ \mathbf{x} \in \mathbb{R}^d : \mathbf{w}^\top \mathbf{x} + b = +1 \right\}, \\
+\Pi_- &\triangleq \left\{ \mathbf{x} \in \mathbb{R}^d : \mathbf{w}^\top \mathbf{x} + b = -1 \right\}.
+\end{align}
+The central planar plate $\Pi_0 \triangleq \{ \mathbf{x} : \mathbf{w}^\top \mathbf{x} + b = 0 \}$ represents the separating decision boundary, while the perpendicular distance between $\Pi_+$ and $\Pi_-$ is the mechanical clearance or \textbf{margin}:
+\begin{equation}
+\label{eq:mechanical_clearance}
+\gamma \triangleq \operatorname{dist}(\Pi_+, \Pi_-) = \frac{2}{\|\mathbf{w}\|_2}.
+\end{equation}
+Suppose the plates are driven outward by an internal mechanical pressure or repulsion mechanism that attempts to maximize their clearance $\gamma$, which is mathematically equivalent to minimizing the elastic potential energy:
+\begin{equation}
+\label{eq:plate_elastic_energy}
+U(\mathbf{w}) \triangleq \frac{1}{2} \|\mathbf{w}\|_2^2.
+\end{equation}
+As the plates expand outward, they collide with the particles. Because the particles are rigid, they cannot penetrate the plates. This impenetrable contact constraint is expressed by the kinematic unilateral non-penetration inequality:
+\begin{equation}
+\label{eq:non_penetration_constraint}
+g_i(\mathbf{w}, b) \triangleq 1 - y_i (\mathbf{w}^\top \mathbf{x}_i + b) \le 0 \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+In continuum mechanics and elasticity theory, contact between a deformable or rigid boundary and external obstacles is governed by the classical \textbf{Signorini conditions} (Signorini, 1933):
+\begin{enumerate}
+    \item \textbf{Kinematic non-penetration}: The gap $h_i \triangleq y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 \ge 0$.
+    \item \textbf{Compressive contact force}: The normal contact reaction force (pressure) $\alpha_i$ exerted by particle $i$ on the plate must be strictly compressive (pushing, not pulling):
+    \begin{equation}
+    \label{eq:contact_force_sign}
+    \alpha_i \ge 0.
+    \end{equation}
+    \item \textbf{Complementary contact equilibrium (Signorini slackness)}: A non-zero contact force can exist if and only if the particle is in physical contact with the plate ($h_i = 0$). If there is a non-zero clearance gap ($h_i > 0$), no force is transmitted:
+    \begin{equation}
+    \label{eq:signorini_slackness}
+    \alpha_i \cdot \left[ y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 \right] = 0.
+    \end{equation}
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Coordinate axes
+    \draw[->, thick, gray!60] (-1, 0) -- (8, 0) node[right] {$x_1$};
+    \draw[->, thick, gray!60] (0, -1) -- (0, 6) node[above] {$x_2$};
+    
+    % Hyperplanes: w = (1, 1), w^T x + b = 0 => x1 + x2 - 5 = 0
+    % Margin w^T x + b = 1 => x1 + x2 - 6 = 0
+    % Margin w^T x + b = -1 => x1 + x2 - 4 = 0
+    \draw[dashed, red!80, line width=1pt] (0, 6) -- (6, 0) node[pos=0.1, above right] {$\Pi_+: \mathbf{w}^\top \mathbf{x} + b = +1$};
+    \draw[blue!80!black, line width=1.5pt] (0, 5) -- (5, 0) node[pos=0.1, above right] {$\Pi_0: \mathbf{w}^\top \mathbf{x} + b = 0$};
+    \draw[dashed, teal!80, line width=1pt] (0, 4) -- (4, 0) node[pos=0.1, below left] {$\Pi_-: \mathbf{w}^\top \mathbf{x} + b = -1$};
+    
+    % Margin vector
+    \draw[<->, purple, line width=1.2pt] (2, 2) -- (3, 3) node[midway, above left] {$\gamma = \frac{2}{\|\mathbf{w}\|}$};
+    
+    % Positive points (y = +1)
+    \fill[red] (3.5, 2.5) circle (3pt) node[above right] {$\mathbf{x}_1 (\alpha_1 > 0)$}; % Support vector
+    \fill[red] (2.0, 4.0) circle (3pt) node[above right] {$\mathbf{x}_2 (\alpha_2 > 0)$}; % Support vector
+    \fill[red!50] (4.5, 3.0) circle (2.5pt);
+    \fill[red!50] (3.0, 4.5) circle (2.5pt);
+    \fill[red!50] (5.0, 2.0) circle (2.5pt);
+    \fill[red!50] (4.0, 4.0) circle (2.5pt);
+    
+    % Negative points (y = -1)
+    \fill[teal] (1.5, 2.5) circle (3pt) node[below left] {$\mathbf{x}_3 (\alpha_3 > 0)$}; % Support vector
+    \fill[teal!50] (0.5, 2.0) circle (2.5pt);
+    \fill[teal!50] (1.0, 1.5) circle (2.5pt);
+    \fill[teal!50] (2.5, 0.5) circle (2.5pt);
+    \fill[teal!50] (1.5, 1.0) circle (2.5pt);
+    
+    % Contact force vectors
+    \draw[->, ultra thick, red!90!black] (3.5, 2.5) -- (2.79, 1.79) node[pos=0.6, below left] {$\mathbf{F}_1 = -\alpha_1 \mathbf{w}$};
+    \draw[->, ultra thick, teal!90!black] (1.5, 2.5) -- (2.21, 3.21) node[pos=0.6, above right] {$\mathbf{F}_3 = +\alpha_3 \mathbf{w}$};
+\end{tikzpicture}
+\caption{Mechanical contact interpretation of Support Vector Machines. Rigid particles push against the confining parallel plates $\Pi_+$ and $\Pi_-$. The Lagrange multipliers $\alpha_i \ge 0$ represent normal contact forces. Particles not touching the boundary plates exert zero contact force ($\alpha_i = 0$). Only the boundary-touching particles transmit contact forces ($\alpha_i > 0$), acting as the \textit{support vectors} that mechanically stabilize the separating plate.}
+\label{fig:svm_mechanical_contact}
+\end{figure}
+
+Notice what happens at static mechanical equilibrium:
+The total external force on the plate assembly must vanish:
+\begin{equation}
+\label{eq:mechanical_force_equilibrium}
+\sum_{i=1}^m \mathbf{F}_i = \sum_{i=1}^m \alpha_i y_i \left( \frac{\mathbf{w}}{\|\mathbf{w}\|} \right) = \mathbf{0} \implies \sum_{i=1}^m \alpha_i y_i = 0.
+\end{equation}
+Similarly, the internal elastic restoring force $\mathbf{w}$ balancing the total plate contact reaction forces is:
+\begin{equation}
+\label{eq:mechanical_stress_balance}
+\mathbf{w} = \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i.
+\end{equation}
+These physical equilibrium conditions are not mere analogies: they are the \textbf{exact Karush-Kuhn-Tucker (KKT) optimality conditions} of the SVM quadratic program!
+The ``support vectors'' are literally the physical contact points that mechanically support the confining plates against collapse.
+
+\subsection{Electrostatic Analogy: Surface Charges and Stored Field Energy}
+
+There is a dual physical interpretation in classical electrostatics.
+Consider assigning an electric charge $q_i = \alpha_i y_i$ to each particle $\mathbf{x}_i \in \mathbb{R}^d$.
+The total charge of the system must satisfy charge neutrality:
+\begin{equation}
+\label{eq:charge_neutrality}
+Q_{\text{tot}} = \sum_{i=1}^m q_i = \sum_{i=1}^m \alpha_i y_i = 0.
+\end{equation}
+The electric potential field $\Phi(\mathbf{x})$ generated by this discrete charge distribution in a medium governed by Green's function $k(\mathbf{x}, \mathbf{x}')$ is:
+\begin{equation}
+\Phi(\mathbf{x}) = \sum_{i=1}^m q_i k(\mathbf{x}, \mathbf{x}_i) + b = \sum_{i=1}^m \alpha_i y_i k(\mathbf{x}, \mathbf{x}_i) + b.
+\end{equation}
+The total electrostatic field energy stored in the medium is given by the integral of the electric field $\mathbf{E} = -\nabla \Phi$:
+\begin{equation}
+U_{\text{field}} = \frac{1}{2} \int_{\mathbb{R}^d} \|\mathbf{E}(\mathbf{x})\|^2 \, d\mathbf{x} = \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m q_i q_j k(\mathbf{x}_i, \mathbf{x}_j) = \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j k(\mathbf{x}_i, \mathbf{x}_j).
+\end{equation}
+Finding the optimal separating decision boundary corresponds to finding a surface charge distribution $\boldsymbol{\alpha} \ge \mathbf{0}$ of minimal electrostatic self-energy that satisfies the boundary potential condition $y_i \Phi(\mathbf{x}_i) \ge 1$.
+
+\section{The Primal Hard-Margin Optimization Problem}
+\label{sec:primal_hard_margin}
+
+We now formulate the linear maximum-margin classification problem with absolute mathematical rigor.
+
+\subsection{Affine Hyperplanes and Geometric Distance}
+
+Let $\mathcal{X} = \mathbb{R}^d$ and $\mathcal{Y} = \{-1, +1\}$.
+A dataset $S = \{(\mathbf{x}_1, y_1), \dots, (\mathbf{x}_m, y_m)\} \subset \mathcal{X} \times \mathcal{Y}$ is called \textbf{linearly separable} if there exists a vector $\mathbf{w} \in \mathbb{R}^d \setminus \{\mathbf{0}\}$ and a scalar bias $b \in \mathbb{R}$ such that:
+\begin{equation}
+\label{eq:linear_separability}
+y_i (\mathbf{w}^\top \mathbf{x}_i + b) > 0 \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+The hyperplane associated with $(\mathbf{w}, b)$ is the affine subspace:
+\begin{equation}
+\mathcal{H}_{\mathbf{w}, b} \triangleq \left\{ \mathbf{x} \in \mathbb{R}^d : \mathbf{w}^\top \mathbf{x} + b = 0 \right\}.
+\end{equation}
+
+\begin{proposition}[Euclidean Distance to an Affine Hyperplane]
+\label{prop:hyperplane_distance}
+The Euclidean distance from an arbitrary point $\mathbf{x}_0 \in \mathbb{R}^d$ to the hyperplane $\mathcal{H}_{\mathbf{w}, b}$ is:
+\begin{equation}
+\label{eq:point_hyperplane_dist}
+\operatorname{dist}(\mathbf{x}_0, \mathcal{H}_{\mathbf{w}, b}) \triangleq \min_{\mathbf{x} \in \mathcal{H}_{\mathbf{w}, b}} \|\mathbf{x}_0 - \mathbf{x}\|_2 = \frac{|\mathbf{w}^\top \mathbf{x}_0 + b|}{\|\mathbf{w}\|_2}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+The orthogonal projection of $\mathbf{x}_0$ onto $\mathcal{H}_{\mathbf{w}, b}$ is the point $\mathbf{x}^* = \mathbf{x}_0 - \lambda \frac{\mathbf{w}}{\|\mathbf{w}\|_2}$ for some $\lambda \in \mathbb{R}$.
+Since $\mathbf{x}^* \in \mathcal{H}_{\mathbf{w}, b}$:
+\begin{equation}
+\mathbf{w}^\top \left( \mathbf{x}_0 - \lambda \frac{\mathbf{w}}{\|\mathbf{w}\|_2} \right) + b = 0 \implies \mathbf{w}^\top \mathbf{x}_0 + b - \lambda \|\mathbf{w}\|_2 = 0 \implies \lambda = \frac{\mathbf{w}^\top \mathbf{x}_0 + b}{\|\mathbf{w}\|_2}.
+\end{equation}
+The distance is simply $\|\mathbf{x}_0 - \mathbf{x}^*\|_2 = |\lambda| = \frac{|\mathbf{w}^\top \mathbf{x}_0 + b|}{\|\mathbf{w}\|_2}$.
+\end{proof}
+
+\begin{definition}[Geometric Margin]
+The \textbf{geometric margin} of a hyperplane $(\mathbf{w}, b)$ with respect to dataset $S$ is the minimum signed distance from any training point to the hyperplane:
+\begin{equation}
+\label{eq:geometric_margin_def}
+\gamma(\mathbf{w}, b) \triangleq \min_{i=1, \dots, m} \frac{y_i (\mathbf{w}^\top \mathbf{x}_i + b)}{\|\mathbf{w}\|_2}.
+\end{equation}
+\end{definition}
+
+\subsection{Canonical Hyperplane Formulation}
+
+Notice that the hyperplane $\mathcal{H}_{\mathbf{w}, b}$ and the geometric margin $\gamma(\mathbf{w}, b)$ are invariant under positive rescalings:
+for any $c > 0$, $(c\mathbf{w}, cb)$ defines the identical geometric hyperplane and produces the identical margin $\gamma(c\mathbf{w}, cb) = \gamma(\mathbf{w}, b)$.
+To remove this scale ambiguity, we introduce the concept of the \textbf{canonical hyperplane}:
+
+\begin{definition}[Canonical Hyperplane with Respect to $S$]
+A hyperplane $(\mathbf{w}, b)$ is called \textbf{canonical} with respect to dataset $S$ if:
+\begin{equation}
+\label{eq:canonical_hyperplane_def}
+\min_{i=1, \dots, m} y_i (\mathbf{w}^\top \mathbf{x}_i + b) = 1.
+\end{equation}
+\end{definition}
+
+For a canonical hyperplane, the point $\mathbf{x}_i$ closest to the hyperplane satisfies $y_i (\mathbf{w}^\top \mathbf{x}_i + b) = 1$.
+Consequently, its geometric margin simplifies to:
+\begin{equation}
+\label{eq:canonical_margin_norm}
+\gamma = \frac{1}{\|\mathbf{w}\|_2}.
+\end{equation}
+Maximizing the geometric margin $\gamma = \frac{1}{\|\mathbf{w}\|_2}$ is equivalent to minimizing $\|\mathbf{w}\|_2$, or equivalently, minimizing $\frac{1}{2} \|\mathbf{w}\|_2^2$.
+
+\subsection{The Primal Quadratic Program}
+
+This yields the canonical \textbf{Hard-Margin SVM Primal Problem}:
+\begin{equation}
+\label{eq:primal_hard_margin_qp}
+\begin{aligned}
+\min_{\mathbf{w} \in \mathbb{R}^d, \; b \in \mathbb{R}} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 \\
+\text{subject to} \quad & y_i (\mathbf{w}^\top \mathbf{x}_i + b) \ge 1, \quad i = 1, \dots, m.
+\end{aligned}
+\end{equation}
+
+\begin{proposition}[Existence and Uniqueness of Primal Solution]
+\label{prop:primal_uniqueness}
+If the training dataset $S$ is linearly separable, problem~\eqref{eq:primal_hard_margin_qp} has a unique optimal weight vector $\mathbf{w}^* \in \mathbb{R}^d$.
+\end{proposition}
+
+\begin{proof}
+The objective function $f(\mathbf{w}) = \frac{1}{2}\|\mathbf{w}\|_2^2$ is strictly convex with Hessian $\nabla^2 f(\mathbf{w}) = \mathbf{I}_d \succ \mathbf{0}$.
+The feasible set:
+\begin{equation}
+\mathcal{C} \triangleq \left\{ (\mathbf{w}, b) \in \mathbb{R}^d \times \mathbb{R} : y_i (\mathbf{w}^\top \mathbf{x}_i + b) \ge 1 \quad \forall i=1, \dots, m \right\}
+\end{equation}
+is the intersection of $m$ closed affine halfspaces, hence it is closed and convex.
+By assumption of linear separability, $\mathcal{C}$ is non-empty.
+Since $f(\mathbf{w}) \to \infty$ as $\|\mathbf{w}\|_2 \to \infty$, the level sets are compact in $\mathbf{w}$.
+By the Weierstrass Extreme Value Theorem, a minimizer exists.
+By strict convexity of $\frac{1}{2}\|\mathbf{w}\|_2^2$, the minimizer $\mathbf{w}^*$ is strictly unique.
+(The bias $b^*$ is also unique whenever there are support vectors on both positive and negative boundary plates, as established in Section~\ref{sec:kkt_conditions}.)
+\end{proof}
+
+\section{Convex Duality and the Wolfe Dual Quadratic Program}
+\label{sec:convex_duality_wolfe}
+
+Solving the primal quadratic program~\eqref{eq:primal_hard_margin_qp} directly in $\mathbb{R}^d$ becomes computationally intractable when the feature dimension $d$ is very large or infinite.
+To unlock non-linear kernelization and reveal the geometric sparsity of the solution, we transition to the dual problem via the method of Lagrange multipliers.
+
+\subsection{The Generalized Lagrangian}
+
+We associate a non-negative Lagrange multiplier $\alpha_i \ge 0$ with each inequality constraint $1 - y_i (\mathbf{w}^\top \mathbf{x}_i + b) \le 0$.
+The Lagrangian $\mathcal{L}: \mathbb{R}^d \times \mathbb{R} \times \mathbb{R}_+^m \to \mathbb{R}$ is defined as:
+\begin{equation}
+\label{eq:svm_lagrangian}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\alpha}) \triangleq \frac{1}{2} \|\mathbf{w}\|_2^2 - \sum_{i=1}^m \alpha_i \left[ y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 \right].
+\end{equation}
+Expanding the summation:
+\begin{equation}
+\label{eq:lagrangian_expanded}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\alpha}) = \frac{1}{2} \|\mathbf{w}\|_2^2 - \mathbf{w}^\top \left( \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i \right) - b \left( \sum_{i=1}^m \alpha_i y_i \right) + \sum_{i=1}^m \alpha_i.
+\end{equation}
+
+\subsection{Derivation of the Wolfe Dual Objective}
+
+The Lagrange dual function $g(\boldsymbol{\alpha})$ is defined by infimizing the Lagrangian over the primal variables $(\mathbf{w}, b)$:
+\begin{equation}
+\label{eq:dual_function_def}
+g(\boldsymbol{\alpha}) \triangleq \inf_{\mathbf{w} \in \mathbb{R}^d, \; b \in \mathbb{R}} \mathcal{L}(\mathbf{w}, b, \boldsymbol{\alpha}).
+\end{equation}
+Since $\mathcal{L}(\mathbf{w}, b, \boldsymbol{\alpha})$ is an unconstrained quadratic function of $\mathbf{w}$ and a linear function of $b$, the infimum is finite if and only if the partial derivatives with respect to the primal variables vanish identically.
+
+\paragraph{Stationarity with respect to $b$:}
+Differentiating with respect to $b$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial b} = -\sum_{i=1}^m \alpha_i y_i = 0.
+\end{equation}
+If $\sum_{i=1}^m \alpha_i y_i \neq 0$, then by sending $b \to \pm \infty$, the term $-b \sum_{i=1}^m \alpha_i y_i \to -\infty$, which causes the infimum to be $-\infty$.
+Therefore, a finite infimum requires the linear equality constraint:
+\begin{equation}
+\label{eq:dual_equality_constraint}
+\sum_{i=1}^m \alpha_i y_i = 0.
+\end{equation}
+Notice that this is identical to the net force balance equation~\eqref{eq:mechanical_force_equilibrium} and total charge neutrality~\eqref{eq:charge_neutrality}!
+
+\paragraph{Stationarity with respect to $\mathbf{w}$:}
+Setting the gradient with respect to $\mathbf{w}$ to zero:
+\begin{equation}
+\label{eq:stationarity_w}
+\nabla_{\mathbf{w}} \mathcal{L} = \mathbf{w} - \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i = \mathbf{0} \implies \mathbf{w}^*(\boldsymbol{\alpha}) = \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i.
+\end{equation}
+This establishes the celebrated \textbf{dual representation}: the optimal weight vector $\mathbf{w}$ is an explicit linear combination of the training points $\mathbf{x}_i$, weighted by their signed Lagrange multipliers $\alpha_i y_i$.
+
+\paragraph{Substituting into the Lagrangian:}
+Now we substitute $\mathbf{w}^*(\boldsymbol{\alpha})$ and the constraint $\sum_{i=1}^m \alpha_i y_i = 0$ back into $\mathcal{L}(\mathbf{w}, b, \boldsymbol{\alpha})$:
+\begin{align}
+g(\boldsymbol{\alpha}) &= \frac{1}{2} \left\| \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i \right\|_2^2 - \left( \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i \right)^\top \left( \sum_{j=1}^m \alpha_j y_j \mathbf{x}_j \right) - b \underbrace{\left( \sum_{i=1}^m \alpha_i y_i \right)}_{= 0} + \sum_{i=1}^m \alpha_i \nonumber \\
+&= \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j \mathbf{x}_i^\top \mathbf{x}_j - \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j \mathbf{x}_i^\top \mathbf{x}_j + \sum_{i=1}^m \alpha_i \nonumber \\
+&= \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j \langle \mathbf{x}_i, \mathbf{x}_j \rangle.
+\end{align}
+
+\subsection{The Wolfe Dual Quadratic Program}
+
+Maximizing the dual function $g(\boldsymbol{\alpha})$ over non-negative multipliers yields the \textbf{Wolfe Dual Problem}:
+\begin{equation}
+\label{eq:wolfe_dual_qp}
+\begin{aligned}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^m} \quad & W(\boldsymbol{\alpha}) \triangleq \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j \langle \mathbf{x}_i, \mathbf{x}_j \rangle \\
+\text{subject to} \quad & \alpha_i \ge 0, \quad i = 1, \dots, m, \\
+& \sum_{i=1}^m \alpha_i y_i = 0.
+\end{aligned}
+\end{equation}
+
+In matrix notation, defining $\mathbf{1} \triangleq (1, \dots, 1)^\top \in \mathbb{R}^m$, $\mathbf{y} \triangleq (y_1, \dots, y_m)^\top \in \mathbb{R}^m$, and the symmetric Gram-Hadamard matrix $\mathbf{Q} \in \mathbb{R}^{m \times m}$ with entries:
+\begin{equation}
+\label{eq:q_matrix_def}
+Q_{ij} \triangleq y_i y_j \langle \mathbf{x}_i, \mathbf{x}_j \rangle = y_i y_j K_{ij},
+\end{equation}
+the dual problem is written compactly as:
+\begin{equation}
+\label{eq:dual_matrix_form}
+\min_{\boldsymbol{\alpha} \in \mathbb{R}^m} \quad \frac{1}{2} \boldsymbol{\alpha}^\top \mathbf{Q} \boldsymbol{\alpha} - \mathbf{1}^\top \boldsymbol{\alpha} \quad \text{s.t.} \quad \boldsymbol{\alpha} \ge \mathbf{0}, \quad \mathbf{y}^\top \boldsymbol{\alpha} = 0.
+\end{equation}
+
+\begin{lemma}[Positive Semi-Definiteness of the Dual Hessian]
+The matrix $\mathbf{Q}$ is positive semi-definite ($\mathbf{Q} \succeq \mathbf{0}$).
+\end{lemma}
+
+\begin{proof}
+Let $\mathbf{X} = [\mathbf{x}_1, \dots, \mathbf{x}_m] \in \mathbb{R}^{d \times m}$ and $\mathbf{D}_{\mathbf{y}} = \operatorname{diag}(y_1, \dots, y_m)$.
+Then $\mathbf{Q} = \mathbf{D}_{\mathbf{y}} \mathbf{X}^\top \mathbf{X} \mathbf{D}_{\mathbf{y}} = (\mathbf{X} \mathbf{D}_{\mathbf{y}})^\top (\mathbf{X} \mathbf{D}_{\mathbf{y}})$.
+For any vector $\mathbf{v} \in \mathbb{R}^m$:
+\begin{equation}
+\mathbf{v}^\top \mathbf{Q} \mathbf{v} = \mathbf{v}^\top (\mathbf{X} \mathbf{D}_{\mathbf{y}})^\top (\mathbf{X} \mathbf{D}_{\mathbf{y}}) \mathbf{v} = \|(\mathbf{X} \mathbf{D}_{\mathbf{y}}) \mathbf{v}\|_2^2 \ge 0.
+\end{equation}
+Hence $\mathbf{Q} \succeq \mathbf{0}$, ensuring that the dual problem is a concave quadratic maximization problem (or convex quadratic minimization problem), guaranteeing that every local optimum is a global optimum.
+\end{proof}
+
+\subsection{Strong Duality and Zero Duality Gap}
+
+\begin{theorem}[Strong Duality for SVM]
+\label{thm:svm_strong_duality}
+If the training dataset $S$ is linearly separable, then strong duality holds:
+the optimal primal objective value $p^*$ equals the optimal dual objective value $d^*$:
+\begin{equation}
+p^* \triangleq \min_{\mathbf{w}, b} \frac{1}{2}\|\mathbf{w}\|_2^2 = \max_{\boldsymbol{\alpha} \ge \mathbf{0}, \mathbf{y}^\top \boldsymbol{\alpha} = 0} W(\boldsymbol{\alpha}) \triangleq d^*.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+The primal problem~\eqref{eq:primal_hard_margin_qp} has a convex quadratic objective and affine inequality constraints.
+For convex optimization problems with affine constraints, \textbf{Slater's condition} reduces to the existence of a single feasible point (Boyd \& Vandenberghe, 2004, Section 5.2.3).
+Linear separability ensures that there exists $(\mathbf{w}_0, b_0)$ such that $y_i(\mathbf{w}_0^\top \mathbf{x}_i + b_0) > 0$ for all $i$.
+Multiplying $(\mathbf{w}_0, b_0)$ by a sufficiently large constant $c \ge \max_i [y_i(\mathbf{w}_0^\top \mathbf{x}_i + b_0)]^{-1} > 0$ yields a strictly feasible point:
+\begin{equation}
+y_i ((c\mathbf{w}_0)^\top \mathbf{x}_i + cb_0) \ge 1 \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+Since the constraint qualifications are met, strong duality holds, and the duality gap is identically zero: $p^* - d^* = 0$.
+\end{proof}
+
+\section{Karush-Kuhn-Tucker (KKT) Optimality Conditions}
+\label{sec:kkt_conditions}
+
+Because strong duality holds and the primal objective and constraints are continuously differentiable, the primal-dual optimal solution $(\mathbf{w}^*, b^*, \boldsymbol{\alpha}^*)$ is completely characterized by the \textbf{Karush-Kuhn-Tucker (KKT) conditions}.
+
+\subsection{The Four KKT Pillars}
+
+\begin{theorem}[KKT Conditions for Hard-Margin SVM]
+\label{thm:kkt_hard_margin}
+A triplet $(\mathbf{w}^*, b^*, \boldsymbol{\alpha}^*)$ is optimal if and only if it satisfies:
+\begin{enumerate}
+    \item \textbf{Primal Feasibility}:
+    \begin{equation}
+    \label{eq:kkt_primal_feasibility}
+    y_i \left( (\mathbf{w}^*)^\top \mathbf{x}_i + b^* \right) \ge 1 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+    \item \textbf{Dual Feasibility}:
+    \begin{equation}
+    \label{eq:kkt_dual_feasibility}
+    \alpha_i^* \ge 0 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+    \item \textbf{Stationarity}:
+    \begin{align}
+    \label{eq:kkt_stationarity_w}
+    \mathbf{w}^* &= \sum_{i=1}^m \alpha_i^* y_i \mathbf{x}_i, \\
+    \label{eq:kkt_stationarity_b}
+    \sum_{i=1}^m \alpha_i^* y_i &= 0.
+    \end{align}
+    \item \textbf{Complementary Slackness}:
+    \begin{equation}
+    \label{eq:kkt_complementary_slackness}
+    \alpha_i^* \left[ y_i \left( (\mathbf{w}^*)^\top \mathbf{x}_i + b^* \right) - 1 \right] = 0 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\subsection{Geometric Anatomy of Support Vectors}
+
+Complementary slackness~\eqref{eq:kkt_complementary_slackness} is the mathematical engine of sparsity in kernel methods. For every training instance $(\mathbf{x}_i, y_i)$, exactly one of two mutually exclusive geometric cases must hold:
+
+\begin{enumerate}
+    \item \textbf{Non-Support Vectors (Interior Points)}:
+    \begin{equation}
+    y_i \left( (\mathbf{w}^*)^\top \mathbf{x}_i + b^* \right) > 1 \implies \alpha_i^* = 0.
+    \end{equation}
+    The point lies strictly outside the margin boundary. It exerts zero mechanical contact force on the plate.
+    Crucially, removing this point from the training dataset leaves the optimal hyperplane $(\mathbf{w}^*, b^*)$ \textbf{completely unchanged}!
+    
+    \item \textbf{Support Vectors (Boundary Points)}:
+    \begin{equation}
+    \alpha_i^* > 0 \implies y_i \left( (\mathbf{w}^*)^\top \mathbf{x}_i + b^* \right) = 1.
+    \end{equation}
+    The point lies exactly on one of the margin hyperplanes $\Pi_+$ or $\Pi_-$.
+    These points are the only data instances that enter the dual representation of $\mathbf{w}^*$:
+    \begin{equation}
+    \mathbf{w}^* = \sum_{i \in \operatorname{SV}} \alpha_i^* y_i \mathbf{x}_i, \quad \text{where } \operatorname{SV} \triangleq \{ i : \alpha_i^* > 0 \}.
+    \end{equation}
+\end{enumerate}
+
+\subsection{Exact Analytic Computation of the Bias Term $b^*$}
+
+While the optimal weights $\mathbf{w}^*$ are determined uniquely by the dual multipliers $\boldsymbol{\alpha}^*$, the bias $b^*$ does not appear directly in the dual objective $W(\boldsymbol{\alpha})$.
+How is $b^*$ recovered?
+
+For any support vector $i \in \operatorname{SV}$, we know from complementary slackness that:
+\begin{equation}
+y_i \left( (\mathbf{w}^*)^\top \mathbf{x}_i + b^* \right) = 1.
+\end{equation}
+Multiplying both sides by $y_i$ (since $y_i^2 = 1$):
+\begin{equation}
+(\mathbf{w}^*)^\top \mathbf{x}_i + b^* = y_i \implies b^* = y_i - (\mathbf{w}^*)^\top \mathbf{x}_i = y_i - \sum_{j \in \operatorname{SV}} \alpha_j^* y_j \langle \mathbf{x}_j, \mathbf{x}_i \rangle.
+\end{equation}
+In exact arithmetic, any single support vector $i \in \operatorname{SV}$ suffices to compute $b^*$.
+However, in finite-precision floating-point arithmetic, round-off errors and numerical solver tolerances can cause slight variations.
+To ensure maximal numerical stability, $b^*$ is computed by averaging over all $|\operatorname{SV}|$ support vectors:
+\begin{equation}
+\label{eq:stable_bias_formula}
+b^* = \frac{1}{|\operatorname{SV}|} \sum_{i \in \operatorname{SV}} \left( y_i - \sum_{j \in \operatorname{SV}} \alpha_j^* y_j \langle \mathbf{x}_j, \mathbf{x}_i \rangle \right).
+\end{equation}
+
+\section{The Soft-Margin SVM and Slack Variables}
+\label{sec:soft_margin_svm}
+
+In real-world physical and experimental data, datasets are rarely strictly linearly separable due to measurement noise, thermal fluctuations, or overlapping class distributions.
+If the hard-margin QP~\eqref{eq:primal_hard_margin_qp} is applied to a non-separable dataset, the feasible set $\mathcal{C}$ is empty, and the optimization fails.
+To resolve this, Cortes and Vapnik (1995) introduced the \textbf{Soft-Margin SVM}.
+
+\subsection{Physical Picture: Compressible Elastic Springs}
+
+In our mechanical scaffold, what happens when a particle cannot be separated by rigid plates?
+Instead of assuming rigid impenetrable boundaries, suppose each particle is attached to the plate via an elastic mechanical spring or compressible damper.
+If a particle is pushed inside the margin band or across the decision boundary, the spring is compressed by a displacement $\xi_i \ge 0$, exerting a restoring penalty force.
+The total deformation energy stored in the springs is proportional to the sum of displacements:
+\begin{equation}
+E_{\text{spring}} = C \sum_{i=1}^m \xi_i,
+\end{equation}
+where $C > 0$ is a physical spring constant (regularization trade-off parameter).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Separating line w^T x + b = 0
+    \draw[blue!80!black, line width=1.5pt] (0, 4) -- (6, 1) node[pos=0.1, above right] {$\mathbf{w}^\top \mathbf{x} + b = 0$};
+    \draw[dashed, red!80, line width=1pt] (0, 5) -- (6, 2) node[pos=0.1, above right] {$\mathbf{w}^\top \mathbf{x} + b = +1$};
+    \draw[dashed, teal!80, line width=1pt] (0, 3) -- (6, 0) node[pos=0.1, below left] {$\mathbf{w}^\top \mathbf{x} + b = -1$};
+    
+    % Points with slack
+    % Case 1: xi = 0 (correct, outside)
+    \fill[red] (4.5, 3.5) circle (3pt) node[right] {$\xi_1 = 0, \alpha_1 = 0$};
+    
+    % Case 2: 0 < xi < 1 (margin violation, correctly classified)
+    \fill[red] (3.0, 3.0) circle (3pt) node[above right] {$\mathbf{x}_2$};
+    \draw[|-|, thick, purple] (3.0, 3.0) -- (3.0, 3.5) node[midway, right] {$\xi_2 \in (0, 1)$};
+    
+    % Case 3: xi > 1 (misclassified)
+    \fill[red] (2.0, 1.5) circle (3pt) node[below right] {$\mathbf{x}_3$};
+    \draw[|-|, thick, red!80!black] (2.0, 1.5) -- (2.0, 4.0) node[midway, left] {$\xi_3 > 1$};
+    
+    % Coil spring representation for xi_3
+    \draw[decoration={aspect=0.3, segment length=1.5mm, amplitude=1.5mm, coil}, decorate, gray!70] (2.0, 1.5) -- (2.0, 4.0);
+\end{tikzpicture}
+\caption{Soft-margin SVM and slack variables $\xi_i$. Points penetrating the margin boundary $\mathbf{w}^\top \mathbf{x} + b = +1$ compress a virtual mechanical spring by distance $\xi_i$. If $0 < \xi_i < 1$, the point is within the margin band but correctly classified. If $\xi_i > 1$, the point crosses the decision boundary and is misclassified.}
+\label{fig:svm_slack_springs}
+\end{figure}
+
+\subsection{The Primal Soft-Margin Problem}
+
+Mathematically, we introduce non-negative \textbf{slack variables} $\xi_i \ge 0$ that relax the margin constraints:
+\begin{equation}
+\label{eq:primal_soft_margin_qp}
+\begin{aligned}
+\min_{\mathbf{w} \in \mathbb{R}^d, \; b \in \mathbb{R}, \; \boldsymbol{\xi} \in \mathbb{R}^m} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{i=1}^m \xi_i \\
+\text{subject to} \quad & y_i (\mathbf{w}^\top \mathbf{x}_i + b) \ge 1 - \xi_i, \quad i = 1, \dots, m, \\
+& \xi_i \ge 0, \quad i = 1, \dots, m.
+\end{aligned}
+\end{equation}
+
+\begin{remark}[Equivalence to Regularized Hinge Loss ERM]
+Notice that at the optimum, $\xi_i = \max(0, 1 - y_i(\mathbf{w}^\top \mathbf{x}_i + b))$.
+Substituting this into the primal problem reveals that soft-margin SVM is mathematically identical to regularized Empirical Risk Minimization with the convex \textbf{Hinge loss}:
+\begin{equation}
+\label{eq:svm_hinge_erm}
+\min_{\mathbf{w}, b} \left\{ \frac{1}{m} \sum_{i=1}^m \max\left( 0, 1 - y_i(\mathbf{w}^\top \mathbf{x}_i + b) \right) + \frac{1}{2 C m} \|\mathbf{w}\|_2^2 \right\}.
+\end{equation}
+Setting $\lambda \triangleq \frac{1}{C m}$, this is standard $L_2$-regularized ERM with regularization parameter $\lambda$.
+\end{remark}
+
+\subsection{Wolfe Duality for Soft-Margin SVM}
+
+To derive the dual, we introduce two sets of non-negative Lagrange multipliers:
+$\alpha_i \ge 0$ for the relaxed margin constraints, and $\mu_i \ge 0$ for the non-negativity constraints $\xi_i \ge 0$.
+The Lagrangian $\mathcal{L}: \mathbb{R}^d \times \mathbb{R} \times \mathbb{R}^m \times \mathbb{R}_+^m \times \mathbb{R}_+^m \to \mathbb{R}$ is:
+\begin{equation}
+\label{eq:soft_margin_lagrangian}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\alpha}, \boldsymbol{\mu}) \triangleq \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{i=1}^m \xi_i - \sum_{i=1}^m \alpha_i \left[ y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 + \xi_i \right] - \sum_{i=1}^m \mu_i \xi_i.
+\end{equation}
+Regrouping terms by primal variables:
+\begin{equation}
+\label{eq:soft_lagrangian_regrouped}
+\mathcal{L} = \frac{1}{2} \|\mathbf{w}\|_2^2 - \mathbf{w}^\top \left( \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i \right) - b \left( \sum_{i=1}^m \alpha_i y_i \right) + \sum_{i=1}^m (C - \alpha_i - \mu_i) \xi_i + \sum_{i=1}^m \alpha_i.
+\end{equation}
+
+\paragraph{Stationarity conditions:}
+\begin{align}
+\label{eq:soft_stationarity_w}
+\nabla_{\mathbf{w}} \mathcal{L} &= \mathbf{w} - \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^m \alpha_i y_i \mathbf{x}_i, \\
+\label{eq:soft_stationarity_b}
+\frac{\partial \mathcal{L}}{\partial b} &= -\sum_{i=1}^m \alpha_i y_i = 0 \implies \sum_{i=1}^m \alpha_i y_i = 0, \\
+\label{eq:soft_stationarity_xi}
+\frac{\partial \mathcal{L}}{\partial \xi_i} &= C - \alpha_i - \mu_i = 0 \implies C - \alpha_i - \mu_i = 0.
+\end{align}
+Notice condition~\eqref{eq:soft_stationarity_xi}:
+since $\mu_i \ge 0$ is a non-negative multiplier, $C - \alpha_i = \mu_i \ge 0 \implies \alpha_i \le C$.
+Combining this with $\alpha_i \ge 0$ produces the famous \textbf{box constraints}:
+\begin{equation}
+\label{eq:box_constraints}
+0 \le \alpha_i \le C \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+Notice further that the coefficient multiplying $\xi_i$ in Equation~\eqref{eq:soft_lagrangian_regrouped} vanishes identically: $(C - \alpha_i - \mu_i) \xi_i = 0$.
+Therefore, the dual objective function is \textbf{completely identical} to the hard-margin dual objective!
+The only difference lies in the constraint domain.
+
+\begin{theorem}[Wolfe Dual of Soft-Margin SVM]
+\label{thm:soft_margin_dual_qp}
+The Wolfe dual of the Soft-Margin SVM is:
+\begin{equation}
+\label{eq:soft_dual_qp_def}
+\begin{aligned}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^m} \quad & W(\boldsymbol{\alpha}) \triangleq \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j \langle \mathbf{x}_i, \mathbf{x}_j \rangle \\
+\text{subject to} \quad & 0 \le \alpha_i \le C, \quad i = 1, \dots, m, \\
+& \sum_{i=1}^m \alpha_i y_i = 0.
+\end{aligned}
+\end{equation}
+\end{theorem}
+
+\subsection{KKT Conditions and the Three Geometric Regimes}
+
+The KKT complementary slackness conditions for the soft-margin problem are:
+\begin{align}
+\label{eq:kkt_soft_slack_alpha}
+\alpha_i \left[ y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 + \xi_i \right] &= 0, \\
+\label{eq:kkt_soft_slack_mu}
+\mu_i \xi_i = (C - \alpha_i) \xi_i &= 0.
+\end{align}
+These two conditions partition all training points into three distinct regimes:
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{Multiplier Value} & \textbf{Slack $\xi_i$} & \textbf{Geometric Position} & \textbf{Point Classification} \\
+\midrule
+$\alpha_i = 0$ & $\xi_i = 0$ & $y_i(\mathbf{w}^\top \mathbf{x}_i + b) > 1$ & Interior point (Non-SV) \\
+$0 < \alpha_i < C$ & $\xi_i = 0$ & $y_i(\mathbf{w}^\top \mathbf{x}_i + b) = 1$ & \textbf{Free Support Vector} (On margin boundary) \\
+$\alpha_i = C$ & $\xi_i \ge 0$ & $y_i(\mathbf{w}^\top \mathbf{x}_i + b) \le 1$ & \textbf{Bounded Support Vector} (Violating margin/misclassified) \\
+\bottomrule
+\end{tabular}
+\caption{Classification of training points under the soft-margin KKT conditions.}
+\label{tab:kkt_regimes}
+\end{table}
+
+\begin{remark}[Recovering the Bias $b^*$ in Soft-Margin SVM]
+Notice that for bounded support vectors ($\alpha_i = C$), the slack $\xi_i$ is non-zero and unknown prior to computing $b^*$.
+Therefore, bounded support vectors \textbf{cannot} be used to compute $b^*$.
+The bias $b^*$ must be computed exclusively from the \textbf{free support vectors} $\mathcal{F} \triangleq \{ i : 0 < \alpha_i < C \}$, for which $\xi_i = 0$ strictly:
+\begin{equation}
+\label{eq:soft_bias_free_sv}
+b^* = \frac{1}{|\mathcal{F}|} \sum_{i \in \mathcal{F}} \left( y_i - \sum_{j \in \operatorname{SV}} \alpha_j^* y_j \langle \mathbf{x}_j, \mathbf{x}_i \rangle \right).
+\end{equation}
+\end{remark}
+
+\section{Non-Linear Kernelization: The Kernel Trick in RKHS}
+\label{sec:kernel_trick_rkhs}
+
+Now we connect SVMs to the theory of Reproducing Kernel Hilbert Spaces developed in Lectures 3.1 and 3.2.
+
+\subsection{The Implicit Non-Linear Mapping}
+
+Suppose the dataset is not linearly separable in the input domain $\mathcal{X}$.
+We map the input space into a high-dimensional (possibly infinite-dimensional) RKHS $\mathcal{H}_K$ via the canonical feature map:
+\begin{equation}
+\mathbf{\Phi}: \mathcal{X} \to \mathcal{H}_K, \quad \mathbf{x} \mapsto \Phi(\mathbf{x}) \triangleq k(\cdot, \mathbf{x}).
+\end{equation}
+In $\mathcal{H}_K$, the linear decision function is:
+\begin{equation}
+f(\mathbf{x}) = \langle w, \Phi(\mathbf{x}) \rangle_{\mathcal{H}_K} + b,
+\end{equation}
+where $w \in \mathcal{H}_K$ is an element of the Hilbert space.
+The primal problem in $\mathcal{H}_K$ is:
+\begin{equation}
+\label{eq:rkhs_primal_svm}
+\min_{w \in \mathcal{H}_K, \; b \in \mathbb{R}, \; \boldsymbol{\xi} \in \mathbb{R}^m} \frac{1}{2} \|w\|_{\mathcal{H}_K}^2 + C \sum_{i=1}^m \xi_i \quad \text{s.t.} \quad y_i (\langle w, \Phi(\mathbf{x}_i) \rangle_{\mathcal{H}_K} + b) \ge 1 - \xi_i, \quad \xi_i \ge 0.
+\end{equation}
+
+\subsection{The Kernel Trick}
+
+By the reproducing property (Lectures 3.1--3.2), the inner product between feature vectors is evaluated directly through the reproducing kernel function:
+\begin{equation}
+\label{eq:reproducing_inner_product_svm}
+\langle \Phi(\mathbf{x}_i), \Phi(\mathbf{x}_j) \rangle_{\mathcal{H}_K} = \langle k(\cdot, \mathbf{x}_i), k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} = k(\mathbf{x}_i, \mathbf{x}_j).
+\end{equation}
+Crucially, examining the dual problem~\eqref{eq:soft_dual_qp_def}, the input vectors appear \textbf{only through pairwise inner products} $\langle \mathbf{x}_i, \mathbf{x}_j \rangle$!
+Replacing the Euclidean inner product with $k(\mathbf{x}_i, \mathbf{x}_j)$ produces the \textbf{Kernelized Dual QP}:
+\begin{equation}
+\label{eq:kernel_dual_qp}
+\begin{aligned}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^m} \quad & W(\boldsymbol{\alpha}) \triangleq \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j k(\mathbf{x}_i, \mathbf{x}_j) \\
+\text{subject to} \quad & 0 \le \alpha_i \le C, \quad i = 1, \dots, m, \\
+& \sum_{i=1}^m \alpha_i y_i = 0.
+\end{aligned}
+\end{equation}
+
+By the dual representation, the optimal weight element in $\mathcal{H}_K$ is:
+\begin{equation}
+w^* = \sum_{i \in \operatorname{SV}} \alpha_i^* y_i \Phi(\mathbf{x}_i) = \sum_{i \in \operatorname{SV}} \alpha_i^* y_i k(\cdot, \mathbf{x}_i).
+\end{equation}
+The final classification decision function is evaluated for any novel query point $\mathbf{x} \in \mathcal{X}$ as:
+\begin{equation}
+\label{eq:kernel_svm_decision_function}
+f(\mathbf{x}) = \langle w^*, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K} + b^* = \sum_{i \in \operatorname{SV}} \alpha_i^* y_i k(\mathbf{x}_i, \mathbf{x}) + b^*.
+\end{equation}
+\textbf{The Infinite-Dimensional Miracle}: Even if the feature space $\mathcal{H}_K$ is infinite-dimensional (as with the Gaussian RBF kernel $k(\mathbf{x}, \mathbf{x}') = \exp(-\|\mathbf{x} - \mathbf{x}'\|^2 / 2\sigma^2)$), evaluating $f(\mathbf{x})$ requires only computing $|\operatorname{SV}|$ scalar kernel evaluations! We never construct, store, or manipulate infinite-dimensional vectors.
+
+\section{Algorithmic Resolution: Sequential Minimal Optimization (SMO)}
+\label{sec:smo_algorithm}
+
+Standard interior-point quadratic programming solvers have a computational complexity of $O(m^3)$ and memory footprint of $O(m^2)$ to store the $m \times m$ Gram matrix $\mathbf{K}$.
+For large-scale datasets with $m \ge 10^5$, storing $\mathbf{K}$ requires hundreds of gigabytes of RAM, rendering standard QP solvers useless.
+To overcome this barrier, John Platt (1998) introduced \textbf{Sequential Minimal Optimization (SMO)}.
+
+\subsection{The Coordinate Ascent Philosophy}
+
+SMO is an extreme coordinate ascent algorithm. At each iteration, we wish to optimize the dual objective $W(\boldsymbol{\alpha})$ with respect to a minimal subset of multipliers while holding all other multipliers fixed.
+Can we optimize a single multiplier $\alpha_1$ while holding $\alpha_2, \dots, \alpha_m$ constant?
+No! Because the linear equality constraint $\sum_{i=1}^m \alpha_i y_i = 0$ requires:
+\begin{equation}
+\alpha_1 y_1 = -\sum_{i=2}^m \alpha_i y_i \implies \alpha_1 = -y_1 \sum_{i=2}^m \alpha_i y_i.
+\end{equation}
+If all other multipliers are fixed, $\alpha_1$ is completely fixed.
+Therefore, the \textbf{minimal subproblem} that can be updated while preserving the equality constraint must involve at least \textbf{two multipliers}: $(\alpha_1, \alpha_2)$.
+
+\subsection{Analytical Solution for Two Multipliers}
+
+Without loss of generality, choose the two multipliers to be $\alpha_1$ and $\alpha_2$, while freezing $\alpha_3, \dots, \alpha_m$.
+The equality constraint $\sum_{i=1}^m \alpha_i y_i = 0$ reduces to:
+\begin{equation}
+\label{eq:smo_linear_constraint}
+\alpha_1 y_1 + \alpha_2 y_2 = -\sum_{i=3}^m \alpha_i y_i \triangleq \zeta = \text{constant}.
+\end{equation}
+Multiplying by $y_1$ (recalling $y_1^2 = 1$ and $y_1 = 1/y_1$):
+\begin{equation}
+\label{eq:alpha1_as_function_of_alpha2}
+\alpha_1 = (\zeta - \alpha_2 y_2) y_1 = \gamma - s \alpha_2,
+\end{equation}
+where $s \triangleq y_1 y_2 \in \{-1, +1\}$ and $\gamma \triangleq \zeta y_1$.
+
+\subsubsection{Derivation of the Clipping Bounds $[L, H]$}
+
+Both multipliers must satisfy the box constraints: $0 \le \alpha_1 \le C$ and $0 \le \alpha_2 \le C$.
+The linear constraint $\alpha_1 + s \alpha_2 = \gamma$ restricts the pair $(\alpha_1, \alpha_2)$ to a line segment inside the square $[0, C] \times [0, C]$.
+We determine the lower bound $L$ and upper bound $H$ for $\alpha_2$:
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.05]
+    % Left plot: y1 != y2 (s = -1) => alpha1 - alpha2 = k
+    \begin{scope}[shift={(0, 0)}]
+        \draw[->, thick] (-0.5, 0) -- (4.5, 0) node[right] {$\alpha_1$};
+        \draw[->, thick] (0, -0.5) -- (0, 4.5) node[above] {$\alpha_2$};
+        \draw[thick, gray!50] (0, 3.5) -- (3.5, 3.5) -- (3.5, 0);
+        \node[left] at (0, 3.5) {$C$};
+        \node[below] at (3.5, 0) {$C$};
+        \node[below left] at (0, 0) {$0$};
+        
+        % Constraint line alpha1 - alpha2 = constant (slope +1)
+        \draw[red, line width=1.5pt] (1.0, 0) -- (3.5, 2.5);
+        \fill[red] (1.0, 0) circle (2.5pt) node[below] {$L = 0$};
+        \fill[red] (3.5, 2.5) circle (2.5pt) node[right] {$H = C - \alpha_1^{\text{old}} + \alpha_2^{\text{old}}$};
+        \node[above] at (2.0, 4.0) {\textbf{Case 1}: $y_1 \neq y_2 \; (\alpha_1 - \alpha_2 = \zeta)$};
+    \end{scope}
+
+    % Right plot: y1 == y2 (s = +1) => alpha1 + alpha2 = k
+    \begin{scope}[shift={(7, 0)}]
+        \draw[->, thick] (-0.5, 0) -- (4.5, 0) node[right] {$\alpha_1$};
+        \draw[->, thick] (0, -0.5) -- (0, 4.5) node[above] {$\alpha_2$};
+        \draw[thick, gray!50] (0, 3.5) -- (3.5, 3.5) -- (3.5, 0);
+        \node[left] at (0, 3.5) {$C$};
+        \node[below] at (3.5, 0) {$C$};
+        \node[below left] at (0, 0) {$0$};
+        
+        % Constraint line alpha1 + alpha2 = constant (slope -1)
+        \draw[blue, line width=1.5pt] (0.5, 3.5) -- (3.5, 0.5);
+        \fill[blue] (3.5, 0.5) circle (2.5pt) node[below] {$L = \alpha_1^{\text{old}} + \alpha_2^{\text{old}} - C$};
+        \fill[blue] (0.5, 3.5) circle (2.5pt) node[above right] {$H = C$};
+        \node[above] at (2.0, 4.0) {\textbf{Case 2}: $y_1 = y_2 \; (\alpha_1 + \alpha_2 = \zeta)$};
+    \end{scope}
+\end{tikzpicture}
+\caption{SMO constraint box $[0, C] \times [0, C]$ and clipping bounds $[L, H]$ for coordinate descent on two multipliers.}
+\label{fig:smo_clipping_bounds}
+\end{figure}
+
+\begin{itemize}
+    \item \textbf{Case 1: $y_1 \neq y_2$ ($s = -1$).}
+    Then $\alpha_1 - \alpha_2 = \zeta$. The line has slope $+1$.
+    Since $0 \le \alpha_1 = \alpha_2 + \zeta \le C$:
+    \begin{align}
+    \alpha_2 &\ge -\zeta = \alpha_2^{\text{old}} - \alpha_1^{\text{old}}, \\
+    \alpha_2 &\le C - \zeta = C - \alpha_1^{\text{old}} + \alpha_2^{\text{old}}.
+    \end{align}
+    Combining with $0 \le \alpha_2 \le C$, the clipping interval $[L, H]$ is:
+    \begin{equation}
+    \label{eq:bounds_case1}
+    L = \max(0, \alpha_2^{\text{old}} - \alpha_1^{\text{old}}), \qquad H = \min(C, C + \alpha_2^{\text{old}} - \alpha_1^{\text{old}}).
+    \end{equation}
+    
+    \item \textbf{Case 2: $y_1 = y_2$ ($s = +1$).}
+    Then $\alpha_1 + \alpha_2 = \zeta$. The line has slope $-1$.
+    Since $0 \le \alpha_1 = \zeta - \alpha_2 \le C$:
+    \begin{align}
+    \alpha_2 &\le \zeta = \alpha_1^{\text{old}} + \alpha_2^{\text{old}}, \\
+    \alpha_2 &\ge \zeta - C = \alpha_1^{\text{old}} + \alpha_2^{\text{old}} - C.
+    \end{align}
+    Combining with $0 \le \alpha_2 \le C$, the clipping interval $[L, H]$ is:
+    \begin{equation}
+    \label{eq:bounds_case2}
+    L = \max(0, \alpha_1^{\text{old}} + \alpha_2^{\text{old}} - C), \qquad H = \min(C, \alpha_1^{\text{old}} + \alpha_2^{\text{old}}).
+    \end{equation}
+\end{itemize}
+
+\subsubsection{Unconstrained 1D Quadratic Optimization}
+
+Let $K_{ij} \triangleq k(\mathbf{x}_i, \mathbf{x}_j)$ denote the kernel evaluations.
+We isolate the terms in $W(\boldsymbol{\alpha})$ that depend on $\alpha_1$ and $\alpha_2$:
+\begin{align}
+\label{eq:w_isolated_12}
+W(\alpha_1, \alpha_2) = \alpha_1 + \alpha_2 &- \frac{1}{2} K_{11} \alpha_1^2 - \frac{1}{2} K_{22} \alpha_2^2 - s K_{12} \alpha_1 \alpha_2 \nonumber \\
+&- y_1 \alpha_1 v_1 - y_2 \alpha_2 v_2 + \text{constant},
+\end{align}
+where $v_i \triangleq \sum_{j=3}^m \alpha_j^{\text{old}} y_j K_{ij} = f^{\text{old}}(\mathbf{x}_i) - b^{\text{old}} - y_1 \alpha_1^{\text{old}} K_{1i} - y_2 \alpha_2^{\text{old}} K_{2i}$.
+Substituting $\alpha_1 = \gamma - s \alpha_2$ transforms $W(\alpha_1, \alpha_2)$ into a strictly univariate quadratic function of $\alpha_2$, denoted $\psi(\alpha_2)$:
+\begin{align}
+\psi(\alpha_2) &= (\gamma - s \alpha_2) + \alpha_2 - \frac{1}{2} K_{11} (\gamma - s \alpha_2)^2 - \frac{1}{2} K_{22} \alpha_2^2 - s K_{12} (\gamma - s \alpha_2) \alpha_2 \nonumber \\
+&\quad - y_1 (\gamma - s \alpha_2) v_1 - y_2 \alpha_2 v_2 + \text{const}.
+\end{align}
+Differentiating with respect to $\alpha_2$:
+\begin{align}
+\frac{d\psi}{d\alpha_2} &= -s + 1 - \frac{1}{2} K_{11} \left( 2(\gamma - s \alpha_2)(-s) \right) - K_{22} \alpha_2 - s K_{12} (\gamma - 2s \alpha_2) \nonumber \\
+&\quad + s y_1 v_1 - y_2 v_2 \nonumber \\
+&= 1 - s + s K_{11} \gamma - s^2 K_{11} \alpha_2 - K_{22} \alpha_2 - s K_{12} \gamma + 2 s^2 K_{12} \alpha_2 + y_2 v_1 - y_2 v_2.
+\end{align}
+Recalling $s^2 = (y_1 y_2)^2 = 1$, and grouping the coefficient of $\alpha_2$:
+\begin{equation}
+\frac{d^2\psi}{d\alpha_2^2} = -(K_{11} + K_{22} - 2 K_{12}) \triangleq -\eta.
+\end{equation}
+
+\begin{definition}[SMO Second Derivative Parameter $\eta$]
+The parameter $\eta$ is defined as:
+\begin{equation}
+\label{eq:smo_eta_def}
+\eta \triangleq 2 K_{12} - K_{11} - K_{22} = 2 k(\mathbf{x}_1, \mathbf{x}_2) - k(\mathbf{x}_1, \mathbf{x}_1) - k(\mathbf{x}_2, \mathbf{x}_2) = -\|\Phi(\mathbf{x}_1) - \Phi(\mathbf{x}_2)\|_{\mathcal{H}_K}^2.
+\end{equation}
+\end{definition}
+
+Notice that by the properties of Hilbert norms, $\eta \le 0$ strictly!
+Whenever $\Phi(\mathbf{x}_1) \neq \Phi(\mathbf{x}_2)$, $\eta < 0$, which ensures that $\frac{d^2\psi}{d\alpha_2^2} = \eta < 0$.
+Thus, $\psi(\alpha_2)$ is strictly concave, and setting $\frac{d\psi}{d\alpha_2} = 0$ yields a unique global maximum.
+
+Let $E_i \triangleq f(\mathbf{x}_i) - y_i$ denote the prediction error of the current model on training instance $i$.
+Carrying out the algebraic simplification of $\frac{d\psi}{d\alpha_2} = 0$ at $\alpha_2^{\text{old}}$:
+\begin{equation}
+\frac{d\psi}{d\alpha_2} = y_2 (E_1 - E_2) - \eta (\alpha_2 - \alpha_2^{\text{old}}) = 0.
+\end{equation}
+Solving for $\alpha_2$ yields the \textbf{unclipped analytic update}:
+\begin{equation}
+\label{eq:smo_unclipped_update}
+\alpha_2^{\text{new, unclipped}} = \alpha_2^{\text{old}} + \frac{y_2 (E_1 - E_2)}{\eta} = \alpha_2^{\text{old}} - \frac{y_2 (E_1 - E_2)}{K_{11} + K_{22} - 2 K_{12}}.
+\end{equation}
+
+\subsubsection{Clipping and Updating $\alpha_1$}
+
+To satisfy the box constraints, the unclipped value is projected onto the interval $[L, H]$:
+\begin{equation}
+\label{eq:smo_clipping}
+\alpha_2^{\text{new}} = \begin{cases}
+H, & \text{if } \alpha_2^{\text{new, unclipped}} > H, \\
+\alpha_2^{\text{new, unclipped}}, & \text{if } L \le \alpha_2^{\text{new, unclipped}} \le H, \\
+L, & \text{if } \alpha_2^{\text{new, unclipped}} < L.
+\end{cases}
+\end{equation}
+Once $\alpha_2^{\text{new}}$ is determined, $\alpha_1^{\text{new}}$ is obtained immediately from the linear equality constraint~\eqref{eq:smo_linear_constraint}:
+\begin{equation}
+\label{eq:smo_alpha1_update}
+\alpha_1^{\text{new}} = \alpha_1^{\text{old}} + s (\alpha_2^{\text{old}} - \alpha_2^{\text{new}}) = \alpha_1^{\text{old}} + y_1 y_2 (\alpha_2^{\text{old}} - \alpha_2^{\text{new}}).
+\end{equation}
+
+\subsubsection{Updating the Bias $b$ and Error Cache}
+
+To maintain $O(1)$ updates per step, the threshold $b$ is updated analytically.
+If $0 < \alpha_1^{\text{new}} < C$, the first KKT condition forces $E_1^{\text{new}} = 0$, leading to:
+\begin{equation}
+b_1 = b^{\text{old}} - E_1 - y_1 (\alpha_1^{\text{new}} - \alpha_1^{\text{old}}) K_{11} - y_2 (\alpha_2^{\text{new}} - \alpha_2^{\text{old}}) K_{12}.
+\end{equation}
+Similarly, if $0 < \alpha_2^{\text{new}} < C$:
+\begin{equation}
+b_2 = b^{\text{old}} - E_2 - y_1 (\alpha_1^{\text{new}} - \alpha_1^{\text{old}}) K_{12} - y_2 (\alpha_2^{\text{new}} - \alpha_2^{\text{old}}) K_{22}.
+\end{equation}
+If both multipliers are at the bounds, any threshold between $b_1$ and $b_2$ satisfies KKT conditions, and we choose $b^{\text{new}} = \frac{b_1 + b_2}{2}$.
+
+\section{Advanced Formulations: $\nu$-SVM and $\epsilon$-Support Vector Regression}
+\label{sec:advanced_formulations}
+
+\subsection{Schölkopf's $\nu$-Support Vector Classification ($\nu$-SVM)}
+
+In the standard $C$-SVM, the regularization parameter $C$ has no direct physical meaning: it is an uncalibrated penalty trade-off.
+To provide an interpretable parametrization, Schölkopf, Smola, Williamson, and Bartlett (2000) formulated the \textbf{$\nu$-SVM}, where the margin $\rho > 0$ is treated as an optimization variable:
+\begin{equation}
+\label{eq:nu_svm_primal}
+\begin{aligned}
+\min_{\mathbf{w}, b, \boldsymbol{\xi}, \rho} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 - \nu \rho + \frac{1}{m} \sum_{i=1}^m \xi_i \\
+\text{subject to} \quad & y_i (\mathbf{w}^\top \mathbf{x}_i + b) \ge \rho - \xi_i, \quad i = 1, \dots, m, \\
+& \xi_i \ge 0, \quad \rho \ge 0.
+\end{aligned}
+\end{equation}
+
+\begin{theorem}[Physical Meaning of the $\nu$ Parameter]
+\label{thm:nu_meaning}
+The parameter $\nu \in (0, 1]$ satisfies:
+\begin{enumerate}
+    \item $\nu$ is an \textbf{upper bound} on the fraction of margin errors ($\xi_i > 0$):
+    \begin{equation}
+    \frac{|\{ i : y_i f(\mathbf{x}_i) < \rho \}|}{m} \le \nu.
+    \end{equation}
+    \item $\nu$ is a \textbf{lower bound} on the fraction of support vectors ($\alpha_i > 0$):
+    \begin{equation}
+    \frac{|\operatorname{SV}|}{m} \ge \nu.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Differentiating the Lagrangian with respect to $\rho$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \rho} = -\nu + \sum_{i=1}^m \alpha_i - \delta = 0 \implies \sum_{i=1}^m \alpha_i = \nu + \delta \ge \nu,
+\end{equation}
+where $\delta \ge 0$ is the multiplier for $\rho \ge 0$.
+The stationarity condition with respect to $\xi_i$ gives $\alpha_i \le \frac{1}{m}$.
+Therefore:
+\begin{equation}
+\nu \le \sum_{i=1}^m \alpha_i = \sum_{i \in \operatorname{SV}} \alpha_i \le \sum_{i \in \operatorname{SV}} \frac{1}{m} = \frac{|\operatorname{SV}|}{m},
+\end{equation}
+proving that $\nu \le \frac{|\operatorname{SV}|}{m}$.
+Conversely, for any margin error, $y_i f(\mathbf{x}_i) < \rho \implies \xi_i > 0 \implies \alpha_i = \frac{1}{m}$.
+Let $m_{\text{err}} \triangleq |\{ i : \xi_i > 0 \}|$. Then:
+\begin{equation}
+\nu \ge \sum_{i=1}^m \alpha_i \ge \sum_{i: \xi_i > 0} \alpha_i = \sum_{i: \xi_i > 0} \frac{1}{m} = \frac{m_{\text{err}}}{m},
+\end{equation}
+proving that $\frac{m_{\text{err}}}{m} \le \nu$.
+\end{proof}
+
+\subsection{Vapnik's $\epsilon$-Insensitive Support Vector Regression ($\epsilon$-SVR)}
+
+SVM principles extend naturally to non-parametric regression.
+In ordinary least squares, errors are penalized quadratically, which makes the solution non-sparse and sensitive to outliers.
+Vapnik introduced the \textbf{$\epsilon$-insensitive loss function}:
+\begin{equation}
+\label{eq:epsilon_insensitive_loss}
+\ell_\epsilon(y, f(\mathbf{x})) \triangleq \max(0, |y - f(\mathbf{x})| - \epsilon) = \begin{cases}
+0, & \text{if } |y - f(\mathbf{x})| \le \epsilon, \\
+|y - f(\mathbf{x})| - \epsilon, & \text{otherwise}.
+\end{cases}
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    \begin{axis}[
+        xlabel={$x$},
+        ylabel={$y$},
+        xmin=0, xmax=6,
+        ymin=0, ymax=6,
+        axis lines=left,
+        width=11cm, height=6.5cm
+    ]
+        % Target curve f(x)
+        \addplot[blue!90!black, very thick, domain=0.5:5.5] {0.5*x + 1.5};
+        \addlegendentry{Regression Estimate $f(x) = \mathbf{w}^\top \mathbf{x} + b$}
+        
+        % Upper epsilon tube
+        \addplot[dashed, red!80, thick, domain=0.5:5.5] {0.5*x + 2.3};
+        \addlegendentry{$f(x) + \epsilon$}
+        
+        % Lower epsilon tube
+        \addplot[dashed, teal!80, thick, domain=0.5:5.5] {0.5*x + 0.7};
+        \addlegendentry{$f(x) - \epsilon$}
+        
+        % Points inside tube (xi = 0, xi* = 0)
+        \addplot[only marks, mark=*, mark size=2pt, black] coordinates {
+            (1.5, 2.2) (2.0, 2.6) (3.0, 3.1) (4.0, 3.4) (4.5, 3.8)
+        };
+        
+        % Point above tube (xi > 0, alpha > 0)
+        \addplot[only marks, mark=square*, mark size=2.5pt, red] coordinates {(2.5, 3.8)};
+        
+        % Point below tube (xi* > 0, alpha* > 0)
+        \addplot[only marks, mark=triangle*, mark size=3pt, teal] coordinates {(4.0, 2.0)};
+    \end{axis}
+\end{tikzpicture}
+\caption{Vapnik's $\epsilon$-insensitive tube in Support Vector Regression ($\epsilon$-SVR). Errors within the tube ($|y - f(x)| \le \epsilon$) are ignored, producing zero loss and zero dual multiplier. Only points lying outside the tube become support vectors.}
+\label{fig:svr_epsilon_tube}
+\end{figure}
+
+\subsubsection{Primal $\epsilon$-SVR Formulation}
+
+To model deviations above and below the $\epsilon$-tube, we introduce two sets of non-negative slack variables $\xi_i \ge 0$ and $\xi_i^* \ge 0$:
+\begin{equation}
+\label{eq:svr_primal_qp}
+\begin{aligned}
+\min_{\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\xi}^*} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{i=1}^m (\xi_i + \xi_i^*) \\
+\text{subject to} \quad & y_i - (\mathbf{w}^\top \mathbf{x}_i + b) \le \epsilon + \xi_i, \quad i = 1, \dots, m, \\
+& (\mathbf{w}^\top \mathbf{x}_i + b) - y_i \le \epsilon + \xi_i^*, \quad i = 1, \dots, m, \\
+& \xi_i \ge 0, \quad \xi_i^* \ge 0, \quad i = 1, \dots, m.
+\end{aligned}
+\end{equation}
+
+\subsubsection{Wolfe Dual of $\epsilon$-SVR}
+
+Associating multipliers $\alpha_i \ge 0$ with the upper deviation constraint and $\alpha_i^* \ge 0$ with the lower deviation constraint, the Lagrangian is:
+\begin{align}
+\mathcal{L} &= \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^m (\xi_i + \xi_i^*) - \sum_{i=1}^m \alpha_i (\epsilon + \xi_i - y_i + \mathbf{w}^\top \mathbf{x}_i + b) \nonumber \\
+&\quad - \sum_{i=1}^m \alpha_i^* (\epsilon + \xi_i^* + y_i - \mathbf{w}^\top \mathbf{x}_i - b) - \sum_{i=1}^m (\mu_i \xi_i + \mu_i^* \xi_i^*).
+\end{align}
+Stationarity with respect to $\mathbf{w}$ yields:
+\begin{equation}
+\label{eq:svr_stationarity_w}
+\nabla_{\mathbf{w}} \mathcal{L} = \mathbf{w} - \sum_{i=1}^m (\alpha_i^* - \alpha_i) \mathbf{x}_i = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^m (\alpha_i^* - \alpha_i) \mathbf{x}_i.
+\end{equation}
+Stationarity with respect to $b$:
+\begin{equation}
+\label{eq:svr_stationarity_b}
+\frac{\partial \mathcal{L}}{\partial b} = \sum_{i=1}^m (\alpha_i - \alpha_i^*) = 0 \implies \sum_{i=1}^m (\alpha_i^* - \alpha_i) = 0.
+\end{equation}
+Stationarity with respect to slacks:
+\begin{align}
+C - \alpha_i - \mu_i = 0 &\implies 0 \le \alpha_i \le C, \\
+C - \alpha_i^* - \mu_i^* = 0 &\implies 0 \le \alpha_i^* \le C.
+\end{align}
+Substituting into the Lagrangian yields the \textbf{Dual $\epsilon$-SVR Problem}:
+\begin{equation}
+\label{eq:svr_dual_qp}
+\begin{aligned}
+\max_{\boldsymbol{\alpha}, \boldsymbol{\alpha}^*} \quad & -\frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m (\alpha_i^* - \alpha_i)(\alpha_j^* - \alpha_j) k(\mathbf{x}_i, \mathbf{x}_j) - \epsilon \sum_{i=1}^m (\alpha_i^* + \alpha_i) + \sum_{i=1}^m y_i (\alpha_i^* - \alpha_i) \\
+\text{subject to} \quad & 0 \le \alpha_i, \alpha_i^* \le C, \quad i = 1, \dots, m, \\
+& \sum_{i=1}^m (\alpha_i^* - \alpha_i) = 0.
+\end{aligned}
+\end{equation}
+
+\begin{proposition}[Sparsity in $\epsilon$-SVR]
+For any point inside the $\epsilon$-tube ($|y_i - f(\mathbf{x}_i)| < \epsilon$), both dual multipliers vanish:
+\begin{equation}
+\alpha_i = 0 \quad \text{and} \quad \alpha_i^* = 0.
+\end{equation}
+Furthermore, for any point outside the tube, at most one of the two multipliers can be non-zero:
+\begin{equation}
+\alpha_i \cdot \alpha_i^* = 0 \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Complementary slackness conditions for the primal constraints require:
+\begin{align}
+\alpha_i (\epsilon + \xi_i - y_i + f(\mathbf{x}_i)) &= 0, \\
+\alpha_i^* (\epsilon + \xi_i^* + y_i - f(\mathbf{x}_i)) &= 0.
+\end{align}
+If $\epsilon > 0$, the two conditions $f(\mathbf{x}_i) - y_i = \epsilon + \xi_i$ and $y_i - f(\mathbf{x}_i) = \epsilon + \xi_i^*$ cannot hold simultaneously because adding them gives $0 = 2\epsilon + \xi_i + \xi_i^* \ge 2\epsilon > 0$, a contradiction!
+Hence, at least one of $\alpha_i, \alpha_i^*$ must be zero, proving $\alpha_i \cdot \alpha_i^* = 0$.
+\end{proof}
+
+The regression function evaluated on query point $\mathbf{x}$ is:
+\begin{equation}
+\label{eq:svr_predictor}
+f(\mathbf{x}) = \sum_{i \in \operatorname{SV}} (\alpha_i^* - \alpha_i) k(\mathbf{x}_i, \mathbf{x}) + b^*.
+\end{equation}
+
+\section{Analytical Derivation Checkpoints and Problems}
+\label{sec:analytical_problems}
+
+\begin{exercise}[Unabridged Derivation of Wolfe Dual with Explicit Slacks]
+Consider the soft-margin primal problem with quadratic slack penalty:
+\begin{equation}
+\min_{\mathbf{w}, b, \boldsymbol{\xi}} \frac{1}{2}\|\mathbf{w}\|_2^2 + \frac{C}{2} \sum_{i=1}^m \xi_i^2 \quad \text{s.t.} \quad y_i(\mathbf{w}^\top \mathbf{x}_i + b) \ge 1 - \xi_i.
+\end{equation}
+\begin{enumerate}
+    \item Formulate the Lagrangian and derive the first-order stationarity conditions with respect to $\mathbf{w}, b,$ and $\xi_i$.
+    \item Prove that the dual problem has NO upper bound constraint on $\alpha_i$ (i.e., $\alpha_i \in [0, \infty)$), and that the dual objective contains an additional diagonal regularization term:
+    \begin{equation}
+    W(\boldsymbol{\alpha}) = \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i, j=1}^m \alpha_i \alpha_j y_i y_j \left( k(\mathbf{x}_i, \mathbf{x}_j) + \frac{1}{C} \delta_{ij} \right).
+    \end{equation}
+    \item Explain the physical meaning of this diagonal term in terms of Tikhonov regularization of the Gram matrix.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Exact Coordinate Descent with Degenerate $\eta$]
+In the SMO algorithm, suppose two points satisfy $\Phi(\mathbf{x}_1) = \Phi(\mathbf{x}_2)$ in the RKHS, so that $\eta = 2 K_{12} - K_{11} - K_{22} = 0$.
+\begin{enumerate}
+    \item Show that in this degenerate case, the univariate objective function $\psi(\alpha_2)$ is strictly linear.
+    \item Derive the exact decision rule for setting $\alpha_2^{\text{new}}$ by evaluating $\psi(L)$ and $\psi(H)$ at the boundary endpoints.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Margin Invariance Under Orthogonal Transformations]
+Let $\mathbf{U} \in \mathbb{R}^{d \times d}$ be an orthogonal transformation ($\mathbf{U}^\top \mathbf{U} = \mathbf{I}$).
+Suppose all input vectors undergo the rigid rotation $\tilde{\mathbf{x}}_i = \mathbf{U} \mathbf{x}_i$.
+\begin{enumerate}
+    \item Prove that the dual Gram matrix $\mathbf{Q}$ is strictly invariant under $\mathbf{U}$.
+    \item Prove that the optimal dual multipliers $\boldsymbol{\alpha}^*$ and the maximum geometric margin $\gamma^*$ are strictly invariant.
+    \item Find the exact transformation law for the optimal primal vector $\mathbf{w}^*$.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Cortes, Corinna; Vapnik, Vladimir} (\textit{Support-Vector Networks}), Machine Learning 1995:
+    \begin{itemize}
+        \item The seminal foundational paper introducing the soft-margin SVM formulation with slack variables.
+    \end{itemize}
+    \item \textbf{Vapnik, Vladimir} (\textit{Statistical Learning Theory}), Wiley 1998:
+    \begin{itemize}
+        \item Chapter 5 (\textit{Support Vector Machines}), pp. 125--180. Comprehensive functional-analytic development of optimal separating hyperplanes.
+    \end{itemize}
+    \item \textbf{Schölkopf, Bernhard; Smola, Alexander} (\textit{Learning with Kernels}), MIT Press 2002:
+    \begin{itemize}
+        \item Chapter 1 (\textit{A Short Introduction to Support Vector Machines}), pp. 1--24; Chapter 7 (\textit{Optimization}), pp. 185--218. Complete derivation of $\nu$-SVM, $\epsilon$-SVR, and SMO algorithms.
+    \end{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Chapter 5 (\textit{Support Vector Machines}), pp. 101--130 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0101}).
+    \end{itemize}
+    \item \textbf{Boyd, Stephen; Vandenberghe, Lieven} (\textit{Convex Optimization}), Cambridge University Press 2004:
+    \begin{itemize}
+        \item Chapter 5 (\textit{Duality}), pp. 215--280. Mathematical foundation of Lagrange multipliers, Slater's condition, and KKT optimality.
+    \end{itemize}
+    \item \textbf{Platt, John C.} (\textit{Sequential Minimal Optimization: A Fast Algorithm for Training Support Vector Machines}), Microsoft Research Technical Report 1998:
+    \begin{itemize}
+        \item The original algorithmic description of the SMO analytical update equations and heuristic selection rules.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

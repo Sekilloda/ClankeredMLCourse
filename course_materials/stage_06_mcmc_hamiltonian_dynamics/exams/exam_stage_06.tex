@@ -1,0 +1,139 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Qualifying Examination: Stage 6 Comprehensive}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Instructions:} This is a 3-hour comprehensive qualifying examination testing theoretical mastery of Markov Chain Monte Carlo, symplectic geometry, Hamiltonian dynamics, and Riemannian sampling. The exam consists of five multi-part questions totaling 100 points. All steps, proofs, and intermediate calculations must be explicitly presented.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 1: Ergodicity, Detailed Balance, and Asymptotic Variance (20 Points)}
+
+\begin{enumerate}[(a)]
+    \item \textbf{[6 Points]} Let $\pi(\mathbf{x}) = \frac{1}{Z} \tilde{\pi}(\mathbf{x})$ be an unnormalized target density on $\mathbb{R}^D$, and let $q(\mathbf{y} \mid \mathbf{x})$ be a proposal density.
+    Decompose the transition kernel into continuous and atomic components:
+    $$K(\mathbf{x}, d\mathbf{y}) = q(\mathbf{y} \mid \mathbf{x}) \alpha(\mathbf{x}, \mathbf{y}) d\mathbf{y} + r(\mathbf{x}) \delta_{\mathbf{x}}(d\mathbf{y}).$$
+    Derive the Metropolis-Hastings acceptance probability $\alpha(\mathbf{x}, \mathbf{y}) = \min\left(1, \frac{\tilde{\pi}(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}{\tilde{\pi}(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x})}\right)$ from the detailed balance condition, proving why the partition function $Z$ cancels.
+
+    \item \textbf{[7 Points]} Let $T$ be a self-adjoint transition operator on $L^2(\pi)$ with spectral gap $\gamma = 1 - \lambda_1 > 0$.
+    For a stationary Markov chain $\mathbf{X}_0, \mathbf{X}_1, \dots$ and observable $f \in L^2(\pi)$ with mean $\mu_f$ and variance $\sigma_f^2$:
+    \begin{enumerate}[(i)]
+        \item Derive the exact formula for the variance of the sample path mean $\hat{\mu}_N = \frac{1}{N}\sum_{t=0}^{N-1} f(\mathbf{X}_t)$ in terms of lag-$k$ autocorrelations $\rho_k$.
+        \item Define the integrated autocorrelation time $\tau_{\text{int}}$ and prove that as $N \to \infty$, $N \operatorname{Var}(\hat{\mu}_N) \to \sigma_f^2 \tau_{\text{int}}$.
+        \item State the definition of the Effective Sample Size (ESS) $N_{\text{eff}}$ and compute $N_{\text{eff}}$ for an AR(1) process $X_t = \rho X_{t-1} + \epsilon_t$ with $N = 50{,}000$ and $\rho = 0.95$.
+    \end{enumerate}
+
+    \item \textbf{[7 Points]} Consider high-dimensional Random-Walk Metropolis with proposal $\mathbf{y} \sim \mathcal{N}\left(\mathbf{x}, \frac{\ell^2}{D} \mathbf{I}_D\right)$ on an i.i.d.\ target.
+    State the Gelman-Roberts-Gilks optimal scaling theorem, sketch the derivation of the diffusion speed measure $h(\ell) = 2\ell \Phi\left(-\frac{\ell\sqrt{I}}{2}\right)$, and prove that the optimal asymptotic acceptance rate is $23.4\%$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 2: Gibbs Sampling, Markov Random Fields, and Variance Reduction (20 Points)}
+
+\begin{enumerate}[(a)]
+    \item \textbf{[6 Points]} Formulate the Gibbs sampler as a Metropolis-Hastings algorithm with coordinate proposal $q_i(\mathbf{y} \mid \mathbf{x}) = p(y_i \mid \mathbf{x}_{-i}) \delta(\mathbf{y}_{-i} - \mathbf{x}_{-i})$.
+    Prove that the Metropolis acceptance probability $\alpha_i(\mathbf{x}, \mathbf{y})$ is identically equal to 1.0.
+
+    \item \textbf{[7 Points]} Consider a Markov Random Field $p(\mathbf{x}) \propto \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)$.
+    \begin{enumerate}[(i)]
+        \item Using the Hammersley-Clifford theorem, prove that the full conditional distribution $p(x_i \mid \mathbf{x}_{-i})$ depends strictly on the Markov blanket $\operatorname{MB}(x_i) = \mathcal{N}(i)$.
+        \item In a 2D Ising model on an $L \times L$ grid, show how the checkerboard bipartite decomposition enables parallel Gibbs updates of $L^2/2$ spins simultaneously.
+        \item Explain the physical cause of critical slowing down near $T_c$, and describe how the Swendsen-Wang cluster algorithm circumvents this pathology.
+    \end{enumerate}
+
+    \item \textbf{[7 Points]} State the Liu-Wong-Kong spectral gap expansion theorem for Blocked Gibbs sampling.
+    Prove that for a bivariate Gaussian target with correlation $\rho$, standard Gibbs sampling has integrated autocorrelation time $\tau_{\text{int}} = \frac{1+\rho^2}{1-\rho^2}$, and explain why Blocked Gibbs sampling achieves $\tau_{\text{int}} = 1.0$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 3: Hamiltonian Mechanics on Symplectic Manifolds (20 Points)}
+
+\begin{enumerate}[(a)]
+    \item \textbf{[7 Points]} Let $T^*\mathcal{M} = \mathbb{R}^{2D}$ be phase space with coordinates $\mathbf{z} = (\mathbf{q}, \mathbf{p})^\top$.
+    Define the canonical symplectic 2-form $\omega = \sum_{i=1}^D dq_i \wedge dp_i$.
+    \begin{enumerate}[(i)]
+        \item Prove that the Hamiltonian vector field $X_H$ satisfies $\iota_{X_H} \omega = -dH$.
+        \item Using Cartan's homotopy formula $\mathcal{L}_{X_H} \omega = \iota_{X_H}(d\omega) + d(\iota_{X_H} \omega)$, prove that $\mathcal{L}_{X_H} \omega = 0$.
+        \item Deduce Liouville's theorem: the Jacobian determinant of the flow satisfies $|\det \mathbf{J}_t| = 1$.
+    \end{enumerate}
+
+    \item \textbf{[6 Points]} Prove that along any continuous Hamiltonian trajectory:
+    \begin{enumerate}[(i)]
+        \item Total mechanical energy $H(\mathbf{q}(t), \mathbf{p}(t))$ is strictly conserved ($\frac{dH}{dt} = 0$).
+        \item The trajectory is time-reversible under momentum negation $\mathcal{R}(\mathbf{q}, \mathbf{p}) = (\mathbf{q}, -\mathbf{p})$.
+    \end{enumerate}
+
+    \item \textbf{[7 Points]} In high dimensions ($D \gg 1$), probability mass concentrates in a thin hyperspherical shell (the typical set) of radius $r \approx \sqrt{D}$ and thickness $\Delta r \sim \mathcal{O}(1)$.
+    Explain why Random-Walk Metropolis requires $\mathcal{O}(D)$ or $\mathcal{O}(D^2)$ steps to traverse the typical set, whereas HMC traverses it ballistically in $\mathcal{O}(D^{1/4})$ scaling.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 4: Symplectic Integrators and Backward Error Analysis (20 Points)}
+
+\begin{enumerate}[(a)]
+    \item \textbf{[7 Points]} Let $H(\mathbf{q}, \mathbf{p}) = \frac{1}{2}\mathbf{p}^\top \mathbf{M}^{-1}\mathbf{p} + U(\mathbf{q})$.
+    Write out the three-stage Strang splitting for the Störmer-Verlet (Leapfrog) integrator with step size $\epsilon$.
+    Prove that the composite Jacobian matrix satisfies $\mathbf{J}_{\Psi_\epsilon}^\top \mathbf{J}_0 \mathbf{J}_{\Psi_\epsilon} = \mathbf{J}_0$, confirming exact symplecticity.
+
+    \item \textbf{[7 Points]} State the Backward Error Analysis theorem for the Leapfrog integrator.
+    \begin{enumerate}[(i)]
+        \item Express the Shadow Hamiltonian $\tilde{H} = H + \epsilon^2 H_2 + \mathcal{O}(\epsilon^4)$ and state the formula for $H_2(\mathbf{q}, \mathbf{p})$.
+        \item Explain why the existence of $\tilde{H}$ guarantees bounded energy fluctuations $|H(t) - H(0)| \le C \epsilon^2$ over exponential timescales.
+        \item Prove that the terminal Metropolis filter $\alpha = \min(1, \exp(-\Delta H))$ eliminates all $\mathcal{O}(\epsilon^2)$ discretization bias.
+    \end{enumerate}
+
+    \item \textbf{[6 Points]} For a 1D harmonic oscillator with frequency $\omega$, derive the eigenvalues of the Leapfrog transfer matrix and prove that numerical stability requires $\epsilon < \frac{2}{\omega}$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 5: Automated NUTS and Riemann Manifold HMC (20 Points)}
+
+\begin{enumerate}[(a)]
+    \item \textbf{[7 Points]} Formulate the U-turn pathology in Hamiltonian dynamics.
+    \begin{enumerate}[(i)]
+        \item Derive the continuous-time U-turn condition $\frac{d}{dt}\|\mathbf{q}(t) - \mathbf{q}(0)\|^2 < 0 \iff (\mathbf{q}(t) - \mathbf{q}(0))^\top \mathbf{M}^{-1} \mathbf{p}(t) < 0$.
+        \item Explain how NUTS recursive binary tree doubling satisfies detailed balance under multinomial trajectory weights $w_i = \exp(-H(\mathbf{z}_i))$.
+    \end{enumerate}
+
+    \item \textbf{[7 Points]} Formulate Riemann Manifold Hamiltonian Monte Carlo (RMHMC).
+    \begin{enumerate}[(i)]
+        \item Write the non-separable Hamiltonian $H(\mathbf{q}, \mathbf{p}) = U(\mathbf{q}) + \frac{1}{2}\ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2}\mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1}\mathbf{p}$ equipped with the Fisher information metric $\mathbf{G}(\mathbf{q})$.
+        \item State the equations of the Generalized Leapfrog integrator and explain why fixed-point Picard iteration is required.
+    \end{enumerate}
+
+    \item \textbf{[6 Points]} Explain the diagnostic meaning of:
+    \begin{enumerate}[(i)]
+        \item A divergent transition ($\Delta H > 1000$).
+        \item An Energy Bayesian Fraction of Missing Information ($\operatorname{E-BFMI}$) value below $0.30$.
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

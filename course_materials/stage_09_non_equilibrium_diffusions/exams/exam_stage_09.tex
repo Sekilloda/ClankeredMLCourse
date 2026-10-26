@@ -1,0 +1,182 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\title{\textbf{Stage 9: Non-Equilibrium Thermodynamics, Score Matching \& Diffusion Models} \\ 
+\large \textbf{Comprehensive Doctoral Qualifying Examination}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Time Allowed: 3 Hours} \quad | \quad \textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This examination tests advanced doctoral-level competence in generative modeling, non-equilibrium statistical mechanics, and stochastic calculus. Topics include the statistical mechanics of energy-based models and the non-conservative geometry of Contrastive Divergence; pathwise reparameterization vs. score-function gradient estimators in variational autoencoders; continuous diffeomorphic flows, Lie algebra continuity equations, and Monge-Amp\`{e}re optimal transport; and time-reversal stochastic differential equations, score matching theorems, and classifier-free guidance dynamics. Full analytical rigor and explicit step-by-step proofs are required.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Instructions to Candidates}
+\begin{itemize}
+    \item Answer \textbf{all four questions}. Each question carries 25 points. Total available marks: 100 points.
+    \item State clearly all physical assumptions, regularity conditions, and mathematical lemmas.
+    \item Justify every step in derivations. Hand-waving assertions will receive zero partial credit.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 1: Statistical Mechanics of Energy-Based Models and Contrastive Divergence [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[7 Points]} Consider an unnormalized Boltzmann density $p_{\boldsymbol{\theta}}(\mathbf{x}) = \frac{1}{Z(\boldsymbol{\theta})} e^{-E_{\boldsymbol{\theta}}(\mathbf{x})}$ on $\mathbb{R}^D$, where $Z(\boldsymbol{\theta}) = \int_{\mathbb{R}^D} e^{-E_{\boldsymbol{\theta}}(\mathbf{x})} d\mathbf{x}$ is the partition function and $F(\boldsymbol{\theta}) = -\ln Z(\boldsymbol{\theta})$ is the dimensionless Helmholtz free energy.
+    \begin{enumerate}
+        \item[(i)] Derive the exact log-likelihood gradient $\nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x})$ from first principles, decomposing it into positive (clamped) and negative (free) thermodynamic phases.
+        \item[(ii)] Prove that $\nabla_{\boldsymbol{\theta}} \ln Z(\boldsymbol{\theta}) = -\mathbb{E}_{p_{\boldsymbol{\theta}}}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})]$, and show that the Fisher information matrix of $p_{\boldsymbol{\theta}}$ is equal to the covariance of the energy gradient: $\mathbf{I}(\boldsymbol{\theta}) = \operatorname{Cov}_{p_{\boldsymbol{\theta}}}(\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}))$.
+    \end{enumerate}
+
+    \item[\textbf{(b)}] \textbf{[9 Points]} In training energy-based models, Hinton's Contrastive Divergence with $k$ steps of Gibbs sampling ($\text{CD}_k$) replaces the true negative phase sample with a Markov chain initialized at empirical data distribution $p_0$:
+    \begin{equation}
+    \mathbf{g}_{\text{CD}}(\boldsymbol{\theta}) = -\mathbb{E}_{p_0}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})] + \mathbb{E}_{p_k}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})].
+    \end{equation}
+    \begin{enumerate}
+        \item[(i)] Prove the Carreira-Perpi\~{n}\'{a}n \& Hinton theorem: demonstrate that $\mathbf{g}_{\text{CD}}(\boldsymbol{\theta})$ does not equal the true gradient of the Kullback-Leibler divergence difference $\mathbb{D}_{\text{KL}}(p_0 \parallel p_{\boldsymbol{\theta}}) - \mathbb{D}_{\text{KL}}(p_k \parallel p_{\boldsymbol{\theta}})$ because it neglects the chain-rule Jacobian $\nabla_{\boldsymbol{\theta}} p_k(\mathbf{x})$.
+        \item[(ii)] Prove that the CD update field is generally non-conservative: show that the curl does not vanish, $\nabla_{\boldsymbol{\theta}} \times \mathbf{g}_{\text{CD}}(\boldsymbol{\theta}) \neq \mathbf{0}$, implying that no scalar objective function exists whose gradient is $\mathbf{g}_{\text{CD}}$.
+    \end{enumerate}
+
+    \item[\textbf{(c)}] \textbf{[9 Points]} Free energy estimation along non-equilibrium paths:
+    \begin{enumerate}
+        \item[(i)] State Christopher Jarzynski's 1997 non-equilibrium work equality relating external work $W$ performed during finite-time protocol $\lambda(t) \in [0, 1]$ to the equilibrium free energy difference $\Delta F = F_1 - F_0$.
+        \item[(ii)] Using Jensen's inequality on the convex exponential function, derive the macroscopic Second Law of Thermodynamics $\langle W \rangle \ge \Delta F$, and define the dissipated thermodynamic work $W_{\text{diss}}$.
+        \item[(iii)] Formulate Gavin Crooks' microscopic fluctuation theorem relating the forward work distribution $P_F(W)$ to the time-reversed work distribution $P_R(-W)$, and show how Annealed Importance Sampling (AIS) provides an unbiased estimator of partition function ratios.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Variational Autoencoders and Pathwise Reparameterization [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[7 Points]} Let $p(\mathbf{x}, \mathbf{z}) = p(\mathbf{z}) p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})$ be a continuous latent variable generative model with intractable posterior $p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x})$, and let $q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})$ be an amortized variational distribution.
+    \begin{enumerate}
+        \item[(i)] From first principles, derive the Evidence Lower Bound (ELBO) $\mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x})$ and prove that the bound gap satisfies $\ln p_{\boldsymbol{\theta}}(\mathbf{x}) - \mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x}) = \mathbb{D}_{\text{KL}}(q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x})) \ge 0$.
+        \item[(ii)] Show that maximizing the ELBO is strictly equivalent to minimizing the non-equilibrium Helmholtz variational free energy $\mathcal{F}[q] = U[q] - T S[q]$ where temperature $T=1$.
+    \end{enumerate}
+
+    \item[\textbf{(b)}] \textbf{[9 Points]} Consider the gradient of an expectation $\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})]$:
+    \begin{enumerate}
+        \item[(i)] Derive the score function (REINFORCE) estimator $\hat{\mathbf{g}}_{\text{score}} = f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z})$, and prove that it is unbiased for arbitrary differentiable densities $q_{\boldsymbol{\phi}}(\mathbf{z})$.
+        \item[(ii)] Derive the Kingma-Welling pathwise reparameterization estimator $\hat{\mathbf{g}}_{\text{path}} = \nabla_{\mathbf{z}} f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \nabla_{\boldsymbol{\phi}} \mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$ where $\mathbf{z} = \mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$ and $\boldsymbol{\epsilon} \sim p(\boldsymbol{\epsilon})$.
+        \item[(iii)] Let $f(\mathbf{z}) = \frac{1}{2}\|\mathbf{z} - \mathbf{z}^*\|_2^2$ on $\mathbb{R}^D$ and $q_{\boldsymbol{\mu}}(\mathbf{z}) = \mathcal{N}(\boldsymbol{\mu}, \sigma^2 \mathbf{I}_D)$. Prove that the variance of the single-sample score function estimator $\operatorname{Var}(\hat{\mathbf{g}}_{\text{score}})$ diverges with distance $\|\boldsymbol{\mu} - \mathbf{z}^*\|_2^4$ and scales with dimension $D$, whereas the variance of the pathwise reparameterization estimator $\operatorname{Var}(\hat{\mathbf{g}}_{\text{path}})$ is $\sigma^2 \mathbf{I}_D$, completely invariant to the distance $\|\boldsymbol{\mu} - \mathbf{z}^*\|_2$.
+    \end{enumerate}
+
+    \item[\textbf{(c)}] \textbf{[9 Points]} Posterior Collapse and Latent Manifolds:
+    \begin{enumerate}
+        \item[(i)] Explain the phenomenon of posterior collapse in VAEs with highly expressive decoders (e.g., PixelCNN or autoregressive Transformers). Prove mathematically that when $p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z}) = p_{\boldsymbol{\theta}}(\mathbf{x})$, the optimal encoder distribution is $q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) = p(\mathbf{z})$.
+        \item[(ii)] Derive the effect of the Higgins et al. $\beta$-VAE objective $\mathcal{L}_\beta = \mathbb{E}_{q}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})] - \beta \mathbb{D}_{\text{KL}}(q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p(\mathbf{z}))$. Provide a thermodynamic interpretation of $\beta$ as an inverse temperature or osmotic pressure.
+        \item[(iii)] Formulate the free-bits capacity constraint $\mathcal{L}_{\text{free}} = \mathbb{E}[\ln p(\mathbf{x} \mid \mathbf{z})] - \sum_{j=1}^d \max\left(\tau, \mathbb{D}_{\text{KL}}(q(z_j \mid \mathbf{x}) \parallel p(z_j))\right)$ and prove why it guarantees non-zero information transmission across all latent dimensions.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Diffeomorphic Normalizing Flows and Optimal Transport [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[8 Points]} Let $\mathbf{f}: \mathbb{R}^D \to \mathbb{R}^D$ be a $C^1$-diffeomorphism with inverse $\mathbf{f}^{-1}$, and let $\mathbf{x} = \mathbf{f}(\mathbf{z})$ where $\mathbf{z} \sim p_Z(\mathbf{z})$.
+    \begin{enumerate}
+        \item[(i)] State the differential form pullback theorem and prove the multidimensional Change of Variables theorem:
+        \begin{equation}
+        p_X(\mathbf{x}) = p_Z(\mathbf{f}^{-1}(\mathbf{x})) \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right| = p_Z(\mathbf{f}^{-1}(\mathbf{x})) \left| \det \mathbf{J}_{\mathbf{f}}(\mathbf{f}^{-1}(\mathbf{x})) \right|^{-1}.
+        \end{equation}
+        \item[(ii)] Consider the RealNVP affine coupling transformation:
+        \begin{equation}
+        \mathbf{x}_{1:d} = \mathbf{z}_{1:d}, \qquad \mathbf{x}_{d+1:D} = \mathbf{z}_{d+1:D} \odot \exp(s(\mathbf{z}_{1:d})) + t(\mathbf{z}_{1:d}),
+        \end{equation}
+        where $s, t: \mathbb{R}^d \to \mathbb{R}^{D-d}$ are arbitrary unconstrained neural networks. Prove that $\mathbf{f}$ is invertible with analytical inverse, and prove that the Jacobian determinant evaluates in $\mathcal{O}(D)$ time as $\det \mathbf{J}_{\mathbf{f}} = \exp\left( \sum_{j=1}^{D-d} s(\mathbf{z}_{1:d})_j \right)$.
+    \end{enumerate}
+
+    \item[\textbf{(b)}] \textbf{[8 Points]} Continuous Normalizing Flows (CNFs):
+    \begin{enumerate}
+        \item[(i)] Let $\mathbf{z}(t)$ evolve according to the ODE $\frac{d\mathbf{z}(t)}{dt} = \mathbf{f}(\mathbf{z}(t), t)$. Starting from the continuity equation of fluid dynamics $\frac{\partial p}{\partial t} + \nabla \cdot (p \mathbf{f}) = 0$, prove the Instantaneous Change of Variables theorem:
+        \begin{equation}
+        \frac{d \ln p(\mathbf{z}(t), t)}{dt} = -\operatorname{div}(\mathbf{f}(\mathbf{z}(t), t)) = -\operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t), t) \right).
+        \end{equation}
+        \item[(ii)] Hutchinson's trace estimator: let $\boldsymbol{\epsilon} \in \mathbb{R}^D$ be a random vector with $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$ and $\operatorname{Cov}(\boldsymbol{\epsilon}) = \mathbf{I}_D$. Prove that $\mathbb{E}_{\boldsymbol{\epsilon}}[\boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon}] = \operatorname{tr}(\mathbf{A})$. Explain why this identity reduces the computational complexity of evaluating $\operatorname{div}(\mathbf{f})$ from $\mathcal{O}(D)$ backpropagation passes to $\mathcal{O}(1)$ vector-Jacobian product (VJP).
+    \end{enumerate}
+
+    \item[\textbf{(c)}] \textbf{[9 Points]} Optimal Transport and the Monge-Amp\`{e}re Equation:
+    \begin{enumerate}
+        \item[(i)] State the Monge optimal transport problem between probability densities $p_0$ and $p_1$ under the quadratic Euclidean cost $c(\mathbf{x}, \mathbf{y}) = \frac{1}{2}\|\mathbf{x} - \mathbf{y}\|_2^2$.
+        \item[(ii)] State Yann Brenier's Theorem (1991). Prove that if the optimal transport map $\mathbf{T}$ exists and is the gradient of a strictly convex potential $\psi: \mathbb{R}^D \to \mathbb{R}$ ($\mathbf{T}(\mathbf{x}) = \nabla \psi(\mathbf{x})$), then $\psi$ satisfies the non-linear Monge-Amp\`{e}re partial differential equation:
+        \begin{equation}
+        \det\left( \nabla^2 \psi(\mathbf{x}) \right) = \frac{p_0(\mathbf{x})}{p_1(\nabla \psi(\mathbf{x}))}.
+        \end{equation}
+        \item[(iii)] Formulate the Benamou-Brenier dynamic formulation of optimal transport, and explain how continuous normalizing flows minimize the kinetic energy action $\int_0^1 \int_{\mathbb{R}^D} \frac{1}{2}\|\mathbf{v}_t(\mathbf{x})\|_2^2 p_t(\mathbf{x}) d\mathbf{x} \, dt$.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Score Matching, Time-Reversal SDEs, and Diffusion Models [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[8 Points]} Score Matching Theorems:
+    \begin{enumerate}
+        \item[(i)] Define the Stein score function $\mathbf{s}(\mathbf{x}) = \nabla_{\mathbf{x}} \ln p(\mathbf{x})$. Prove Aapo Hyv\"{a}rinen's Explicit Score Matching theorem (2005): for a model score $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})$, show via integration by parts that:
+        \begin{equation}
+        \mathbb{E}_{p(\mathbf{x})}\left[ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln p(\mathbf{x})\|_2^2 \right] = \mathbb{E}_{p(\mathbf{x})}\left[ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 + \operatorname{div}(\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})) \right] + C,
+        \end{equation}
+        where $C$ is independent of $\boldsymbol{\theta}$.
+        \item[(ii)] Prove Pascal Vincent's Denoising Score Matching theorem (2011): given a perturbation kernel $q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})$, prove that optimizing $\mathbb{E}_{q(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})}[\|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})\|_2^2]$ is equivalent to matching the perturbed marginal score $\nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}})$.
+    \end{enumerate}
+
+    \item[\textbf{(b)}] \textbf{[9 Points]} Brian Anderson's 1982 Time-Reversal Theorem:
+    \begin{enumerate}
+        \item[(i)] Consider the forward It\^{o} SDE $d\mathbf{x} = \mathbf{f}(\mathbf{x}, t)dt + g(t)d\mathbf{w}_t$ where $\mathbf{w}_t$ is standard Brownian motion. Write the corresponding Fokker-Planck PDE for $p_t(\mathbf{x})$, and recast it into the continuity equation form $\frac{\partial p_t}{\partial t} + \nabla \cdot (p_t \mathbf{v}_t) = 0$.
+        \item[(ii)] Derive Song et al.'s deterministic Probability Flow ODE:
+        \begin{equation}
+        \frac{d\mathbf{x}}{dt} = \mathbf{f}(\mathbf{x}, t) - \frac{1}{2}g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}).
+        \end{equation}
+        \item[(iii)] Prove Anderson's Reverse-Time SDE: show that the time-reversed stochastic process $\bar{\mathbf{x}}(\tau) = \mathbf{x}(T - \tau)$ satisfies:
+        \begin{equation}
+        d\mathbf{x} = \left[ \mathbf{f}(\mathbf{x}, t) - g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] dt + g(t) d\bar{\mathbf{w}}_t,
+        \end{equation}
+        where $d\bar{\mathbf{w}}_t$ is a backward Brownian motion running from $t = T$ to $t = 0$.
+    \end{enumerate}
+
+    \item[\textbf{(c)}] \textbf{[8 Points]} Score Parameterization and Classifier-Free Guidance:
+    \begin{enumerate}
+        \item[(i)] In Denoising Diffusion Probabilistic Models (DDPM), let $q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathcal{N}(\sqrt{\bar{\alpha}_t}\mathbf{x}_0, (1 - \bar{\alpha}_t)\mathbf{I})$. Prove that the score of the perturbation kernel is $\nabla_{\mathbf{x}_t} \ln q(\mathbf{x}_t \mid \mathbf{x}_0) = -\frac{\mathbf{x}_t - \sqrt{\bar{\alpha}_t}\mathbf{x}_0}{1 - \bar{\alpha}_t} = -\frac{\boldsymbol{\epsilon}}{\sqrt{1 - \bar{\alpha}_t}}$, establishing the exact isomorphism between noise prediction $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ and score matching $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t) = -\frac{\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)}{\sqrt{1 - \bar{\alpha}_t}}$.
+        \item[(ii)] Consider class-conditional diffusion generation. Derive Bayes' rule for the conditional score: $\nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t \mid y) = \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + \nabla_{\mathbf{x}_t} \ln p_t(y \mid \mathbf{x}_t)$.
+        \item[(iii)] State Jonathan Ho \& Tim Salimans' Classifier-Free Guidance (CFG) formula:
+        \begin{equation}
+        \hat{\boldsymbol{\epsilon}}(\mathbf{x}_t, y) = \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing) + w \left( \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, y) - \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing) \right).
+        \end{equation}
+        Prove that this linear extrapolation corresponds to sampling from the implicit sharpened distribution $\tilde{p}_t(\mathbf{x}_t \mid y) \propto p_t(\mathbf{x}_t) p_t(y \mid \mathbf{x}_t)^w$, and explain why guidance weight $w > 1$ trades off sample diversity for visual fidelity.
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

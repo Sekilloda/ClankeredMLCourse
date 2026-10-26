@@ -1,0 +1,725 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\title{\textbf{Stage 9: Non-Equilibrium Thermodynamics, Score Matching \& Diffusion Models} \\ 
+\large \textbf{Qualifying Examination: Master Solutions and Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document contains the official master solutions, detailed itemized scoring rubrics, and criteria for partial credit for the Stage 9 Doctoral Qualifying Examination. Each of the four questions is evaluated out of 25 points, testing mathematical physics, non-equilibrium statistical mechanics, diffeomorphic measure transport, and stochastic differential equations.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 1: Statistical Mechanics of Energy-Based Models and Contrastive Divergence [25 Points Total]}
+
+\subsection*{Part (a): Thermodynamic Log-Likelihood Gradient and Fisher Information [7 Points]}
+
+\begin{proof}
+\textbf{1. Derivation of the Thermodynamic Log-Likelihood Gradient [4 Points]:} \\
+Let $p_{\boldsymbol{\theta}}(\mathbf{x}) = \frac{1}{Z(\boldsymbol{\theta})} e^{-E_{\boldsymbol{\theta}}(\mathbf{x})}$ where $Z(\boldsymbol{\theta}) = \int_{\mathbb{R}^D} e^{-E_{\boldsymbol{\theta}}(\mathbf{x})} d\mathbf{x}$.
+Taking the natural logarithm:
+\begin{equation}
+\ln p_{\boldsymbol{\theta}}(\mathbf{x}) = -E_{\boldsymbol{\theta}}(\mathbf{x}) - \ln Z(\boldsymbol{\theta}).
+\end{equation}
+Differentiating with respect to the parameter vector $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x}) = -\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\boldsymbol{\theta}} \ln Z(\boldsymbol{\theta}).
+\end{equation}
+By the chain rule, the gradient of the log-partition function (dimensionless free energy gradient $\nabla_{\boldsymbol{\theta}} \ln Z = -\nabla_{\boldsymbol{\theta}} F$) is:
+\begin{align}
+\nabla_{\boldsymbol{\theta}} \ln Z(\boldsymbol{\theta}) &= \frac{1}{Z(\boldsymbol{\theta})} \nabla_{\boldsymbol{\theta}} Z(\boldsymbol{\theta}) = \frac{1}{Z(\boldsymbol{\theta})} \nabla_{\boldsymbol{\theta}} \int_{\mathbb{R}^D} e^{-E_{\boldsymbol{\theta}}(\mathbf{x})} d\mathbf{x} \nonumber \\
+&= \frac{1}{Z(\boldsymbol{\theta})} \int_{\mathbb{R}^D} \nabla_{\boldsymbol{\theta}} \left( e^{-E_{\boldsymbol{\theta}}(\mathbf{x})} \right) d\mathbf{x} = \int_{\mathbb{R}^D} \frac{e^{-E_{\boldsymbol{\theta}}(\mathbf{x})}}{Z(\boldsymbol{\theta})} \left( -\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right) d\mathbf{x} \nonumber \\
+&= -\int_{\mathbb{R}^D} p_{\boldsymbol{\theta}}(\mathbf{x}) \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x} = -\mathbb{E}_{p_{\boldsymbol{\theta}}} \left[ \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right].
+\end{align}
+Substituting this back into the log-likelihood gradient yields:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x}) = -\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) + \mathbb{E}_{p_{\boldsymbol{\theta}}} \left[ \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right].
+\end{equation}
+Taking the expectation over the true data distribution $p_{\text{data}}(\mathbf{x})$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathbb{E}_{p_{\text{data}}} \left[ \ln p_{\boldsymbol{\theta}}(\mathbf{x}) \right] = \underbrace{-\mathbb{E}_{p_{\text{data}}} \left[ \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right]}_{\text{Positive (Clamped) Phase}} + \underbrace{\mathbb{E}_{p_{\boldsymbol{\theta}}} \left[ \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right]}_{\text{Negative (Free) Phase}}.
+\end{equation}
+\textbf{Thermodynamic Interpretation:} The positive phase depresses the energy $E_{\boldsymbol{\theta}}(\mathbf{x})$ of observed data points (acting as an attractive potential well), while the negative phase elevates the energy of unconstrained equilibrium fantasy particles sampled from the thermal bath $p_{\boldsymbol{\theta}}$, ensuring overall normalization.
+
+\vspace{0.5em}
+\textbf{2. Fisher Information as Energy Gradient Covariance [3 Points]:} \\
+By definition, the Fisher Information Matrix is $\mathbf{I}(\boldsymbol{\theta}) = \mathbb{E}_{p_{\boldsymbol{\theta}}} \left[ \nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x}) \left( \nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x}) \right)^\top \right]$.
+Using $\nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(\mathbf{x}) = -\left( \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) - \mathbb{E}_{p_{\boldsymbol{\theta}}}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})] \right)$:
+\begin{align}
+\mathbf{I}(\boldsymbol{\theta}) &= \mathbb{E}_{p_{\boldsymbol{\theta}}} \left[ \left( \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) - \mathbb{E}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}] \right) \left( \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) - \mathbb{E}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}] \right)^\top \right] \nonumber \\
+&= \operatorname{Cov}_{p_{\boldsymbol{\theta}}} \left( \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) \right).
+\end{align}
+In statistical mechanics, the second derivative of the free energy $F(\boldsymbol{\theta})$ corresponds to thermal susceptibility (fluctuation-dissipation theorem).
+\end{proof}
+
+\textbf{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{[2 Points]} Correct setup of log-density and differentiation under the integral sign for $\nabla \ln Z$.
+    \item \textbf{[2 Points]} Clear identification of positive and negative phases with physical interpretation.
+    \item \textbf{[3 Points]} Exact derivation of the Fisher information matrix as energy gradient covariance.
+\end{itemize}
+
+\subsection*{Part (b): Carreira-Perpi\~{n}\'{a}n \& Hinton Theorem: CD Non-Conservativeness [9 Points]}
+
+\begin{proof}
+\textbf{1. Omission of the Transition Jacobian [5 Points]:} \\
+Consider the objective function proposed as the motivation for Contrastive Divergence:
+\begin{equation}
+\mathcal{J}_{\text{CD}}(\boldsymbol{\theta}) = \mathbb{D}_{\text{KL}}(p_0 \parallel p_{\boldsymbol{\theta}}) - \mathbb{D}_{\text{KL}}(p_k \parallel p_{\boldsymbol{\theta}}).
+\end{equation}
+Expanding the Kullback-Leibler divergences:
+\begin{align}
+\mathbb{D}_{\text{KL}}(p_0 \parallel p_{\boldsymbol{\theta}}) &= \int p_0(\mathbf{x}) \ln p_0(\mathbf{x}) d\mathbf{x} + \int p_0(\mathbf{x}) E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x} + \ln Z(\boldsymbol{\theta}), \\
+\mathbb{D}_{\text{KL}}(p_k \parallel p_{\boldsymbol{\theta}}) &= \int p_k(\mathbf{x}) \ln p_k(\mathbf{x}) d\mathbf{x} + \int p_k(\mathbf{x}) E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x} + \ln Z(\boldsymbol{\theta}).
+\end{align}
+Subtracting the two equations, the intractable $\ln Z(\boldsymbol{\theta})$ term cancels identically:
+\begin{equation}
+\mathcal{J}_{\text{CD}}(\boldsymbol{\theta}) = \mathbb{E}_{p_0}[E_{\boldsymbol{\theta}}(\mathbf{x})] - \mathbb{E}_{p_k}[E_{\boldsymbol{\theta}}(\mathbf{x})] + \int p_0(\mathbf{x}) \ln p_0(\mathbf{x}) d\mathbf{x} - \int p_k(\mathbf{x}) \ln p_k(\mathbf{x}) d\mathbf{x}.
+\end{equation}
+Now differentiate $\mathcal{J}_{\text{CD}}(\boldsymbol{\theta})$ rigorously with respect to $\boldsymbol{\theta}$.
+Crucially, $p_0$ does not depend on $\boldsymbol{\theta}$, but $p_k(\mathbf{x}) = \int p_0(\mathbf{x}_0) T_{\boldsymbol{\theta}}^k(\mathbf{x} \mid \mathbf{x}_0) d\mathbf{x}_0$ \textbf{explicitly depends on} $\boldsymbol{\theta}$ through the transition kernel $T_{\boldsymbol{\theta}}$.
+Applying the product rule to the $p_k$ expectation:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \left( \int p_k(\mathbf{x}) E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x} \right) = \int p_k(\mathbf{x}) \nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x} + \int \nabla_{\boldsymbol{\theta}} p_k(\mathbf{x}) E_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{x}.
+\end{equation}
+Similarly, for the entropy term:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \left( \int p_k(\mathbf{x}) \ln p_k(\mathbf{x}) d\mathbf{x} \right) = \int \nabla_{\boldsymbol{\theta}} p_k(\mathbf{x}) \left( \ln p_k(\mathbf{x}) + 1 \right) d\mathbf{x}.
+\end{equation}
+Therefore, the true gradient of $\mathcal{J}_{\text{CD}}(\boldsymbol{\theta})$ is:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathcal{J}_{\text{CD}}(\boldsymbol{\theta}) = \mathbb{E}_{p_0}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})] - \mathbb{E}_{p_k}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})] - \int \nabla_{\boldsymbol{\theta}} p_k(\mathbf{x}) \left[ E_{\boldsymbol{\theta}}(\mathbf{x}) + \ln p_k(\mathbf{x}) + 1 \right] d\mathbf{x}.
+\end{equation}
+Hinton's Contrastive Divergence update vector is defined by:
+\begin{equation}
+\mathbf{g}_{\text{CD}}(\boldsymbol{\theta}) = -\mathbb{E}_{p_0}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})] + \mathbb{E}_{p_k}[\nabla_{\boldsymbol{\theta}} E_{\boldsymbol{\theta}}(\mathbf{x})].
+\end{equation}
+Comparing the two expressions demonstrates that $\mathbf{g}_{\text{CD}}(\boldsymbol{\theta})$ completely drops the chain-rule term involving $\nabla_{\boldsymbol{\theta}} p_k(\mathbf{x})$.
+
+\vspace{0.5em}
+\textbf{2. Proof of Non-Conservative Vector Field ($\nabla_{\boldsymbol{\theta}} \times \mathbf{g}_{\text{CD}} \neq \mathbf{0}$) [4 Points]:} \\
+A vector field $\mathbf{g}: \mathbb{R}^P \to \mathbb{R}^P$ is conservative (the gradient of some potential function $\Phi(\boldsymbol{\theta})$) if and only if its Jacobian matrix is symmetric:
+\begin{equation}
+\frac{\partial g_i}{\partial \theta_j} = \frac{\partial g_j}{\partial \theta_i}, \quad \forall i, j.
+\end{equation}
+Let us evaluate $\frac{\partial g_{\text{CD}, i}}{\partial \theta_j}$:
+\begin{equation}
+\frac{\partial g_{\text{CD}, i}}{\partial \theta_j} = -\mathbb{E}_{p_0}\left[ \frac{\partial^2 E}{\partial \theta_i \partial \theta_j} \right] + \mathbb{E}_{p_k}\left[ \frac{\partial^2 E}{\partial \theta_i \partial \theta_j} \right] + \int \frac{\partial p_k(\mathbf{x})}{\partial \theta_j} \frac{\partial E(\mathbf{x})}{\partial \theta_i} d\mathbf{x}.
+\end{equation}
+The first two expectation terms involve second mixed partial derivatives $\frac{\partial^2 E}{\partial \theta_i \partial \theta_j}$, which are symmetric by Clairaut-Schwarz theorem.
+However, the cross term:
+\begin{equation}
+\Omega_{ij} = \int \frac{\partial p_k(\mathbf{x})}{\partial \theta_j} \frac{\partial E(\mathbf{x})}{\partial \theta_i} d\mathbf{x}
+\end{equation}
+is generically \textbf{asymmetric}: $\Omega_{ij} \neq \Omega_{ji}$.
+Therefore, $\nabla_{\boldsymbol{\theta}} \times \mathbf{g}_{\text{CD}} \neq \mathbf{0}$.
+Because the curl does not vanish, line integrals $\oint_C \mathbf{g}_{\text{CD}} \cdot d\boldsymbol{\theta} \neq 0$ around closed loops in parameter space are non-zero. Hence, Contrastive Divergence is not the gradient of any scalar objective function, establishing the Carreira-Perpi\~{n}\'{a}n \& Hinton theorem.
+\end{proof}
+
+\textbf{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{[3 Points]} Exact expansion of KL divergence difference and isolation of the neglected $\nabla_{\boldsymbol{\theta}} p_k$ term.
+    \item \textbf{[2 Points]} Explicit mathematical definition of the CD update vector.
+    \item \textbf{[4 Points]} Differentiation of the vector field, proof of asymmetry of the Jacobian $\frac{\partial g_i}{\partial \theta_j} \neq \frac{\partial g_j}{\partial \theta_i}$, and deduction that curl is non-zero.
+\end{itemize}
+
+\subsection*{Part (c): Jarzynski Equality and Crooks Fluctuation Theorem [9 Points]}
+
+\begin{proof}
+\textbf{1. Christopher Jarzynski's Equality [3 Points]:} \\
+Consider a thermodynamic system driven out of thermal equilibrium by varying an external control parameter $\lambda(t)$ from $\lambda(0) = 0$ to $\lambda(\tau) = 1$ in finite time $\tau$.
+Let $W$ be the total macroscopic work performed on the system during the realization, and let $\Delta F = F_1 - F_0$ be the equilibrium free energy difference between the final and initial states.
+Jarzynski's 1997 equality states:
+\begin{equation}
+\mathbb{E}\left[ e^{-\beta W} \right] = e^{-\beta \Delta F}, \quad \text{where } \beta = \frac{1}{k_B T}.
+\end{equation}
+In dimensionless units ($\beta = 1$): $\Delta F = -\ln \mathbb{E}[e^{-W}]$.
+
+\vspace{0.5em}
+\textbf{2. Second Law Derivation via Jensen's Inequality [3 Points]:} \\
+The exponential function $\phi(u) = e^{-u}$ is strictly convex on $\mathbb{R}$ ($\phi''(u) = e^{-u} > 0$).
+By Jensen's inequality, for any random variable $u$:
+\begin{equation}
+\mathbb{E}[e^{-u}] \ge e^{-\mathbb{E}[u]}.
+\end{equation}
+Setting $u = \beta W$:
+\begin{equation}
+e^{-\beta \Delta F} = \mathbb{E}[e^{-\beta W}] \ge e^{-\beta \mathbb{E}[W]}.
+\end{equation}
+Taking the natural logarithm on both sides (noting that $\ln$ is a monotonically increasing function):
+\begin{equation}
+-\beta \Delta F \ge -\beta \mathbb{E}[W] \implies \mathbb{E}[W] \ge \Delta F.
+\end{equation}
+This recovers the macroscopic Second Law of Thermodynamics from microscopic non-equilibrium fluctuations.
+The dissipated work is defined as:
+\begin{equation}
+W_{\text{diss}} \equiv \langle W \rangle - \Delta F \ge 0,
+\end{equation}
+which is directly proportional to the total entropy production in the universe: $\Delta S_{\text{univ}} = \beta W_{\text{diss}} \ge 0$.
+
+\vspace{0.5em}
+\textbf{3. Crooks Fluctuation Theorem and Annealed Importance Sampling (AIS) [3 Points]:} \\
+Gavin Crooks' 1999 theorem states that the probability distribution $P_F(W)$ of work performed in the forward process and the probability distribution $P_R(-W)$ of work in the time-reversed process satisfy the exact ratio:
+\begin{equation}
+\frac{P_F(W)}{P_R(-W)} = \exp\left( \beta (W - \Delta F) \right).
+\end{equation}
+Integrating both sides over $W$ immediately proves Jarzynski's equality:
+\begin{equation}
+\int P_F(W) e^{-\beta W} dW = e^{-\beta \Delta F} \int P_R(-W) dW = e^{-\beta \Delta F} (1) = e^{-\beta \Delta F}.
+\end{equation}
+In machine learning, Radford Neal's Annealed Importance Sampling (AIS) constructs a discrete sequence of intermediate distributions $p_k(\mathbf{x}) \propto e^{-\beta_k E(\mathbf{x})}$ with $0 = \beta_0 < \beta_1 < \dots < \beta_K = 1$. The importance weights $w = \prod_{k=1}^K \frac{p_k^*(\mathbf{x}_{k-1})}{p_{k-1}^*(\mathbf{x}_{k-1})}$ correspond precisely to $e^{-W}$, providing an unbiased estimator of the partition function ratio $\frac{Z_K}{Z_0} = \mathbb{E}[w]$.
+\end{proof}
+
+\textbf{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{[3 Points]} Exact statement of Jarzynski equality with physical definitions.
+    \item \textbf{[3 Points]} Step-by-step application of Jensen's inequality deriving $\langle W \rangle \ge \Delta F$ and entropy production.
+    \item \textbf{[3 Points]} Statement of Crooks theorem and its algebraic connection to Annealed Importance Sampling.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Variational Autoencoders and Pathwise Reparameterization [25 Points Total]}
+
+\subsection*{Part (a): ELBO Derivation and Thermodynamic Free Energy [7 Points]}
+
+\begin{proof}
+\textbf{1. Evidence Lower Bound (ELBO) Derivation [4 Points]:} \\
+Let $p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) = p(\mathbf{z}) p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})$. The marginal log-likelihood is $\ln p_{\boldsymbol{\theta}}(\mathbf{x}) = \ln \int p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) d\mathbf{z}$.
+Introducing an arbitrary variational probability density $q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})$ with support containing that of $p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x})$:
+\begin{align}
+\ln p_{\boldsymbol{\theta}}(\mathbf{x}) &= \ln \int q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \frac{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} d\mathbf{z} = \ln \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} \left[ \frac{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} \right].
+\end{align}
+By Jensen's inequality applied to the strictly concave logarithm function:
+\begin{equation}
+\ln p_{\boldsymbol{\theta}}(\mathbf{x}) \ge \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} \left[ \ln \frac{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} \right] \equiv \mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x}).
+\end{equation}
+To evaluate the gap, subtract the ELBO from $\ln p_{\boldsymbol{\theta}}(\mathbf{x})$:
+\begin{align}
+\ln p_{\boldsymbol{\theta}}(\mathbf{x}) - \mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x}) &= \int q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \ln p_{\boldsymbol{\theta}}(\mathbf{x}) d\mathbf{z} - \int q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \ln \frac{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} d\mathbf{z} \nonumber \\
+&= \int q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \ln \left( \frac{p_{\boldsymbol{\theta}}(\mathbf{x}) q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})}{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})} \right) d\mathbf{z} \nonumber \\
+&= \int q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \ln \left( \frac{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})}{p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x})} \right) d\mathbf{z} = \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x}) \right).
+\end{align}
+Because $\mathbb{D}_{\text{KL}} \ge 0$ with equality if and only if $q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) = p_{\boldsymbol{\theta}}(\mathbf{z} \mid \mathbf{x})$ almost everywhere, this proves that $\mathcal{L}$ is a rigorous lower bound.
+
+\vspace{0.5em}
+\textbf{2. Helmholtz Variational Free Energy Equivalence [3 Points]:} \\
+In statistical physics, define the microstate energy $E(\mathbf{x}, \mathbf{z}) = -\ln p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})$.
+The average internal energy is $U[q] = \mathbb{E}_{q}[E(\mathbf{x}, \mathbf{z})] = -\int q(\mathbf{z} \mid \mathbf{x}) \ln p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) d\mathbf{z}$.
+The Gibbs-Shannon entropy of the variational state is $S[q] = -\mathbb{E}_{q}[\ln q(\mathbf{z} \mid \mathbf{x})] = -\int q(\mathbf{z} \mid \mathbf{x}) \ln q(\mathbf{z} \mid \mathbf{x}) d\mathbf{z}$.
+The Helmholtz variational free energy at unit temperature ($T = 1$) is:
+\begin{align}
+\mathcal{F}[q] &\equiv U[q] - T S[q] = -\int q(\mathbf{z} \mid \mathbf{x}) \ln p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) d\mathbf{z} + \int q(\mathbf{z} \mid \mathbf{x}) \ln q(\mathbf{z} \mid \mathbf{x}) d\mathbf{z} \nonumber \\
+&= -\int q(\mathbf{z} \mid \mathbf{x}) \ln \frac{p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})} d\mathbf{z} = -\mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x}).
+\end{align}
+Thus:
+\begin{equation}
+\max_{\boldsymbol{\phi}} \mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\phi}; \mathbf{x}) \iff \min_{q} \mathcal{F}[q].
+\end{equation}
+Maximizing the ELBO corresponds to finding the thermal equilibrium state by minimizing the Helmholtz free energy.
+\end{proof}
+
+\textbf{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{[2 Points]} Application of Jensen's inequality.
+    \item \textbf{[2 Points]} Exact algebraic proof of the KL divergence gap.
+    \item \textbf{[3 Points]} Explicit mapping to internal energy $U[q]$, Shannon entropy $S[q]$, and minimization of Helmholtz free energy $\mathcal{F}[q]$.
+\end{itemize}
+
+\subsection*{Part (b): Pathwise Reparameterization vs. REINFORCE Variance Scaling [9 Points]}
+
+\begin{proof}
+\textbf{1. Score Function (REINFORCE) Estimator [2 Points]:} \\
+We differentiate the expectation under shifting measure:
+\begin{align}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] &= \nabla_{\boldsymbol{\phi}} \int q_{\boldsymbol{\phi}}(\mathbf{z}) f(\mathbf{z}) d\mathbf{z} = \int \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z}) f(\mathbf{z}) d\mathbf{z} \nonumber \\
+&= \int q_{\boldsymbol{\phi}}(\mathbf{z}) \frac{\nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z})} f(\mathbf{z}) d\mathbf{z} = \int q_{\boldsymbol{\phi}}(\mathbf{z}) \left[ f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] d\mathbf{z} \nonumber \\
+&= \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right].
+\end{align}
+Thus, the single-sample estimator $\hat{\mathbf{g}}_{\text{score}} = f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z})$ is unbiased.
+
+\vspace{0.5em}
+\textbf{2. Kingma-Welling Pathwise Reparameterization Estimator [2 Points]:} \\
+Let $\mathbf{z} = \mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$ where $\boldsymbol{\epsilon} \sim p(\boldsymbol{\epsilon})$ is independent of $\boldsymbol{\phi}$.
+By the Law of the Unconscious Statistician:
+\begin{equation}
+\mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] = \mathbb{E}_{p(\boldsymbol{\epsilon})}[f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}))].
+\end{equation}
+Because the integration measure $p(\boldsymbol{\epsilon})$ does not depend on $\boldsymbol{\phi}$, the gradient passes directly under the integral:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{p(\boldsymbol{\epsilon})}[f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}))] = \mathbb{E}_{p(\boldsymbol{\epsilon})} \left[ \nabla_{\boldsymbol{\phi}} f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \right] = \mathbb{E}_{p(\boldsymbol{\epsilon})} \left[ \nabla_{\mathbf{z}} f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \nabla_{\boldsymbol{\phi}} \mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}) \right].
+\end{equation}
+The single-sample estimator is $\hat{\mathbf{g}}_{\text{path}} = \nabla_{\mathbf{z}} f(\mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \nabla_{\boldsymbol{\phi}} \mathbf{g}_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$.
+
+\vspace{0.5em}
+\textbf{3. Proof of Quartic Variance Divergence vs. Distance Invariance [5 Points]:} \\
+Let $f(\mathbf{z}) = \frac{1}{2}\|\mathbf{z} - \mathbf{z}^*\|_2^2$ and $q_{\boldsymbol{\mu}}(\mathbf{z}) = \mathcal{N}(\boldsymbol{\mu}, \sigma^2 \mathbf{I}_D)$. Let $\boldsymbol{\delta} \equiv \boldsymbol{\mu} - \mathbf{z}^*$.
+The pathwise reparameterization is $\mathbf{z} = \boldsymbol{\mu} + \sigma \boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_D)$.
+For the pathwise estimator:
+\begin{equation}
+\hat{\mathbf{g}}_{\text{path}} = \nabla_{\mathbf{z}} f(\mathbf{z}) \nabla_{\boldsymbol{\mu}} \mathbf{z} = (\mathbf{z} - \mathbf{z}^*) \cdot \mathbf{I}_D = (\boldsymbol{\delta} + \sigma \boldsymbol{\epsilon}).
+\end{equation}
+The expectation is $\mathbb{E}[\hat{\mathbf{g}}_{\text{path}}] = \boldsymbol{\delta}$. Its covariance matrix is:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{g}}_{\text{path}}) = \operatorname{Cov}(\boldsymbol{\delta} + \sigma \boldsymbol{\epsilon}) = \sigma^2 \operatorname{Cov}(\boldsymbol{\epsilon}) = \sigma^2 \mathbf{I}_D.
+\end{equation}
+The variance $\operatorname{tr}(\operatorname{Cov}(\hat{\mathbf{g}}_{\text{path}})) = D \sigma^2$ is \textbf{strictly independent} of the distance $\|\boldsymbol{\delta}\|_2$.
+
+Now consider the score function estimator. The score is $\nabla_{\boldsymbol{\mu}} \ln q_{\boldsymbol{\mu}}(\mathbf{z}) = \frac{\mathbf{z} - \boldsymbol{\mu}}{\sigma^2} = \frac{\sigma \boldsymbol{\epsilon}}{\sigma^2} = \frac{\boldsymbol{\epsilon}}{\sigma}$.
+The estimator is:
+\begin{equation}
+\hat{\mathbf{g}}_{\text{score}} = f(\mathbf{z}) \frac{\boldsymbol{\epsilon}}{\sigma} = \frac{1}{2}\|\boldsymbol{\delta} + \sigma \boldsymbol{\epsilon}\|_2^2 \frac{\boldsymbol{\epsilon}}{\sigma} = \frac{1}{2\sigma} \left( \|\boldsymbol{\delta}\|_2^2 + 2\sigma \boldsymbol{\delta}^\top \boldsymbol{\epsilon} + \sigma^2 \|\boldsymbol{\epsilon}\|_2^2 \right) \boldsymbol{\epsilon}.
+\end{equation}
+Taking the outer product $\hat{\mathbf{g}}_{\text{score}} \hat{\mathbf{g}}_{\text{score}}^\top$ and using standard isotropic Gaussian moments:
+\begin{equation}
+\mathbb{E}[\boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] = \mathbf{I}_D, \quad \mathbb{E}[(\boldsymbol{\delta}^\top \boldsymbol{\epsilon})^2 \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] = \|\boldsymbol{\delta}\|_2^2 \mathbf{I}_D + 2 \boldsymbol{\delta} \boldsymbol{\delta}^\top, \quad \mathbb{E}[\|\boldsymbol{\epsilon}\|_2^4 \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] = (D^2 + 4D + 4)\mathbf{I}_D.
+\end{equation}
+Evaluating the leading term as $\|\boldsymbol{\delta}\|_2 \to \infty$:
+\begin{equation}
+\hat{\mathbf{g}}_{\text{score}} \approx \frac{\|\boldsymbol{\delta}\|_2^2}{2\sigma} \boldsymbol{\epsilon} \implies \mathbb{E}\left[ \hat{\mathbf{g}}_{\text{score}} \hat{\mathbf{g}}_{\text{score}}^\top \right] \approx \frac{\|\boldsymbol{\delta}\|_2^4}{4\sigma^2} \mathbf{I}_D.
+\end{equation}
+Since $\mathbb{E}[\hat{\mathbf{g}}_{\text{score}}] = \boldsymbol{\delta}$, we find:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{g}}_{\text{score}}) = \frac{\|\boldsymbol{\mu} - \mathbf{z}^*\|_2^4}{4\sigma^2} \mathbf{I}_D + \mathcal{O}\left( \|\boldsymbol{\mu} - \mathbf{z}^*\|_2^2 \right).
+\end{equation}
+The variance diverges quartically $\mathcal{O}(\|\boldsymbol{\mu} - \mathbf{z}^*\|_2^4)$ with distance! When initialized far from the optimum, the score function estimator suffers severe variance explosion, while the pathwise estimator remains stable and well-conditioned.
+\end{proof}
+
+\textbf{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{[2 Points]} Correct mathematical derivation of REINFORCE estimator.
+    \item \textbf{[2 Points]} Correct mathematical derivation of pathwise reparameterization.
+    \item \textbf{[5 Points]} Exact variance evaluation demonstrating distance-invariance $\sigma^2 \mathbf{I}$ vs. quartic divergence $\frac{\|\boldsymbol{\delta}\|^4}{4\sigma^2}\mathbf{I}$.
+\end{itemize}
+
+\subsection*{Part (c): Posterior Collapse, $\beta$-VAE, and Free-Bits Capacity [9 Points]}
+
+\begin{proof}
+\textbf{1. Mechanism of Posterior Collapse [3 Points]:} \\
+The ELBO objective is:
+\begin{equation}
+\mathcal{L} = \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})] - \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p(\mathbf{z}) \right).
+\end{equation}
+If the decoder $p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})$ has high capacity (e.g., an autoregressive model that predicts pixel $x_i$ conditioned on previous pixels $x_{<i}$), it can model the data distribution $p_{\text{data}}(\mathbf{x})$ unconditionally without relying on the latent code $\mathbf{z}$: $p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z}) \approx p_{\boldsymbol{\theta}}(\mathbf{x})$.
+Under this condition:
+\begin{equation}
+\nabla_{\mathbf{z}} \ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z}) = \mathbf{0} \implies \mathbb{E}_{q}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})] = \ln p_{\boldsymbol{\theta}}(\mathbf{x}) \quad (\text{a constant with respect to } \boldsymbol{\phi}).
+\end{equation}
+The objective for the encoder $\boldsymbol{\phi}$ reduces to:
+\begin{equation}
+\max_{\boldsymbol{\phi}} \left( -\mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p(\mathbf{z}) \right) \right) \iff \min_{\boldsymbol{\phi}} \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p(\mathbf{z}) \right).
+\end{equation}
+Since $\mathbb{D}_{\text{KL}} \ge 0$ with global minimum at 0, the unique global optimizer is:
+\begin{equation}
+q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) = p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I}), \quad \forall \mathbf{x}.
+\end{equation}
+The mutual information $I_q(\mathbf{x}; \mathbf{z})$ collapses to zero. The latent code is completely ignored.
+
+\vspace{0.5em}
+\textbf{2. $\beta$-VAE and Thermodynamic Pressure [3 Points]:} \\
+In the $\beta$-VAE objective:
+\begin{equation}
+\mathcal{L}_\beta = \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})] - \beta \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x}) \parallel p(\mathbf{z}) \right),
+\end{equation}
+the parameter $\beta$ acts as a Lagrange multiplier constraining the channel capacity of the latent bottleneck: $\mathbb{D}_{\text{KL}} \le C$.
+In statistical mechanics, $\beta$ corresponds to an inverse temperature or osmotic compression pressure. When $\beta > 1$, the model is chilled/compressed: it forces latent variables into disentangled, orthogonal coordinates by heavily penalizing mutual correlations. When $\beta < 1$ (or annealed from $\beta(0) = 0 \to 1$), the thermodynamic pressure is relieved during early training, permitting the latent codes to capture meaningful macroscopic structure before KL regularization takes effect.
+
+\vspace{0.5em}
+\textbf{3. Free-Bits Capacity Formulation [3 Points]:} \\
+Kingma et al. (2016) proposed modifying the ELBO to reserve a minimum information capacity $\tau > 0$ nats per latent dimension:
+\begin{equation}
+\mathcal{L}_{\text{free}} = \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z} \mid \mathbf{x})}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})] - \sum_{j=1}^d \max\left( \tau, \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(z_j \mid \mathbf{x}) \parallel p(z_j) \right) \right).
+\end{equation}
+If $\mathbb{D}_{\text{KL}}(q_{\boldsymbol{\phi}}(z_j \mid \mathbf{x}) \parallel p(z_j)) \le \tau$, the gradient of the penalty with respect to $\boldsymbol{\phi}$ is identically zero:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \max\left( \tau, \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\phi}}(z_j \mid \mathbf{x}) \parallel p(z_j) \right) \right) = \mathbf{0}.
+\end{equation}
+Thus, transmitting up to $\tau$ nats of information along dimension $j$ is free of penalty. The encoder is never pushed to collapse to zero information, effectively eliminating posterior collapse across all latent channels.
+\end{proof}
+
+\textbf{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{[3 Points]} Exact condition under which decoder ignores latent variables and proof of $q(\mathbf{z} \mid \mathbf{x}) = p(\mathbf{z})$.
+    \item \textbf{[3 Points]} Thermodynamic interpretation of $\beta$-VAE as inverse temperature / osmotic compression.
+    \item \textbf{[3 Points]} Mathematical formulation of free-bits objective and proof of zero gradient for sub-threshold channels.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Diffeomorphic Normalizing Flows and Optimal Transport [25 Points Total]}
+
+\subsection*{Part (a): Diffeomorphic Change of Variables and RealNVP [8 Points]}
+
+\begin{proof}
+\textbf{1. Differential Form Pullback and Change of Variables [4 Points]:} \\
+Let $\mathbf{f}: \mathcal{Z} \to \mathcal{X}$ be a $C^1$-diffeomorphism between smooth manifolds in $\mathbb{R}^D$.
+Let $\omega_X = p_X(\mathbf{x}) dx^1 \wedge \dots \wedge dx^D$ and $\omega_Z = p_Z(\mathbf{z}) dz^1 \wedge \dots \wedge dz^D$ be top-degree differential volume forms representing probability measures.
+By the definition of the pullback of a differential form under $\mathbf{f}$:
+\begin{equation}
+\mathbf{f}^* \omega_X = p_X(\mathbf{f}(\mathbf{z})) \det(\mathbf{J}_{\mathbf{f}}(\mathbf{z})) \, dz^1 \wedge \dots \wedge dz^D.
+\end{equation}
+Conservation of probability measure requires that for any Borel set $A \subset \mathcal{Z}$:
+\begin{equation}
+\int_A p_Z(\mathbf{z}) d\mathbf{z} = \int_{\mathbf{f}(A)} p_X(\mathbf{x}) d\mathbf{x} = \int_A p_X(\mathbf{f}(\mathbf{z})) |\det \mathbf{J}_{\mathbf{f}}(\mathbf{z})| d\mathbf{z}.
+\end{equation}
+Since this holds for all Borel sets $A$, the Radon-Nikodym derivative yields:
+\begin{equation}
+p_Z(\mathbf{z}) = p_X(\mathbf{f}(\mathbf{z})) |\det \mathbf{J}_{\mathbf{f}}(\mathbf{z})|.
+\end{equation}
+Substituting $\mathbf{z} = \mathbf{f}^{-1}(\mathbf{x})$:
+\begin{equation}
+p_X(\mathbf{x}) = p_Z(\mathbf{f}^{-1}(\mathbf{x})) |\det \mathbf{J}_{\mathbf{f}}(\mathbf{f}^{-1}(\mathbf{x}))|^{-1} = p_Z(\mathbf{f}^{-1}(\mathbf{x})) |\det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x})|.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. RealNVP Coupling Layers [4 Points]:} \\
+Consider the forward transformation:
+\begin{align}
+\mathbf{x}_{1:d} &= \mathbf{z}_{1:d}, \\
+\mathbf{x}_{d+1:D} &= \mathbf{z}_{d+1:D} \odot \exp(s(\mathbf{z}_{1:d})) + t(\mathbf{z}_{1:d}).
+\end{align}
+To invert this mapping, solve directly for $\mathbf{z}$:
+\begin{align}
+\mathbf{z}_{1:d} &= \mathbf{x}_{1:d}, \\
+\mathbf{z}_{d+1:D} &= (\mathbf{x}_{d+1:D} - t(\mathbf{x}_{1:d})) \odot \exp(-s(\mathbf{x}_{1:d})).
+\end{align}
+The inversion requires only evaluating $s$ and $t$ in the forward direction. Hence, $s$ and $t$ may be arbitrarily complex, non-invertible neural networks.
+The Jacobian matrix $\mathbf{J}_{\mathbf{f}} = \frac{\partial \mathbf{x}}{\partial \mathbf{z}}$ has a block triangular structure:
+\begin{equation}
+\mathbf{J}_{\mathbf{f}}(\mathbf{z}) = \begin{bmatrix}
+\mathbf{I}_d & \mathbf{0} \\
+\frac{\partial \mathbf{x}_{d+1:D}}{\partial \mathbf{z}_{1:d}} & \operatorname{diag}\left( \exp(s(\mathbf{z}_{1:d})) \right)
+\end{bmatrix}.
+\end{equation}
+The determinant of a block triangular matrix is the product of the determinants of its diagonal blocks:
+\begin{equation}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}) = \det(\mathbf{I}_d) \cdot \det\left( \operatorname{diag}\left( \exp(s(\mathbf{z}_{1:d})) \right) \right) = 1 \cdot \prod_{j=1}^{D-d} \exp(s(\mathbf{z}_{1:d})_j) = \exp\left( \sum_{j=1}^{D-d} s(\mathbf{z}_{1:d})_j \right).
+\end{equation}
+Taking the logarithm:
+\begin{equation}
+\ln |\det \mathbf{J}_{\mathbf{f}}(\mathbf{z})| = \sum_{j=1}^{D-d} s(\mathbf{z}_{1:d})_j.
+\end{equation}
+This evaluates in $\mathcal{O}(D)$ time, avoiding the cubic $\mathcal{O}(D^3)$ cost of general matrix determinants.
+\end{proof}
+
+\textbf{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{[4 Points]} Complete differential form / measure pullback proof of Change of Variables.
+    \item \textbf{[2 Points]} Explicit construction of the analytical inverse for RealNVP.
+    \item \textbf{[2 Points]} Block triangular determinant evaluation in $\mathcal{O}(D)$ time.
+\end{itemize}
+
+\subsection*{Part (b): Continuous Normalizing Flows and Hutchinson Trace Estimation [8 Points]}
+
+\begin{proof}
+\textbf{1. Instantaneous Change of Variables from Continuity Equation [4 Points]:} \\
+Let $\mathbf{z}(t)$ follow the dynamical system $\frac{d\mathbf{z}(t)}{dt} = \mathbf{f}(\mathbf{z}(t), t)$.
+The Eulerian probability density $p(\mathbf{z}, t)$ obeys the continuity equation of mass conservation:
+\begin{equation}
+\frac{\partial p}{\partial t} + \nabla \cdot (p \mathbf{f}) = 0.
+\end{equation}
+Expanding the divergence of the flux:
+\begin{equation}
+\nabla \cdot (p \mathbf{f}) = p (\nabla \cdot \mathbf{f}) + \mathbf{f} \cdot \nabla p.
+\end{equation}
+Substituting this into the continuity equation:
+\begin{equation}
+\frac{\partial p}{\partial t} + \mathbf{f} \cdot \nabla p + p (\nabla \cdot \mathbf{f}) = 0.
+\end{equation}
+Recall the total (material / convective) time derivative along the fluid trajectory $\mathbf{z}(t)$:
+\begin{equation}
+\frac{d p(\mathbf{z}(t), t)}{dt} = \frac{\partial p}{\partial t} + \nabla p \cdot \frac{d\mathbf{z}}{dt} = \frac{\partial p}{\partial t} + \mathbf{f} \cdot \nabla p.
+\end{equation}
+Therefore:
+\begin{equation}
+\frac{d p(\mathbf{z}(t), t)}{dt} = -p(\mathbf{z}(t), t) \, (\nabla \cdot \mathbf{f}(\mathbf{z}(t), t)).
+\end{equation}
+Dividing both sides by $p(\mathbf{z}(t), t)$:
+\begin{equation}
+\frac{d \ln p(\mathbf{z}(t), t)}{dt} = -\nabla \cdot \mathbf{f}(\mathbf{z}(t), t) = -\operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t), t) \right).
+\end{equation}
+Integrating from $t_0$ to $t_1$:
+\begin{equation}
+\ln p(\mathbf{z}(t_1), t_1) = \ln p(\mathbf{z}(t_0), t_0) - \int_{t_0}^{t_1} \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t), t) \right) dt.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. Hutchinson Stochastic Trace Estimator [4 Points]:} \\
+Let $\mathbf{A} \in \mathbb{R}^{D \times D}$, and let $\boldsymbol{\epsilon} \in \mathbb{R}^D$ be a random vector with $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$ and $\operatorname{Cov}(\boldsymbol{\epsilon}) = \mathbb{E}[\boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] = \mathbf{I}_D$.
+Using the cyclic property of the matrix trace:
+\begin{align}
+\mathbb{E}_{\boldsymbol{\epsilon}} \left[ \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right] &= \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \operatorname{tr}\left( \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right) \right] = \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \operatorname{tr}\left( \mathbf{A} \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right) \right] \nonumber \\
+&= \operatorname{tr}\left( \mathbf{A} \, \mathbb{E}_{\boldsymbol{\epsilon}}[\boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] \right) = \operatorname{tr}\left( \mathbf{A} \mathbf{I}_D \right) = \operatorname{tr}(\mathbf{A}).
+\end{align}
+\textbf{Computational Significance:} Evaluating the exact divergence $\operatorname{tr}(\mathbf{J}_{\mathbf{f}}) = \sum_{i=1}^D \frac{\partial f_i}{\partial z_i}$ requires $D$ separate backward passes (or $D$ evaluations of autodiff).
+Using Hutchinson's estimator:
+\begin{equation}
+\operatorname{tr}(\mathbf{J}_{\mathbf{f}}) = \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \boldsymbol{\epsilon}^\top \mathbf{J}_{\mathbf{f}} \boldsymbol{\epsilon} \right] = \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \boldsymbol{\epsilon}^\top \left( \mathbf{J}_{\mathbf{f}} \boldsymbol{\epsilon} \right) \right].
+\end{equation}
+The quantity $\mathbf{J}_{\mathbf{f}} \boldsymbol{\epsilon}$ (or $\boldsymbol{\epsilon}^\top \mathbf{J}_{\mathbf{f}}$) is a single vector-Jacobian product (VJP), computable in exactly \textbf{one} reverse-mode autodiff pass. This enables Continuous Normalizing Flows (such as FFJORD) to scale to arbitrary unconstrained neural networks in high dimensions.
+\end{proof}
+
+\textbf{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{[4 Points]} Step-by-step derivation of material derivative and Instantaneous Change of Variables from the continuity equation.
+    \item \textbf{[2 Points]} Exact algebraic proof of Hutchinson trace identity $\mathbb{E}[\boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon}] = \operatorname{tr}(\mathbf{A})$.
+    \item \textbf{[2 Points]} Explanation of VJP efficiency reducing autodiff complexity from $\mathcal{O}(D)$ to $\mathcal{O}(1)$.
+\end{itemize}
+
+\subsection*{Part (c): Brenier's Theorem and the Monge-Amp\`{e}re Equation [9 Points]}
+
+\begin{proof}
+\textbf{1. Monge Optimal Transport Problem [2 Points]:} \\
+Given probability measures $p_0$ and $p_1$ on $\mathbb{R}^D$ and cost function $c(\mathbf{x}, \mathbf{y}) = \frac{1}{2}\|\mathbf{x} - \mathbf{y}\|_2^2$, the Monge problem seeks a measurable transport map $\mathbf{T}: \mathbb{R}^D \to \mathbb{R}^D$ pushing $p_0$ forward to $p_1$ ($\mathbf{T}_\# p_0 = p_1$) that minimizes total kinetic transport cost:
+\begin{equation}
+\min_{\mathbf{T}} \int_{\mathbb{R}^D} \frac{1}{2}\|\mathbf{x} - \mathbf{T}(\mathbf{x})\|_2^2 p_0(\mathbf{x}) d\mathbf{x} \quad \text{subject to } \mathbf{T}_\# p_0 = p_1.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. Brenier's Theorem and Monge-Amp\`{e}re Equation [4 Points]:} \\
+\textbf{Brenier's Polar Factorization Theorem (1991):} If $p_0$ is absolutely continuous with respect to Lebesgue measure and has finite second moments, there exists a unique optimal transport map $\mathbf{T}$ pushing $p_0$ to $p_1$. Furthermore, $\mathbf{T}$ is the gradient of a strictly convex potential function $\psi: \mathbb{R}^D \to \mathbb{R}$:
+\begin{equation}
+\mathbf{T}(\mathbf{x}) = \nabla \psi(\mathbf{x}), \quad \text{with } \nabla^2 \psi(\mathbf{x}) \succ 0.
+\end{equation}
+Now, by the Change of Variables theorem for the pushforward $\mathbf{T}_\# p_0 = p_1$:
+\begin{equation}
+p_0(\mathbf{x}) = p_1(\mathbf{T}(\mathbf{x})) |\det \mathbf{J}_{\mathbf{T}}(\mathbf{x})|.
+\end{equation}
+Substituting $\mathbf{T}(\mathbf{x}) = \nabla \psi(\mathbf{x})$, the Jacobian is the Hessian of the potential:
+\begin{equation}
+\mathbf{J}_{\mathbf{T}}(\mathbf{x}) = \nabla^2 \psi(\mathbf{x}).
+\end{equation}
+Because $\psi$ is strictly convex, its Hessian $\nabla^2 \psi(\mathbf{x})$ is positive definite, so $\det(\nabla^2 \psi(\mathbf{x})) > 0$.
+Substituting this into the pushforward identity:
+\begin{equation}
+p_0(\mathbf{x}) = p_1(\nabla \psi(\mathbf{x})) \det\left( \nabla^2 \psi(\mathbf{x}) \right).
+\end{equation}
+Rearranging yields the non-linear Monge-Amp\`{e}re partial differential equation:
+\begin{equation}
+\det\left( \nabla^2 \psi(\mathbf{x}) \right) = \frac{p_0(\mathbf{x})}{p_1(\nabla \psi(\mathbf{x}))}.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{3. Benamou-Brenier Dynamic Formulation [3 Points]:} \\
+Benamou and Brenier (2000) showed that the static 2-Wasserstein distance is equivalent to a dynamic continuum fluid mechanics problem:
+\begin{equation}
+\mathcal{W}_2^2(p_0, p_1) = \inf_{p, \mathbf{v}} \int_0^1 \int_{\mathbb{R}^D} \|\mathbf{v}_t(\mathbf{x})\|_2^2 p_t(\mathbf{x}) d\mathbf{x} \, dt
+\end{equation}
+subject to the continuity equation $\frac{\partial p_t}{\partial t} + \nabla \cdot (p_t \mathbf{v}_t) = 0$, with boundary conditions $p(0, \cdot) = p_0$ and $p(1, \cdot) = p_1$.
+The integral represents the kinetic energy action of the probability fluid.
+Continuous Normalizing Flows parameterized as ODEs precisely integrate this velocity field $\mathbf{v}_t(\mathbf{x})$ along straight-line geodesics in the Wasserstein space of probability measures.
+\end{proof}
+
+\textbf{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{[2 Points]} Precise formulation of the Monge optimal transport problem.
+    \item \textbf{[4 Points]} Statement of Brenier's theorem and step-by-step algebraic derivation of the Monge-Amp\`{e}re PDE.
+    \item \textbf{[3 Points]} Benamou-Brenier dynamic formulation and kinetic energy action interpretation.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Score Matching, Time-Reversal SDEs, and Diffusion Models [25 Points Total]}
+
+\subsection*{Part (a): Hyv\"{a}rinen and Vincent Score Matching Theorems [8 Points]}
+
+\begin{proof}
+\textbf{1. Aapo Hyv\"{a}rinen's Explicit Score Matching Theorem [4 Points]:} \\
+Let $\mathbf{s}(\mathbf{x}) = \nabla_{\mathbf{x}} \ln p(\mathbf{x})$ and let $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})$ be a parameterized neural score network.
+The Fisher divergence objective is:
+\begin{align}
+\mathcal{J}(\boldsymbol{\theta}) &= \frac{1}{2} \int_{\mathbb{R}^D} p(\mathbf{x}) \|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln p(\mathbf{x})\|_2^2 d\mathbf{x} \nonumber \\
+&= \int_{\mathbb{R}^D} p(\mathbf{x}) \left[ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 - \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})^\top \nabla_{\mathbf{x}} \ln p(\mathbf{x}) \right] d\mathbf{x} + \frac{1}{2}\int_{\mathbb{R}^D} p(\mathbf{x}) \|\nabla_{\mathbf{x}} \ln p(\mathbf{x})\|_2^2 d\mathbf{x}.
+\end{align}
+The final term is a constant $C$ with respect to $\boldsymbol{\theta}$.
+Now examine the cross term:
+\begin{equation}
+\int_{\mathbb{R}^D} p(\mathbf{x}) \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})^\top \nabla_{\mathbf{x}} \ln p(\mathbf{x}) d\mathbf{x} = \sum_{i=1}^D \int_{\mathbb{R}^D} p(\mathbf{x}) s_{\boldsymbol{\theta}, i}(\mathbf{x}) \frac{\frac{\partial p(\mathbf{x})}{\partial x_i}}{p(\mathbf{x})} d\mathbf{x} = \sum_{i=1}^D \int_{\mathbb{R}^D} s_{\boldsymbol{\theta}, i}(\mathbf{x}) \frac{\partial p(\mathbf{x})}{\partial x_i} d\mathbf{x}.
+\end{equation}
+Applying multi-dimensional integration by parts on each coordinate $x_i$:
+\begin{equation}
+\int_{-\infty}^\infty s_{\boldsymbol{\theta}, i}(\mathbf{x}) \frac{\partial p(\mathbf{x})}{\partial x_i} dx_i = \underbrace{\left. s_{\boldsymbol{\theta}, i}(\mathbf{x}) p(\mathbf{x}) \right|_{-\infty}^\infty}_{= 0 \text{ (regularity condition)}} - \int_{-\infty}^\infty \frac{\partial s_{\boldsymbol{\theta}, i}(\mathbf{x})}{\partial x_i} p(\mathbf{x}) dx_i.
+\end{equation}
+Summing over all dimensions $i = 1, \dots, D$:
+\begin{equation}
+\int_{\mathbb{R}^D} p(\mathbf{x}) \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})^\top \nabla_{\mathbf{x}} \ln p(\mathbf{x}) d\mathbf{x} = -\int_{\mathbb{R}^D} p(\mathbf{x}) \sum_{i=1}^D \frac{\partial s_{\boldsymbol{\theta}, i}(\mathbf{x})}{\partial x_i} d\mathbf{x} = -\mathbb{E}_{p(\mathbf{x})}\left[ \operatorname{div}(\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})) \right].
+\end{equation}
+Substituting this back yields the Hyv\"{a}rinen Score Matching objective:
+\begin{equation}
+\mathcal{J}_{\text{SM}}(\boldsymbol{\theta}) = \mathbb{E}_{p(\mathbf{x})} \left[ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 + \operatorname{div}(\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})) \right] + C.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. Pascal Vincent's Denoising Score Matching (DSM) Theorem [4 Points]:} \\
+Let $q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})$ be a perturbation kernel, and let $q_{\sigma}(\tilde{\mathbf{x}}) = \int p(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x}$ be the smoothed marginal density.
+We wish to match the smoothed score $\nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}})$:
+\begin{equation}
+\mathcal{J}_{\text{marginal}}(\boldsymbol{\theta}) = \frac{1}{2}\mathbb{E}_{q_{\sigma}(\tilde{\mathbf{x}})}\left[ \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}})\|_2^2 \right].
+\end{equation}
+Expanding the cross-term:
+\begin{equation}
+\mathbb{E}_{q_{\sigma}(\tilde{\mathbf{x}})}\left[ \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}}) \right] = \int_{\mathbb{R}^D} \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} q_{\sigma}(\tilde{\mathbf{x}}) d\tilde{\mathbf{x}}.
+\end{equation}
+Using the marginal definition $\nabla_{\tilde{\mathbf{x}}} q_{\sigma}(\tilde{\mathbf{x}}) = \int p(\mathbf{x}) \nabla_{\tilde{\mathbf{x}}} q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} = \int p(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x}$:
+\begin{align}
+\int_{\mathbb{R}^D} \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} q_{\sigma}(\tilde{\mathbf{x}}) d\tilde{\mathbf{x}} &= \int \int p(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} d\tilde{\mathbf{x}} \nonumber \\
+&= \mathbb{E}_{p(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})} \left[ \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) \right].
+\end{align}
+Thus:
+\begin{align}
+\mathcal{J}_{\text{marginal}}(\boldsymbol{\theta}) &= \mathbb{E}_{q(\mathbf{x}) q(\tilde{\mathbf{x}} \mid \mathbf{x})}\left[ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|_2^2 - \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) \right] + C \nonumber \\
+&= \frac{1}{2}\mathbb{E}_{p(\mathbf{x}) q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})}\left[ \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x})\|_2^2 \right] + \tilde{C}.
+\end{align}
+For Gaussian kernel $q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) = \mathcal{N}(\mathbf{x}, \sigma^2 \mathbf{I})$, the conditional score is analytically tractable: $\nabla_{\tilde{\mathbf{x}}} \ln q_{\sigma}(\tilde{\mathbf{x}} \mid \mathbf{x}) = -\frac{\tilde{\mathbf{x}} - \mathbf{x}}{\sigma^2}$.
+This eliminates the need to compute the divergence $\operatorname{div}(\mathbf{s}_{\boldsymbol{\theta}})$ altogether!
+\end{proof}
+
+\textbf{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{[4 Points]} Integration by parts proof of Hyv\"{a}rinen score matching with regularity boundary terms.
+    \item \textbf{[4 Points]} Marginal score expansion proof of Vincent denoising score matching equivalence.
+\end{itemize}
+
+\subsection*{Part (b): Brian Anderson's 1982 Time-Reversal Theorem and Probability Flow ODE [9 Points]}
+
+\begin{proof}
+\textbf{1. Fokker-Planck in Continuity Form [3 Points]:} \\
+Let $d\mathbf{x} = \mathbf{f}(\mathbf{x}, t)dt + g(t)d\mathbf{w}_t$. The probability density $p_t(\mathbf{x})$ evolves by the Fokker-Planck equation:
+\begin{equation}
+\frac{\partial p_t(\mathbf{x})}{\partial t} = -\sum_{i=1}^D \frac{\partial}{\partial x_i} \left[ f_i(\mathbf{x}, t) p_t(\mathbf{x}) \right] + \frac{1}{2} g(t)^2 \sum_{i=1}^D \frac{\partial^2 p_t(\mathbf{x})}{\partial x_i^2}.
+\end{equation}
+Rewriting the diffusion term:
+\begin{equation}
+\frac{1}{2} g(t)^2 \sum_{i=1}^D \frac{\partial^2 p_t}{\partial x_i^2} = \frac{1}{2} g(t)^2 \nabla \cdot (\nabla p_t) = \nabla \cdot \left( \frac{1}{2} g(t)^2 p_t \nabla \ln p_t \right).
+\end{equation}
+Substituting this back:
+\begin{equation}
+\frac{\partial p_t}{\partial t} = -\nabla \cdot \left( \mathbf{f}(\mathbf{x}, t) p_t(\mathbf{x}) \right) + \nabla \cdot \left( \frac{1}{2} g(t)^2 p_t(\mathbf{x}) \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right) = -\nabla \cdot \left( p_t(\mathbf{x}) \mathbf{v}_t(\mathbf{x}) \right),
+\end{equation}
+where the effective deterministic velocity field is:
+\begin{equation}
+\mathbf{v}_t(\mathbf{x}) = \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}).
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. Song et al. Probability Flow ODE [2 Points]:} \\
+Because the continuity equation $\frac{\partial p_t}{\partial t} + \nabla \cdot (p_t \mathbf{v}_t) = 0$ uniquely governs the evolution of marginal probability densities along the characteristics $\frac{d\mathbf{x}}{dt} = \mathbf{v}_t(\mathbf{x})$, the deterministic ODE:
+\begin{equation}
+\frac{d\mathbf{x}}{dt} = \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x})
+\end{equation}
+shares \textbf{exactly identical marginal densities} $p_t(\mathbf{x})$ with the stochastic differential equation for all $t \in [0, T]$.
+
+\vspace{0.5em}
+\textbf{3. Anderson's Time-Reversal Theorem [4 Points]:} \\
+Let $\tau = T - t$ be the reversed time variable running forward from $\tau = 0$ to $T$. Let $\bar{p}_\tau(\mathbf{x}) \equiv p_{T - \tau}(\mathbf{x})$.
+Differentiating with respect to $\tau$:
+\begin{equation}
+\frac{\partial \bar{p}_\tau}{\partial \tau} = -\frac{\partial p_{T - \tau}}{\partial t}.
+\end{equation}
+Substituting the Fokker-Planck equation:
+\begin{align}
+\frac{\partial \bar{p}_\tau}{\partial \tau} &= \nabla \cdot \left( \mathbf{f} \bar{p}_\tau \right) - \frac{1}{2} g^2 \nabla^2 \bar{p}_\tau \nonumber \\
+&= -\nabla \cdot \left( [-\mathbf{f} + g^2 \nabla \ln \bar{p}_\tau] \bar{p}_\tau \right) + \frac{1}{2} g^2 \nabla^2 \bar{p}_\tau.
+\end{align}
+This is a standard forward Fokker-Planck equation in $\tau$ for a diffusion process with drift vector:
+\begin{equation}
+\bar{\mathbf{f}}(\mathbf{x}, \tau) = -\mathbf{f}(\mathbf{x}, T - \tau) + g(T - \tau)^2 \nabla_{\mathbf{x}} \ln p_{T - \tau}(\mathbf{x})
+\end{equation}
+and diffusion coefficient $g(T - \tau)$.
+In terms of backward differentials $dt < 0$:
+\begin{equation}
+d\mathbf{x} = \left[ \mathbf{f}(\mathbf{x}, t) - g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] dt + g(t) d\bar{\mathbf{w}}_t,
+\end{equation}
+where $d\bar{\mathbf{w}}_t$ is a backward Brownian motion. This proves Brian Anderson's 1982 theorem.
+\end{proof}
+
+\textbf{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{[3 Points]} Algebraic rewriting of Fokker-Planck into continuity form.
+    \item \textbf{[2 Points]} Exact statement and derivation of Probability Flow ODE.
+    \item \textbf{[4 Points]} Time-inversion variable substitution $\tau = T - t$, matching drift and diffusion tensors to prove Anderson's reverse-time SDE.
+\end{itemize}
+
+\subsection*{Part (c): Score Isomorphism and Classifier-Free Guidance Dynamics [8 Points]}
+
+\begin{proof}
+\textbf{1. DDPM Score Isomorphism [2 Points]:} \\
+In DDPM, $\mathbf{x}_t = \sqrt{\bar{\alpha}_t}\mathbf{x}_0 + \sqrt{1 - \bar{\alpha}_t}\boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$.
+The transition kernel is $q(\mathbf{x}_t \mid \mathbf{x}_0) = \frac{1}{(2\pi(1 - \bar{\alpha}_t))^{D/2}} \exp\left( -\frac{\|\mathbf{x}_t - \sqrt{\bar{\alpha}_t}\mathbf{x}_0\|_2^2}{2(1 - \bar{\alpha}_t)} \right)$.
+Taking the gradient of the log-density with respect to $\mathbf{x}_t$:
+\begin{equation}
+\nabla_{\mathbf{x}_t} \ln q(\mathbf{x}_t \mid \mathbf{x}_0) = -\frac{\mathbf{x}_t - \sqrt{\bar{\alpha}_t}\mathbf{x}_0}{1 - \bar{\alpha}_t} = -\frac{\sqrt{1 - \bar{\alpha}_t}\boldsymbol{\epsilon}}{1 - \bar{\alpha}_t} = -\frac{\boldsymbol{\epsilon}}{\sqrt{1 - \bar{\alpha}_t}}.
+\end{equation}
+Equating this to the neural score model $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ yields the exact parameterization:
+\begin{equation}
+\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t) = -\frac{\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)}{\sqrt{1 - \bar{\alpha}_t}}.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{2. Conditional Score Decomposition via Bayes' Rule [2 Points]:} \\
+By Bayes' theorem: $p_t(\mathbf{x}_t \mid y) = \frac{p_t(\mathbf{x}_t) p_t(y \mid \mathbf{x}_t)}{p(y)}$.
+Taking the logarithm:
+\begin{equation}
+\ln p_t(\mathbf{x}_t \mid y) = \ln p_t(\mathbf{x}_t) + \ln p_t(y \mid \mathbf{x}_t) - \ln p(y).
+\end{equation}
+Differentiating with respect to $\mathbf{x}_t$ (noting $\nabla_{\mathbf{x}_t} \ln p(y) = \mathbf{0}$):
+\begin{equation}
+\nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t \mid y) = \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + \nabla_{\mathbf{x}_t} \ln p_t(y \mid \mathbf{x}_t).
+\end{equation}
+
+\vspace{0.5em}
+\textbf{3. Classifier-Free Guidance and Effective Distribution Sharpening [4 Points]:} \\
+Classifier-Free Guidance (CFG) extrapolates between the unconditional prediction $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing)$ and conditional prediction $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, y)$:
+\begin{equation}
+\hat{\boldsymbol{\epsilon}}(\mathbf{x}_t, y) = \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing) + w \left( \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, y) - \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing) \right) = (1 - w)\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, \varnothing) + w \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, y).
+\end{equation}
+Using the score isomorphism $\mathbf{s}(\mathbf{x}_t) = -\hat{\boldsymbol{\epsilon}}(\mathbf{x}_t)/\sqrt{1 - \bar{\alpha}_t}$:
+\begin{align}
+\tilde{\mathbf{s}}(\mathbf{x}_t, y) &= (1 - w)\nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + w \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t \mid y) \nonumber \\
+&= (1 - w)\nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + w \left( \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + \nabla_{\mathbf{x}_t} \ln p_t(y \mid \mathbf{x}_t) \right) \nonumber \\
+&= \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t) + w \nabla_{\mathbf{x}_t} \ln p_t(y \mid \mathbf{x}_t).
+\end{align}
+Integrating this modified score field with respect to $\mathbf{x}_t$:
+\begin{equation}
+\ln \tilde{p}_t(\mathbf{x}_t \mid y) = \ln p_t(\mathbf{x}_t) + w \ln p_t(y \mid \mathbf{x}_t) + \text{const} \implies \tilde{p}_t(\mathbf{x}_t \mid y) \propto p_t(\mathbf{x}_t) p_t(y \mid \mathbf{x}_t)^w.
+\end{equation}
+\textbf{Physical Effect of Guidance Weight $w > 1$:} \\
+Exponentiating the classifier probability $p_t(y \mid \mathbf{x}_t)$ to power $w > 1$ corresponds to cooling the conditional likelihood by an effective inverse temperature $\beta_{\text{eff}} = w$.
+As $w$ increases, the probability mass concentrates sharply on the prototypical, mode-centered configurations that maximize class separability ($p_t(y \mid \mathbf{x}_t) \approx 1$). This suppresses low-density artifacts and atypical samples (improving perceptual fidelity and Fr\'{e}chet Inception Distance), while truncating the tails of the distribution (decreasing sample diversity).
+\end{proof}
+
+\textbf{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{[2 Points]} Exact mathematical proof of the noise-prediction to score isomorphism.
+    \item \textbf{[2 Points]} Bayes' rule derivation of the conditional score gradient.
+    \item \textbf{[4 Points]} Algebraic derivation of $\tilde{p}_t(\mathbf{x}_t \mid y) \propto p_t(\mathbf{x}) p_t(y \mid \mathbf{x})^w$ and physical explanation of temperature sharpening and fidelity-diversity tradeoff.
+\end{itemize}
+
+\end{document}

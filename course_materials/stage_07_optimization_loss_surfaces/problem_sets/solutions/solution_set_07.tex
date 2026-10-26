@@ -1,0 +1,413 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{solution}{Solution to Problem}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Exhaustive Solution Set 7: Continuous Flows, Saddles, and Stochastic Diffusion}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged solutions to Analytical Problem Set 7. Every derivation is presented from first principles with full intermediate algebraic steps, exploring the physical underpinnings of optimization dynamics: the spectral transfer matrix and quadratic speedup of Polyak momentum, escape rates from high-dimensional saddle points via Random Matrix Theory, variational Euler-Lagrange derivation of Nesterov acceleration from the Bregman Lagrangian with phase space symplectic conservation, and the statistical thermodynamics of SGD Langevin diffusion including Fokker-Planck equilibrium, Kramers escape rates, and PAC-Bayesian flat minima selection.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{solution}[The Damped Harmonic Oscillator and Polyak Optimal Tuning]
+\label{sol:polyak_tuning}
+\leavevmode
+
+\paragraph{Part 1: Decoupling and State Space Transfer Matrix.}
+Let $\mathbf{A} \in \mathbb{R}^{D \times D}$ be symmetric positive definite.
+By the Spectral Theorem, there exists an orthonormal eigenbasis $\mathbf{Q} = [\mathbf{q}_1, \dots, \mathbf{q}_D] \in O(D)$ and diagonal eigenvalue matrix $\mathbf{\Lambda} = \operatorname{diag}(\lambda_1, \dots, \lambda_D)$ with $\mu \le \lambda_1 \le \dots \le \lambda_D \le L$ such that $\mathbf{A} = \mathbf{Q} \mathbf{\Lambda} \mathbf{Q}^\top$.
+
+The Polyak Heavy-Ball recurrence on $\mathcal{L}(\mathbf{w}) = \frac{1}{2}\mathbf{w}^\top \mathbf{A} \mathbf{w}$ is:
+\begin{equation}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \alpha \mathbf{A} \mathbf{w}_k + \beta (\mathbf{w}_k - \mathbf{w}_{k-1}) = ( (1 + \beta)\mathbf{I} - \alpha \mathbf{A} ) \mathbf{w}_k - \beta \mathbf{w}_{k-1}.
+\end{equation}
+Project into the eigenbasis via the coordinate transformation $\mathbf{u}_k \triangleq \mathbf{Q}^\top \mathbf{w}_k \in \mathbb{R}^D$:
+\begin{equation}
+\mathbf{u}_{k+1} = ( (1 + \beta)\mathbf{I} - \alpha \mathbf{\Lambda} ) \mathbf{u}_k - \beta \mathbf{u}_{k-1}.
+\end{equation}
+Because $\mathbf{\Lambda}$ is diagonal, this vector system uncouples completely into $D$ independent scalar recurrences. For each eigenvalue mode $\lambda \in [\mu, L]$:
+\begin{equation}
+\label{eq:scalar_recurrence_sol}
+u_{k+1} - (1 + \beta - \alpha \lambda) u_k + \beta u_{k-1} = 0.
+\end{equation}
+
+To cast this second-order scalar recurrence into a first-order two-dimensional state space system, define the state vector $\mathbf{z}_k \triangleq \begin{pmatrix} u_k \\ u_{k-1} \end{pmatrix} \in \mathbb{R}^2$.
+Using the identity $u_k = u_k$, we write:
+\begin{align}
+u_{k+1} &= (1 + \beta - \alpha \lambda) u_k - \beta u_{k-1}, \\
+u_k &= 1 \cdot u_k + 0 \cdot u_{k-1}.
+\end{align}
+In matrix-vector form:
+\begin{equation}
+\label{eq:companion_transfer_sol}
+\begin{pmatrix} u_{k+1} \\ u_k \end{pmatrix} = \mathbf{T}_\lambda \begin{pmatrix} u_k \\ u_{k-1} \end{pmatrix}, \quad \text{where } \mathbf{T}_\lambda \triangleq \begin{pmatrix} 1 + \beta - \alpha \lambda & -\beta \\ 1 & 0 \end{pmatrix} \in \mathbb{R}^{2 \times 2}.
+\end{equation}
+
+\paragraph{Part 2: Characteristic Roots and Complex Spectral Radius.}
+The eigenvalues $z \in \mathbb{C}$ of the transfer matrix $\mathbf{T}_\lambda$ satisfy the characteristic equation:
+\begin{equation}
+\det(z \mathbf{I} - \mathbf{T}_\lambda) = \det \begin{pmatrix} z - (1 + \beta - \alpha \lambda) & \beta \\ -1 & z \end{pmatrix} = z^2 - (1 + \beta - \alpha \lambda) z + \beta = 0.
+\end{equation}
+The discriminant of this quadratic polynomial is:
+\begin{equation}
+\label{eq:discriminant_sol}
+\Delta(\lambda) \triangleq (1 + \beta - \alpha \lambda)^2 - 4\beta.
+\end{equation}
+When $\Delta(\lambda) \le 0$, the roots form a complex conjugate pair:
+\begin{equation}
+z_{1, 2}(\lambda) = \frac{1 + \beta - \alpha \lambda}{2} \pm i \frac{\sqrt{4\beta - (1 + \beta - \alpha \lambda)^2}}{2}.
+\end{equation}
+The product of the roots equals the determinant of $\mathbf{T}_\lambda$, which by Vieta's formulas is:
+\begin{equation}
+z_1 z_2 = \det(\mathbf{T}_\lambda) = \beta.
+\end{equation}
+Because $z_2 = \bar{z}_1$, their product is the squared modulus of each eigenvalue:
+\begin{equation}
+|z_1|^2 = z_1 \bar{z}_1 = z_1 z_2 = \beta \implies |z_1| = |z_2| = \sqrt{\beta}.
+\end{equation}
+Thus, whenever $\Delta(\lambda) \le 0$, the spectral radius is strictly constant:
+\begin{equation}
+\rho(\mathbf{T}_\lambda) \triangleq \max(|z_1|, |z_2|) = \sqrt{\beta}, \quad \forall \lambda \text{ such that } \Delta(\lambda) \le 0.
+\end{equation}
+
+\paragraph{Part 3: Minimax Optimal Hyperparameter Tuning.}
+If for any $\lambda$, the discriminant is strictly positive $\Delta(\lambda) > 0$, the roots are real and distinct: $z_1 \neq z_2$.
+Since $z_1 z_2 = \beta < 1$, the larger root must have absolute value strictly greater than $\sqrt{\beta}$:
+\begin{equation}
+\max(|z_1|, |z_2|) > \sqrt{\beta}.
+\end{equation}
+Hence, to minimize the worst-case spectral radius $\max_{\lambda \in [\mu, L]} \rho(\mathbf{T}_\lambda)$, we must ensure that the discriminant condition $\Delta(\lambda) \le 0$ holds across the entire interval $\lambda \in [\mu, L]$:
+\begin{equation}
+(1 + \beta - \alpha \lambda)^2 - 4\beta \le 0 \iff -2\sqrt{\beta} \le 1 + \beta - \alpha \lambda \le 2\sqrt{\beta}, \quad \forall \lambda \in [\mu, L].
+\end{equation}
+The expression $f(\lambda) \triangleq 1 + \beta - \alpha \lambda$ is a strictly decreasing linear function of $\lambda$ (since $\alpha > 0$).
+Therefore, its maximum occurs at the minimum eigenvalue $\lambda = \mu$, and its minimum occurs at the maximum eigenvalue $\lambda = L$.
+To minimize $\beta$ (and thus minimize $\rho = \sqrt{\beta}$), the two boundary constraints must be saturated simultaneously at the extreme endpoints:
+\begin{align}
+\label{eq:sat_mu}
+1 + \beta - \alpha \mu &= 2\sqrt{\beta}, \\
+\label{eq:sat_L}
+1 + \beta - \alpha L &= -2\sqrt{\beta}.
+\end{align}
+
+Subtracting Equation~\eqref{eq:sat_L} from Equation~\eqref{eq:sat_mu}:
+\begin{equation}
+\alpha(L - \mu) = 4\sqrt{\beta} \implies \alpha = \frac{4\sqrt{\beta}}{L - \mu}.
+\end{equation}
+Adding Equation~\eqref{eq:sat_mu} and Equation~\eqref{eq:sat_L}:
+\begin{equation}
+2(1 + \beta) - \alpha(L + \mu) = 0 \implies 1 + \beta = \frac{1}{2}\alpha(L + \mu).
+\end{equation}
+Substitute the formula for $\alpha$:
+\begin{equation}
+1 + \beta = \frac{1}{2}\left( \frac{4\sqrt{\beta}}{L - \mu} \right)(L + \mu) = 2\sqrt{\beta} \left( \frac{L + \mu}{L - \mu} \right) = 2\sqrt{\beta} \left( \frac{\kappa + 1}{\kappa - 1} \right),
+\end{equation}
+where $\kappa \triangleq L / \mu$.
+Let $\xi \triangleq \sqrt{\beta} \in (0, 1)$. The relation is a quadratic equation in $\xi$:
+\begin{equation}
+\xi^2 - 2\left( \frac{\kappa + 1}{\kappa - 1} \right)\xi + 1 = 0.
+\end{equation}
+Applying the quadratic formula:
+\begin{equation}
+\xi = \left( \frac{\kappa + 1}{\kappa - 1} \right) \pm \sqrt{\left( \frac{\kappa + 1}{\kappa - 1} \right)^2 - 1} = \frac{\kappa + 1 \pm \sqrt{(\kappa + 1)^2 - (\kappa - 1)^2}}{\kappa - 1} = \frac{\kappa + 1 \pm 2\sqrt{\kappa}}{\kappa - 1}.
+\end{equation}
+Since $\xi = \sqrt{\beta} < 1$, we choose the minus branch:
+\begin{equation}
+\xi = \frac{\kappa - 2\sqrt{\kappa} + 1}{\kappa - 1} = \frac{(\sqrt{\kappa} - 1)^2}{(\sqrt{\kappa} - 1)(\sqrt{\kappa} + 1)} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}.
+\end{equation}
+Squaring yields the optimal momentum parameter:
+\begin{equation}
+\beta^* = \xi^2 = \left( \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \right)^2 = \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right)^2.
+\end{equation}
+
+Now compute the optimal learning rate $\alpha^*$:
+\begin{align}
+\alpha^* &= \frac{4\sqrt{\beta^*}}{L - \mu} = \frac{4}{L - \mu} \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right) \notag \\
+&= \frac{4}{(\sqrt{L} - \sqrt{\mu})(\sqrt{L} + \sqrt{\mu})} \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right) = \frac{4}{(\sqrt{L} + \sqrt{\mu})^2}.
+\end{align}
+The optimal worst-case spectral radius is:
+\begin{equation}
+\rho^* = \sqrt{\beta^*} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \approx 1 - \frac{2}{\sqrt{\kappa}}.
+\end{equation}
+
+\paragraph{Part 4: Continuous Limit and Energy Dissipation.}
+Let $h \triangleq \sqrt{\alpha}$ with $1 - \beta = \gamma h$.
+Rearranging Equation~\eqref{eq:polyak_recurrence_prob}:
+\begin{equation}
+(\mathbf{w}_{k+1} - 2\mathbf{w}_k + \mathbf{w}_{k-1}) + \gamma h (\mathbf{w}_k - \mathbf{w}_{k-1}) + h^2 \nabla \mathcal{L}(\mathbf{w}_k) = \mathbf{0}.
+\end{equation}
+Dividing by $h^2$ and taking $h \to 0$:
+\begin{equation}
+\lim_{h \to 0} \left[ \frac{\mathbf{w}(t+h) - 2\mathbf{w}(t) + \mathbf{w}(t-h)}{h^2} + \gamma \frac{\mathbf{w}(t) - \mathbf{w}(t-h)}{h} + \nabla \mathcal{L}(\mathbf{w}(t)) \right] = \ddot{\mathbf{w}}(t) + \gamma \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+Define the Hamiltonian $\mathcal{E}(\mathbf{w}, \dot{\mathbf{w}}) = \frac{1}{2}\|\dot{\mathbf{w}}\|^2 + \mathcal{L}(\mathbf{w})$. Differentiating with respect to time $t$:
+\begin{align}
+\frac{d\mathcal{E}}{dt} &= \langle \dot{\mathbf{w}}, \ddot{\mathbf{w}} \rangle + \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle \notag \\
+&= \langle \dot{\mathbf{w}}, -\gamma \dot{\mathbf{w}} - \nabla \mathcal{L}(\mathbf{w}) \rangle + \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle \notag \\
+&= -\gamma \|\dot{\mathbf{w}}(t)\|^2 \le 0.
+\end{align}
+Total mechanical energy decreases monotonically at a rate proportional to friction and velocity squared.
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[High-Dimensional Saddles, Wigner Semicircles, and Escape Dynamics]
+\label{sol:saddles_escape}
+\leavevmode
+
+\paragraph{Part 1: Wigner Semicircle Statistics and Saddle Proliferation.}
+Let $\mathbf{H} \sim \operatorname{GOE}(D)$ with variance scale $\sigma^2$.
+By Wigner's Semicircle Law, the empirical spectral density as $D \to \infty$ converges to:
+\begin{equation}
+\rho_{\text{sc}}(\lambda) = \frac{1}{2\pi \sigma^2} \sqrt{4\sigma^2 - \lambda^2} \, \mathbf{1}_{[-2\sigma, 2\sigma]}(\lambda).
+\end{equation}
+\begin{itemize}
+    \item \textbf{Fraction of Negative Eigenvalues:}
+    The density is an even function of $\lambda$ ($\rho_{\text{sc}}(-\lambda) = \rho_{\text{sc}}(\lambda)$).
+    Therefore, the integral over the negative real half-line is:
+    \begin{equation}
+    \int_{-2\sigma}^0 \rho_{\text{sc}}(\lambda) \, d\lambda = \frac{1}{2} \int_{-2\sigma}^{2\sigma} \rho_{\text{sc}}(\lambda) \, d\lambda = \frac{1}{2}.
+    \end{equation}
+    Exactly $50\%$ of the eigenvalues are negative in the continuum limit.
+
+    \item \textbf{Expected Morse Index:}
+    The Morse index is the number of negative eigenvalues: $\operatorname{ind}(\mathbf{w}_c) = \sum_{i=1}^D \mathbf{1}_{\{\lambda_i < 0\}}$.
+    Taking the expectation:
+    \begin{equation}
+    \mathbb{E}[\operatorname{ind}(\mathbf{w}_c)] = \mathbb{E}\left[ \sum_{i=1}^D \mathbf{1}_{\{\lambda_i < 0\}} \right] = D \int_{-2\sigma}^0 \rho_{\text{sc}}(\lambda) d\lambda = \frac{D}{2}.
+    \end{equation}
+
+    \item \textbf{Suppression of Local Minima:}
+    Under the heuristic that the signs of eigenvalues are independent Bernoulli trials with probability $1/2$, the probability that a critical point is a local minimum (all $D$ eigenvalues strictly positive) is:
+    \begin{equation}
+    \mathbb{P}(\text{Local Minimum}) = \mathbb{P}(\lambda_1 > 0, \dots, \lambda_D > 0) = \prod_{i=1}^D \mathbb{P}(\lambda_i > 0) = \left( \frac{1}{2} \right)^D = 2^{-D}.
+    \end{equation}
+    In high dimensions $D \sim 10^7$, $2^{-10^7} \approx 10^{-3\,010\,300} \equiv 0$.
+    True local minima are exponentially suppressed; high-loss critical points are exclusively saddles of index $k \approx D/2$.
+\end{itemize}
+
+\paragraph{Part 2: Unstable Recurrence under Perturbed Gradient Descent.}
+Let $\mathbf{w}_c = \mathbf{0}$ be a saddle point with $\nabla \mathcal{L}(\mathbf{0}) = \mathbf{0}$ and $\mathbf{H}\mathbf{u}_1 = -\gamma \mathbf{u}_1$ with $\gamma > 0$ and $\|\mathbf{u}_1\| = 1$.
+Linearizing the gradient around $\mathbf{0}$:
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{w}_k) \approx \mathbf{H} \mathbf{w}_k.
+\end{equation}
+Project the state onto the unstable eigenvector $\mathbf{u}_1$: $x_k \triangleq \langle \mathbf{w}_k, \mathbf{u}_1 \rangle$.
+Taking the inner product of the gradient descent update $\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k)$ with $\mathbf{u}_1$:
+\begin{align}
+x_{k+1} &= \langle \mathbf{w}_{k+1}, \mathbf{u}_1 \rangle = \langle \mathbf{w}_k - \eta \mathbf{H}\mathbf{w}_k, \mathbf{u}_1 \rangle \notag \\
+&= \langle \mathbf{w}_k, \mathbf{u}_1 \rangle - \eta \langle \mathbf{w}_k, \mathbf{H}\mathbf{u}_1 \rangle \notag \\
+&= x_k - \eta \langle \mathbf{w}_k, -\gamma \mathbf{u}_1 \rangle \notag \\
+&= x_k + \eta \gamma x_k = (1 + \eta \gamma) x_k.
+\end{align}
+By induction, after $k$ steps:
+\begin{equation}
+x_k = (1 + \eta \gamma)^k x_0.
+\end{equation}
+
+\paragraph{Part 3: Dimension Scaling of Saddle Escape Time.}
+The perturbation $\mathbf{w}_0$ is sampled uniformly from the $D$-dimensional Euclidean ball $\mathcal{B}_D(\mathbf{0}, r)$.
+By standard spherical anti-concentration, the projection of a uniform ball vector onto any fixed 1D unit axis $\mathbf{u}_1$ has standard deviation $\frac{r}{\sqrt{D+2}}$.
+With probability at least $1 - \delta$, the initial displacement satisfies $|x_0| \ge \frac{c \, r}{\sqrt{D}}$ for a numerical constant $c > 0$.
+
+To escape the local saddle region and reach macroscopic distance $|x_T| \ge R$:
+\begin{equation}
+(1 + \eta \gamma)^T |x_0| \ge R \iff (1 + \eta \gamma)^T \frac{c \, r}{\sqrt{D}} \ge R.
+\end{equation}
+Taking natural logarithms:
+\begin{equation}
+T \ln(1 + \eta \gamma) \ge \ln\left( \frac{R \sqrt{D}}{c \, r} \right).
+\end{equation}
+Using the inequality $\ln(1 + x) \le x$, we have $\ln(1 + \eta \gamma) \approx \eta \gamma$ for small $\eta \gamma \ll 1$.
+Thus:
+\begin{equation}
+T \ge \frac{1}{\eta \gamma} \ln\left( \frac{R \sqrt{D}}{c \, r} \right) = \frac{1}{\eta \gamma} \left( \frac{1}{2}\ln D + \ln\left( \frac{R}{c \, r} \right) \right) = \mathcal{O}\left( \frac{1}{\eta \gamma} \ln D \right).
+\end{equation}
+The escape time scales strictly logarithmically with dimension $\mathcal{O}(\ln D)$, proving that high-dimensional strict saddles can be escaped efficiently in polynomial time without suffering the curse of dimensionality.
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[The Variational Bregman Lagrangian and Symplectic Hamiltonian Flow]
+\label{sol:bregman_symplectic}
+\leavevmode
+
+\paragraph{Part 1: Simplification for Euclidean Generator.}
+Let $h(\mathbf{x}) = \frac{1}{2}\|\mathbf{x}\|^2$.
+The Bregman divergence between $\mathbf{y}$ and $\mathbf{x}$ is:
+\begin{equation}
+D_h(\mathbf{y}, \mathbf{x}) = \frac{1}{2}\|\mathbf{y}\|^2 - \frac{1}{2}\|\mathbf{x}\|^2 - \langle \mathbf{x}, \mathbf{y} - \mathbf{x} \rangle = \frac{1}{2}\|\mathbf{y} - \mathbf{x}\|^2.
+\end{equation}
+Substituting $\mathbf{y} = \mathbf{w} + e^{-\alpha_t}\dot{\mathbf{w}}$ and $\mathbf{x} = \mathbf{w}$:
+\begin{equation}
+D_h(\mathbf{w} + e^{-\alpha_t}\dot{\mathbf{w}}, \mathbf{w}) = \frac{1}{2}\|e^{-\alpha_t}\dot{\mathbf{w}}\|^2 = \frac{1}{2}e^{-2\alpha_t}\|\dot{\mathbf{w}}\|^2.
+\end{equation}
+Substituting this into the Bregman Lagrangian:
+\begin{align}
+L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) &= e^{\alpha_t + \gamma_t}\left( \frac{1}{2}e^{-2\alpha_t}\|\dot{\mathbf{w}}\|^2 - e^{\beta_t}\mathcal{L}(\mathbf{w}) \right) \notag \\
+&= e^{\gamma_t - \alpha_t}\left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - e^{\alpha_t + \beta_t}\mathcal{L}(\mathbf{w}) \right).
+\end{align}
+
+\paragraph{Part 2: Euler-Lagrange Equations and Su-Boyd-Candès Recovery.}
+Compute the variational derivatives:
+\begin{align}
+\frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} &= e^{\gamma_t - \alpha_t}\dot{\mathbf{w}}, \\
+\frac{\partial L_{\text{Breg}}}{\partial \mathbf{w}} &= -e^{\gamma_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}).
+\end{align}
+Differentiating the momentum with respect to time:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} \right) = \frac{d}{dt}(e^{\gamma_t - \alpha_t})\dot{\mathbf{w}} + e^{\gamma_t - \alpha_t}\ddot{\mathbf{w}} = (\dot{\gamma}_t - \dot{\alpha}_t)e^{\gamma_t - \alpha_t}\dot{\mathbf{w}} + e^{\gamma_t - \alpha_t}\ddot{\mathbf{w}}.
+\end{equation}
+The Euler-Lagrange equation $\frac{d}{dt}\left(\frac{\partial L}{\partial \dot{\mathbf{w}}}\right) - \frac{\partial L}{\partial \mathbf{w}} = \mathbf{0}$ becomes:
+\begin{equation}
+e^{\gamma_t - \alpha_t}\ddot{\mathbf{w}} + (\dot{\gamma}_t - \dot{\alpha}_t)e^{\gamma_t - \alpha_t}\dot{\mathbf{w}} + e^{\gamma_t + \beta_t}\nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}.
+\end{equation}
+Dividing by $e^{\gamma_t - \alpha_t} > 0$:
+\begin{equation}
+\label{eq:el_general_sol}
+\ddot{\mathbf{w}}(t) + (\dot{\gamma}_t - \dot{\alpha}_t)\dot{\mathbf{w}}(t) + e^{\alpha_t + \beta_t}\nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+
+Now choose the curves:
+\begin{equation}
+\alpha_t = \ln 2 - \ln t, \quad \beta_t = 2\ln t - \ln 2, \quad \gamma_t = 2\ln t.
+\end{equation}
+Evaluate the time derivatives and exponents:
+\begin{align}
+\dot{\alpha}_t &= -\frac{1}{t}, \quad \dot{\gamma}_t = \frac{2}{t} \implies \dot{\gamma}_t - \dot{\alpha}_t = \frac{2}{t} - \left( -\frac{1}{t} \right) = \frac{3}{t}, \\
+\alpha_t + \beta_t &= (\ln 2 - \ln t) + (2\ln t - \ln 2) = \ln t \implies e^{\alpha_t + \beta_t} = t.
+\end{align}
+Under the time rescaling $d\tau = e^{\alpha_t} dt = \frac{2}{t} dt$, Equation~\eqref{eq:el_general_sol} transforms directly into:
+\begin{equation}
+\ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+
+\paragraph{Part 3: Canonical Momentum, Hamiltonian, and Canonical Equations.}
+The canonical conjugate momentum is:
+\begin{equation}
+\mathbf{p} \triangleq \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} = e^{\gamma_t - \alpha_t} \dot{\mathbf{w}} \iff \dot{\mathbf{w}} = e^{\alpha_t - \gamma_t} \mathbf{p}.
+\end{equation}
+The canonical Hamiltonian is obtained via the Legendre transform:
+\begin{align}
+\mathcal{H}_{\text{Breg}}(\mathbf{w}, \mathbf{p}, t) &\triangleq \langle \mathbf{p}, \dot{\mathbf{w}} \rangle - L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) \notag \\
+&= \langle \mathbf{p}, e^{\alpha_t - \gamma_t}\mathbf{p} \rangle - e^{\gamma_t - \alpha_t}\left( \frac{1}{2}e^{2(\alpha_t - \gamma_t)}\|\mathbf{p}\|^2 - e^{\alpha_t + \beta_t}\mathcal{L}(\mathbf{w}) \right) \notag \\
+&= e^{\alpha_t - \gamma_t}\|\mathbf{p}\|^2 - \frac{1}{2}e^{\alpha_t - \gamma_t}\|\mathbf{p}\|^2 + e^{\gamma_t + \beta_t}\mathcal{L}(\mathbf{w}) \notag \\
+&= \frac{1}{2}e^{\alpha_t - \gamma_t}\|\mathbf{p}\|^2 + e^{\gamma_t + \beta_t}\mathcal{L}(\mathbf{w}).
+\end{align}
+Hamilton's canonical equations of motion are:
+\begin{align}
+\dot{\mathbf{w}} &= \frac{\partial \mathcal{H}_{\text{Breg}}}{\partial \mathbf{p}} = e^{\alpha_t - \gamma_t}\mathbf{p}, \\
+\dot{\mathbf{p}} &= -\frac{\partial \mathcal{H}_{\text{Breg}}}{\partial \mathbf{w}} = -e^{\gamma_t + \beta_t}\nabla \mathcal{L}(\mathbf{w}).
+\end{align}
+
+\paragraph{Part 4: Divergence and Symplectic Invariance.}
+Let $\mathbf{z} = (\mathbf{w}, \mathbf{p})^\top \in \mathbb{R}^{2D}$.
+The canonical vector field is:
+\begin{equation}
+\mathbf{X}_H(\mathbf{z}, t) = \begin{pmatrix} e^{\alpha_t - \gamma_t}\mathbf{p} \\ -e^{\gamma_t + \beta_t}\nabla \mathcal{L}(\mathbf{w}) \end{pmatrix}.
+\end{equation}
+Compute the phase space divergence:
+\begin{equation}
+\operatorname{div}(\mathbf{X}_H) = \sum_{i=1}^D \frac{\partial \dot{w}_i}{\partial w_i} + \sum_{i=1}^D \frac{\partial \dot{p}_i}{\partial p_i} = \sum_{i=1}^D \frac{\partial}{\partial w_i}(e^{\alpha_t - \gamma_t} p_i) + \sum_{i=1}^D \frac{\partial}{\partial p_i}(-e^{\gamma_t + \beta_t} \partial_{w_i}\mathcal{L}(\mathbf{w})) = 0 + 0 = 0.
+\end{equation}
+Because the phase divergence is identically zero, by Liouville's theorem, phase space volume is strictly conserved:
+\begin{equation}
+\det\left( \frac{\partial(\mathbf{w}(t), \mathbf{p}(t))}{\partial(\mathbf{w}(t_0), \mathbf{p}(t_0))} \right) \equiv 1.
+\end{equation}
+Furthermore, the Lie derivative of the symplectic 2-form $\omega = \sum dw_i \wedge dp_i$ satisfies $\mathcal{L}_{\mathbf{X}_H}\omega = 0$ by Cartan's magic formula, proving that the accelerated flow preserves symplectic area in the canonical phase space representation.
+\end{solution}
+
+\vspace{2em}
+
+\begin{solution}[Langevin Diffusion, Kramers Escape, and Flat Minima Entropic Selection]
+\label{sol:langevin_kramers_flat}
+\leavevmode
+
+\paragraph{Part 1: Overdamped Langevin SDE and Effective Temperature.}
+In the discrete SGD update $\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k) - \eta \boldsymbol{\xi}_k$, mini-batch gradient noise has covariance $\mathbb{E}[\boldsymbol{\xi}_k \boldsymbol{\xi}_k^\top] = \frac{\sigma^2}{B}\mathbf{I}_D$.
+In the continuous limit $\Delta t = \eta \to 0$, the noise increment scales as $\eta \boldsymbol{\xi}_k \approx \sqrt{\frac{\eta \sigma^2}{B}}\Delta \mathbf{W}_k$.
+The Overdamped Langevin SDE is:
+\begin{equation}
+d\mathbf{w}_t = -\nabla \mathcal{L}(\mathbf{w}_t) dt + \sqrt{\frac{\eta \sigma^2}{B}} d\mathbf{W}_t = -\nabla \mathcal{L}(\mathbf{w}_t) dt + \sqrt{2 T_{\text{eff}}} d\mathbf{W}_t.
+\end{equation}
+Matching diffusion coefficients $2 T_{\text{eff}} = \frac{\eta \sigma^2}{B}$ yields the effective physical temperature:
+\begin{equation}
+T_{\text{eff}} = \frac{\eta \sigma^2}{2 B}.
+\end{equation}
+
+\paragraph{Part 2: Fokker-Planck PDE and Gibbs-Boltzmann Equilibrium.}
+The Fokker-Planck equation for the probability distribution $p(\mathbf{w}, t)$ is:
+\begin{equation}
+\frac{\partial p}{\partial t} = \nabla \cdot \left( p \nabla \mathcal{L}(\mathbf{w}) + T_{\text{eff}} \nabla p \right).
+\end{equation}
+Substitute the candidate stationary Gibbs-Boltzmann distribution $p_\infty(\mathbf{w}) = \frac{1}{\mathcal{Z}} \exp(-\mathcal{L}(\mathbf{w})/T_{\text{eff}})$ into the probability current $\mathbf{J} \triangleq -p \nabla \mathcal{L} - T_{\text{eff}} \nabla p$:
+\begin{align}
+\nabla p_\infty(\mathbf{w}) &= \frac{1}{\mathcal{Z}} \nabla \left( e^{-\mathcal{L}(\mathbf{w})/T_{\text{eff}}} \right) = -\frac{\nabla \mathcal{L}(\mathbf{w})}{T_{\text{eff}}} p_\infty(\mathbf{w}).
+\end{align}
+Evaluating the probability current:
+\begin{equation}
+\mathbf{J}_\infty(\mathbf{w}) = -p_\infty(\mathbf{w})\nabla \mathcal{L}(\mathbf{w}) - T_{\text{eff}}\left( -\frac{\nabla \mathcal{L}(\mathbf{w})}{T_{\text{eff}}} p_\infty(\mathbf{w}) \right) = -p_\infty \nabla \mathcal{L} + p_\infty \nabla \mathcal{L} = \mathbf{0}.
+\end{equation}
+Since $\mathbf{J}_\infty(\mathbf{w}) = \mathbf{0}$ everywhere, $\frac{\partial p_\infty}{\partial t} = -\nabla \cdot \mathbf{J}_\infty = 0$.
+The Gibbs-Boltzmann distribution is the unique stationary equilibrium measure.
+
+\paragraph{Part 3: Ratio of Kramers Escape Times.}
+By Kramers' formula, the transition rate out of a basin across a barrier $\Delta V$ is:
+\begin{equation}
+\Gamma = C_0 \exp\left( -\frac{\Delta V}{T_{\text{eff}}} \right).
+\end{equation}
+The expected escape time is $\tau_{\text{escape}} = 1/\Gamma = \frac{1}{C_0}\exp\left(\frac{\Delta V}{T_{\text{eff}}}\right)$.
+For basins $a$ and $b$ escaping across saddle $s$:
+\begin{equation}
+\tau_{\text{escape}}(a) \propto \exp\left( \frac{\Delta V_a}{T_{\text{eff}}} \right), \quad \tau_{\text{escape}}(b) \propto \exp\left( \frac{\Delta V_b}{T_{\text{eff}}} \right).
+\end{equation}
+The ratio of escape times is:
+\begin{equation}
+\frac{\tau_{\text{escape}}(b)}{\tau_{\text{escape}}(a)} = \exp\left( \frac{\Delta V_b - \Delta V_a}{T_{\text{eff}}} \right) = \exp\left( \frac{2 B (\Delta V_b - \Delta V_a)}{\eta \sigma^2} \right).
+\end{equation}
+If Basin $b$ has a higher barrier ($\Delta V_b > \Delta V_a$), the escape time from Basin $b$ is exponentially larger than from Basin $a$.
+
+\paragraph{Part 4: Helmholtz Free Energy and Entropic Flatness Selection.}
+For any basin $\mathcal{U}(\mathbf{w}^*)$ with local Hessian $\mathbf{H} \succ \mathbf{0}$, the partition function is:
+\begin{equation}
+\mathcal{Z}_{\text{basin}} \approx \int_{\mathbb{R}^D} \exp\left( -\frac{\mathcal{L}^* + \frac{1}{2}\mathbf{u}^\top \mathbf{H} \mathbf{u}}{T_{\text{eff}}} \right) d\mathbf{u} = e^{-\mathcal{L}^*/T_{\text{eff}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H})^{-1/2}.
+\end{equation}
+The Helmholtz Free Energy is defined by $F \triangleq -T_{\text{eff}} \ln \mathcal{Z}_{\text{basin}}$:
+\begin{align}
+F &= -T_{\text{eff}} \left( -\frac{\mathcal{L}^*}{T_{\text{eff}}} + \frac{D}{2}\ln(2\pi T_{\text{eff}}) - \frac{1}{2}\ln \det \mathbf{H} \right) \notag \\
+&= \mathcal{L}^* + \frac{T_{\text{eff}}}{2}\ln \det \mathbf{H} - \frac{D T_{\text{eff}}}{2}\ln(2\pi T_{\text{eff}}).
+\end{align}
+Identifying $F = U - T_{\text{eff}} S$:
+\begin{equation}
+U = \mathcal{L}^*, \quad S = -\frac{1}{2}\ln \det \mathbf{H} + \frac{D}{2}\ln(2\pi T_{\text{eff}}).
+\end{equation}
+Since $\mathcal{L}(\mathbf{w}_{\text{sharp}}) = \mathcal{L}(\mathbf{w}_{\text{flat}}) = \mathcal{L}^*$, the relative probability of the two basins in equilibrium is:
+\begin{equation}
+\frac{\mathbb{P}(\text{Flat})}{\mathbb{P}(\text{Sharp})} = \frac{\mathcal{Z}_{\text{flat}}}{\mathcal{Z}_{\text{sharp}}} = \frac{e^{-\mathcal{L}^*/T_{\text{eff}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H}_{\text{flat}})^{-1/2}}{e^{-\mathcal{L}^*/T_{\text{eff}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H}_{\text{sharp}})^{-1/2}} = \sqrt{\frac{\det \mathbf{H}_{\text{sharp}}}{\det \mathbf{H}_{\text{flat}}}}.
+\end{equation}
+In high dimensions ($D \sim 10^7$), $\det \mathbf{H} = \prod_{i=1}^D \lambda_i$.
+Even if each eigenvalue in the flat basin is only slightly smaller ($\lambda_{\text{flat}, i} = 0.8 \, \lambda_{\text{sharp}, i}$):
+\begin{equation}
+\sqrt{\frac{\det \mathbf{H}_{\text{sharp}}}{\det \mathbf{H}_{\text{flat}}}} = \left( \frac{1}{0.8} \right)^{D/2} = (1.25)^{5\,000\,000} \approx 10^{484\,500} \to \infty.
+\end{equation}
+The phase space entropy of the flat basin completely dominates the thermodynamic equilibrium, compelling SGD to select flat, generalizing minima with virtual certainty.
+\end{solution}
+
+\end{document}

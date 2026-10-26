@@ -1,0 +1,154 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Problem Set 8: Functional Completeness, Geometric Equivariance, and Continuous-Depth Flows}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This problem set presents four advanced analytical challenges designed to consolidate the theoretical foundations of Stage 8. Topics include the Barron spectral norm and dimensional bypass for physical screened Coulomb potentials, the symplectic geometry of reverse-mode adjoint differential equations, Clebsch-Gordan tensor coupling in $SO(3)$-equivariant steerable architectures, and the thermodynamic phase space divergence of dissipative Continuous Normalizing Flows. Complete, unabridged mathematical proofs are required for all derivations.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: Barron Spaces, Yukawa Potentials, and Dimensional Bypass}
+
+In theoretical atomic physics and nuclear field theory, the interaction between two charged particles in a plasma (Debye screening) or the interaction mediated by massive scalar mesons (the Yukawa potential) in $D$-dimensional Euclidean space is governed by the screened Coulomb potential:
+\begin{equation}
+\label{eq:yukawa_potential}
+V(\mathbf{x}) = \frac{e^{-\kappa \|\mathbf{x}\|_2}}{\|\mathbf{x}\|_2^{D-2}}, \quad \mathbf{x} \in \mathbb{R}^D \setminus \{\mathbf{0}\}, \quad \kappa > 0, \, D \ge 3.
+\end{equation}
+In $D = 3$, this reduces to the classical Yukawa potential $V(\mathbf{x}) = \frac{e^{-\kappa r}}{r}$.
+
+\begin{enumerate}
+    \item[\textbf{(a)}] By recognizing $V(\mathbf{x})$ as the Green's function of the Helmholtz screening operator $(-\nabla^2 + \kappa^2) V(\mathbf{x}) = (D-2) S_{D-1} \delta(\mathbf{x})$, compute the continuous Fourier transform $\hat{V}(\boldsymbol{\omega})$ in $\mathbb{R}^D$:
+    \begin{equation}
+    \hat{V}(\boldsymbol{\omega}) \triangleq \frac{1}{(2\pi)^{D/2}} \int_{\mathbb{R}^D} V(\mathbf{x}) e^{-i \boldsymbol{\omega}^\top \mathbf{x}} d\mathbf{x}.
+    \end{equation}
+    \item[\textbf{(b)}] Formulate Andrew Barron's spectral first-moment constant:
+    \begin{equation}
+    C_V \triangleq \int_{\mathbb{R}^D} \|\boldsymbol{\omega}\|_2 |\hat{V}(\boldsymbol{\omega})| d\boldsymbol{\omega}.
+    \end{equation}
+    Evaluate this integral explicitly by transforming to $D$-dimensional spherical coordinates.
+    Prove that $C_V < \infty$ for all screening lengths $\kappa > 0$, and determine its exact asymptotic scaling with spatial dimension $D$ and screening parameter $\kappa$.
+    \item[\textbf{(c)}] Apply Maurey's Lemma and Barron's Uniform Approximation Theorem to prove that a single-hidden-layer neural network with $M$ sigmoidal units achieves an integrated approximation error on the ball $B_R \subset \mathbb{R}^D$ satisfying:
+    \begin{equation}
+    \|V - V_M\|_{L^2(P)} \le \frac{2 R C_V}{\sqrt{M}}.
+    \end{equation}
+    Explain why this result proves that neural networks circumvent the classical curse of dimensionality $\mathcal{O}(M^{-s/D})$ for physical Yukawa interactions.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Problem 2: Symplectic Geometry of the Adjoint Sensitivity Equations}
+
+Consider a continuous-time autonomous dynamical system governing hidden representation vectors $\mathbf{h}(t) \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:p2_primal_flow}
+\frac{d\mathbf{h}(t)}{dt} = f(\mathbf{h}(t), \boldsymbol{\theta}), \quad t \in [0, T], \quad \mathbf{h}(0) = \mathbf{x}_0.
+\end{equation}
+The total objective functional comprises both a terminal penalty $\Phi(\mathbf{h}(T))$ and a running Lagrangian cost $\mathcal{L}_{\text{run}}(\mathbf{h}(t))$:
+\begin{equation}
+\mathcal{S}[\boldsymbol{\theta}] = \Phi(\mathbf{h}(T)) + \int_0^T \mathcal{L}_{\text{run}}(\mathbf{h}(t)) dt.
+\end{equation}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] By introducing the adjoint costate vector field $\mathbf{p}(t) \in \mathbb{R}^D$ and defining the augmented action functional:
+    \begin{equation}
+    \mathcal{J}[\mathbf{h}, \mathbf{p}, \boldsymbol{\theta}] = \Phi(\mathbf{h}(T)) + \int_0^T \left[ \mathcal{L}_{\text{run}}(\mathbf{h}(t)) + \mathbf{p}(t)^\top \left( f(\mathbf{h}(t), \boldsymbol{\theta}) - \dot{\mathbf{h}}(t) \right) \right] dt,
+    \end{equation}
+    derive from variational principles the continuous backward Pontryagin Adjoint Differential Equation for $\dot{\mathbf{p}}(t)$ and its terminal transversality boundary condition $\mathbf{p}(T)$.
+    \item[\textbf{(b)}] Define the $2D$-dimensional phase space coordinate vector $\boldsymbol{\xi}(t) \triangleq (\mathbf{h}(t), \mathbf{p}(t))^\top \in \mathbb{R}^{2D}$.
+    Show that when $\mathcal{L}_{\text{run}} \equiv 0$, the coupled primal-adjoint system is an exact canonical Hamiltonian system generated by $\mathcal{H}_{\text{ctrl}}(\mathbf{h}, \mathbf{p}) = \mathbf{p}^\top f(\mathbf{h}, \boldsymbol{\theta})$:
+    \begin{equation}
+    \dot{\boldsymbol{\xi}}(t) = \mathbf{J}_{\text{sym}} \nabla_{\boldsymbol{\xi}} \mathcal{H}_{\text{ctrl}}, \quad \text{where} \quad \mathbf{J}_{\text{sym}} = \begin{pmatrix} \mathbf{0} & \mathbf{I}_D \\ -\mathbf{I}_D & \mathbf{0} \end{pmatrix}.
+    \end{equation}
+    \item[\textbf{(c)}] Prove that the flow map $\boldsymbol{\Phi}_t: \boldsymbol{\xi}(0) \mapsto \boldsymbol{\xi}(t)$ is a symplectic diffeomorphism:
+    \begin{equation}
+    \left( \frac{\partial \boldsymbol{\xi}(t)}{\partial \boldsymbol{\xi}(0)} \right)^\top \mathbf{J}_{\text{sym}} \left( \frac{\partial \boldsymbol{\xi}(t)}{\partial \boldsymbol{\xi}(0)} \right) = \mathbf{J}_{\text{sym}},
+    \end{equation}
+    and explain the physical implications for gradient vanishing and explosion in deep networks.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Problem 3: Clebsch-Gordan Tensor Coupling and $SO(3)$ Equivariance}
+
+In molecular physics, a steerable $SE(3)$-equivariant neural network represents atomic features as direct sums of irreducible representations (irreps) of the 3D rotation group $SO(3)$:
+\begin{equation}
+\mathbf{h}_i = \bigoplus_{l=0}^{l_{\max}} \mathbf{h}_i^{(l)}, \quad \mathbf{h}_i^{(l)} \in \mathbb{C}^{2l+1}.
+\end{equation}
+Under a 3D rotation $\mathbf{R} \in SO(3)$, each feature block transforms via Wigner D-matrices: $\mathbf{h}_i^{(l)} \mapsto \mathbf{D}^l(\mathbf{R}) \mathbf{h}_i^{(l)}$.
+
+\begin{enumerate}
+    \item[\textbf{(a)}] Given an input vector field $\mathbf{u} \in V_1$ ($l_1 = 1$, 3 components) and a directional unit vector $\hat{\mathbf{r}}_{ij} \triangleq \frac{\mathbf{r}_i - \mathbf{r}_j}{\|\mathbf{r}_i - \mathbf{r}_j\|}$ expanded in $l_2 = 1$ spherical harmonics $\mathbf{Y}_1(\hat{\mathbf{r}}_{ij}) \in V_1$, compute the tensor product representation $V_1 \otimes V_1$.
+    Using the Clebsch-Gordan decomposition:
+    \begin{equation}
+    V_1 \otimes V_1 = V_0 \oplus V_1 \oplus V_2,
+    \end{equation}
+    derive explicit linear algebraic expressions for the scalar ($L=0$), vector ($L=1$), and quadrupole ($L=2$) output feature tensors.
+    \item[\textbf{(b)}] Prove that an equivariant message-passing layer of the form:
+    \begin{equation}
+    \mathbf{m}_i^{(L)} = \sum_{j \in \mathcal{N}(i)} \phi(||\mathbf{r}_i - \mathbf{r}_j||) \left[ \mathbf{h}_j^{(l_1)} \otimes \mathbf{Y}_{l_2}(\hat{\mathbf{r}}_{ij}) \right]_{(L)}
+    \end{equation}
+    satisfies exact $SO(3)$ equivariance: $\mathbf{m}_i^{(L)}(\mathbf{R} \mathbf{r}, \mathbf{D}(\mathbf{R})\mathbf{h}) = \mathbf{D}^L(\mathbf{R}) \mathbf{m}_i^{(L)}(\mathbf{r}, \mathbf{h})$.
+    \item[\textbf{(c)}] Contrast this steerable representation with an unconstrained Cartesian Multi-Layer Perceptron.
+    Prove that if an unconstrained MLP predicts physical forces directly from atomic coordinates, the predicted forces generally fail to conserve total angular momentum $\sum_i \mathbf{r}_i \times \mathbf{F}_i \neq \mathbf{0}$, whereas the steerable equivariant architecture satisfies angular momentum conservation identically.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Problem 4: Phase Space Divergence of Continuous Normalizing Flows}
+
+Consider a $2D$-dimensional Continuous Normalizing Flow modeling phase space coordinates $\mathbf{z}(t) = (\mathbf{q}(t), \mathbf{p}(t)) \in \mathbb{R}^{2D}$ under a damped physical potential $V(\mathbf{q})$ with friction coefficient $\gamma > 0$:
+\begin{equation}
+\label{eq:p4_langevin_cnf}
+\frac{d\mathbf{q}}{dt} = \mathbf{M}^{-1} \mathbf{p}(t), \quad \frac{d\mathbf{p}}{dt} = -\nabla_{\mathbf{q}} V(\mathbf{q}(t)) - \gamma \mathbf{p}(t), \quad t \in [0, T],
+\end{equation}
+where $\mathbf{M} \in \mathbb{R}^{D \times D}$ is a constant, symmetric positive-definite mass tensor.
+Let $p(\mathbf{q}, \mathbf{p}, t)$ denote the continuous probability density over phase space.
+
+\begin{enumerate}
+    \item[\textbf{(a)}] Using the Instantaneous Change of Variables Theorem:
+    \begin{equation}
+    \frac{d \ln p(\mathbf{z}(t), t)}{dt} = -\operatorname{div}(f(\mathbf{z}(t))),
+    \end{equation}
+    compute the exact analytical divergence of the vector field $f(\mathbf{q}, \mathbf{p}) = \begin{pmatrix} \mathbf{M}^{-1} \mathbf{p} \\ -\nabla V(\mathbf{q}) - \gamma \mathbf{p} \end{pmatrix}$.
+    \item[\textbf{(b)}] Integrate the instantaneous divergence along a trajectory from $t = 0$ to $t = T$.
+    Prove that the terminal log-probability density satisfies:
+    \begin{equation}
+    \ln p(\mathbf{q}(T), \mathbf{p}(T), T) = \ln p(\mathbf{q}(0), \mathbf{p}(0), 0) + \gamma D T.
+    \end{equation}
+    Explain why the probability density increases exponentially along trajectories by a factor of $e^{\gamma D T}$, connecting this result to phase space Liouville volume contraction in dissipative contact mechanics.
+    \item[\textbf{(c)}] Formulate the continuous Shannon entropy of the phase space distribution:
+    \begin{equation}
+    \mathcal{H}(t) \triangleq -\int_{\mathbb{R}^{2D}} p(\mathbf{z}, t) \ln p(\mathbf{z}, t) d\mathbf{z}.
+    \end{equation}
+    Differentiate $\mathcal{H}(t)$ with respect to time using the continuity equation $\frac{\partial p}{\partial t} + \nabla \cdot (p f) = 0$.
+    Prove that the entropy decreases at a constant macroscopic rate:
+    \begin{equation}
+    \frac{d\mathcal{H}(t)}{dt} = -\gamma D.
+    \end{equation}
+\end{enumerate}
+
+\end{document}

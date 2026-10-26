@@ -1,0 +1,869 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Lecture 4.3: Directed Graphical Models, Conditional Independence, and d-Separation}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an axiomatic treatment of Directed Acyclic Graphical Models (Bayesian Networks), exploring how graph topology encodes factorization and conditional independence in high-dimensional probability distributions. We motivate directed graphical representations through the physical scaffolds of causal relativistic light cones and thermodynamic non-equilibrium master equations. We prove the equivalence between recursive topological factorization and the ordered local Markov property. We rigorously dissect the three fundamental structural motifs: causal chains, common causes (forks), and common effects (colliders / v-structures), providing an exact algebraic proof of Berkson's paradox (the ``explaining away'' effect). We formalize the d-separation criterion, establish its soundness and completeness (faithfulness), and derive the explicit structure of the Markov blanket, explaining the presence of co-parents via collider conditioning. Finally, we characterize Independence maps (I-maps), Dependence maps (D-maps), and the Verma-Pearl theorem on Markov equivalence classes.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Causal Cones, Arrow of Time, and Information Screening}
+\label{sec:physical_scaffolding}
+
+In classical physics, causality is fundamentally anchored in the geometry of spacetime and the thermodynamic arrow of time.
+
+\subsection{Relativistic Light Cones and Causal Screening}
+
+In special relativity, the spacetime interval between two events $x_1^\mu = (c t_1, \mathbf{x}_1)$ and $x_2^\mu = (c t_2, \mathbf{x}_2)$ is given by the Minkowski metric:
+\begin{equation}
+\label{eq:minkowski_interval}
+\Delta s^2 = -c^2 (t_2 - t_1)^2 + \|\mathbf{x}_2 - \mathbf{x}_1\|_2^2.
+\end{equation}
+Physical signals cannot propagate faster than the speed of light $c$.
+As a consequence, an event at spacetime point $B$ can only be causally influenced by events within its \textbf{past light cone} $\mathcal{V}^-(B)$, and can only influence events within its \textbf{future light cone} $\mathcal{V}^+(B)$.
+
+Now consider a physical field propagating causally from an emitter event $A \in \mathcal{V}^-(B)$ through an intermediate boundary event $B$, subsequently impinging on a detector event $C \in \mathcal{V}^+(B)$.
+If an observer records the complete physical boundary conditions of the field at intermediate times along a Cauchy surface slicing through $B$, any further knowledge of the original source configuration at $A$ provides zero additional predictive information regarding the detector reading at $C$:
+\begin{equation}
+\label{eq:physical_markov_property}
+\mathbb{P}(\text{Detector } C \mid \text{Intermediate State } B, \text{Source } A) = \mathbb{P}(\text{Detector } C \mid \text{Intermediate State } B).
+\end{equation}
+In probabilistic language, the intermediate physical state $B$ \textbf{screens} the future $C$ from the past $A$.
+The detector $C$ and the emitter $A$ are \textbf{conditionally independent given $B$}:
+\begin{equation}
+C \perp A \mid B.
+\end{equation}
+
+\subsection{Thermodynamic Irreversibility and Directed Master Equations}
+
+In microscopic Hamiltonian mechanics, particle trajectories are time-reversal invariant ($t \to -t$).
+However, macroscopic non-equilibrium systems exhibit a strict thermodynamic arrow of time governed by the Second Law of Thermodynamics ($\frac{dS}{dt} \ge 0$).
+Such systems are described by directed stochastic master equations on state transition graphs:
+\begin{equation}
+\label{eq:master_equation}
+\frac{d p_i(t)}{dt} = \sum_{j} \left( W_{ij} p_j(t) - W_{ji} p_i(t) \right),
+\end{equation}
+where $W_{ij}$ represents the directed transition rate from microscopic state $j$ to state $i$.
+Because physical causality flows strictly from past to future, factorization of probabilities along the temporal arrow satisfies a natural ordered chain rule:
+\begin{equation}
+p(x(t_1), x(t_2), \dots, x(t_T)) = p(x(t_1)) \prod_{k=2}^T p(x(t_k) \mid x(t_1), \dots, x(t_{k-1})).
+\end{equation}
+Directed graphical models abstract this causal structure beyond one-dimensional time to general high-dimensional partial orderings on network topologies.
+
+\section{Directed Acyclic Graphs (DAGs) and Joint Factorization}
+\label{sec:dag_factorization}
+
+\subsection{Graph-Theoretic Definitions}
+
+Let $G = (V, E)$ be a directed graph, where $V = \{1, \dots, D\}$ represents a finite set of vertices (nodes) corresponding to random variables $\mathbf{x} = (x_1, \dots, x_D)$, and $E \subset V \times V$ is a set of ordered pairs representing directed edges (arrows).
+If $(j, i) \in E$, we write $j \to i$.
+
+\begin{definition}[Pedigree and Graph Terminology]
+Let $G = (V, E)$ be a directed graph. For any node $i \in V$:
+\begin{enumerate}
+    \item \textbf{Parents:} $\operatorname{pa}(i) \triangleq \{ j \in V \mid (j, i) \in E \}$.
+    \item \textbf{Children:} $\operatorname{ch}(i) \triangleq \{ k \in V \mid (i, k) \in E \}$.
+    \item \textbf{Family:} $\operatorname{fam}(i) \triangleq \{i\} \cup \operatorname{pa}(i)$.
+    \item \textbf{Co-parents:} The co-parents of node $i$ are the other parents of node $i$'s children:
+    \begin{equation}
+    \operatorname{copa}(i) \triangleq \{ j \in V \setminus \{i\} \mid \exists k \in \operatorname{ch}(i) \text{ such that } j \in \operatorname{pa}(k) \}.
+    \end{equation}
+    \item \textbf{Ancestors:} $\operatorname{anc}(i)$ is the set of all nodes from which there exists a directed path to $i$.
+    \item \textbf{Descendants:} $\operatorname{desc}(i)$ is the set of all nodes reachable from $i$ via a directed path.
+    \item \textbf{Non-descendants:} $\operatorname{nd}(i) \triangleq V \setminus (\{i\} \cup \operatorname{desc}(i))$.
+\end{enumerate}
+\end{definition}
+
+\begin{definition}[Directed Acyclic Graph (DAG)]
+A directed graph $G = (V, E)$ is a \textbf{Directed Acyclic Graph (DAG)} if it contains no directed cycles: there is no sequence of directed edges $v_1 \to v_2 \to \dots \to v_k \to v_1$.
+\end{definition}
+
+Every DAG admits at least one \textbf{topological ordering}: a permutation $\pi = (\pi_1, \dots, \pi_D)$ of the vertices such that every directed edge points from earlier to later nodes:
+\begin{equation}
+(\pi_j, \pi_i) \in E \implies j < i.
+\end{equation}
+Without loss of generality, we label the vertices in topological order: $1, 2, \dots, D$, such that $\operatorname{pa}(i) \subseteq \{1, \dots, i-1\}$.
+
+\subsection{Recursive DAG Factorization}
+
+By the general product rule of probability (the chain rule), any joint probability distribution over $D$ random variables factorizes identically as:
+\begin{equation}
+\label{eq:chain_rule_exact}
+p(x_1, \dots, x_D) = \prod_{i=1}^D p(x_i \mid x_1, \dots, x_{i-1}).
+\end{equation}
+Formula~\eqref{eq:chain_rule_exact} holds for \textbf{any} joint distribution without making any conditional independence assumptions.
+However, conditioning on all previous variables creates an exponential parameter explosion: a binary system with $D$ variables would require $2^D - 1$ free parameters.
+
+A \textbf{Bayesian Network} simplifies this representation by asserting that each variable $x_i$ is conditionally independent of all preceding non-parent variables given its immediate parents $\operatorname{pa}(i)$.
+
+\begin{definition}[DAG Factorization]
+A joint probability distribution $p(\mathbf{x})$ \textbf{factorizes according to a DAG $G = (V, E)$} if it can be expressed as the product of conditional probability distributions (CPDs) conditioned strictly on parent sets:
+\begin{equation}
+\label{eq:dag_factorization}
+p(x_1, \dots, x_D) = \prod_{i=1}^D p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}).
+\end{equation}
+\end{definition}
+
+\subsection{The Ordered Local Markov Property}
+
+We now prove that recursive DAG factorization is mathematically equivalent to the local conditional independence of each node from its non-descendants.
+
+\begin{definition}[Ordered Local Markov Property]
+A distribution $p(\mathbf{x})$ satisfies the \textbf{Ordered Local Markov Property} with respect to a DAG $G$ and topological ordering $\pi = (1, \dots, D)$ if:
+\begin{equation}
+\label{eq:ordered_local_markov}
+x_i \perp \{x_1, \dots, x_{i-1}\} \setminus \mathbf{x}_{\operatorname{pa}(i)} \mid \mathbf{x}_{\operatorname{pa}(i)}, \quad \forall i \in \{1, \dots, D\}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Equivalence of Factorization and Ordered Local Markov Property]
+\label{thm:factorization_equivalence}
+A probability distribution $p(\mathbf{x})$ factorizes according to DAG $G$ if and only if it satisfies the Ordered Local Markov Property for any topological ordering consistent with $G$.
+\end{theorem}
+
+\begin{proof}
+\noindent\textbf{Direction 1: Factorization $\implies$ Ordered Local Markov Property.}\quad
+Assume $p(\mathbf{x})$ factorizes as~\eqref{eq:dag_factorization}.
+Let $\pi = (1, \dots, D)$ be a topological ordering.
+We compute the conditional distribution $p(x_i \mid x_1, \dots, x_{i-1})$ using Bayes' rule:
+\begin{equation}
+p(x_i \mid x_1, \dots, x_{i-1}) = \frac{p(x_1, \dots, x_i)}{p(x_1, \dots, x_{i-1})}.
+\end{equation}
+We evaluate the numerator by marginalizing out all subsequent variables $x_{i+1}, \dots, x_D$:
+\begin{align}
+p(x_1, \dots, x_i) &= \sum_{x_{i+1}} \cdots \sum_{x_D} \prod_{k=1}^D p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) \nonumber \\
+&= \left( \prod_{k=1}^i p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) \right) \left[ \sum_{x_{i+1}} \cdots \sum_{x_D} \prod_{k=i+1}^D p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) \right].
+\end{align}
+We perform the summations sequentially backwards from $k = D$ down to $i+1$.
+For the last variable $x_D$:
+\begin{equation}
+\sum_{x_D} p(x_D \mid \mathbf{x}_{\operatorname{pa}(D)}) = 1,
+\end{equation}
+because $\mathbf{x}_{\operatorname{pa}(D)} \subseteq \{x_1, \dots, x_{D-1}\}$ does not contain $x_D$.
+By backwards induction on $k = D, D-1, \dots, i+1$:
+\begin{equation}
+\sum_{x_k} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) = 1.
+\end{equation}
+Therefore, the bracketed sum collapses identically to 1:
+\begin{equation}
+p(x_1, \dots, x_i) = \prod_{k=1}^i p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}).
+\end{equation}
+Similarly, for the denominator:
+\begin{equation}
+p(x_1, \dots, x_{i-1}) = \prod_{k=1}^{i-1} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}).
+\end{equation}
+Taking the quotient:
+\begin{equation}
+p(x_i \mid x_1, \dots, x_{i-1}) = \frac{\prod_{k=1}^i p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)})}{\prod_{k=1}^{i-1} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)})} = p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}).
+\end{equation}
+Because the right-hand side depends on $\{x_1, \dots, x_{i-1}\}$ only through $\mathbf{x}_{\operatorname{pa}(i)}$, we have established $x_i \perp \{x_1, \dots, x_{i-1}\} \setminus \mathbf{x}_{\operatorname{pa}(i)} \mid \mathbf{x}_{\operatorname{pa}(i)}$.
+
+\vspace{0.5em}
+\noindent\textbf{Direction 2: Ordered Local Markov Property $\implies$ Factorization.}\quad
+Assume $p(x_i \mid x_1, \dots, x_{i-1}) = p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)})$ for all $i$.
+Substituting this into the general chain rule of probability~\eqref{eq:chain_rule_exact} immediately yields:
+\begin{equation}
+p(x_1, \dots, x_D) = \prod_{i=1}^D p(x_i \mid x_1, \dots, x_{i-1}) = \prod_{i=1}^D p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}).
+\end{equation}
+\end{proof}
+
+\section{The Three Canonical Triads: Chains, Forks, and Colliders}
+\label{sec:three_canonical_triads}
+
+To understand how information propagates across a graph, we examine the three fundamental connected three-node motifs:
+\begin{enumerate}
+    \item Causal Chain ($A \to B \to C$)
+    \item Common Cause / Fork ($A \leftarrow B \to C$)
+    \item Common Effect / Collider / V-Structure ($A \to C \leftarrow B$)
+\end{enumerate}
+
+\subsection{Motif 1: The Causal Chain (\texorpdfstring{$A \to B \to C$}{A -> B -> C})}
+
+The joint distribution factorizes as:
+\begin{equation}
+p(a, b, c) = p(a) \, p(b \mid a) \, p(c \mid b).
+\end{equation}
+
+\paragraph{Unconditioned State ($B$ is NOT observed):}
+Marginalizing over the intermediate node $b$:
+\begin{equation}
+p(a, c) = \sum_b p(a, b, c) = p(a) \sum_b p(b \mid a) p(c \mid b) \neq p(a) p(c).
+\end{equation}
+In general, $p(a, c) \neq p(a) p(c)$, meaning that $A$ and $C$ are \textbf{marginally dependent}:
+\begin{equation}
+A \not\perp C.
+\end{equation}
+Information flows freely along the unblocked path from $A$ through $B$ to $C$.
+
+\paragraph{Conditioned State ($B$ IS observed):}
+Evaluating the conditional joint distribution $p(a, c \mid b)$:
+\begin{align}
+p(a, c \mid b) &= \frac{p(a, b, c)}{p(b)} = \frac{p(a) p(b \mid a) p(c \mid b)}{p(b)} \nonumber \\
+&= \left[ \frac{p(a) p(b \mid a)}{p(b)} \right] p(c \mid b) = p(a \mid b) \, p(c \mid b).
+\end{align}
+Because $p(a, c \mid b)$ factors into a function of $a$ and a function of $c$, $A$ and $C$ are \textbf{conditionally independent given $B$}:
+\begin{equation}
+A \perp C \mid B.
+\end{equation}
+Observing the intermediate node $B$ \textbf{blocks} the causal path.
+
+\subsection{Motif 2: The Common Cause / Fork (\texorpdfstring{$A \leftarrow B \to C$}{A <- B -> C})}
+
+The joint distribution factorizes as:
+\begin{equation}
+p(a, b, c) = p(b) \, p(a \mid b) \, p(c \mid b).
+\end{equation}
+
+\paragraph{Unconditioned State ($B$ is NOT observed):}
+Marginalizing over the common cause $b$:
+\begin{equation}
+p(a, c) = \sum_b p(a, b, c) = \sum_b p(b) p(a \mid b) p(c \mid b) \neq p(a) p(c).
+\end{equation}
+$A$ and $C$ exhibit a spurious correlation induced by confounding from $B$.
+Thus, $A$ and $C$ are \textbf{marginally dependent}:
+\begin{equation}
+A \not\perp C.
+\end{equation}
+
+\paragraph{Conditioned State ($B$ IS observed):}
+Conditioning on the fork node $b$:
+\begin{equation}
+p(a, c \mid b) = \frac{p(a, b, c)}{p(b)} = \frac{p(b) p(a \mid b) p(c \mid b)}{p(b)} = p(a \mid b) \, p(c \mid b).
+\end{equation}
+$A$ and $C$ are \textbf{conditionally independent given $B$}:
+\begin{equation}
+A \perp C \mid B.
+\end{equation}
+Conditioning on the common cause controls for confounding and \textbf{blocks} the path.
+
+\subsection{Motif 3: The Common Effect / Collider / V-Structure (\texorpdfstring{$A \to C \leftarrow B$}{A -> C <- B})}
+
+The collider motif exhibits behavior that is the exact mirror opposite of chains and forks!
+The joint distribution factorizes as:
+\begin{equation}
+p(a, b, c) = p(a) \, p(b) \, p(c \mid a, b).
+\end{equation}
+
+\paragraph{Unconditioned State ($C$ is NOT observed):}
+Marginalizing over the collider node $c$:
+\begin{align}
+p(a, b) &= \sum_c p(a, b, c) = \sum_c p(a) p(b) p(c \mid a, b) \nonumber \\
+&= p(a) p(b) \sum_c p(c \mid a, b) = p(a) p(b) \cdot 1 = p(a) p(b).
+\end{align}
+The joint distribution factors completely!
+Therefore, $A$ and $B$ are \textbf{marginally independent}:
+\begin{equation}
+A \perp B.
+\end{equation}
+An unconditioned collider path is naturally \textbf{blocked}.
+
+\paragraph{Conditioned State ($C$ IS observed):}
+Now suppose we condition on the collider $c$:
+\begin{equation}
+\label{eq:collider_conditioned}
+p(a, b \mid c) = \frac{p(a, b, c)}{p(c)} = \frac{p(a) p(b) p(c \mid a, b)}{p(c)}.
+\end{equation}
+In general, $p(c \mid a, b)$ does not factorize as $f(a) g(b)$.
+Consequently:
+\begin{equation}
+p(a, b \mid c) \neq p(a \mid c) \, p(b \mid c).
+\end{equation}
+Conditioning on a collider renders its parents \textbf{conditionally dependent}:
+\begin{equation}
+A \not\perp B \mid C.
+\end{equation}
+Conditioning on the collider (or any of its descendants) \textbf{activates (opens)} the path between $A$ and $B$!
+
+\subsection{Berkson's Paradox and the ``Explaining Away'' Phenomenon}
+
+This surprising activation of dependence upon conditioning on a common effect is known in statistics as \textbf{Berkson's Fallacy} or the \textbf{``Explaining Away''} phenomenon.
+
+\begin{example}[A Rigorous Algebraic Demonstration of Explaining Away]
+Let $A, B \in \{0, 1\}$ be independent coin tosses with fair priors:
+\begin{equation}
+\mathbb{P}(A = 1) = \frac{1}{2}, \quad \mathbb{P}(B = 1) = \frac{1}{2}, \quad \mathbb{P}(A=1, B=1) = \frac{1}{4} \implies A \perp B.
+\end{equation}
+Let $C \in \{0, 1\}$ be an indicator of whether at least one coin landed heads (a logical OR gate):
+\begin{equation}
+C = A \lor B.
+\end{equation}
+Now, suppose we observe that $C = 1$ (the collider is observed).
+The conditioned sample space consists of three equally likely outcomes:
+\begin{equation}
+(A, B) \in \{(1, 0), (0, 1), (1, 1)\}.
+\end{equation}
+The conditional probabilities are:
+\begin{equation}
+\mathbb{P}(A = 1 \mid C = 1) = \frac{2}{3}, \quad \mathbb{P}(B = 1 \mid C = 1) = \frac{2}{3}.
+\end{equation}
+Now evaluate the joint conditional probability $\mathbb{P}(A = 1, B = 1 \mid C = 1)$:
+\begin{equation}
+\mathbb{P}(A = 1, B = 1 \mid C = 1) = \frac{1}{3}.
+\end{equation}
+Comparing the product of marginals:
+\begin{equation}
+\mathbb{P}(A = 1 \mid C = 1) \cdot \mathbb{P}(B = 1 \mid C = 1) = \frac{2}{3} \times \frac{2}{3} = \frac{4}{9} \neq \frac{1}{3}.
+\end{equation}
+Notice the negative correlation:
+\begin{equation}
+\mathbb{P}(A = 1 \mid B = 1, C = 1) = \frac{1}{2} < \mathbb{P}(A = 1 \mid C = 1) = \frac{2}{3}.
+\end{equation}
+If we already know that $B = 1$, that fully explains why $C = 1$, thereby ``explaining away'' the necessity of $A$ having been 1, reducing its probability from $2/3$ to $1/2$!
+\end{example}
+
+\section{The d-Separation Criterion (Directed Separation)}
+\label{sec:d_separation_criterion}
+
+We now state and prove the universal criterion that determines whether any arbitrary conditional independence statement $X \perp Y \mid Z$ holds for all distributions that factorize over a DAG $G$.
+This is Judea Pearl's \textbf{d-separation} (directed separation) theorem.
+
+\subsection{Formal Definition of Active and Blocked Paths}
+
+\begin{definition}[Trail / Path]
+A \textbf{path} (or trail) between two nodes $u$ and $v$ in a DAG $G$ is an alternating sequence of distinct vertices and edges connecting $u$ to $v$, ignoring the directions of the arrows.
+\end{definition}
+
+\begin{definition}[Active Path given Conditioning Set $Z$]
+\label{def:active_path}
+Let $Z \subset V$ be a subset of observed conditioning nodes.
+A path $\mathcal{P}$ between nodes $u$ and $v$ is \textbf{active (unblocked) given $Z$} if:
+\begin{enumerate}
+    \item Every node $w$ on $\mathcal{P}$ that is a \textbf{non-collider} (i.e., the path traverses $w$ as a chain $\to w \to$ or $\leftarrow w \leftarrow$, or as a fork $\leftarrow w \to$) is \textbf{NOT} in $Z$ ($w \notin Z$).
+    \item Every node $c$ on $\mathcal{P}$ that is a \textbf{collider} ($\to c \leftarrow$) \textbf{IS} in $Z$ ($c \in Z$) or has at least one descendant in $Z$ ($\operatorname{desc}(c) \cap Z \neq \emptyset$).
+\end{enumerate}
+A path is called \textbf{blocked} given $Z$ if it is not active.
+\end{definition}
+
+\begin{definition}[d-Separation]
+\label{def:d_separation}
+Let $X, Y, Z$ be three disjoint subsets of vertices in a DAG $G$.
+The sets $X$ and $Y$ are \textbf{d-separated by $Z$ in $G$}, denoted:
+\begin{equation}
+X \perp_G Y \mid Z,
+\end{equation}
+if \textbf{every} path between any node $x \in X$ and any node $y \in Y$ is blocked given $Z$.
+If there exists even a single active path between $X$ and $Y$ given $Z$, they are \textbf{d-connected}.
+\end{definition}
+
+\subsection{Soundness and Completeness: The Moral Ancestral Reduction}
+
+Let $\mathcal{I}(G) \triangleq \{ (X \perp Y \mid Z) \mid X \perp_G Y \mid Z \}$ denote the set of all conditional independencies asserted by d-separation on graph $G$.
+Let $\mathcal{P}(G)$ denote the family of all probability distributions that factorize according to $G$.
+For any distribution $p$, let $\mathcal{I}(p) \triangleq \{ (X \perp Y \mid Z) \mid X \perp_p Y \mid Z \}$ denote the conditional independencies satisfied by $p$.
+
+\begin{theorem}[Soundness of d-Separation (Verma \& Pearl, 1988)]
+\label{thm:dsep_soundness}
+The d-separation criterion is \textbf{sound}:
+\begin{equation}
+X \perp_G Y \mid Z \implies X \perp_p Y \mid Z, \quad \forall p \in \mathcal{P}(G).
+\end{equation}
+That is:
+\begin{equation}
+\mathcal{I}(G) \subseteq \bigcap_{p \in \mathcal{P}(G)} \mathcal{I}(p).
+\end{equation}
+\end{theorem}
+
+\begin{theorem}[Completeness / Faithfulness of d-Separation (Geiger, Verma, \& Pearl, 1990)]
+\label{thm:dsep_completeness}
+The d-separation criterion is \textbf{complete}:
+\begin{equation}
+X \not\perp_G Y \mid Z \implies \exists p \in \mathcal{P}(G) \text{ such that } X \not\perp_p Y \mid Z.
+\end{equation}
+In fact, the set of unfaithful distributions (distributions in $\mathcal{P}(G)$ that satisfy accidental conditional independencies not present in $\mathcal{I}(G)$ due to fine-tuned numerical cancellations of parameters) has Lebesgue measure zero in the parameter manifold.
+\end{theorem}
+
+To prove the soundness of d-separation rigorously, we invoke the beautiful algebraic reduction developed by Steffen Lauritzen, David Spiegelhalter, and colleagues (1990), which transforms directed d-separation into standard graph separation on an undirected graph.
+
+\begin{definition}[Ancestral Graph]
+Let $G = (V, E)$ be a DAG, and let $S \subseteq V$ be any subset of nodes.
+The \textbf{ancestral set} $\operatorname{An}(S)$ is the union of $S$ and all of its ancestors in $G$:
+\begin{equation}
+\operatorname{An}(S) \triangleq S \cup \bigcup_{v \in S} \operatorname{anc}(v).
+\end{equation}
+The \textbf{ancestral subgraph} $G_{\operatorname{An}(S)}$ is the induced subgraph of $G$ whose vertex set is $\operatorname{An}(S)$.
+\end{definition}
+
+\begin{definition}[Moral Graph]
+Let $G = (V, E)$ be a directed graph.
+The \textbf{moral graph} $G^m = (V, E^m)$ is the undirected graph obtained by:
+\begin{enumerate}
+    \item Inserting an undirected edge between every pair of non-adjacent parents of every child node (``marrying the parents''):
+    \begin{equation}
+    \forall k \in V, \; \forall u, v \in \operatorname{pa}(k) \text{ with } u \neq v, \quad \text{add undirected edge } \{u, v\} \text{ to } E^m.
+    \end{equation}
+    \item Replacing every directed edge $(i, j) \in E$ with an undirected edge $\{i, j\}$.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Lauritzen-Spiegelhalter Equivalence Theorem]
+\label{thm:lauritzen_spiegelhalter}
+Let $X, Y, Z$ be disjoint subsets of vertices in a DAG $G$.
+Let $U \triangleq X \cup Y \cup Z$, and let $G_{\operatorname{An}(U)}^m$ be the moral graph of the ancestral subgraph induced by $\operatorname{An}(U)$.
+Then $X$ and $Y$ are d-separated by $Z$ in $G$ if and only if $Z$ separates $X$ and $Y$ in the undirected graph $G_{\operatorname{An}(U)}^m$:
+\begin{equation}
+X \perp_G Y \mid Z \iff X \perp_{G_{\operatorname{An}(U)}^m} Y \mid Z.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+\noindent\textbf{Part 1 ($\implies$): Separation in $G_{\operatorname{An}(U)}^m \implies$ d-Separation in $G$.}\quad
+Suppose for contradiction that $Z$ separates $X$ and $Y$ in $G_{\operatorname{An}(U)}^m$, but there exists an active path $\mathcal{P}$ between $x \in X$ and $y \in Y$ given $Z$ in $G$.
+Because $\mathcal{P}$ is active:
+\begin{enumerate}
+    \item Every non-collider on $\mathcal{P}$ is not in $Z$.
+    \item Every collider $c$ on $\mathcal{P}$ satisfies $\operatorname{desc}(c) \cap Z \neq \emptyset$.
+    In particular, every collider on $\mathcal{P}$ is an ancestor of some node in $Z$, so all vertices on $\mathcal{P}$ belong to the ancestral set $\operatorname{An}(X \cup Y \cup Z)$.
+\end{enumerate}
+Now consider how $\mathcal{P}$ appears in the moral graph $G_{\operatorname{An}(U)}^m$.
+For every collider $u \to c \leftarrow v$ on $\mathcal{P}$, the moralization step added an undirected edge $\{u, v\}$ directly between $u$ and $v$.
+We can therefore bypass the collider node $c$ by replacing the two edges $u - c - v$ with the single moral edge $u - v$!
+Repeating this for all colliders on $\mathcal{P}$ produces an undirected path $\mathcal{P}^*$ in $G_{\operatorname{An}(U)}^m$ connecting $x$ and $y$ that traverses \textbf{only} non-collider vertices of $\mathcal{P}$.
+By Definition~\ref{def:active_path}, none of these non-collider vertices belong to $Z$!
+Hence, $\mathcal{P}^*$ is an undirected path in $G_{\operatorname{An}(U)}^m$ between $X$ and $Y$ that does not intersect $Z$.
+This contradicts the premise that $Z$ separates $X$ and $Y$ in $G_{\operatorname{An}(U)}^m$.
+
+\vspace{0.5em}
+\noindent\textbf{Part 2 ($\impliedby$): d-Separation in $G \implies$ Separation in $G_{\operatorname{An}(U)}^m$.}\quad
+Suppose $X \perp_G Y \mid Z$, and assume for contradiction that there exists a path $\mathcal{P}^*$ in $G_{\operatorname{An}(U)}^m$ between $x \in X$ and $y \in Y$ that avoids $Z$.
+Edges in $\mathcal{P}^*$ are either original edges from $G$ (undirected) or moral edges added between co-parents.
+Each moral edge $\{u, v\}$ corresponds to a collider $u \to w \leftarrow v$ where $w \in \operatorname{An}(U)$.
+Expanding each moral edge back into its directed v-structure $u \to w \leftarrow v$ reconstructs a path $\mathcal{P}$ in $G$.
+Because $w \in \operatorname{An}(U)$ and no non-colliders on $\mathcal{P}^*$ lie in $Z$, the collider condition is satisfied by construction.
+Thus, $\mathcal{P}$ is an active path in $G$ given $Z$, contradicting $X \perp_G Y \mid Z$.
+\end{proof}
+
+\begin{corollary}[Rigorous Soundness of d-Separation]
+Theorem~\ref{thm:lauritzen_spiegelhalter} establishes Theorem~\ref{thm:dsep_soundness}.
+By marginalizing the DAG factorization over all variables outside $\operatorname{An}(U)$, the marginal density $p(\mathbf{x}_{\operatorname{An}(U)})$ factorizes into products of clique potentials on $G_{\operatorname{An}(U)}^m$:
+\begin{equation}
+p(\mathbf{x}_{\operatorname{An}(U)}) = \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C).
+\end{equation}
+Because $Z$ separates $X$ and $Y$ in $G_{\operatorname{An}(U)}^m$, the standard Hammersley-Clifford factorization on undirected graphs guarantees that $p(\mathbf{x}_X, \mathbf{x}_Y \mid \mathbf{x}_Z) = p(\mathbf{x}_X \mid \mathbf{x}_Z) p(\mathbf{x}_Y \mid \mathbf{x}_Z)$, proving $X \perp_p Y \mid Z$.
+\end{corollary}
+
+\section{The Markov Blanket of a Node}
+\label{sec:markov_blanket}
+
+In large complex systems (such as statistical physics spin systems or Bayesian networks with thousands of variables), we frequently wish to isolate a single variable $x_i$ from the rest of the universe $V \setminus \{i\}$.
+
+\begin{definition}[Markov Blanket]
+The \textbf{Markov blanket} $\operatorname{MB}(i) \subset V \setminus \{i\}$ of a node $i$ is the minimal subset of nodes conditioning on which renders $x_i$ conditionally independent of all remaining variables:
+\begin{equation}
+\label{eq:markov_blanket_def}
+x_i \perp V \setminus (\{i\} \cup \operatorname{MB}(i)) \mid \mathbf{x}_{\operatorname{MB}(i)}.
+\end{equation}
+Equivalently, the full conditional probability of $x_i$ given all other variables depends only on its Markov blanket:
+\begin{equation}
+p(x_i \mid \mathbf{x}_{-i}) = p(x_i \mid \mathbf{x}_{\operatorname{MB}(i)}), \quad \text{where } \mathbf{x}_{-i} \triangleq \mathbf{x}_{V \setminus \{i\}}.
+\end{equation}
+\end{definition}
+
+\subsection{Derivation of the DAG Markov Blanket}
+
+What vertices constitute the Markov blanket in a Directed Acyclic Graph?
+
+\begin{theorem}[Structure of the DAG Markov Blanket]
+\label{thm:markov_blanket_structure}
+In a Directed Acyclic Graph $G$, the Markov blanket of node $i$ is precisely the union of:
+\begin{enumerate}
+    \item Its parents: $\operatorname{pa}(i)$,
+    \item Its children: $\operatorname{ch}(i)$,
+    \item Its co-parents (the other parents of its children): $\operatorname{copa}(i)$.
+\end{enumerate}
+Formally:
+\begin{equation}
+\label{eq:markov_blanket_formula}
+\operatorname{MB}(i) = \operatorname{pa}(i) \cup \operatorname{ch}(i) \cup \left( \bigcup_{j \in \operatorname{ch}(i)} \operatorname{pa}(j) \setminus \{i\} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We write the conditional probability $p(x_i \mid \mathbf{x}_{-i})$ using the definition of conditional probability:
+\begin{equation}
+p(x_i \mid \mathbf{x}_{-i}) = \frac{p(x_1, \dots, x_D)}{p(\mathbf{x}_{-i})} = \frac{p(x_1, \dots, x_D)}{\sum_{x_i'} p(x_1, \dots, x_i', \dots, x_D)}.
+\end{equation}
+Substitute the recursive DAG factorization formula~\eqref{eq:dag_factorization}:
+\begin{equation}
+p(x_i \mid \mathbf{x}_{-i}) = \frac{\prod_{k=1}^D p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)})}{\sum_{x_i'} \prod_{k=1}^D p(x_k' \mid \mathbf{x}_{\operatorname{pa}(k)}')},
+\end{equation}
+where $x_k' = x_i'$ if $k = i$, and $x_k' = x_k$ otherwise.
+
+Notice that any factor $p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)})$ that does not involve $x_i$ (either as the variable itself $k = i$ or as a parent $i \in \operatorname{pa}(k)$) is a constant with respect to the summation over $x_i'$.
+We partition the product of $D$ terms into two groups:
+\begin{enumerate}
+    \item Terms that depend on $x_i$:
+    \begin{equation}
+    p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) \prod_{j \in \operatorname{ch}(i)} p(x_j \mid \mathbf{x}_{\operatorname{pa}(j)}).
+    \end{equation}
+    \item Terms that do NOT depend on $x_i$:
+    \begin{equation}
+    \prod_{k \notin \{i\} \cup \operatorname{ch}(i)} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}).
+    \end{equation}
+\end{enumerate}
+The terms in group 2 factor out of both the numerator and the denominator summation, canceling identically:
+\begin{align}
+p(x_i \mid \mathbf{x}_{-i}) &= \frac{\left[ p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) \prod_{j \in \operatorname{ch}(i)} p(x_j \mid \mathbf{x}_{\operatorname{pa}(j)}) \right] \cdot \left[ \prod_{k \notin \{i\} \cup \operatorname{ch}(i)} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) \right]}{\sum_{x_i'} \left[ p(x_i' \mid \mathbf{x}_{\operatorname{pa}(i)}) \prod_{j \in \operatorname{ch}(i)} p(x_j \mid \mathbf{x}_{\operatorname{pa}(j)}') \right] \cdot \left[ \prod_{k \notin \{i\} \cup \operatorname{ch}(i)} p(x_k \mid \mathbf{x}_{\operatorname{pa}(k)}) \right]} \nonumber \\
+&= \frac{p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) \prod_{j \in \operatorname{ch}(i)} p(x_j \mid \mathbf{x}_{\operatorname{pa}(j)}}{\sum_{x_i'} p(x_i' \mid \mathbf{x}_{\operatorname{pa}(i)}) \prod_{j \in \operatorname{ch}(i)} p(x_j \mid \mathbf{x}_{\operatorname{pa}(j)}')}.
+\end{align}
+Inspecting the remaining expression, the variables appearing in these factors are:
+\begin{enumerate}
+    \item $x_i$ itself.
+    \item The parents $\mathbf{x}_{\operatorname{pa}(i)}$ appearing in $p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)})$.
+    \item The children $x_j$ for $j \in \operatorname{ch}(i)$.
+    \item The co-parents: all other parents appearing in $\mathbf{x}_{\operatorname{pa}(j)}$ for each child $j \in \operatorname{ch}(i)$.
+\end{enumerate}
+No other variables in $V$ appear in the distribution.
+Therefore, conditioning on $\operatorname{pa}(i) \cup \operatorname{ch}(i) \cup \operatorname{copa}(i)$ completely determines $p(x_i \mid \mathbf{x}_{-i})$, proving~\eqref{eq:markov_blanket_formula}.
+\end{proof}
+
+\begin{remark}[Why Co-Parents Must Be Included]
+Students often ask: ``Why are co-parents in the Markov blanket if there is no direct edge between $i$ and its co-parents?''
+The answer is immediate from our study of colliders in Section~\ref{sec:three_canonical_triads}!
+For any child $j \in \operatorname{ch}(i)$ and co-parent $k \in \operatorname{pa}(j)$, the motif is a collider:
+\begin{equation}
+i \longrightarrow j \longleftarrow k.
+\end{equation}
+When conditioning on the entire graph, the child $j$ is observed.
+Conditioning on the child $j$ activates the collider, opening an active pathway between $i$ and $k$!
+To block this newly activated pathway and render $i$ independent of $k$, we must condition on the co-parent $k$ as well!
+\end{remark}
+
+\section{Graph Expressiveness: I-Maps, D-Maps, and Markov Equivalence}
+\label{sec:graph_expressiveness}
+
+\subsection{Independence Maps and Perfect Maps}
+
+Can every probability distribution be faithfully represented by a DAG?
+
+\begin{definition}[I-Map, D-Map, Perfect Map]
+Let $\mathcal{I}(p)$ be the set of conditional independencies satisfied by $p$, and let $\mathcal{I}(G)$ be the set of d-separations in $G$.
+\begin{enumerate}
+    \item $G$ is an \textbf{Independence Map (I-Map)} for $p$ if every d-separation in $G$ is a true conditional independence in $p$:
+    \begin{equation}
+    \mathcal{I}(G) \subseteq \mathcal{I}(p).
+    \end{equation}
+    (The graph does not make any false independence claims, though it may fail to display all true ones).
+    \item $G$ is a \textbf{Dependence Map (D-Map)} for $p$ if:
+    \begin{equation}
+    \mathcal{I}(p) \subseteq \mathcal{I}(G).
+    \end{equation}
+    (Every conditional independence in $p$ is displayed by d-separation in $G$).
+    \item $G$ is a \textbf{Perfect Map} for $p$ if it is both an I-map and a D-map:
+    \begin{equation}
+    \mathcal{I}(G) = \mathcal{I}(p).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\begin{example}[A Fully Connected DAG is Always a Trivial I-Map]
+A fully connected DAG (where an edge exists between every pair of nodes) asserts zero d-separations: $\mathcal{I}(G) = \emptyset$.
+Because $\emptyset \subseteq \mathcal{I}(p)$ for every distribution $p$, a fully connected DAG is an I-map for \textbf{any} probability distribution.
+However, it is completely useless because it conveys zero conditional independence structure.
+We seek \textbf{minimal I-maps}: I-maps from which no edge can be removed without violating the I-map condition.
+\end{example}
+
+\subsection{Markov Equivalence Classes}
+
+Multiple distinct DAGs can encode the exact same set of conditional independencies.
+For instance, the chain $A \to B \to C$, the reverse chain $A \leftarrow B \leftarrow C$, and the fork $A \leftarrow B \to C$ all encode the single conditional independence statement $A \perp C \mid B$ and nothing else!
+Thus, these three graphs are indistinguishable based purely on observational data.
+
+\begin{definition}[Markov Equivalence]
+Two DAGs $G_1$ and $G_2$ over the same vertex set $V$ are \textbf{Markov equivalent} if they assert identical d-separations:
+\begin{equation}
+\mathcal{I}(G_1) = \mathcal{I}(G_2).
+\end{equation}
+\end{definition}
+
+\begin{definition}[Skeleton and Immorality]
+Let $G$ be a DAG.
+\begin{enumerate}
+    \item The \textbf{skeleton} of $G$ is the undirected graph obtained by replacing all directed edges with undirected edges.
+    \item An \textbf{immorality} (or unshielded collider / v-structure) is a triplet of nodes $(u, v, w)$ such that $u \to w \leftarrow v$, with \textbf{no edge} between $u$ and $v$ (the parents are not ``married'').
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Verma-Pearl Markov Equivalence Theorem (1990)]
+\label{thm:verma_pearl_equivalence}
+Two Directed Acyclic Graphs $G_1$ and $G_2$ are Markov equivalent if and only if they have the \textbf{same skeleton} and the \textbf{same set of immoralities} (unshielded colliders).
+\end{theorem}
+
+\begin{proof}
+If two graphs have the same skeleton and same immoralities, every path has the exact same colliders and non-colliders, so the active/blocked status under any conditioning set $Z$ is identical, implying $\mathcal{I}(G_1) = \mathcal{I}(G_2)$.
+Conversely, if an immorality $u \to w \leftarrow v$ exists in $G_1$ but is shielded or reversed in $G_2$, $u$ and $v$ are d-separated given $\emptyset$ in $G_1$ ($u \perp v$), but dependent in $G_2$, contradicting $\mathcal{I}(G_1) = \mathcal{I}(G_2)$.
+\end{proof}
+
+Markov equivalent DAGs are grouped into equivalence classes represented by a \textbf{Completed Partially Directed Acyclic Graph (CPDAG)}, where reversible arrows are replaced by undirected edges and irreversible arrows (immoralities) remain directed.
+
+\section{Causal Inference, Pearl's \texorpdfstring{$\operatorname{do}$}{do}-Calculus, and Adjustment Criteria}
+\label{sec:causal_inference}
+
+A Bayesian network encodes observational joint distributions $p(x_1, \dots, x_D)$.
+However, in physical sciences, engineering, and policy making, the central question is not merely \textit{passive prediction} (``What is the probability of $Y$ given that I observe $X = x$?''), but \textit{active intervention} (``What will happen to $Y$ if I physically force $X$ to equal $x$?'').
+This fundamental distinction separates observational probability from \textbf{Causal Inference}.
+
+\subsection{Observational Conditioning vs. Interventional Forcing}
+
+Let $X$ and $Y$ be two variables.
+The standard conditional probability is defined via Bayes' rule:
+\begin{equation}
+p(y \mid x) = \frac{p(x, y)}{p(x)} = \sum_z p(y \mid x, z) p(z \mid x).
+\end{equation}
+Observing $X = x$ provides evidence about $X$, which filters our belief across all variables that share an active observational path with $X$, including its causes and common confounders.
+
+In contrast, Judea Pearl's interventional operator $\operatorname{do}(X = x)$ denotes physically setting the variable $X$ to constant value $x$ via an external physical manipulation.
+Under the intervention $\operatorname{do}(X = x)$:
+\begin{enumerate}
+    \item Variable $X$ is no longer influenced by its natural parents $\operatorname{pa}(X)$.
+    \item All incoming directed edges into $X$ are severed from the graph, creating the \textbf{mutilated graph} $G_{\overline{X}}$.
+    \item The conditional probability distribution of $X$ is replaced by a Dirac delta function: $p(X \mid \operatorname{pa}(X)) \to \delta(X - x)$.
+    \item All other conditional probability distributions $p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)})$ for $i \neq X$ remain strictly invariant (the principle of \textbf{independent causal mechanisms} or modularity).
+\end{enumerate}
+
+The interventional distribution is given by the \textbf{truncated factorization formula}:
+\begin{equation}
+\label{eq:truncated_factorization}
+p(x_1, \dots, x_D \mid \operatorname{do}(X = x_k)) = \left. \prod_{i \neq k} p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) \right|_{x_k = x}.
+\end{equation}
+
+\begin{example}[Confounding and Simpson's Paradox]
+Consider a fork model where an unobserved confounder $Z$ (e.g., patient health) influences both treatment $X$ and recovery $Y$, with a direct causal effect $X \to Y$:
+\begin{equation}
+X \longleftarrow Z \longrightarrow Y, \quad X \longrightarrow Y.
+\end{equation}
+The joint distribution is $p(x, y, z) = p(z) p(x \mid z) p(y \mid x, z)$.
+The observational conditional distribution is:
+\begin{equation}
+p(y \mid x) = \sum_z p(y \mid x, z) p(z \mid x) = \sum_z p(y \mid x, z) \frac{p(x \mid z) p(z)}{p(x)}.
+\end{equation}
+In contrast, in the mutilated graph $G_{\overline{X}}$, the arrow $Z \to X$ is cut!
+Applying the truncated factorization~\eqref{eq:truncated_factorization}:
+\begin{equation}
+\label{eq:backdoor_formula_example}
+p(y \mid \operatorname{do}(X = x)) = \sum_z p(y \mid x, z) p(z).
+\end{equation}
+Notice the stark difference:
+In~\eqref{eq:backdoor_formula_example}, the distribution over confounder $Z$ is the unconditioned prior $p(z)$, whereas in observational conditioning, $Z$ is weighted by the posterior $p(z \mid x)$.
+Whenever $Z$ influences $X$, $p(y \mid x) \neq p(y \mid \operatorname{do}(x))$.
+Equating the two commits the fatal fallacy of confusing correlation with causation.
+\end{example}
+
+\subsection{The Backdoor Criterion}
+
+When can an interventional causal effect $p(y \mid \operatorname{do}(x))$ be identified purely from passive observational data?
+The foundational answer is given by Pearl's \textbf{Backdoor Criterion}.
+
+\begin{definition}[Backdoor Path]
+A \textbf{backdoor path} between treatment variable $X$ and outcome variable $Y$ is any path from $X$ to $Y$ that starts with an arrow pointing \textit{into} $X$ ($X \leftarrow \dots$).
+\end{definition}
+Backdoor paths transmit spurious non-causal associations induced by common causes.
+
+\begin{definition}[The Backdoor Criterion (Pearl, 1993)]
+A set of variables $Z \subseteq V \setminus \{X, Y\}$ satisfies the \textbf{Backdoor Criterion} relative to an ordered pair of variables $(X, Y)$ in a DAG $G$ if:
+\begin{enumerate}
+    \item No node in $Z$ is a descendant of $X$ ($Z \cap \operatorname{desc}(X) = \emptyset$).
+    \item $Z$ blocks (d-separates) every backdoor path between $X$ and $Y$ in $G$.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Backdoor Adjustment Formula]
+\label{thm:backdoor_adjustment}
+If a set of variables $Z$ satisfies the Backdoor Criterion relative to $(X, Y)$, then the causal effect of $X$ on $Y$ is identifiable from observational data and given by the adjustment formula:
+\begin{equation}
+\label{eq:backdoor_adjustment_formula}
+p(y \mid \operatorname{do}(X = x)) = \int_{\mathcal{Z}} p(y \mid x, \mathbf{z}) \, p(\mathbf{z}) \, d\nu(\mathbf{z}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $G_{\overline{X}}$ be the mutilated graph obtained by deleting all arrows pointing into $X$.
+In $G_{\overline{X}}$, $X$ has no parents, so $p(y \mid \operatorname{do}(x)) = p_{G_{\overline{X}}}(y \mid x)$.
+We expand $p_{G_{\overline{X}}}(y \mid x)$ by marginalizing over $Z$:
+\begin{equation}
+p_{G_{\overline{X}}}(y \mid x) = \int p_{G_{\overline{X}}}(y \mid x, \mathbf{z}) \, p_{G_{\overline{X}}}(\mathbf{z} \mid x) \, d\mathbf{z}.
+\end{equation}
+We analyze the two factors in the integrand:
+\begin{enumerate}
+    \item \textbf{Factor 1: $p_{G_{\overline{X}}}(\mathbf{z} \mid x)$.}
+    Because no node in $Z$ is a descendant of $X$, severing incoming edges to $X$ does not affect the ancestral generation of $Z$.
+    Furthermore, in $G_{\overline{X}}$, there are no arrows into $X$, so any path between $X$ and $Z$ must start with an arrow out of $X$ ($X \to \dots$).
+    Since $Z$ contains no descendants of $X$, all such paths are blocked, implying $X \perp_{G_{\overline{X}}} Z$.
+    Therefore:
+    \begin{equation}
+    p_{G_{\overline{X}}}(\mathbf{z} \mid x) = p_{G_{\overline{X}}}(\mathbf{z}) = p(\mathbf{z}).
+    \end{equation}
+    \item \textbf{Factor 2: $p_{G_{\overline{X}}}(y \mid x, \mathbf{z})$.}
+    The mutilated graph $G_{\overline{X}}$ differs from $G$ only by missing incoming edges into $X$.
+    Because $Z$ blocks all backdoor paths in $G$, every path between $X$ and $Y$ that does not pass through causal descendants of $X$ is blocked given $Z$.
+    Therefore, the conditional probability of $Y$ given $X$ and $Z$ is completely identical in $G_{\overline{X}}$ and the original observational graph $G$:
+    \begin{equation}
+    p_{G_{\overline{X}}}(y \mid x, \mathbf{z}) = p(y \mid x, \mathbf{z}).
+    \end{equation}
+\end{enumerate}
+Substituting both identities into the integral yields~\eqref{eq:backdoor_adjustment_formula}.
+\end{proof}
+
+\subsection{The Frontdoor Criterion}
+
+What if the confounder $Z$ between treatment $X$ and outcome $Y$ is completely unobserved (e.g., genetic factors), but treatment $X$ acts on $Y$ entirely through an observable intermediate mechanism $M$ (e.g., tar deposits in lungs)?
+\begin{equation}
+X \longrightarrow M \longrightarrow Y, \quad X \longleftarrow U \longrightarrow Y.
+\end{equation}
+Here, the Backdoor Criterion fails because $U$ is unmeasured.
+Yet, Judea Pearl discovered that $p(y \mid \operatorname{do}(x))$ is still identifiable via the \textbf{Frontdoor Criterion}!
+
+\begin{theorem}[Frontdoor Adjustment Formula]
+\label{thm:frontdoor_adjustment}
+Suppose variable $M$ satisfies:
+\begin{enumerate}
+    \item $M$ intercepts all directed paths from $X$ to $Y$ ($X \to M \to Y$).
+    \item There is no unblocked backdoor path from $X$ to $M$.
+    \item All backdoor paths from $M$ to $Y$ are blocked by $X$.
+\end{enumerate}
+Then the causal effect is identifiable from observational data via:
+\begin{equation}
+\label{eq:frontdoor_formula}
+p(y \mid \operatorname{do}(X = x)) = \sum_m p(m \mid x) \sum_{x'} p(y \mid m, x') p(x').
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the chain rule of interventional distributions:
+\begin{equation}
+p(y \mid \operatorname{do}(x)) = \sum_m p(m \mid \operatorname{do}(x)) \, p(y \mid \operatorname{do}(m), \operatorname{do}(x)).
+\end{equation}
+Because there is no backdoor path from $X$ to $M$, the effect of $X$ on $M$ has no confounding:
+\begin{equation}
+p(m \mid \operatorname{do}(x)) = p(m \mid x).
+\end{equation}
+Next, once $M$ is set by intervention, intervening on $X$ provides no additional causal influence on $Y$ because $M$ intercepts all directed paths from $X$ to $Y$.
+Thus, $p(y \mid \operatorname{do}(m), \operatorname{do}(x)) = p(y \mid \operatorname{do}(m))$.
+Now, to compute $p(y \mid \operatorname{do}(m))$, we observe that $X$ satisfies the Backdoor Criterion relative to $(M, Y)$!
+Applying the Backdoor adjustment formula~\eqref{eq:backdoor_adjustment_formula} with adjustment set $\{X\}$:
+\begin{equation}
+p(y \mid \operatorname{do}(m)) = \sum_{x'} p(y \mid m, x') p(x').
+\end{equation}
+Combining these two steps yields the frontdoor formula~\eqref{eq:frontdoor_formula}.
+\end{proof}
+
+\section{Ancestral Sampling and Modern Generative Models}
+\label{sec:ancestral_sampling}
+
+\subsection{The Ancestral Sampling Algorithm}
+
+Because a DAG factorizes according to a topological ordering, sampling from the joint distribution $p(x_1, \dots, x_D)$ is remarkably simple and exact.
+
+\begin{definition}[Ancestral Sampling Algorithm]
+Given a DAG $G$ with topological ordering $1, 2, \dots, D$:
+\begin{enumerate}
+    \item For $i = 1, \dots, D$:
+    \begin{enumerate}
+        \item Retrieve the already sampled values of the parents: $\mathbf{x}_{\operatorname{pa}(i)}^{(\text{sample})}$.
+        \item Draw a random sample $x_i^{(\text{sample})}$ from the local conditional distribution $p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}^{(\text{sample})})$.
+    \end{enumerate}
+    \item Return the joint sample tuple $\mathbf{x}^{(\text{sample})} = (x_1^{(\text{sample})}, \dots, x_D^{(\text{sample})})^\top$.
+\end{enumerate}
+\end{definition}
+
+Ancestral sampling requires zero rejection steps and zero iterative burn-in periods, scaling linearly in the number of nodes $\mathcal{O}(D)$.
+
+\subsection{Connection to Autoregressive Large Language Models}
+
+In modern deep learning, autoregressive Large Language Models (such as GPT-4) model the probability of a sequence of tokens $\mathbf{x} = (x_1, \dots, x_T)$:
+\begin{equation}
+\label{eq:autoregressive_dag}
+p(x_1, \dots, x_T) = \prod_{t=1}^T p(x_t \mid x_1, \dots, x_{t-1}).
+\end{equation}
+This is precisely a directed acyclic graphical model on a fully connected causal chain, where causal attention masks in the Transformer architecture enforce the topological constraint that token $t$ can attend only to ancestors $\{x_1, \dots, x_{t-1}\}$.
+Generation via next-token prediction is identically ancestral sampling on this directed graphical model.
+
+\section{Analytical Exercises and Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[d-Separation on the Diamond Graph]
+Consider four random variables $A, B, C, D$ connected in a diamond DAG:
+\begin{equation}
+A \longrightarrow B \longrightarrow D, \quad A \longrightarrow C \longrightarrow D.
+\end{equation}
+\begin{enumerate}
+    \item Write the joint probability distribution factorization $p(a, b, c, d)$.
+    \item Determine whether $B \perp C \mid \emptyset$ (are $B$ and $C$ marginally independent?).
+    \item Determine whether $B \perp C \mid A$.
+    \item Determine whether $B \perp C \mid D$.
+    \item Determine whether $B \perp C \mid \{A, D\}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Markov Blanket Derivation in a Hierarchical Gaussian Model]
+Let $y_i \sim \mathcal{N}(\mu, \sigma^2)$ for $i = 1, \dots, N$ be conditionally i.i.d. observations with unknown mean $\mu$ and known variance $\sigma^2$.
+Let the prior on $\mu$ be $\mu \sim \mathcal{N}(\mu_0, \tau^2)$.
+\begin{enumerate}
+    \item Draw the DAG using plate notation.
+    \item Identify the parent set, child set, and co-parent set for the parameter node $\mu$.
+    \item Write down the Markov blanket $\operatorname{MB}(\mu)$ and verify that $p(\mu \mid y_1, \dots, y_N, \mu_0, \tau^2, \sigma^2)$ depends only on $\operatorname{MB}(\mu)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Counting Markov Equivalence Classes]
+Consider all possible DAG structures on three distinct nodes $\{A, B, C\}$.
+\begin{enumerate}
+    \item How many distinct DAGs can be formed on 3 nodes?
+    \item For the skeleton $A - B - C$ (no edge between $A$ and $C$), list all possible directed edge assignments and group them into their respective Markov equivalence classes.
+    \item Identify which classes contain colliders.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 8.1--8.2 (\textit{Bayesian Networks and Conditional Independence}), pp. 360--383 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp}). In-depth coverage of d-separation, three canonical triads, and explaining away.
+    \end{itemize}
+    \item \textbf{Murphy, Kevin P.} (\textit{Machine Learning: A Probabilistic Perspective}), MIT Press 2012:
+    \begin{itemize}
+        \item Chapter 10 (\textit{Directed Graphical Models (Bayes Nets)}), pp. 307--340 (\texttt{adaptive\_computation\_and\_machine\_learning\_kevin\_p\_}).
+    \end{itemize}
+    \item \textbf{Pearl, Judea} (\textit{Probabilistic Reasoning in Intelligent Systems: Networks of Plausible Inference}), Morgan Kaufmann 1988:
+    \begin{itemize}
+        \item The seminal text introducing Bayesian networks, d-separation, and belief propagation.
+    \end{itemize}
+    \item \textbf{Koller, Daphne; Friedman, Nir} (\textit{Probabilistic Graphical Models: Principles and Techniques}), MIT Press 2009:
+    \begin{itemize}
+        \item Chapter 3 (\textit{The Directed Representation}), pp. 45--102. Comprehensive proofs of soundness and completeness of d-separation.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,842 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}{Remark}[section]
+\newtheorem{example}{Example}[section]
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Lecture 10.4: Policy Gradient Theorems, Actor-Critic \& PPO Dynamics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise presents the mathematical theory of direct policy optimization on statistical manifolds. We formulate parameterized stochastic control policies as probability measures over action spaces and derive the foundational Policy Gradient Theorem from first principles, demonstrating why environmental transition derivatives vanish identically from the policy gradient operator. We analyze the Williams REINFORCE algorithm, prove that state-dependent baselines preserve exact unbiasedness while drastically reducing estimator variance, and derive the optimal minimum-variance baseline. We establish the Compatible Function Approximation Theorem and examine two-timescale Actor-Critic architectures alongside Generalized Advantage Estimation (GAE). We develop Riemannian natural policy gradients under the Fisher information metric, analyze the Kakade-Langford performance difference lemma, prove the Monotonic Improvement Lower Bound Theorem of TRPO, and derive the pessimistic clipped surrogate dynamics of Proximal Policy Optimization (PPO). Finally, we formulate the Deterministic Policy Gradient Theorem (DPG) as the zero-noise limit of stochastic gradients and present a comprehensive analytical case study on an inverted pendulum.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: From Value Surfaces to Direct Policy Manifolds}
+
+Throughout Lectures 10.1 through 10.3, our primary mathematical objects were value functions $V(s)$ and quality functions $Q(s, a)$. The policy was treated as an auxiliary derived object, extracted greedily via:
+\begin{equation}
+\pi(s) = \arg\max_{a \in \mathcal{A}} Q(s, a).
+\end{equation}
+While value-based methods are powerful in discrete domains, they suffer from three catastrophic structural limitations in modern physical and engineering applications:
+\begin{enumerate}
+    \item \textbf{Continuous and High-Dimensional Action Spaces:} In physical robotics, flight mechanics, and continuous control, actions are multidimensional torque, thrust, or voltage vectors: $\mathbf{a} \in \mathbb{R}^M$. Evaluating $\arg\max_{\mathbf{a} \in \mathbb{R}^M} Q(\mathbf{s}, \mathbf{a})$ at every microsecond requires solving an expensive non-convex global optimization problem in continuous space, rendering real-time closed-loop control impossible.
+    \item \textbf{Stochastic Mixed Strategies:} In partially observable environments, competitive multi-agent games (e.g., poker, aerodynamic dogfights), or physical systems with state estimation noise, the globally optimal policy is often fundamentally stochastic (a mixed strategy). Deterministic $\arg\max$ greedy extraction cannot represent optimal stochastic policies.
+    \item \textbf{Discontinuous Policy Churn:} Small continuous perturbations in the value landscape $\Delta Q(s, a)$ can trigger discontinuous jumps in the greedy action chosen: $\arg\max_a Q(s, a)$ flips instantaneously from $a_1$ to $a_2$. In physical actuators, such discontinuous chatter excites high-frequency resonant modes and damages mechanical hardware.
+\end{enumerate}
+
+\textbf{Policy Gradient Methods} bypass value surfaces entirely by parameterizing the control policy directly:
+\begin{equation}
+\pi_{\boldsymbol{\theta}}(a \mid s) \equiv \mathbb{P}(A_t = a \mid S_t = s; \boldsymbol{\theta}),
+\end{equation}
+where $\boldsymbol{\theta} \in \mathbb{R}^P$ is a continuous parameter vector (e.g., the weights of a deep neural network). By adjusting $\boldsymbol{\theta}$ smoothly along the gradient of expected cumulative performance, the agent executes smooth, continuous, and stable policy updates.
+
+---
+
+\section{The Policy Gradient Theorem}
+
+\subsection{Mathematical Formulation of the Performance Objective}
+
+Let $\boldsymbol{\theta} \in \mathbb{R}^P$ parameterize a continuously differentiable stochastic policy $\pi_{\boldsymbol{\theta}}(a \mid s)$.
+We define the performance objective functional $J(\boldsymbol{\theta})$ as the expected discounted return from an initial state distribution $p_0(s)$:
+\begin{equation}
+J(\boldsymbol{\theta}) \equiv \mathbb{E}_{S_0 \sim p_0}\left[ v_{\pi_{\boldsymbol{\theta}}}(S_0) \right] = \sum_{s \in \mathcal{S}} p_0(s) v_{\pi_{\boldsymbol{\theta}}}(s).
+\end{equation}
+Equivalently, letting $\tau = (S_0, A_0, R_1, S_1, A_1, \dots)$ denote a complete trajectory:
+\begin{equation}
+J(\boldsymbol{\theta}) = \mathbb{E}_{\tau \sim \pi_{\boldsymbol{\theta}}} \left[ R(\tau) \right] = \int_{\Omega} P(\tau; \boldsymbol{\theta}) R(\tau) \, d\tau,
+\end{equation}
+where $R(\tau) = \sum_{t=0}^\infty \gamma^t R_{t+1}$ is the total trajectory return, and $P(\tau; \boldsymbol{\theta})$ is the trajectory probability measure:
+\begin{equation}
+P(\tau; \boldsymbol{\theta}) = p_0(S_0) \prod_{t=0}^\infty \pi_{\boldsymbol{\theta}}(A_t \mid S_t) \mathcal{P}(S_{t+1} \mid S_t, A_t).
+\end{equation}
+
+\subsection{First-Principles Derivation of the Policy Gradient Theorem}
+
+When we differentiate $J(\boldsymbol{\theta})$ with respect to policy parameters $\boldsymbol{\theta}$, a terrifying technical challenge appears: changing $\boldsymbol{\theta}$ alters the actions selected, which alters the distribution of states visited, which depends on the environmental transition propagator $\mathcal{P}(s' \mid s, a)$. Does computing $\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})$ require differentiating through the unknown physical environment $\nabla_{\boldsymbol{\theta}} \mathcal{P}$?
+
+The \textbf{Policy Gradient Theorem} (Sutton et al., 1999) proves a profound physical miracle: \textbf{environmental transition derivatives vanish identically from the policy gradient!}
+
+\begin{theorem}[The Policy Gradient Theorem]
+For any differentiable MDP and stationary policy $\pi_{\boldsymbol{\theta}}$, the gradient of the performance objective with respect to parameter vector $\boldsymbol{\theta}$ is:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \sum_{s \in \mathcal{S}} d^{\pi_{\boldsymbol{\theta}}}(s) \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_{\pi_{\boldsymbol{\theta}}}(s, a),
+\end{equation}
+where $d^{\pi_{\boldsymbol{\theta}}}(s) = \sum_{t=0}^\infty \gamma^t \mathbb{P}(S_t = s \mid S_0 \sim p_0)$ is the unnormalized discounted state occupancy measure.
+Using the log-derivative identity (likelihood ratio trick):
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \mathbb{E}_{s \sim d^{\pi_{\boldsymbol{\theta}}}, a \sim \pi_{\boldsymbol{\theta}}(\cdot \mid s)} \left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) \cdot q_{\pi_{\boldsymbol{\theta}}}(s, a) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We differentiate the state-value function $v_{\pi_{\boldsymbol{\theta}}}(s)$ from first principles.
+By the Bellman expectation equation (Lecture 10.1):
+\begin{equation}
+v_\pi(s) = \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a).
+\end{equation}
+Differentiating with respect to $\boldsymbol{\theta}$ via the product rule:
+\begin{align}
+\nabla_{\boldsymbol{\theta}} v_\pi(s) &= \nabla_{\boldsymbol{\theta}} \left( \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) \right) \nonumber \\
+&= \sum_{a \in \mathcal{A}} \left[ \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) + \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} q_\pi(s, a) \right].
+\end{align}
+Now, expand the action-value gradient $\nabla_{\boldsymbol{\theta}} q_\pi(s, a)$.
+By definition:
+\begin{equation}
+q_\pi(s, a) = \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v_\pi(s').
+\end{equation}
+Differentiating with respect to $\boldsymbol{\theta}$ (noting that the environmental reward $\mathcal{R}(s, a)$ and transition probabilities $\mathcal{P}(s' \mid s, a)$ are independent of the agent's policy parameters $\boldsymbol{\theta}$):
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} q_\pi(s, a) = \nabla_{\boldsymbol{\theta}} \left( \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v_\pi(s') \right) = \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \nabla_{\boldsymbol{\theta}} v_\pi(s').
+\end{equation}
+Notice the crucial fact: the derivative passes directly to $\nabla_{\boldsymbol{\theta}} v_\pi(s')$ without producing any transition model derivatives!
+
+Substituting this expression back into the gradient of $v_\pi(s)$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} v_\pi(s) = \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) + \gamma \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \nabla_{\boldsymbol{\theta}} v_\pi(s').
+\end{equation}
+Recall from Lecture 10.1 that the closed-loop state transition probability is $P_\pi(s' \mid s) = \sum_a \pi(a \mid s) \mathcal{P}(s' \mid s, a)$.
+Defining the localized source vector $\phi(s) \equiv \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a)$, the equation becomes:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} v_\pi(s) = \phi(s) + \gamma \sum_{s' \in \mathcal{S}} P_\pi(s' \mid s) \nabla_{\boldsymbol{\theta}} v_\pi(s').
+\end{equation}
+In vector-matrix notation:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = \boldsymbol{\phi} + \gamma \mathbf{P}_\pi \nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi \implies (\mathbf{I} - \gamma \mathbf{P}_\pi) \nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = \boldsymbol{\phi}.
+\end{equation}
+By the Neumann series resolvent theorem (Lecture 10.1), the matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is invertible:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \boldsymbol{\phi} = \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k \boldsymbol{\phi}.
+\end{equation}
+Now evaluate the gradient of the total objective $J(\boldsymbol{\theta}) = \mathbf{p}_0^\top \mathbf{v}_\pi$:
+\begin{align}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) &= \mathbf{p}_0^\top \nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \boldsymbol{\phi} \nonumber \\
+&= \left( \mathbf{p}_0^\top \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k \right) \boldsymbol{\phi} = \mathbf{d}_\pi^\top \boldsymbol{\phi},
+\end{align}
+where $\mathbf{d}_\pi^\top = \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ is precisely the discounted state occupancy measure.
+Writing this in component form:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \sum_{s \in \mathcal{S}} d^\pi(s) \phi(s) = \sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a).
+\end{equation}
+Finally, using the logarithmic derivative trick $\nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) = \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)$:
+\begin{align}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) &= \sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) \nonumber \\
+&= \mathbb{E}_{s \sim d^\pi, a \sim \pi_{\boldsymbol{\theta}}}\left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) \right].
+\end{align}
+This completes the proof.
+\end{proof}
+
+\begin{remark}[The Score Function Connection]
+Recall from Stage 9 (Lectures 9.2 and 9.4) that $\nabla_{\boldsymbol{\theta}} \ln p_{\boldsymbol{\theta}}(x)$ is the \textbf{Stein Score Function}. The policy gradient is identical to the Reynolds transport score function estimator. The quantity $\nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)$ points in the direction in parameter space that maximizes the probability of taking action $a$ in state $s$. Multiplying by $q_\pi(s, a)$ pushes the policy parameters to increase the likelihood of actions that yield positive returns, while suppressing sub-optimal actions.
+\end{remark}
+
+---
+
+\section{The REINFORCE Algorithm and Baseline Variance Reduction}
+
+\subsection{Ronald Williams' REINFORCE Algorithm (1992)}
+
+The policy gradient theorem immediately yields the \textbf{REINFORCE} Monte Carlo policy gradient algorithm. Replacing the true action-value $q_\pi(S_t, A_t)$ with the empirical sample return $G_t$:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha \gamma^t G_t \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(A_t \mid S_t).
+\end{equation}
+Because $\mathbb{E}[G_t \mid S_t, A_t] = q_\pi(S_t, A_t)$, this sample gradient is strictly unbiased.
+However, like all Monte Carlo methods, raw REINFORCE suffers from \textbf{catastrophic variance explosion}.
+
+\subsection{State-Dependent Baselines}
+
+To suppress variance without altering the expectation, we subtract an arbitrary baseline function $b(S_t)$ that depends strictly on state $S_t$ (being independent of action $A_t$):
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \mathbb{E}\left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(A_t \mid S_t) \left( q_\pi(S_t, A_t) - b(S_t) \right) \right].
+\end{equation}
+
+\begin{theorem}[Exact Unbiasedness of Baseline Subtraction]
+For any baseline function $b: \mathcal{S} \to \mathbb{R}$ that does not depend on action $a$, the expected baseline contribution to the policy gradient vanishes identically:
+\begin{equation}
+\mathbb{E}_{a \sim \pi_{\boldsymbol{\theta}}(\cdot \mid s)}\left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) \cdot b(s) \right] = \mathbf{0}, \quad \forall s \in \mathcal{S}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the expectation over actions in state $s$:
+\begin{align}
+\sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \left( \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) \cdot b(s) \right) &= b(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \frac{\nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s)}{\pi_{\boldsymbol{\theta}}(a \mid s)} \nonumber \\
+&= b(s) \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) = b(s) \nabla_{\boldsymbol{\theta}} \left( \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \right).
+\end{align}
+Because $\pi_{\boldsymbol{\theta}}$ is a normalized probability distribution, $\sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) = 1$ for all parameter vectors $\boldsymbol{\theta}$.
+The gradient of a constant is identically zero: $\nabla_{\boldsymbol{\theta}}(1) = \mathbf{0}$.
+Therefore:
+\begin{equation}
+b(s) \nabla_{\boldsymbol{\theta}}(1) = b(s) \cdot \mathbf{0} = \mathbf{0}.
+\end{equation}
+Thus, subtracting $b(s)$ introduces zero bias into the gradient estimator.
+\end{proof}
+
+\subsection{The Optimal Minimum-Variance Baseline}
+
+What is the optimal choice of baseline $b^*(s)$ that minimizes the trace of the estimator covariance matrix?
+
+\begin{theorem}[Optimal Baseline Derivation]
+Let $\hat{\mathbf{g}}(s, a) \equiv \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) (q(s, a) - b(s))$.
+The scalar baseline $b^*(s)$ that minimizes the expected squared Euclidean norm $\mathbb{E}_{a}[\|\hat{\mathbf{g}}(s, a)\|_2^2]$ is:
+\begin{equation}
+b^*(s) = \frac{\mathbb{E}_{a \sim \pi}\left[ \|\nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)\|_2^2 \cdot q_\pi(s, a) \right]}{\mathbb{E}_{a \sim \pi}\left[ \|\nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)\|_2^2 \right]}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Denote $\mathbf{u}(a) \equiv \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)$. We wish to minimize the scalar objective:
+\begin{align}
+f(b) &\equiv \mathbb{E}_a \left[ \|\mathbf{u}(a) (q(s, a) - b)\|_2^2 \right] = \sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 \left( q(s, a) - b \right)^2 \nonumber \\
+&= \sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 \left( q(s, a)^2 - 2 b \, q(s, a) + b^2 \right).
+\end{align}
+Differentiating with respect to the scalar $b$ and setting to zero:
+\begin{equation}
+\frac{df}{db} = \sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 \left( -2 q(s, a) + 2 b \right) = 0.
+\end{equation}
+Rearranging yields:
+\begin{equation}
+b \sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 = \sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 q(s, a) \implies b^*(s) = \frac{\sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2 q(s, a)}{\sum_a \pi(a \mid s) \|\mathbf{u}(a)\|_2^2}.
+\end{equation}
+\end{proof}
+
+Notice that $b^*(s)$ is a weighted average of $q(s, a)$, where weights are proportional to the squared gradient norm $\|\nabla \ln \pi\|_2^2$.
+In practice, setting the baseline to the state-value function $b(s) = v_\pi(s) = \mathbb{E}_a[q(s, a)]$ provides near-optimal variance reduction while having a direct physical interpretation:
+\begin{equation}
+q_\pi(s, a) - v_\pi(s) = A_\pi(s, a),
+\end{equation}
+which is the \textbf{Advantage Function}.
+
+---
+
+\section{Actor-Critic Architectures and Generalized Advantage Estimation}
+
+\subsection{The Actor-Critic Paradigm}
+
+In an \textbf{Actor-Critic} architecture:
+\begin{itemize}
+    \item The \textbf{Actor} parameterizes the policy $\pi_{\boldsymbol{\theta}}(a \mid s)$ and executes continuous policy gradient updates.
+    \item The \textbf{Critic} parameterizes a value function $V_{\boldsymbol{\phi}}(s)$ or action-value function $Q_{\mathbf{w}}(s, a)$ with weights $\boldsymbol{\phi} \in \mathbb{R}^K$, learning via temporal-difference learning (Lecture 10.3) to evaluate the actor's performance.
+\end{itemize}
+
+The actor updates along the advantage policy gradient:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha_{\boldsymbol{\theta}} \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(A_t \mid S_t) \hat{A}(S_t, A_t).
+\end{equation}
+Using the 1-step TD error from the state-value critic:
+\begin{equation}
+\delta_t^V = R_{t+1} + \gamma V_{\boldsymbol{\phi}}(S_{t+1}) - V_{\boldsymbol{\phi}}(S_t).
+\end{equation}
+Because $\mathbb{E}[\delta_t^V \mid S_t, A_t] = q_\pi(S_t, A_t) - V_{\boldsymbol{\phi}}(S_t) \approx A_\pi(S_t, A_t)$, the 1-step TD error serves as an instantaneous sample estimate of the advantage function.
+
+\subsection{The Compatible Function Approximation Theorem}
+
+A natural question arises: if we replace the true action-value $q_\pi(s, a)$ in the policy gradient with a parametric critic $Q_{\mathbf{w}}(s, a)$, does this approximation introduce asymptotic bias into the actor's gradient?
+The celebrated \textbf{Compatible Function Approximation Theorem} (Sutton et al., 2000) provides precise necessary and sufficient conditions under which the parametric critic gradient is strictly exact!
+
+\begin{theorem}[Compatible Function Approximation Theorem]
+Let $\pi_{\boldsymbol{\theta}}(a \mid s)$ be a differentiable policy. Suppose the critic approximation $Q_{\mathbf{w}}(s, a)$ satisfies two conditions:
+\begin{enumerate}
+    \item \textbf{Compatibility Condition:} The critic gradient matches the policy score function:
+    \begin{equation}
+    \nabla_{\mathbf{w}} Q_{\mathbf{w}}(s, a) = \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s).
+    \end{equation}
+    \item \textbf{Mean Squared Error Stationarity:} The parameter vector $\mathbf{w}$ minimizes the weighted mean squared error with respect to the true action-value $q_\pi(s, a)$:
+    \begin{equation}
+    \min_{\mathbf{w}} \mathcal{E}(\mathbf{w}) = \frac{1}{2}\sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \left( q_\pi(s, a) - Q_{\mathbf{w}}(s, a) \right)^2.
+    \end{equation}
+\end{enumerate}
+Then, substituting $Q_{\mathbf{w}}(s, a)$ in place of $q_\pi(s, a)$ incurs zero gradient bias:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) Q_{\mathbf{w}}(s, a).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+At the minimum of the mean squared error $\mathcal{E}(\mathbf{w})$, the gradient with respect to $\mathbf{w}$ must vanish identically:
+\begin{equation}
+\nabla_{\mathbf{w}} \mathcal{E}(\mathbf{w}) = -\sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \left( q_\pi(s, a) - Q_{\mathbf{w}}(s, a) \right) \nabla_{\mathbf{w}} Q_{\mathbf{w}}(s, a) = \mathbf{0}.
+\end{equation}
+Using the compatibility condition $\nabla_{\mathbf{w}} Q_{\mathbf{w}}(s, a) = \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)$:
+\begin{equation}
+\sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \left( q_\pi(s, a) - Q_{\mathbf{w}}(s, a) \right) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) = \mathbf{0}.
+\end{equation}
+Distributing the product:
+\begin{align}
+\sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) = \sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) Q_{\mathbf{w}}(s, a).
+\end{align}
+The left-hand side is precisely the true policy gradient $\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})$ given by the Policy Gradient Theorem.
+The right-hand side is the policy gradient evaluated with the surrogate critic $Q_{\mathbf{w}}$.
+Thus, the surrogate gradient is identical to the exact gradient.
+\end{proof}
+
+For a linear critic, $Q_{\mathbf{w}}(s, a) = \mathbf{w}^\top \boldsymbol{\psi}(s, a)$, compatibility requires that the critic features are the policy score features: $\boldsymbol{\psi}(s, a) = \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s)$. This deep geometric theorem guarantees that policy gradient methods with function approximation do not diverge due to critic representation mismatch if the feature spaces are properly aligned.
+
+\subsection{Two-Timescale Stochastic Approximation}
+
+Konda and Tsitsiklis (2000) proved the convergence of Actor-Critic algorithms by framing them as a \textbf{two-timescale dynamical system}:
+\begin{align}
+\text{Critic (Fast Timescale):} \quad \boldsymbol{\phi}_{t+1} &= \boldsymbol{\phi}_t + \beta_t \delta_t^V \nabla_{\boldsymbol{\phi}} V_{\boldsymbol{\phi}}(S_t), \\
+\text{Actor (Slow Timescale):} \quad \boldsymbol{\theta}_{t+1} &= \boldsymbol{\theta}_t + \alpha_t \delta_t^V \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(A_t \mid S_t).
+\end{align}
+The step sizes satisfy the standard Robbins-Monro divergence and square-integrability criteria:
+\begin{equation}
+\sum_{t=0}^\infty \alpha_t = \infty, \quad \sum_{t=0}^\infty \beta_t = \infty, \quad \sum_{t=0}^\infty (\alpha_t^2 + \beta_t^2) < \infty.
+\end{equation}
+The critical structural constraint is the \textbf{timescale separation}:
+\begin{equation}
+\lim_{t \to \infty} \frac{\alpha_t}{\beta_t} = 0.
+\end{equation}
+Under this condition, the coupled dynamical system decouples into a singularly perturbed system:
+\begin{itemize}
+    \item From the perspective of the fast critic ($\beta_t$), the actor parameters $\boldsymbol{\theta}$ appear quasi-static (frozen). The critic converges exponentially fast to the true value function $V_{\boldsymbol{\phi}} \to v_{\pi_{\boldsymbol{\theta}}}$.
+    \item From the perspective of the slow actor ($\alpha_t$), the critic has already equilibrated at its asymptotic stationary manifold. Hence, the actor follows the true gradient flow:
+    \begin{equation}
+    \dot{\boldsymbol{\theta}} = \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}).
+    \end{equation}
+\end{itemize}
+By Borkar's stochastic approximation theorem, the actor converges almost surely to a stationary point: $\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \mathbf{0}$.
+
+\subsection{Generalized Advantage Estimation (GAE)}
+
+In practical Actor-Critic algorithms, the 1-step TD advantage estimator has low variance but high bias from value network approximation error, whereas the Monte Carlo return has zero bias but massive sample variance.
+John Schulman et al. (2015) unified multi-step advantage estimation by applying the $\lambda$-return concept to the TD error sequence:
+\begin{equation}
+\delta_t^V \equiv R_{t+1} + \gamma V(S_{t+1}) - V(S_t).
+\end{equation}
+Define the $k$-step advantage estimator:
+\begin{align}
+\hat{A}_t^{(1)} &\equiv \delta_t^V = -V(S_t) + R_{t+1} + \gamma V(S_{t+1}), \nonumber \\
+\hat{A}_t^{(2)} &\equiv \delta_t^V + \gamma \delta_{t+1}^V = -V(S_t) + R_{t+1} + \gamma R_{t+2} + \gamma^2 V(S_{t+2}), \nonumber \\
+&\;\;\vdots \nonumber \\
+\hat{A}_t^{(k)} &\equiv \sum_{l=0}^{k-1} \gamma^l \delta_{t+l}^V = -V(S_t) + \sum_{l=0}^{k-1} \gamma^l R_{t+l+1} + \gamma^k V(S_{t+k}).
+\end{align}
+\textbf{Generalized Advantage Estimation (GAE)} defines the exponentially discounted mixture of all $k$-step advantage estimators:
+\begin{equation}
+\hat{A}_t^{\text{GAE}(\gamma, \lambda)} \equiv (1 - \lambda) \sum_{k=1}^\infty \lambda^{k-1} \hat{A}_t^{(k)}.
+\end{equation}
+Rearranging terms yields a telescoping geometric series:
+\begin{align}
+\hat{A}_t^{\text{GAE}(\gamma, \lambda)} &= (1 - \lambda) \left[ \delta_t^V + \lambda (\delta_t^V + \gamma \delta_{t+1}^V) + \lambda^2 (\delta_t^V + \gamma \delta_{t+1}^V + \gamma^2 \delta_{t+2}^V) + \dots \right] \nonumber \\
+&= (1 - \lambda) \delta_t^V \left( 1 + \lambda + \lambda^2 + \dots \right) + (1 - \lambda) \gamma \delta_{t+1}^V \left( \lambda + \lambda^2 + \dots \right) + \dots \nonumber \\
+&= \sum_{l=0}^\infty (\gamma \lambda)^l \delta_{t+l}^V.
+\end{align}
+This provides a remarkably elegant recursive backward filtering formula:
+\begin{equation}
+\hat{A}_t^{\text{GAE}(\gamma, \lambda)} = \delta_t^V + (\gamma \lambda) \hat{A}_{t+1}^{\text{GAE}(\gamma, \lambda)}.
+\end{equation}
+
+\begin{proposition}[Bias-Variance Spectrum of GAE]
+The parameter $\lambda \in [0, 1]$ tunes a strict Pareto curve between estimator bias and variance:
+\begin{enumerate}
+    \item When $\lambda = 0$: $\hat{A}_t^{\text{GAE}} = \delta_t^V$. The estimator has minimal variance (only 1-step stochasticity), but maximum bias (heavily dependent on the accuracy of $V(S_{t+1})$).
+    \item When $\lambda = 1$: $\hat{A}_t^{\text{GAE}} = \sum_{l=0}^\infty \gamma^l \delta_{t+l}^V = \sum_{l=0}^\infty \gamma^l R_{t+l+1} - V(S_t) = G_t - V(S_t)$. The estimator is completely unbiased regardless of the error in $V$, but suffers from maximal trajectory variance.
+    \item For intermediate values ($\lambda \approx 0.95$), the bias decays as $(\gamma \lambda)^k$, while the variance is suppressed by the geometric cutoff, yielding orders of magnitude faster policy gradient convergence.
+\end{enumerate}
+\end{proposition}
+
+---
+
+\section{Natural Policy Gradients \& Riemannian Information Geometry}
+
+\subsection{The Coordinate Pathology of Standard Euclidean Gradients}
+
+Standard policy gradient descent updates parameters along the steepest direction in Euclidean weight space:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}).
+\end{equation}
+However, the Euclidean distance $\|\Delta \boldsymbol{\theta}\|_2 = \sqrt{\sum_i \Delta \theta_i^2}$ is a purely arbitrary artifact of how the neural network weights are parameterized. 
+Consider two different parameterizations of the same policy family $\pi_{\boldsymbol{\theta}}$. A step of size $\|\Delta \boldsymbol{\theta}\| = 0.01$ in one region of parameter space might change the action distribution $\pi(\cdot \mid s)$ by an imperceptible fraction of a percent, whereas in another region (e.g., near saturation of an activation function), the identical Euclidean step could collapse a high-entropy exploratory policy into a deterministic delta function, destroying all policy entropy and causing catastrophic training collapse!
+
+\subsection{The Fisher Information Metric on Policy Manifolds}
+
+As established in Information Geometry (Amari, 1998; Stage 4, Lecture 4.2), the intrinsic geometric distance between two probability distributions is independent of arbitrary parameter coordinates. It is measured by the \textbf{Kullback-Leibler (KL) divergence}.
+Let $D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta})$ be the average KL divergence between the current policy $\pi_{\boldsymbol{\theta}}$ and a perturbed policy $\pi_{\boldsymbol{\theta} + \mathbf{d}\boldsymbol{\theta}}$ over the state occupancy measure:
+\begin{equation}
+D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta}) \equiv \mathbb{E}_{s \sim d^\pi}\left[ \mathbb{D}_{\text{KL}}\left(\pi_{\boldsymbol{\theta}}(\cdot \mid s) \parallel \pi_{\boldsymbol{\theta} + \mathbf{d}\boldsymbol{\theta}}(\cdot \mid s)\right) \right].
+\end{equation}
+Taylor-expanding the KL divergence to second order around $\mathbf{d}\boldsymbol{\theta} = \mathbf{0}$:
+\begin{equation}
+D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta}) = D_{\boldsymbol{\theta}}(\mathbf{0}) + \left. \nabla_{\mathbf{d}\boldsymbol{\theta}} D_{\boldsymbol{\theta}} \right|_{\mathbf{0}}^\top \mathbf{d}\boldsymbol{\theta} + \frac{1}{2} \mathbf{d}\boldsymbol{\theta}^\top \left[ \left. \nabla_{\mathbf{d}\boldsymbol{\theta}}^2 D_{\boldsymbol{\theta}} \right|_{\mathbf{0}} \right] \mathbf{d}\boldsymbol{\theta} + \mathcal{O}(\|\mathbf{d}\boldsymbol{\theta}\|_2^3).
+\end{equation}
+Because $\mathbb{D}_{\text{KL}}(p \parallel p) = 0$ is the global minimum, the zeroth-order and first-order terms vanish identically:
+\begin{equation}
+D_{\boldsymbol{\theta}}(\mathbf{0}) = 0, \quad \left. \nabla_{\mathbf{d}\boldsymbol{\theta}} D_{\boldsymbol{\theta}} \right|_{\mathbf{0}} = \mathbf{0}.
+\end{equation}
+The Hessian of the KL divergence is precisely the \textbf{Fisher Information Matrix} $\mathbf{F}(\boldsymbol{\theta})$:
+\begin{equation}
+\mathbf{F}(\boldsymbol{\theta}) \equiv \mathbb{E}_{s \sim d^\pi, a \sim \pi_{\boldsymbol{\theta}}}\left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) \left( \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) \right)^\top \right].
+\end{equation}
+Thus, the statistical distance on the policy manifold is given by the Riemannian metric tensor:
+\begin{equation}
+d s^2 = \mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta}.
+\end{equation}
+
+\begin{theorem}[Chentsov's Uniqueness Theorem]
+By Chentsov's theorem (1982), the Fisher Information metric is the unique Riemannian metric (up to an overall constant scaling factor) on the space of probability distributions that is invariant under congruent embeddings by Markov morphisms (probabilistic transition kernels).
+\end{theorem}
+
+\subsection{Sham Kakade's Natural Policy Gradient (2001)}
+
+The \textbf{Natural Policy Gradient} (Kakade, 2001) seeks the direction of steepest ascent constrained by a fixed statistical distance on the manifold:
+\begin{equation}
+\max_{\mathbf{d}\boldsymbol{\theta}} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})^\top \mathbf{d}\boldsymbol{\theta} \quad \text{subject to} \quad \frac{1}{2} \mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta} \le \epsilon.
+\end{equation}
+Using the method of Lagrange multipliers:
+\begin{equation}
+\mathcal{L}(\mathbf{d}\boldsymbol{\theta}, \lambda) = \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})^\top \mathbf{d}\boldsymbol{\theta} - \lambda \left( \frac{1}{2} \mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta} - \epsilon \right).
+\end{equation}
+Differentiating with respect to $\mathbf{d}\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\mathbf{d}\boldsymbol{\theta}} \mathcal{L} = \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) - \lambda \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta} = \mathbf{0} \implies \mathbf{d}\boldsymbol{\theta}^* = \frac{1}{\lambda} \mathbf{F}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}).
+\end{equation}
+Substituting this back into the equality constraint $\frac{1}{2} {\mathbf{d}\boldsymbol{\theta}^*}^\top \mathbf{F} \mathbf{d}\boldsymbol{\theta}^* = \epsilon$:
+\begin{equation}
+\frac{1}{2\lambda^2} \nabla_{\boldsymbol{\theta}} J^\top \mathbf{F}^{-1} \mathbf{F} \mathbf{F}^{-1} \nabla_{\boldsymbol{\theta}} J = \epsilon \implies \lambda = \sqrt{\frac{\nabla_{\boldsymbol{\theta}} J^\top \mathbf{F}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} J}{2\epsilon}}.
+\end{equation}
+Therefore, the Natural Policy Gradient direction is:
+\begin{equation}
+\widetilde{\nabla}_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) \equiv \mathbf{F}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}).
+\end{equation}
+The natural policy update with step size $\alpha = \sqrt{\frac{2\epsilon}{\nabla J^\top \mathbf{F}^{-1} \nabla J}}$ is:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \alpha \mathbf{F}(\boldsymbol{\theta}_t)^{-1} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}_t).
+\end{equation}
+
+\begin{proposition}[Coordinate Invariance of the Natural Policy Gradient]
+Let $\boldsymbol{\phi} = \mathbf{g}(\boldsymbol{\theta})$ be an arbitrary smooth, invertible reparameterization of the policy parameters, with Jacobian $\mathbf{J} = \frac{\partial \boldsymbol{\phi}}{\partial \boldsymbol{\theta}}$.
+The Euclidean gradient transforms covariantly:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} J = (\mathbf{J}^{-1})^\top \nabla_{\boldsymbol{\theta}} J.
+\end{equation}
+The Fisher information matrix transforms as a covariant 2-tensor:
+\begin{equation}
+\mathbf{F}_{\boldsymbol{\phi}} = (\mathbf{J}^{-1})^\top \mathbf{F}_{\boldsymbol{\theta}} \mathbf{J}^{-1}.
+\end{equation}
+Inverting the metric:
+\begin{equation}
+\mathbf{F}_{\boldsymbol{\phi}}^{-1} = \mathbf{J} \mathbf{F}_{\boldsymbol{\theta}}^{-1} \mathbf{J}^\top.
+\end{equation}
+Multiplying to obtain the natural gradient in $\boldsymbol{\phi}$-coordinates:
+\begin{equation}
+\widetilde{\nabla}_{\boldsymbol{\phi}} J = \mathbf{F}_{\boldsymbol{\phi}}^{-1} \nabla_{\boldsymbol{\phi}} J = \left( \mathbf{J} \mathbf{F}_{\boldsymbol{\theta}}^{-1} \mathbf{J}^\top \right) \left( (\mathbf{J}^{-1})^\top \nabla_{\boldsymbol{\theta}} J \right) = \mathbf{J} \left( \mathbf{F}_{\boldsymbol{\theta}}^{-1} \nabla_{\boldsymbol{\theta}} J \right) = \mathbf{J} \widetilde{\nabla}_{\boldsymbol{\theta}} J.
+\end{equation}
+Thus, the natural gradient transforms as a true contravariant tangent vector on the manifold. The resulting update step in probability space $\Delta \pi$ is strictly invariant to how the weights are parameterized!
+\end{proposition}
+
+---
+
+\section{Trust Region Policy Optimization (TRPO)}
+
+\subsection{The Kakade-Langford Performance Difference Lemma}
+
+To guarantee that policy updates never degrade performance, Sham Kakade and John Langford (2002) derived an exact algebraic identity for the difference in return between any two arbitrary policies.
+
+\begin{theorem}[Kakade-Langford Performance Difference Lemma]
+For any two policies $\pi$ and $\pi'$:
+\begin{equation}
+J(\pi') - J(\pi) = \mathbb{E}_{\tau \sim \pi'} \left[ \sum_{t=0}^\infty \gamma^t A_\pi(S_t, A_t) \right] = \sum_{s \in \mathcal{S}} d^{\pi'}(s) \sum_{a \in \mathcal{A}} \pi'(a \mid s) A_\pi(s, a).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Notice that for any trajectory $\tau = (S_0, A_0, S_1, \dots)$:
+\begin{equation}
+A_\pi(S_t, A_t) = R_{t+1} + \gamma v_\pi(S_{t+1}) - v_\pi(S_t).
+\end{equation}
+Summing the discounted advantages:
+\begin{align}
+\sum_{t=0}^\infty \gamma^t A_\pi(S_t, A_t) &= \sum_{t=0}^\infty \gamma^t \left( R_{t+1} + \gamma v_\pi(S_{t+1}) - v_\pi(S_t) \right) \nonumber \\
+&= \sum_{t=0}^\infty \gamma^t R_{t+1} + \sum_{t=0}^\infty \gamma^{t+1} v_\pi(S_{t+1}) - \sum_{t=0}^\infty \gamma^t v_\pi(S_t) \nonumber \\
+&= \sum_{t=0}^\infty \gamma^t R_{t+1} - v_\pi(S_0).
+\end{align}
+Taking the expectation under trajectory distribution $\tau \sim \pi'$:
+\begin{equation}
+\mathbb{E}_{\tau \sim \pi'} \left[ \sum_{t=0}^\infty \gamma^t A_\pi(S_t, A_t) \right] = \mathbb{E}_{\tau \sim \pi'} \left[ \sum_{t=0}^\infty \gamma^t R_{t+1} \right] - \mathbb{E}_{S_0 \sim p_0}[v_\pi(S_0)] = J(\pi') - J(\pi).
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\subsection{Monotonic Improvement Lower Bound Theorem}
+
+The practical difficulty in evaluating the Performance Difference Lemma is that the expectation is taken over the \textit{new} policy's state distribution $d^{\pi'}(s)$, which is unknown before executing $\pi'$.
+Schulman et al. (2015) introduced the local surrogate objective:
+\begin{equation}
+L_\pi(\pi') \equiv J(\pi) + \sum_{s \in \mathcal{S}} d^\pi(s) \sum_{a \in \mathcal{A}} \pi'(a \mid s) A_\pi(s, a).
+\end{equation}
+Notice that $L_\pi(\pi)$ matches $J(\pi)$ to first order:
+\begin{equation}
+L_\pi(\pi) = J(\pi), \quad \left. \nabla_{\boldsymbol{\theta}} L_{\pi_{\boldsymbol{\theta}_{\text{old}}}}(\pi_{\boldsymbol{\theta}}) \right|_{\boldsymbol{\theta} = \boldsymbol{\theta}_{\text{old}}} = \left. \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) \right|_{\boldsymbol{\theta} = \boldsymbol{\theta}_{\text{old}}}.
+\end{equation}
+
+\begin{theorem}[TRPO Monotonic Improvement Bound]
+Let $\epsilon \equiv \max_s |\sum_a \pi'(a \mid s) A_\pi(s, a)|$, and let $\alpha \equiv \max_s D_{\text{TV}}(\pi(\cdot \mid s) \parallel \pi'(\cdot \mid s))$ be the maximum total variation distance. Then:
+\begin{equation}
+J(\pi') \ge L_\pi(\pi') - \frac{2\epsilon \gamma}{(1 - \gamma)^2} \alpha^2.
+\end{equation}
+Using Pinsker's inequality, $D_{\text{TV}}(p \parallel q) \le \sqrt{\frac{1}{2} \mathbb{D}_{\text{KL}}(p \parallel q)}$:
+\begin{equation}
+J(\pi') \ge L_\pi(\pi') - C \max_s \mathbb{D}_{\text{KL}}(\pi(\cdot \mid s) \parallel \pi'(\cdot \mid s)), \quad C \equiv \frac{\epsilon \gamma}{(1 - \gamma)^2}.
+\end{equation}
+\end{theorem}
+
+This theorem guarantees \textbf{monotonic policy improvement}: maximizing the lower bound guarantees that the true performance $J(\pi')$ never decreases!
+
+\subsection{The TRPO Constrained Optimization Problem}
+
+In \textbf{Trust Region Policy Optimization (TRPO)}, rather than tuning the penalty constant $C$, Schulman et al. enforce an explicit trust region constraint on the average KL divergence:
+\begin{align}
+\max_{\boldsymbol{\theta}} \quad & \sum_{s \in \mathcal{S}} d^{\boldsymbol{\theta}_{\text{old}}}(s) \sum_{a \in \mathcal{A}} \pi_{\boldsymbol{\theta}}(a \mid s) A_{\boldsymbol{\theta}_{\text{old}}}(s, a) \nonumber \\
+\text{subject to} \quad & \bar{D}_{\text{KL}}(\boldsymbol{\theta}_{\text{old}}, \boldsymbol{\theta}) \equiv \mathbb{E}_{s \sim d^{\boldsymbol{\theta}_{\text{old}}}}\left[ \mathbb{D}_{\text{KL}}\left( \pi_{\boldsymbol{\theta}_{\text{old}}}(\cdot \mid s) \parallel \pi_{\boldsymbol{\theta}}(\cdot \mid s) \right) \right] \le \delta.
+\end{align}
+Using importance sampling, the surrogate objective is written as:
+\begin{equation}
+L_{\boldsymbol{\theta}_{\text{old}}}(\boldsymbol{\theta}) = \hat{\mathbb{E}}_t \left[ \frac{\pi_{\boldsymbol{\theta}}(A_t \mid S_t)}{\pi_{\boldsymbol{\theta}_{\text{old}}}(A_t \mid S_t)} \hat{A}_t \right].
+\end{equation}
+Taylor-expanding the objective to first order and the KL constraint to second order around $\boldsymbol{\theta}_{\text{old}}$:
+\begin{equation}
+\max_{\Delta \boldsymbol{\theta}} \mathbf{g}^\top \Delta \boldsymbol{\theta} \quad \text{subject to} \quad \frac{1}{2} \Delta \boldsymbol{\theta}^\top \mathbf{F} \Delta \boldsymbol{\theta} \le \delta,
+\end{equation}
+where $\mathbf{g} = \nabla_{\boldsymbol{\theta}} L_{\boldsymbol{\theta}_{\text{old}}}(\boldsymbol{\theta}_{\text{old}})$ and $\mathbf{F}$ is the Fisher Information Matrix.
+The analytical step solution is:
+\begin{equation}
+\Delta \boldsymbol{\theta} = \sqrt{\frac{2\delta}{\mathbf{g}^\top \mathbf{F}^{-1} \mathbf{g}}} \mathbf{F}^{-1} \mathbf{g}.
+\end{equation}
+To avoid forming or inverting the $P \times P$ Fisher matrix explicitly, TRPO uses the \textbf{Conjugate Gradient (CG)} algorithm to compute $\mathbf{x} = \mathbf{F}^{-1}\mathbf{g}$ using only matrix-vector products $\mathbf{F}\mathbf{v} = \nabla_{\boldsymbol{\theta}} \left( (\nabla_{\boldsymbol{\theta}} \bar{D}_{\text{KL}})^\top \mathbf{v} \right)$.
+A backtracking line search enforces the non-linear constraint $\bar{D}_{\text{KL}} \le \delta$ and verifies surrogate objective improvement.
+
+---
+
+\section{Proximal Policy Optimization (PPO)}
+
+While TRPO provides mathematical guarantees of monotonic policy improvement, evaluating second-order Hessian-vector products with conjugate gradients and line searches is computationally burdensome and incompatible with modern deep learning architectures featuring recurrent cells or shared actor-critic weights.
+John Schulman et al. (2017) introduced \textbf{Proximal Policy Optimization (PPO)}, achieving the empirical stability and monotonic improvement of TRPO using purely first-order stochastic gradient descent.
+
+\subsection{The Clipped Surrogate Objective}
+
+Define the probability ratio (likelihood ratio):
+\begin{equation}
+r_t(\boldsymbol{\theta}) \equiv \frac{\pi_{\boldsymbol{\theta}}(A_t \mid S_t)}{\pi_{\boldsymbol{\theta}_{\text{old}}}(A_t \mid S_t)}.
+\end{equation}
+At $\boldsymbol{\theta} = \boldsymbol{\theta}_{\text{old}}$, the ratio is $r_t(\boldsymbol{\theta}_{\text{old}}) = 1$.
+The unconstrained surrogate objective is $L^{\text{CPI}}(\boldsymbol{\theta}) = \hat{\mathbb{E}}_t [r_t(\boldsymbol{\theta}) \hat{A}_t]$.
+Maximizing $L^{\text{CPI}}$ without a trust region leads to destructively large policy shifts.
+PPO penalizes policy shifts away from $1$ by introducing the \textbf{Clipped Surrogate Objective}:
+\begin{equation}
+L^{\text{CLIP}}(\boldsymbol{\theta}) \equiv \hat{\mathbb{E}}_t \left[ \min\left( r_t(\boldsymbol{\theta}) \hat{A}_t, \, \operatorname{clip}(r_t(\boldsymbol{\theta}), 1 - \epsilon, 1 + \epsilon) \hat{A}_t \right) \right],
+\end{equation}
+where $\epsilon \in [0.1, 0.2]$ is a clipping hyperparameter.
+
+\subsection{Phase Plane and Mechanics of the Clipping Pessimism}
+
+The $\min$ operator implements a pessimistic lower bound that creates a thermodynamic safety barrier:
+\begin{enumerate}
+    \item \textbf{Case 1: Positive Advantage ($\hat{A}_t > 0$):}
+    The selected action performed better than expected. We wish to increase $r_t(\boldsymbol{\theta})$ to make the action more likely.
+    \begin{itemize}
+        \item When $r_t < 1 + \epsilon$: The objective is $r_t \hat{A}_t$, and the gradient is $\nabla_{\boldsymbol{\theta}} r_t \hat{A}_t > 0$, driving the policy to increase $r_t$.
+        \item When $r_t \ge 1 + \epsilon$: The clipped term $(1 + \epsilon)\hat{A}_t$ is smaller than $r_t \hat{A}_t$. The minimum selects $(1 + \epsilon)\hat{A}_t$.
+        Because $(1 + \epsilon)\hat{A}_t$ is constant with respect to $\boldsymbol{\theta}$, the gradient vanishes:
+        \begin{equation}
+        \nabla_{\boldsymbol{\theta}} L^{\text{CLIP}} = \mathbf{0} \quad \text{for } r_t > 1 + \epsilon.
+        \end{equation}
+        This prevents the algorithm from excessively updating the policy on an already well-performing action!
+    \end{itemize}
+    \item \textbf{Case 2: Negative Advantage ($\hat{A}_t < 0$):}
+    The selected action performed worse than expected. We wish to decrease $r_t(\boldsymbol{\theta})$ to suppress the action.
+    \begin{itemize}
+        \item When $r_t > 1 - \epsilon$: The objective is $r_t \hat{A}_t$ (which is negative). The gradient pushes $r_t$ downward.
+        \item When $r_t \le 1 - \epsilon$: Because $\hat{A}_t < 0$, multiplying by the smaller ratio $r_t$ yields a less negative (i.e., larger) number than $(1 - \epsilon)\hat{A}_t$. Thus, the minimum selects $(1 - \epsilon)\hat{A}_t$.
+        The gradient vanishes:
+        \begin{equation}
+        \nabla_{\boldsymbol{\theta}} L^{\text{CLIP}} = \mathbf{0} \quad \text{for } r_t < 1 - \epsilon.
+        \end{equation}
+        This prevents catastrophic over-penalization if an action was disastrously poor.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Complete Multi-Epoch Minibatch Objective}
+
+In practice, PPO optimizes a composite loss function that combines the clipped surrogate objective, a value function squared-error loss, and an entropy regularization bonus to maintain exploration:
+\begin{equation}
+L^{\text{PPO}}(\boldsymbol{\theta}) = \hat{\mathbb{E}}_t \left[ L^{\text{CLIP}}(\boldsymbol{\theta}) - c_1 \left( V_{\boldsymbol{\theta}}(S_t) - V_t^{\text{targ}} \right)^2 + c_2 \mathcal{H}\left( \pi_{\boldsymbol{\theta}}(\cdot \mid S_t) \right) \right],
+\end{equation}
+where $c_1 \approx 0.5$, $c_2 \approx 0.01$, and $\mathcal{H}(\pi) = -\sum_a \pi(a \mid s) \ln \pi(a \mid s)$ is the Shannon entropy.
+Because of the clipping safety barrier, the agent can safely run 10--30 epochs of minibatch Adam optimization on a single batch of collected trajectory data without destabilizing the policy!
+
+---
+
+\section{Deterministic Policy Gradient Theorem (DPG \& DDPG)}
+
+In continuous control problems with high-dimensional action manifolds, stochastic exploration can introduce unnecessary noise into the action trajectories.
+David Silver et al. (2014) introduced the \textbf{Deterministic Policy Gradient (DPG)} framework, proving that continuous policies can be optimized deterministically without stochastic sampling.
+
+\subsection{Continuous Control with Deterministic Policies}
+
+Let $\mu_{\boldsymbol{\theta}}: \mathcal{S} \to \mathcal{A}$ be a deterministic policy mapping each continuous state $\mathbf{s} \in \mathbb{R}^D$ directly to a deterministic control action $\mathbf{a} = \mu_{\boldsymbol{\theta}}(\mathbf{s}) \in \mathbb{R}^M$.
+The performance objective is:
+\begin{equation}
+J(\boldsymbol{\theta}) = \mathbb{E}_{S_0 \sim p_0}\left[ v^{\mu_{\boldsymbol{\theta}}}(S_0) \right] = \int_{\mathcal{S}} \rho^\mu(s) r(s, \mu_{\boldsymbol{\theta}}(s)) \, ds,
+\end{equation}
+where $\rho^\mu(s) = \sum_{t=0}^\infty \gamma^t p(S_t = s \mid S_0 \sim p_0, \mu)$ is the discounted continuous state occupancy density.
+
+\subsection{The Deterministic Policy Gradient Theorem}
+
+\begin{theorem}[Deterministic Policy Gradient Theorem]
+For any continuous MDP and differentiable deterministic policy $\mu_{\boldsymbol{\theta}}$, the gradient of the performance objective with respect to $\boldsymbol{\theta}$ is:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \int_{\mathcal{S}} \rho^\mu(s) \nabla_{\boldsymbol{\theta}} \mu_{\boldsymbol{\theta}}(s) \left. \nabla_{\mathbf{a}} Q^\mu(s, \mathbf{a}) \right|_{\mathbf{a} = \mu_{\boldsymbol{\theta}}(s)} \, ds.
+\end{equation}
+In expectation form:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \mathbb{E}_{s \sim \rho^\mu} \left[ \nabla_{\boldsymbol{\theta}} \mu_{\boldsymbol{\theta}}(s) \left. \nabla_{\mathbf{a}} Q^\mu(s, \mathbf{a}) \right|_{\mathbf{a} = \mu_{\boldsymbol{\theta}}(s)} \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider the Bellman expectation equation for deterministic policy $\mu$:
+\begin{equation}
+v^\mu(s) = Q^\mu(s, \mu(s)) = r(s, \mu(s)) + \gamma \int_{\mathcal{S}} p(s' \mid s, \mu(s)) v^\mu(s') \, ds'.
+\end{equation}
+Differentiating with respect to $\boldsymbol{\theta}$ using the chain rule on composite functions:
+\begin{align}
+\nabla_{\boldsymbol{\theta}} v^\mu(s) &= \nabla_{\boldsymbol{\theta}} Q^\mu(s, \mu_{\boldsymbol{\theta}}(s)) \nonumber \\
+&= \nabla_{\boldsymbol{\theta}} \mu_{\boldsymbol{\theta}}(s) \left. \nabla_{\mathbf{a}} Q^\mu(s, \mathbf{a}) \right|_{\mathbf{a}=\mu(s)} + \gamma \int_{\mathcal{S}} p(s' \mid s, \mu(s)) \nabla_{\boldsymbol{\theta}} v^\mu(s') \, ds'.
+\end{align}
+Notice once again that the derivative of the transition density with respect to the action integrates to zero across closed boundaries via the divergence theorem.
+Unrolling this linear integral equation recursively over time:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} v^\mu(s) = \int_{\mathcal{S}} \sum_{t=0}^\infty \gamma^t p(s \to s', t, \mu) \nabla_{\boldsymbol{\theta}} \mu_{\boldsymbol{\theta}}(s') \left. \nabla_{\mathbf{a}} Q^\mu(s', \mathbf{a}) \right|_{\mathbf{a}=\mu(s')} \, ds'.
+\end{equation}
+Integrating over the initial state distribution $p_0(s)$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \int_{\mathcal{S}} \rho^\mu(s) \nabla_{\boldsymbol{\theta}} \mu_{\boldsymbol{\theta}}(s) \left. \nabla_{\mathbf{a}} Q^\mu(s, \mathbf{a}) \right|_{\mathbf{a}=\mu(s)} \, ds.
+\end{equation}
+\end{proof}
+
+\subsection{DPG as the Zero-Noise Limit of Stochastic Policy Gradients}
+
+The Deterministic Policy Gradient is the exact zero-variance limit of the Stochastic Policy Gradient.
+Consider a Gaussian policy $\pi_{\boldsymbol{\theta}, \sigma}(a \mid s) = \mathcal{N}(\mu_{\boldsymbol{\theta}}(s), \sigma^2 \mathbf{I})$.
+Under mild regularity conditions on the transition density and value function:
+\begin{equation}
+\lim_{\sigma \to 0} \nabla_{\boldsymbol{\theta}} J(\pi_{\boldsymbol{\theta}, \sigma}) = \nabla_{\boldsymbol{\theta}} J(\mu_{\boldsymbol{\theta}}).
+\end{equation}
+While stochastic policy gradients require integrating over the entire continuous action space $\mathcal{A} \subset \mathbb{R}^M$, the deterministic policy gradient only requires evaluating the action-value gradient $\nabla_{\mathbf{a}} Q(s, \mathbf{a})$ at the single point $\mathbf{a} = \mu(s)$. This provides a massive computational speedup in continuous physical systems!
+
+\subsection{Deep Deterministic Policy Gradients (DDPG)}
+
+Lillicrap et al. (2015) combined DPG with deep neural networks and experience replay to create \textbf{DDPG}:
+\begin{itemize}
+    \item \textbf{Exploration via Stochastic Processes:} Because the actor $\mu_{\boldsymbol{\theta}}(s)$ is deterministic, exploration is injected by adding an \textbf{Ornstein-Uhlenbeck (OU) process} $\mathbf{x}_t$ to the actions:
+    \begin{equation}
+    a_t = \mu_{\boldsymbol{\theta}}(s_t) + \mathbf{x}_t, \quad d\mathbf{x}_t = -\theta_{\text{OU}} \mathbf{x}_t \, dt + \sigma_{\text{OU}} \, d\mathbf{W}_t.
+    \end{equation}
+    The mean-reverting OU process generates temporally correlated physical exploration suitable for inertial systems.
+    \item \textbf{Critic TD Update:} The critic minimizes the Bellman MSE:
+    \begin{equation}
+    \mathcal{L}(\boldsymbol{\phi}) = \mathbb{E}\left[ \left( Q_{\boldsymbol{\phi}}(s_t, a_t) - (r_t + \gamma Q_{\boldsymbol{\phi}_{\text{targ}}}(s_{t+1}, \mu_{\boldsymbol{\theta}_{\text{targ}}}(s_{t+1}))) \right)^2 \right].
+    \end{equation}
+    \item \textbf{Polyak Soft Target Updates:} Target networks are updated slowly using exponential moving averages:
+    \begin{equation}
+    \boldsymbol{\phi}_{\text{targ}} \leftarrow \tau \boldsymbol{\phi} + (1 - \tau) \boldsymbol{\phi}_{\text{targ}}, \quad \boldsymbol{\theta}_{\text{targ}} \leftarrow \tau \boldsymbol{\theta} + (1 - \tau) \boldsymbol{\theta}_{\text{targ}}, \quad \tau \ll 1.
+    \end{equation}
+\end{itemize}
+
+---
+
+\section{Entropic Mirror Descent \& Global Convergence}
+
+\subsection{Bregman Divergences and Mirror Descent on the Probability Simplex}
+
+A fundamental open question in non-convex optimization is: \textit{Why do policy gradient algorithms converge reliably despite the non-concavity of the expected return objective $J(\boldsymbol{\theta})$?}
+Recent breakthroughs in theoretical machine learning (Agarwal et al., 2021; Kakade et al., 2020) resolved this question by establishing an exact equivalence between Natural Policy Gradients and \textbf{Entropic Mirror Descent}.
+
+Let $\Delta(\mathcal{A})$ denote the probability simplex over discrete actions $\mathcal{A}$.
+The negative Shannon entropy is the Bregman generating function:
+\begin{equation}
+\psi(p) = \sum_{a \in \mathcal{A}} p(a) \ln p(a).
+\end{equation}
+The induced Bregman divergence between two policy distributions $p, q \in \Delta(\mathcal{A})$ is:
+\begin{equation}
+D_\psi(p \parallel q) = \psi(p) - \psi(q) - \nabla \psi(q)^\top (p - q) = \sum_{a \in \mathcal{A}} p(a) \ln \frac{p(a)}{q(a)} = \mathbb{D}_{\text{KL}}(p \parallel q).
+\end{equation}
+The Entropic Mirror Descent update on the policy simplex is:
+\begin{equation}
+\pi_{t+1}(\cdot \mid s) = \arg\max_{p \in \Delta(\mathcal{A})} \left\{ \sum_{a \in \mathcal{A}} p(a) Q^{\pi_t}(s, a) - \frac{1}{\eta} \mathbb{D}_{\text{KL}}(p \parallel \pi_t(\cdot \mid s)) \right\}.
+\end{equation}
+Taking the functional derivative and normalizing:
+\begin{equation}
+\pi_{t+1}(a \mid s) = \frac{\pi_t(a \mid s) \exp\left( \eta Q^{\pi_t}(s, a) \right)}{\sum_{a'} \pi_t(a' \mid s) \exp\left( \eta Q^{\pi_t}(s', a') \right)}.
+\end{equation}
+This is precisely the softmax policy iteration update!
+
+\subsection{Global Convergence Bounds for Natural Policy Gradients}
+
+Under direct softmax parameterization $\pi_{\boldsymbol{\theta}}(a \mid s) \propto \exp(\theta_{s, a})$, the Natural Policy Gradient update with step size $\eta$ takes the form:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \eta \mathbf{F}(\boldsymbol{\theta}_t)^\dagger \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}_t) = \boldsymbol{\theta}_t + \eta Q^{\pi_{\boldsymbol{\theta}_t}}.
+\end{equation}
+Remarkably, this exactly mirrors the entropic mirror descent dynamics!
+
+\begin{theorem}[Global Convergence of Natural Policy Gradient (Agarwal et al., 2021)]
+Let $J^*$ be the optimal value $J(\pi^*)$. For tabular softmax parameterization, the Natural Policy Gradient algorithm with learning rate $\eta = (1 - \gamma)$ satisfies:
+\begin{equation}
+J^* - J(\pi_T) \le \frac{1}{T (1 - \gamma)^2} \left\| \frac{d^{\pi^*}}{p_0} \right\|_\infty \ln |\mathcal{A}|.
+\end{equation}
+Thus, despite the severe non-concavity of $J(\boldsymbol{\theta})$, Natural Policy Gradient achieves an \textbf{$\mathcal{O}(1/T)$ global convergence rate} to the globally optimal policy!
+\end{theorem}
+The distribution mismatch coefficient $\left\| \frac{d^{\pi^*}}{p_0} \right\|_\infty$ measures the exploration coverage of the initial distribution $p_0$. This guarantees that policy gradient methods do not get trapped in sub-optimal local minima under sufficient state coverage.
+
+---
+
+\section{Pedagogical Case Study: Gaussian Policy on an Inverted Pendulum}
+
+To synthesize the theoretical machinery developed in this lecture, we present a complete first-principles analysis of continuous policy gradients applied to the stabilization of an inverted pendulum.
+
+\subsection{Physical Equations of Motion and Hamiltonian}
+
+Consider a rigid pendulum of mass $m$ and length $l$ attached to a frictionless pivot in a uniform gravitational field $g$.
+The state of the system is the phase space coordinate $\mathbf{s} = (\theta, \dot{\theta})^\top \in \mathbb{R}^2$, where $\theta \in [-\pi, \pi]$ is the angular deflection from the upward vertical equilibrium, and $\dot{\theta} = \omega$ is the angular velocity.
+The control action is an external torque $u \in \mathbb{R}$ applied at the pivot.
+
+The classical Lagrangian of the uncontrolled system is:
+\begin{equation}
+\mathcal{L}(\theta, \dot{\theta}) = T - V = \frac{1}{2} m l^2 \dot{\theta}^2 - m g l \cos\theta.
+\end{equation}
+Applying the Euler-Lagrange equations with external generalized force $u$:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial \mathcal{L}}{\partial \dot{\theta}} \right) - \frac{\partial \mathcal{L}}{\partial \theta} = u \implies m l^2 \ddot{\theta} - m g l \sin\theta = u.
+\end{equation}
+Rearranging for the angular acceleration:
+\begin{equation}
+\ddot{\theta} = \frac{g}{l}\sin\theta + \frac{u}{m l^2}.
+\end{equation}
+Near the inverted equilibrium ($\theta \approx 0$), $\sin\theta \approx \theta$. Defining the natural gravitational instability frequency $\omega_0 \equiv \sqrt{g/l}$ and inertia $I = m l^2$:
+\begin{equation}
+\ddot{\theta} = \omega_0^2 \theta + \frac{1}{I} u.
+\end{equation}
+The upward equilibrium is an unstable saddle point: the uncontrolled eigenvalues are $\lambda_{1, 2} = \pm \omega_0$. To stabilize the pendulum, the controller must exert feedback torque to shift both closed-loop poles into the open left-half complex plane.
+
+\subsection{Linear-Gaussian Torque Policy and Score Function}
+
+We parameterize a continuous stochastic Gaussian policy:
+\begin{equation}
+\pi_{\boldsymbol{\theta}}(u \mid \mathbf{s}) = \frac{1}{\sqrt{2\pi \sigma^2}} \exp\left( -\frac{\left( u - \mu_{\boldsymbol{\theta}}(\mathbf{s}) \right)^2}{2\sigma^2} \right),
+\end{equation}
+where the mean torque is linear in the state:
+\begin{equation}
+\mu_{\boldsymbol{\theta}}(\mathbf{s}) = \boldsymbol{\theta}^\top \mathbf{s} = \theta_1 \theta + \theta_2 \dot{\theta}.
+\end{equation}
+Here $\boldsymbol{\theta} = (\theta_1, \theta_2)^\top$ represents the proportional and derivative feedback gains ($K_p = -\theta_1, K_d = -\theta_2$).
+
+Taking the natural logarithm of the policy density:
+\begin{equation}
+\ln \pi_{\boldsymbol{\theta}}(u \mid \mathbf{s}) = -\frac{1}{2}\ln(2\pi \sigma^2) - \frac{\left( u - \boldsymbol{\theta}^\top \mathbf{s} \right)^2}{2\sigma^2}.
+\end{equation}
+Differentiating with respect to the parameter vector $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(u \mid \mathbf{s}) = \frac{u - \boldsymbol{\theta}^\top \mathbf{s}}{\sigma^2} \mathbf{s} = \frac{u - \mu}{\sigma^2} \mathbf{s}.
+\end{equation}
+The empirical policy gradient update for a sampled state-action-advantage tuple $(\mathbf{s}, u, \hat{A})$ is:
+\begin{equation}
+\Delta \boldsymbol{\theta}_{\text{Euc}} = \alpha \left( \frac{u - \mu}{\sigma^2} \right) \hat{A}(\mathbf{s}, u) \begin{pmatrix} \theta \\ \dot{\theta} \end{pmatrix}.
+\end{equation}
+
+\subsection{Analytical Computation of the Fisher Information Matrix}
+
+We evaluate the Fisher Information Matrix $\mathbf{F}(\boldsymbol{\theta})$ for this linear-Gaussian policy:
+\begin{align}
+\mathbf{F}(\boldsymbol{\theta}) &= \mathbb{E}_{\mathbf{s} \sim d^\pi, u \sim \pi_{\boldsymbol{\theta}}} \left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(u \mid \mathbf{s}) \left( \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(u \mid \mathbf{s}) \right)^\top \right] \nonumber \\
+&= \mathbb{E}_{\mathbf{s}} \left[ \mathbf{s} \mathbf{s}^\top \mathbb{E}_{u \mid \mathbf{s}} \left[ \left( \frac{u - \mu}{\sigma^2} \right)^2 \right] \right].
+\end{align}
+Because $u \sim \mathcal{N}(\mu, \sigma^2)$, the inner expectation is the variance divided by $\sigma^4$:
+\begin{equation}
+\mathbb{E}_{u \mid \mathbf{s}}\left[ (u - \mu)^2 \right] = \sigma^2 \implies \mathbb{E}_{u \mid \mathbf{s}} \left[ \left( \frac{u - \mu}{\sigma^2} \right)^2 \right] = \frac{\sigma^2}{\sigma^4} = \frac{1}{\sigma^2}.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbf{F}(\boldsymbol{\theta}) = \frac{1}{\sigma^2} \mathbb{E}_{\mathbf{s} \sim d^\pi}\left[ \mathbf{s} \mathbf{s}^\top \right] = \frac{1}{\sigma^2} \boldsymbol{\Sigma}_{\mathbf{s}},
+\end{equation}
+where $\boldsymbol{\Sigma}_{\mathbf{s}} = \mathbb{E}_{\mathbf{s}}[ \mathbf{s} \mathbf{s}^\top ]$ is the second-moment covariance matrix of the state trajectories under policy $\pi_{\boldsymbol{\theta}}$:
+\begin{equation}
+\boldsymbol{\Sigma}_{\mathbf{s}} = \begin{pmatrix} \mathbb{E}[\theta^2] & \mathbb{E}[\theta \dot{\theta}] \\ \mathbb{E}[\theta \dot{\theta}] & \mathbb{E}[\dot{\theta}^2] \end{pmatrix}.
+\end{equation}
+
+\subsection{Resolution of Phase Space Stiffness via Natural Gradients}
+
+In physical systems, coordinates often possess wildly disparate units and magnitudes. For an inverted pendulum:
+\begin{itemize}
+    \item Angular deflection is bounded: $|\theta| \le \pi$ rad.
+    \item Angular velocity can reach extreme speeds: $|\dot{\theta}| \gg 10$ rad/s.
+\end{itemize}
+Consequently, the covariance matrix $\boldsymbol{\Sigma}_{\mathbf{s}}$ is severely ill-conditioned:
+\begin{equation}
+\lambda_{\max}(\boldsymbol{\Sigma}_{\mathbf{s}}) \gg \lambda_{\min}(\boldsymbol{\Sigma}_{\mathbf{s}}).
+\end{equation}
+Under standard Euclidean gradient ascent:
+\begin{equation}
+\Delta \boldsymbol{\theta}_{\text{Euc}} \propto \mathbb{E}[\mathbf{s} \mathbf{s}^\top] \boldsymbol{\theta}^* \implies \Delta \theta_2 \gg \Delta \theta_1.
+\end{equation}
+The Euclidean gradient takes massive, erratic oscillations along the high-velocity direction $\dot{\theta}$ while failing to update the positional gain $\theta_1$, leading to numerical instability and controller divergence.
+
+Under the \textbf{Natural Policy Gradient}:
+\begin{equation}
+\widetilde{\nabla}_{\boldsymbol{\theta}} J = \mathbf{F}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} J = \left( \frac{1}{\sigma^2} \boldsymbol{\Sigma}_{\mathbf{s}} \right)^{-1} \nabla_{\boldsymbol{\theta}} J = \sigma^2 \boldsymbol{\Sigma}_{\mathbf{s}}^{-1} \nabla_{\boldsymbol{\theta}} J.
+\end{equation}
+Multiplying by $\boldsymbol{\Sigma}_{\mathbf{s}}^{-1}$ exactly \textbf{whitens the state covariance matrix}!
+The natural gradient automatically rescales the coordinate axes by their physical inertia:
+\begin{equation}
+\mathbf{F}(\boldsymbol{\theta})^{-1/2} \boldsymbol{\Sigma}_{\mathbf{s}} \mathbf{F}(\boldsymbol{\theta})^{-1/2} = \sigma^2 \mathbf{I}.
+\end{equation}
+This eliminates dynamical stiffness, orthogonalizes the parameter updates, and enables rapid, monotonic convergence to the optimal stabilizing feedback controller.
+
+---
+
+\section{Summary \& Outlook}
+
+In this fourth treatise of Stage 10, we have established:
+\begin{enumerate}
+    \item The continuous formulation of parameterized stochastic policies $\pi_{\boldsymbol{\theta}}(a \mid s)$ on probability manifolds.
+    \item The complete, first-principles proof of the Policy Gradient Theorem, proving that environmental transition derivatives vanish identically.
+    \item The REINFORCE algorithm and the exact proof of unbiased baseline subtraction, alongside the optimal minimum-variance baseline formula.
+    \item The Compatible Function Approximation Theorem and two-timescale Actor-Critic convergence dynamics.
+    \item Generalized Advantage Estimation (GAE) interpolating between 1-step TD and Monte Carlo returns via exponential discount compounding.
+    \item Riemannian Natural Policy Gradients utilizing the Fisher Information Matrix on statistical manifolds.
+    \item The Kakade-Langford performance difference lemma, TRPO monotonic improvement bounds, and the pessimistic clipped surrogate dynamics of PPO.
+    \item The Deterministic Policy Gradient Theorem (DPG) and its formulation as the zero-noise limit of stochastic policy gradients.
+    \item The equivalence of Natural Policy Gradients to Entropic Mirror Descent, proving $\mathcal{O}(1/T)$ global convergence.
+    \item A detailed case study of an inverted pendulum, showing how Natural Policy Gradients resolve the dynamical stiffness of physical phase space.
+\end{enumerate}
+
+In the final treatise of Stage 10, \textbf{Lecture 10.5}, we take the continuous-time limit $\Delta t \to 0$ to construct the continuous \textbf{Hamilton-Jacobi-Bellman (HJB) Equation}, prove its mathematical equivalence to Hamilton-Jacobi theory in analytical mechanics, analyze the Linear Quadratic Regulator (LQR) and continuous Algebraic Riccati Equations, and formulate \textbf{Feynman Path Integral Optimal Control}.
+
+\end{document}

@@ -1,0 +1,381 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Qualifying Examination: Master Solutions and Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document contains the official master solutions, detailed scoring rubrics, and criteria for partial credit for the Stage 8 Doctoral Qualifying Examination. Each of the four questions is evaluated out of 25 points, establishing rigorous standards in mathematical physics, representation theory, and deep learning architectures.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 1: Universal Approximation and Tropical Region Geometry [25 Points Total]}
+
+\subsection*{Part (a): Riesz-Markov, Hahn-Banach, and Discriminatory Measures [7 Points]}
+\begin{proof}
+\textbf{1. Riesz-Markov-Kakutani Theorem [2 Points]:} \\
+Let $K \subset \mathbb{R}^D$ be a compact Hausdorff space.
+The continuous dual space of $(C(K), \|\cdot\|_\infty)$ is isometrically isomorphic to the Banach space $\mathcal{M}(K)$ of finite regular signed Borel measures on $K$ under the total variation norm:
+\begin{equation}
+C(K)^* \cong \mathcal{M}(K), \quad L(f) = \int_K f(\mathbf{x}) d\mu(\mathbf{x}), \quad \|L\| = \|\mu\|_{\text{TV}} = |\mu|(K).
+\end{equation}
+
+\textbf{2. Hahn-Banach Density Criterion [2 Points]:} \\
+A linear subspace $V \subset X$ of a normed vector space $X$ is dense in $X$ ($\bar{V} = X$) if and only if the only continuous linear functional $L \in X^*$ that vanishes identically on $V$ is the zero functional:
+\begin{equation}
+\left( \forall v \in V, \, L(v) = 0 \right) \implies L \equiv 0.
+\end{equation}
+
+\textbf{3. Equivalence to Discriminatory Measures [3 Points]:} \\
+Let $V = \Sigma_D(\sigma) = \operatorname{span}\{\mathbf{x} \mapsto \sigma(\mathbf{w}^\top \mathbf{x} + b) \mid \mathbf{w} \in \mathbb{R}^D, b \in \mathbb{R}\}$.
+By Riesz-Markov, any continuous linear functional on $C(K)$ corresponds to integration against a signed Borel measure $\mu \in \mathcal{M}(K)$.
+The condition $L(v) = 0$ for all $v \in V$ is equivalent to:
+\begin{equation}
+\int_K \sigma(\mathbf{w}^\top \mathbf{x} + b) d\mu(\mathbf{x}) = 0, \quad \forall \mathbf{w} \in \mathbb{R}^D, \, \forall b \in \mathbb{R}.
+\end{equation}
+By Hahn-Banach, density $\overline{\Sigma_D(\sigma)} = C(K)$ holds if and only if this condition implies $L \equiv 0$, which is equivalent to $\mu \equiv 0$ (the zero measure).
+This is precisely the definition of a discriminatory activation function.
+\end{proof}
+
+\subsection*{Part (b): Deep ReLU Networks as Differences of Tropical Polynomials [8 Points]}
+\begin{proof}
+\textbf{1. Max-Plus Operations [2 Points]:} \\
+In the tropical semiring $(\mathbb{R}_{\text{trop}}, \oplus, \odot)$, $x \oplus y = \max(x, y)$ and $x \odot y = x + y$.
+The ReLU activation satisfies:
+\begin{equation}
+\operatorname{ReLU}(z) = \max(z, 0) = z \oplus 0.
+\end{equation}
+
+\textbf{2. Single Neuron Representation [2 Points]:} \\
+For an affine form $z = \mathbf{w}^\top \mathbf{x} + b$, split the weight vector into positive and negative parts: $\mathbf{w} = \mathbf{w}^+ - \mathbf{w}^-$, where $w_i^+ = \max(w_i, 0) \ge 0$ and $w_i^- = \max(-w_i, 0) \ge 0$.
+Similarly, $b = b^+ - b^-$. Then:
+\begin{equation}
+z = \left( (\mathbf{w}^+)^\top \mathbf{x} + b^+ \right) - \left( (\mathbf{w}^-)^\top \mathbf{x} + b^- \right) \triangleq z_1(\mathbf{x}) - z_2(\mathbf{x}),
+\end{equation}
+where $z_1, z_2$ are convex linear forms.
+Now evaluate the ReLU:
+\begin{align}
+\operatorname{ReLU}(z) &= \max\left( z_1 - z_2, 0 \right) = \max(z_1, z_2) - z_2 \nonumber \\
+&= (z_1 \oplus z_2) - z_2.
+\end{align}
+Notice that $F_1(\mathbf{x}) \triangleq z_1 \oplus z_2 = \max(z_1, z_2)$ is a tropical polynomial, and $G_1(\mathbf{x}) \triangleq z_2$ is a tropical polynomial.
+Thus, $\operatorname{ReLU}(z) = F_1(\mathbf{x}) - G_1(\mathbf{x})$ is the difference of two tropical polynomials.
+
+\textbf{3. Compositional Induction Across Layers [4 Points]:} \\
+Assume by induction that the activations of layer $l$ are differences of tropical polynomials:
+$h_i^{(l)}(\mathbf{x}) = F_i^{(l)}(\mathbf{x}) - G_i^{(l)}(\mathbf{x})$.
+The input to neuron $k$ at layer $l+1$ is a linear combination:
+\begin{align}
+z_k^{(l+1)} &= \sum_i w_{ki} h_i^{(l)} + b_k = \sum_i w_{ki} \left( F_i^{(l)} - G_i^{(l)} \right) + b_k \nonumber \\
+&= \left[ \sum_{w_{ki} > 0} w_{ki} F_i^{(l)} + \sum_{w_{ki} < 0} |w_{ki}| G_i^{(l)} + b_k^+ \right] - \left[ \sum_{w_{ki} > 0} w_{ki} G_i^{(l)} + \sum_{w_{ki} < 0} |w_{ki}| F_i^{(l)} + b_k^- \right] \nonumber \\
+&\triangleq U_k(\mathbf{x}) - V_k(\mathbf{x}),
+\end{align}
+where $U_k$ and $V_k$ are tropical polynomials (since positive scaling, addition, and max of tropical polynomials yield tropical polynomials).
+Applying the ReLU activation:
+\begin{equation}
+h_k^{(l+1)} = \max\left( U_k - V_k, 0 \right) = \max(U_k, V_k) - V_k = (U_k \oplus V_k) - V_k.
+\end{equation}
+Both $U_k \oplus V_k$ and $V_k$ are tropical polynomials.
+By induction, every neuron at every layer—and therefore the final network output—is the difference of two tropical polynomials: $f(\mathbf{x}) = F(\mathbf{x}) - G(\mathbf{x})$.
+\end{proof}
+
+\subsection*{Part (c): Region Counting in Deep vs. Shallow Networks [10 Points]}
+\begin{proof}
+\textbf{1. Hyperplane Arrangements in $\mathbb{R}^D$ [3 Points]:} \\
+By Zaslavsky's theorem, $W$ hyperplanes in general position in $\mathbb{R}^D$ partition space into at most:
+\begin{equation}
+\sum_{j=0}^D \binom{W}{j} \le \left( \frac{e W}{D} \right)^D = \mathcal{O}(W^D) \text{ regions}.
+\end{equation}
+
+\textbf{2. Layer Folding and Region Multiplication in Deep Networks [4 Points]:} \\
+In a deep network with $L$ layers of width $W \ge D$:
+The first layer partitions $\mathbb{R}^D$ into $\mathcal{O}(W^D)$ linear polyhedra.
+Inside each polyhedral cell, the map is affine: $\mathbf{h}_1 = \mathbf{W}_1 \mathbf{x} + \mathbf{b}_1$.
+The second layer maps each of these polyhedra through another set of $W$ hyperplanes.
+By partitioning the $W$ neurons into $D$ groups of size $\lfloor W/D \rfloor$, the network can fold the space along each of the $D$ coordinate directions independently, multiplying the number of regions by $(\lfloor W/D \rfloor)^D$ at each subsequent layer.
+Compounding across $L-1$ additional layers:
+\begin{equation}
+N_{\text{regions}} = \mathcal{O}\left( W^D \times \left( \left(\frac{W}{D}\right)^D \right)^{L-1} \right) = \mathcal{O}\left( \left(\frac{W}{D}\right)^{D(L-1)} W^D \right).
+\end{equation}
+
+\textbf{3. Contrast with Shallow Networks and Exponential Advantage [3 Points]:} \\
+A shallow 1-hidden-layer network with the same total parameter budget $P = L \cdot W$ has $L W$ neurons in a single layer.
+The maximal number of regions it can create in $\mathbb{R}^D$ is strictly:
+\begin{equation}
+N_{\text{shallow}} \le \sum_{j=0}^D \binom{L W}{j} \le \mathcal{O}\left( (L W)^D \right).
+\end{equation}
+Notice that for a shallow network, increasing the parameter budget $M = L W$ increases regions \textbf{polynomially} as $M^D$.
+For a deep network, allocating parameters to depth $L$ increases regions \textbf{exponentially} as $(W/D)^{D L} = \exp(D L \ln(W/D))$.
+Depth achieves an exponential advantage by recursively reflecting, folding, and reusing the geometric partitions of earlier layers across space.
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Automatic Differentiation and Pontryagin Adjoint Sensitivity [25 Points Total]}
+
+\subsection*{Part (a): Dual Numbers, Forward vs. Reverse AD Complexity [8 Points]}
+\begin{proof}
+\textbf{1. Dual Number Taylor Truncation [2 Points]:} \\
+In $\mathbb{D} = \mathbb{R}[\epsilon]/(\epsilon^2)$ where $\epsilon^2 = 0$, for any real-analytic function $f: \mathbb{R}^N \to \mathbb{R}^M$:
+\begin{equation}
+f(\mathbf{x} + \mathbf{v}\epsilon) = f(\mathbf{x}) + \mathbf{J}_f(\mathbf{x}) \mathbf{v} \epsilon + \frac{1}{2!} \nabla^2 f(\mathbf{x}) (\mathbf{v}\epsilon)^2 + \dots = f(\mathbf{x}) + \left[ \mathbf{J}_f(\mathbf{x}) \mathbf{v} \right] \epsilon.
+\end{equation}
+The coefficient of $\epsilon$ is exactly the Jacobian-Vector Product $\operatorname{JVP}(\mathbf{x}, \mathbf{v})$ evaluated in a single forward pass without numerical approximation error.
+
+\textbf{2. Forward-Mode Complexity [2 Points]:} \\
+To compute the gradient of a scalar function $\mathcal{L}: \mathbb{R}^N \to \mathbb{R}$, Forward-Mode AD must evaluate $\operatorname{JVP}(\mathbf{x}, \mathbf{e}_i)$ for all $N$ canonical basis vectors $\mathbf{e}_1, \dots, \mathbf{e}_N$.
+Thus, Forward-Mode requires $N$ separate forward passes:
+\begin{equation}
+\operatorname{Cost}_{\text{Forward}} = \mathcal{O}(N \cdot \operatorname{Cost}(f)).
+\end{equation}
+
+\textbf{3. Reverse-Mode Complexity for $N = 10^8$ [4 Points]:} \\
+Reverse-Mode AD propagates cotangent vectors backwards from the scalar loss ($\bar{\mathcal{L}} = 1$), evaluating Vector-Jacobian Products $\bar{\mathbf{x}} = \mathbf{J}_f^\top \bar{\mathbf{y}}$.
+By the Baur-Strassen theorem, the entire gradient $\nabla_{\mathbf{x}} \mathcal{L} \in \mathbb{R}^N$ is evaluated simultaneously in a single reverse sweep with computational cost:
+\begin{equation}
+\operatorname{Cost}_{\text{Reverse}} \le 5 \cdot \operatorname{Cost}(f).
+\end{equation}
+For $N = 10^8$ parameters, Forward-Mode would require $10^8$ passes (over 3 years of compute), whereas Reverse-Mode requires $\le 5$ passes ($\sim 10$ milliseconds)!
+\end{proof}
+
+\subsection*{Part (b): Continuous Adjoint ODE and Parameter Integral [9 Points]}
+\begin{proof}
+\textbf{1. Adjoint ODE Derivation [5 Points]:} \\
+Let $\mathbf{a}(t) \equiv \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t)}$.
+For an infinitesimal increment $\epsilon > 0$: $\mathbf{h}(t+\epsilon) = \mathbf{h}(t) + \epsilon f(\mathbf{h}(t), \boldsymbol{\theta}) + \mathcal{O}(\epsilon^2)$.
+By the chain rule:
+\begin{equation}
+\mathbf{a}(t) = \frac{\partial \mathcal{L}}{\partial \mathbf{h}(t)} = \mathbf{a}(t+\epsilon) \frac{\partial \mathbf{h}(t+\epsilon)}{\partial \mathbf{h}(t)} = \mathbf{a}(t+\epsilon) \left( \mathbf{I} + \epsilon \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon^2) \right).
+\end{equation}
+Rearranging into a difference quotient:
+\begin{equation}
+\frac{\mathbf{a}(t+\epsilon) - \mathbf{a}(t)}{\epsilon} = -\mathbf{a}(t+\epsilon) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \mathbf{h}(t)} + \mathcal{O}(\epsilon).
+\end{equation}
+Taking the limit $\epsilon \to 0$:
+\begin{equation}
+\frac{d\mathbf{a}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \mathbf{h}(t)}, \quad \text{with terminal condition } \mathbf{a}(T) = \nabla_{\mathbf{h}(T)} \mathcal{L}.
+\end{equation}
+
+\textbf{2. Parameter Gradient Integral [4 Points]:} \\
+Treat $\boldsymbol{\theta}$ as a static continuous state: $\dot{\boldsymbol{\theta}} = \mathbf{0}$.
+Let $\mathbf{a}_{\boldsymbol{\theta}}(t) \equiv \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}(t)}$.
+Because the terminal loss does not depend explicitly on $\boldsymbol{\theta}$ except through $\mathbf{h}(T)$, $\mathbf{a}_{\boldsymbol{\theta}}(T) = \mathbf{0}$.
+Applying the adjoint equation to the parameter component:
+\begin{equation}
+\frac{d\mathbf{a}_{\boldsymbol{\theta}}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \boldsymbol{\theta}}.
+\end{equation}
+Integrating from $T$ to $0$:
+\begin{equation}
+\mathbf{a}_{\boldsymbol{\theta}}(0) - \mathbf{a}_{\boldsymbol{\theta}}(T) = \int_T^0 \frac{d\mathbf{a}_{\boldsymbol{\theta}}}{dt} dt = -\int_T^0 \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+\end{equation}
+Since $\mathbf{a}_{\boldsymbol{\theta}}(T) = \mathbf{0}$ and $\mathbf{a}_{\boldsymbol{\theta}}(0) \equiv \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}}$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} = -\int_T^0 \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt = \int_0^T \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Pearlmutter's $\mathcal{R}$-Operator and Hessian-Vector Products [8 Points]}
+\begin{proof}
+\textbf{1. Definition of $\mathcal{R}$-Operator [2 Points]:} \\
+$\mathcal{R}_{\mathbf{v}}\{ \mathbf{g}(\boldsymbol{\theta}) \} \triangleq \left. \frac{d}{d\epsilon} \mathbf{g}(\boldsymbol{\theta} + \epsilon \mathbf{v}) \right|_{\epsilon = 0} = \mathbf{J}_{\mathbf{g}}(\boldsymbol{\theta}) \mathbf{v}$.
+
+\textbf{2. Proof of HVP Evaluation [3 Points]:} \\
+Let $\mathbf{g}(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})$.
+Its Jacobian is the Hessian matrix: $\mathbf{J}_{\mathbf{g}}(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}}^2 \mathcal{L}(\boldsymbol{\theta}) = \mathbf{H}$.
+Therefore:
+\begin{equation}
+\mathcal{R}_{\mathbf{v}}\{ \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) \} = \mathbf{J}_{\mathbf{g}}(\boldsymbol{\theta}) \mathbf{v} = \mathbf{H} \mathbf{v}.
+\end{equation}
+
+\textbf{3. Practical Implementation Recipe [3 Points]:} \\
+Consider the scalar auxiliary function $\psi(\boldsymbol{\theta}) \triangleq \mathbf{v}^\top \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})$.
+Differentiating $\psi$ with respect to $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \psi(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}} \left( \mathbf{v}^\top \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) \right) = \nabla_{\boldsymbol{\theta}}^2 \mathcal{L}(\boldsymbol{\theta}) \mathbf{v} = \mathbf{H} \mathbf{v}.
+\end{equation}
+Implementation in PyTorch/JAX:
+\begin{enumerate}
+    \item Forward pass: evaluate loss $\mathcal{L}(\boldsymbol{\theta})$.
+    \item First backward pass: compute gradient $\mathbf{g} = \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})$.
+    \item Scalar contraction: compute $\psi = \mathbf{g}^\top \mathbf{v}$.
+    \item Second backward pass: compute gradient of $\psi$ with respect to $\boldsymbol{\theta}$: $\mathbf{H}\mathbf{v} = \nabla_{\boldsymbol{\theta}} \psi$.
+\end{enumerate}
+Total runtime is $< 3.5 \times \operatorname{Cost}(\text{forward})$, with memory $\mathcal{O}(N)$ rather than $\mathcal{O}(N^2)$.
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Geometric Deep Learning, Lie Groups, and 1-WL Limits [25 Points Total]}
+
+\subsection*{Part (a): Uniqueness of Convolutions under Translation Equivariance [8 Points]}
+\begin{proof}
+\textbf{1. Sufficiency [3 Points]:} \\
+Let $(\mathcal{K} f)(\mathbf{x}) = \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y}) d\mathbf{y}$.
+For any translation $(T_{\mathbf{t}} f)(\mathbf{x}) = f(\mathbf{x} - \mathbf{t})$:
+\begin{align}
+(\mathcal{K}(T_{\mathbf{t}} f))(\mathbf{x}) &= \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y} - \mathbf{t}) d\mathbf{y}.
+\end{align}
+Substitute $\mathbf{u} = \mathbf{y} - \mathbf{t} \implies \mathbf{y} = \mathbf{u} + \mathbf{t}, d\mathbf{y} = d\mathbf{u}$:
+\begin{align}
+(\mathcal{K}(T_{\mathbf{t}} f))(\mathbf{x}) &= \int_{\mathbb{R}^D} k(\mathbf{x} - (\mathbf{u} + \mathbf{t})) f(\mathbf{u}) d\mathbf{u} = \int_{\mathbb{R}^D} k((\mathbf{x} - \mathbf{t}) - \mathbf{u}) f(\mathbf{u}) d\mathbf{u} \nonumber \\
+&= (\mathcal{K} f)(\mathbf{x} - \mathbf{t}) = (T_{\mathbf{t}}(\mathcal{K} f))(\mathbf{x}).
+\end{align}
+Thus, convolution is translation-equivariant.
+
+\textbf{2. Necessity [5 Points]:} \\
+By the Schwartz Kernel Theorem, any continuous linear operator $\mathcal{K}: \mathcal{S}(\mathbb{R}^D) \to \mathcal{S}'(\mathbb{R}^D)$ has an integral kernel $K(\mathbf{x}, \mathbf{y})$ such that $(\mathcal{K} f)(\mathbf{x}) = \int K(\mathbf{x}, \mathbf{y}) f(\mathbf{y}) d\mathbf{y}$.
+Applying translation equivariance $\mathcal{K} \circ T_{\mathbf{t}} = T_{\mathbf{t}} \circ \mathcal{K}$:
+\begin{equation}
+\int_{\mathbb{R}^D} K(\mathbf{x}, \mathbf{y}) f(\mathbf{y} - \mathbf{t}) d\mathbf{y} = \int_{\mathbb{R}^D} K(\mathbf{x} - \mathbf{t}, \mathbf{u}) f(\mathbf{u}) d\mathbf{u}.
+\end{equation}
+Substituting $\mathbf{u} = \mathbf{y} - \mathbf{t}$ on the left:
+\begin{equation}
+\int_{\mathbb{R}^D} K(\mathbf{x}, \mathbf{u} + \mathbf{t}) f(\mathbf{u}) d\mathbf{u} = \int_{\mathbb{R}^D} K(\mathbf{x} - \mathbf{t}, \mathbf{u}) f(\mathbf{u}) d\mathbf{u}.
+\end{equation}
+Since this holds for all test functions $f$, the kernels must be identical:
+$K(\mathbf{x}, \mathbf{u} + \mathbf{t}) = K(\mathbf{x} - \mathbf{t}, \mathbf{u})$ for all $\mathbf{x}, \mathbf{u}, \mathbf{t}$.
+Setting $\mathbf{t} = -\mathbf{u}$:
+\begin{equation}
+K(\mathbf{x}, \mathbf{0}) = K(\mathbf{x} + \mathbf{u}, \mathbf{u}) \iff K(\mathbf{x}', \mathbf{y}') = K(\mathbf{x}' - \mathbf{y}', \mathbf{0}).
+\end{equation}
+Defining the convolution kernel $k(\mathbf{z}) \triangleq K(\mathbf{z}, \mathbf{0})$ yields $K(\mathbf{x}, \mathbf{y}) = k(\mathbf{x} - \mathbf{y})$.
+Hence, $\mathcal{K}$ is uniquely a convolution operator.
+\end{proof}
+
+\subsection*{Part (b): Clebsch-Gordan $V_1 \otimes V_1$ Coupling [9 Points]}
+\begin{proof}
+\textbf{1. Dimension Check and Angular Coupling [3 Points]:} \\
+$\dim(V_1 \otimes V_1) = 3 \times 3 = 9$.
+By the Clebsch-Gordan sum: $V_1 \otimes V_1 = V_0 \oplus V_1 \oplus V_2$.
+Dimensions: $\dim V_0 = 1, \dim V_1 = 3, \dim V_2 = 5$, and $1 + 3 + 5 = 9$.
+
+\textbf{2. Scalar Component ($L = 0$) [2 Points]:} \\
+$w^{(0)} = \frac{1}{\sqrt{3}} (\mathbf{u} \cdot \mathbf{v}) \in \mathbb{R}$.
+Invariant under $SO(3)$: $\mathbf{R}\mathbf{u} \cdot \mathbf{R}\mathbf{v} = \mathbf{u} \cdot \mathbf{v}$.
+
+\textbf{3. Vector Component ($L = 1$) [2 Points]:} \\
+$\mathbf{w}^{(1)} = \frac{1}{\sqrt{2}} (\mathbf{u} \times \mathbf{v}) \in \mathbb{R}^3$.
+Equivariant under $SO(3)$: $\mathbf{R}\mathbf{u} \times \mathbf{R}\mathbf{v} = \mathbf{R}(\mathbf{u} \times \mathbf{v})$.
+
+\textbf{4. Quadrupole Tensor Component ($L = 2$) [2 Points]:} \\
+$\mathbf{W}^{(2)} = \frac{1}{2}(\mathbf{u} \mathbf{v}^\top + \mathbf{v} \mathbf{u}^\top) - \frac{1}{3}(\mathbf{u} \cdot \mathbf{v}) \mathbf{I}_3 \in \mathbb{R}^{3 \times 3}$.
+Symmetric and traceless ($5$ independent components), transforming as $l = 2$ spherical harmonics.
+\end{proof}
+
+\subsection*{Part (c): 1-WL Algorithm and Graph Isomorphism Bound [8 Points]}
+\begin{proof}
+\textbf{1. 1-WL Color Refinement Definition [2 Points]:} \\
+Initialize $c_i^{(0)} = c_0$.
+At iteration $t+1$: $c_i^{(t+1)} = \operatorname{HASH}\left( c_i^{(t)}, \{\!\{ c_j^{(t)} \mid j \in \mathcal{N}(i) \}\!\} \right)$.
+Terminate when color partition stabilizes.
+
+\textbf{2. MPNN Equivalence and Upper Bound [3 Points]:} \\
+An MPNN updates node features via:
+$\mathbf{h}_i^{(t+1)} = \mathcal{U}\left( \mathbf{h}_i^{(t)}, \bigoplus_{j \in \mathcal{N}(i)} \mathcal{M}(\mathbf{h}_i^{(t)}, \mathbf{h}_j^{(t)}) \right)$.
+Because the aggregation operates strictly over the multiset of neighbor features, any two nodes that receive identical color labels under 1-WL at step $t$ must compute identical feature vectors under any MPNN at layer $t$.
+Hence, MPNN expressivity is strictly bounded by 1-WL.
+
+\textbf{3. Concrete Counterexample: 6-Cycle ($C_6$) vs. Two 3-Cycles ($2 C_3$) [3 Points]:} \\
+In $C_6$ (a single connected hexagon), all 6 vertices have degree 2.
+In $2 C_3$ (two disjoint triangles), all 6 vertices have degree 2.
+At $t=0$, all vertices in both graphs have color $c_0$.
+At $t=1$, for every vertex $i$ in both graphs, the neighbor multiset is $\{\!\{c_0, c_0\}\!\}$.
+Thus, every vertex receives the identical color $c_1$.
+By induction, every vertex receives identical colors $c_t$ for all $t$.
+The color histograms are $6 \times c_t$ for both graphs at all iterations.
+1-WL fails to distinguish the connected hexagon from the disconnected triangles.
+Therefore, no MPNN can distinguish them!
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Attention Algebra, RoPE, and Neural ODE Diffeomorphisms [25 Points Total]}
+
+\subsection*{Part (a): Attention Scaling Factor $1/\sqrt{d_k}$ Derivation [8 Points]}
+\begin{proof}
+\textbf{1. Mean and Variance of Inner Product [3 Points]:} \\
+$S = \sum_{r=1}^{d_k} q_r k_r$.
+By independence: $\mathbb{E}[S] = \sum_r \mathbb{E}[q_r] \mathbb{E}[k_r] = 0$.
+$\operatorname{Var}(S) = \sum_r \operatorname{Var}(q_r k_r) = \sum_r \mathbb{E}[q_r^2] \mathbb{E}[k_r^2] = \sum_{r=1}^{d_k} (1)(1) = d_k$.
+Standard deviation is $\sigma = \sqrt{d_k}$.
+
+\textbf{2. Gradient Annihilation Without Scaling [3 Points]:} \\
+As $d_k$ grows large, unscaled logits have range $\sim \pm \sqrt{d_k}$.
+For $d_k = 128$, logit values reach $\pm 30$.
+In $\operatorname{softmax}(\mathbf{S})$, the maximum element $S_{i^*}$ dominates: $a_{i^*} \approx 1$ and $a_{j \neq i^*} \approx 0$.
+The Jacobian is $\frac{\partial a_i}{\partial S_j} = a_i(\delta_{ij} - a_j)$.
+For $i = i^*$: $1(1 - 1) = 0$.
+For $i \neq i^*$: $0(\delta_{ij} - a_j) = 0$.
+All elements of the Jacobian vanish exponentially, annihilating backpropagated gradients!
+
+\textbf{3. Role of $1/\sqrt{d_k}$ [2 Points]:} \\
+$\operatorname{Var}\left( \frac{\mathbf{q}^\top \mathbf{k}}{\sqrt{d_k}} \right) = \frac{1}{d_k} \operatorname{Var}(\mathbf{q}^\top \mathbf{k}) = \frac{d_k}{d_k} = 1$.
+The variance is normalized to unit scale, keeping logits in the optimal sensitive zone $[-3, +3]$ where softmax derivatives are non-zero.
+\end{proof}
+
+\subsection*{Part (b): RoPE Relative Position Invariance [9 Points]}
+\begin{proof}
+\textbf{1. Complex Identification [3 Points]:} \\
+For each 2D channel pair $k \in \{1, \dots, d/2\}$, identify real coordinates with complex numbers:
+$z_q = q_{2k-1} + i q_{2k}$ and $z_k = k_{2k-1} + i k_{2k}$.
+The 2D Euclidean inner product is $\langle \mathbf{q}^{(k)}, \mathbf{k}^{(k)} \rangle = \operatorname{Re}(z_q \bar{z}_k)$.
+
+\textbf{2. Rotary Complex Multiplication [3 Points]:} \\
+At positions $m$ and $n$, RoPE rotates by $m\theta_k$ and $n\theta_k$:
+$\tilde{z}_q(m) = z_q e^{i m \theta_k}$ and $\tilde{z}_k(n) = z_k e^{i n \theta_k}$.
+
+\textbf{3. Cancellation into Relative Phase [3 Points]:} \\
+Compute the Hermitian product:
+\begin{align}
+\tilde{z}_q(m) \overline{\tilde{z}_k(n)} &= \left( z_q e^{i m \theta_k} \right) \left( \overline{z_k e^{i n \theta_k}} \right) = z_q \bar{z}_k e^{i m \theta_k} e^{-i n \theta_k} \nonumber \\
+&= z_q \bar{z}_k e^{i (m - n) \theta_k}.
+\end{align}
+Taking the real part and summing over all channels $k$:
+\begin{equation}
+\langle \mathbf{R}_m \mathbf{q}, \mathbf{R}_n \mathbf{k} \rangle = \sum_{k=1}^{d/2} \operatorname{Re}\left( z_q^{(k)} \overline{z_k^{(k)}} e^{i (m - n) \theta_k} \right) = g(\mathbf{q}, \mathbf{k}, m - n).
+\end{equation}
+Absolute positions $m$ and $n$ cancel out completely, proving exact relative position invariance.
+\end{proof}
+
+\subsection*{Part (c): Picard-Lindelöf Non-Crossing and Augmented Neural ODEs [8 Points]}
+\begin{proof}
+\textbf{1. Picard-Lindelöf and Trajectory Non-Crossing [3 Points]:} \\
+If $f(\mathbf{h})$ is Lipschitz continuous on $\mathbb{R}^D$, for any initial state $\mathbf{h}_0$ there exists a unique solution $\mathbf{h}(t)$ for all $t$.
+If two trajectories $\mathbf{h}_1(t)$ and $\mathbf{h}_2(t)$ intersect at $t^*$, uniqueness backward in time implies $\mathbf{h}_1(t) \equiv \mathbf{h}_2(t)$ for all $t$.
+Hence, trajectories from distinct initial points can never intersect.
+
+\textbf{2. Concentric Spheres Impossibility [3 Points]:} \\
+In $\mathbb{R}^2$, consider an inner circle $C_1$ and an outer circle $C_2$.
+By the Jordan Curve Theorem, $C_2$ divides the plane into an interior bounded region and an exterior unbounded region.
+To linearly classify the two rings, points on $C_1$ must cross $C_2$ (or vice versa).
+Because trajectories cannot cross, the flow $\boldsymbol{\Phi}_t$ is an orientation-preserving homeomorphism: the image of $C_1$ must remain strictly inside the image of $C_2$ for all $t \in [0, T]$.
+Hence, standard 2D Neural ODEs cannot invert concentric rings without driving numerical stiffness to infinity.
+
+\textbf{3. Resolution via Augmented Neural ODEs [2 Points]:} \\
+Augmenting the state with an auxiliary dimension $\hat{\mathbf{h}} = (\mathbf{h}, a)^\top \in \mathbb{R}^2 \times \mathbb{R}$ initialized to $a(0) = 0$.
+The inner circle trajectories can move into the positive half-space $a > 0$, pass over the outer circle in 3D, and land on the exterior of $C_2$.
+The trajectories never intersect in $\mathbb{R}^3$, completely untying the topological knot.
+\end{proof}
+
+\end{document}

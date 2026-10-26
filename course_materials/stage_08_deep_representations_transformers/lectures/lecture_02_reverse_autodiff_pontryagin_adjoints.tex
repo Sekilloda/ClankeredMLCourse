@@ -1,0 +1,966 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Lecture 8.2: Reverse-Mode Automatic Differentiation, Pontryagin Adjoint ODEs, and Higher-Order Sensitivity}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise delivers an unabridged, mathematically rigorous exposition of automatic differentiation and sensitivity analysis in deep learning, bridging the calculus of variations, Pontryagin's maximum principle, and computational graph algebra. We begin by examining the physical scaffolding of adjoint sensitivity methods in classical mechanics, optimal control theory, and continuum mechanics, where Lagrange multiplier fields propagate backwards in time to determine the functional variation of actions without computing forward tangent maps. We formulate computational Directed Acyclic Graphs (DAGs), formalizing forward evaluation traces, topological sorting, and primitive operational algebras. We contrast Forward-Mode Automatic Differentiation (evaluated via the algebra of dual numbers and Jacobian-Vector Products) with Reverse-Mode Automatic Differentiation (evaluated via adjoint costate variables and Vector-Jacobian Products), proving why reverse mode computes the exact gradient of a scalar objective with respect to millions of parameters in a single backward pass with $\mathcal{O}(1)$ operational overhead. We establish the continuous-depth limit, deriving the continuous Pontryagin Adjoint Differential Equation and its terminal transversality conditions. We derive exact, coordinate-free tensor contractions for fundamental deep learning operations, including multi-dimensional convolutions, batch normalization, and layer normalization. Furthermore, we analyze memory-computation trade-offs, proving the optimality of Andreas Griewank's logarithmic checkpointing treeverse algorithm. Finally, we formulate higher-order automatic differentiation, deriving Pearlmutter's $\mathcal{R}$-operator for Hessian-Vector Products in $\mathcal{O}(1)$ time without constructing full Hessian tensors, concluding with analytical exercises and complete solutions.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Adjoint Sensitivity and Pontryagin's Maximum Principle}
+\label{sec:physical_scaffolding}
+
+In classical theoretical physics and continuous optimal control, one frequently encounters the challenge of optimizing an objective functional governed by a continuous dynamical system:
+\begin{equation}
+\label{eq:continuous_dynamical_system}
+\frac{d\mathbf{z}(t)}{dt} = \mathbf{f}(\mathbf{z}(t), \mathbf{u}(t), t), \quad t \in [0, T], \quad \mathbf{z}(0) = \mathbf{z}_0,
+\end{equation}
+where $\mathbf{z}(t) \in \mathbb{R}^D$ denotes the physical state vector (such as generalized coordinates and momenta in phase space), and $\mathbf{u}(t) \in \mathbb{R}^P$ represents a time-dependent external control field or internal parameter configuration.
+The goal is to minimize a total scalar cost functional comprising a running Lagrangian density $\mathcal{L}_{\text{run}}$ and a terminal potential penalty $\Phi$:
+\begin{equation}
+\label{eq:cost_functional}
+\mathcal{S}[\mathbf{u}] = \Phi(\mathbf{z}(T)) + \int_0^T \mathcal{L}_{\text{run}}(\mathbf{z}(t), \mathbf{u}(t), t) dt.
+\end{equation}
+
+To compute the functional gradient $\frac{\delta \mathcal{S}}{\delta \mathbf{u}(t)}$ without numerically perturbing every control parameter independently, the classical calculus of variations introduces a continuous vector field of \textbf{Lagrange multiplier functions} or \textbf{adjoint costate variables}:
+\begin{equation}
+\label{eq:costate_def}
+\mathbf{p}(t) \in \mathbb{R}^D, \quad t \in [0, T].
+\end{equation}
+
+\subsection{Variational Derivation of Continuous Adjoint Dynamics}
+We enforce the differential equation constraint~\eqref{eq:continuous_dynamical_system} by defining the augmented action functional:
+\begin{equation}
+\label{eq:augmented_action}
+\mathcal{J}[\mathbf{z}, \mathbf{u}, \mathbf{p}] = \Phi(\mathbf{z}(T)) + \int_0^T \left[ \mathcal{L}_{\text{run}}(\mathbf{z}(t), \mathbf{u}(t), t) + \mathbf{p}(t)^\top \left( \mathbf{f}(\mathbf{z}(t), \mathbf{u}(t), t) - \dot{\mathbf{z}}(t) \right) \right] dt.
+\end{equation}
+Integrating the kinematic term by parts:
+\begin{equation}
+-\int_0^T \mathbf{p}(t)^\top \dot{\mathbf{z}}(t) dt = -\left[ \mathbf{p}(T)^\top \mathbf{z}(T) - \mathbf{p}(0)^\top \mathbf{z}(0) \right] + \int_0^T \dot{\mathbf{p}}(t)^\top \mathbf{z}(t) dt.
+\end{equation}
+We define the \textbf{Pontryagin Control Hamiltonian}:
+\begin{equation}
+\label{eq:pontryagin_hamiltonian}
+\mathcal{H}_{\text{ctrl}}(\mathbf{z}, \mathbf{u}, \mathbf{p}, t) \triangleq \mathcal{L}_{\text{run}}(\mathbf{z}, \mathbf{u}, t) + \mathbf{p}(t)^\top \mathbf{f}(\mathbf{z}, \mathbf{u}, t).
+\end{equation}
+Substituting Equation~\eqref{eq:pontryagin_hamiltonian} into the augmented action yields:
+\begin{equation}
+\label{eq:action_compact}
+\mathcal{J} = \Phi(\mathbf{z}(T)) - \mathbf{p}(T)^\top \mathbf{z}(T) + \mathbf{p}(0)^\top \mathbf{z}_0 + \int_0^T \left[ \mathcal{H}_{\text{ctrl}}(\mathbf{z}(t), \mathbf{u}(t), \mathbf{p}(t), t) + \dot{\mathbf{p}}(t)^\top \mathbf{z}(t) \right] dt.
+\end{equation}
+
+Now, consider an arbitrary infinitesimal variation of the control trajectory $\mathbf{u}(t) \to \mathbf{u}(t) + \delta \mathbf{u}(t)$, which induces an infinitesimal variation in the state trajectory $\mathbf{z}(t) \to \mathbf{z}(t) + \delta \mathbf{z}(t)$.
+The resulting first-order first variation of $\mathcal{J}$ is:
+\begin{align}
+\delta \mathcal{J} &= \left( \nabla \Phi(\mathbf{z}(T)) - \mathbf{p}(T) \right)^\top \delta \mathbf{z}(T) + \mathbf{p}(0)^\top \delta \mathbf{z}(0) \nonumber \\
+&\quad + \int_0^T \left[ \left( \frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{z}} + \dot{\mathbf{p}}(t) \right)^\top \delta \mathbf{z}(t) + \left( \frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{u}} \right)^\top \delta \mathbf{u}(t) \right] dt.
+\label{eq:first_variation}
+\end{align}
+Because the initial state is pinned ($\mathbf{z}(0) = \mathbf{z}_0$), $\delta \mathbf{z}(0) = \mathbf{0}$.
+To eliminate the dependence of $\delta \mathcal{J}$ on the unknown state variation trajectory $\delta \mathbf{z}(t)$, we choose the costate trajectory $\mathbf{p}(t)$ such that the coefficient multiplying $\delta \mathbf{z}(t)$ vanishes for all $t \in [0, T]$, and the terminal boundary term vanishes at $t = T$:
+\begin{align}
+\label{eq:adjoint_ode}
+\dot{\mathbf{p}}(t) &= -\frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{z}} = -\left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right)^\top \mathbf{p}(t) - \frac{\partial \mathcal{L}_{\text{run}}}{\partial \mathbf{z}}, \\
+\label{eq:terminal_transversality}
+\mathbf{p}(T) &= \nabla \Phi(\mathbf{z}(T)).
+\end{align}
+
+Equation~\eqref{eq:adjoint_ode} is the celebrated \textbf{Pontryagin Adjoint Differential Equation}, and Equation~\eqref{eq:terminal_transversality} is its \textbf{Terminal Transversality Condition}.
+Notice the profound structural reversal:
+\begin{itemize}
+    \item The primal state equation $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z}, \mathbf{u}, t)$ is an \textbf{initial value problem} integrated forward in time from $t = 0$ to $t = T$.
+    \item The adjoint costate equation $\dot{\mathbf{p}} = -\mathbf{J}_{\mathbf{f}}^\top \mathbf{p} - \nabla_{\mathbf{z}} \mathcal{L}_{\text{run}}$ is a \textbf{final value problem} integrated backward in time from $t = T$ to $t = 0$.
+\end{itemize}
+
+Once the adjoint trajectory $\mathbf{p}(t)$ is obtained by integrating backward from the terminal condition, the first variation of the action functional collapses strictly to the control variation:
+\begin{equation}
+\label{eq:functional_gradient}
+\delta \mathcal{J} = \int_0^T \left( \frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{u}} \right)^\top \delta \mathbf{u}(t) dt = \int_0^T \left( \frac{\partial \mathcal{L}_{\text{run}}}{\partial \mathbf{u}} + \mathbf{p}(t)^\top \frac{\partial \mathbf{f}}{\partial \mathbf{u}} \right) \delta \mathbf{u}(t) dt.
+\end{equation}
+Consequently, the exact functional gradient with respect to $\mathbf{u}(t)$ at any time $t$ is:
+\begin{equation}
+\label{eq:exact_adjoint_gradient}
+\frac{\delta \mathcal{S}}{\delta \mathbf{u}(t)} = \frac{\partial \mathcal{L}_{\text{run}}}{\partial \mathbf{u}} + \left( \frac{\partial \mathbf{f}}{\partial \mathbf{u}} \right)^\top \mathbf{p}(t).
+\end{equation}
+
+\textbf{Backpropagation in deep neural networks is precisely the discrete realization of this continuous Pontryagin adjoint state method.}
+A deep neural network is a discrete dynamical system whose layers represent discrete time steps $l = 1, \dots, L$.
+The forward pass propagates states $\mathbf{h}_l$ forward from input to output; the backward pass propagates adjoint costates $\mathbf{a}_l$ backward from output to input.
+
+---
+
+
+\subsection{Symplectic Phase Space Geometry of Adjoint Systems}
+A deeper physical insight emerges when we recognize that the primal state $\mathbf{z}(t) \in \mathbb{R}^D$ and the adjoint costate $\mathbf{p}(t) \in \mathbb{R}^D$ together span the cotangent bundle $\mathcal{M} \triangleq T^*\mathbb{R}^D \cong \mathbb{R}^{2D}$, which is the canonical \textbf{phase space} of Hamiltonian mechanics.
+Define the composite phase space coordinate vector:
+\begin{equation}
+\label{eq:phase_space_coord}
+\boldsymbol{\xi}(t) \triangleq \begin{pmatrix} \mathbf{z}(t) \\ \mathbf{p}(t) \end{pmatrix} \in \mathbb{R}^{2D}.
+\end{equation}
+Equip this manifold with the canonical differential 2-form:
+\begin{equation}
+\label{eq:canonical_symplectic_form}
+\omega \triangleq \sum_{i=1}^D dp_i \wedge dz_i.
+\end{equation}
+In matrix notation, the symplectic structure is governed by the standard Poisson tensor $\mathbf{J}_{\text{sym}} \in \mathbb{R}^{2D \times 2D}$:
+\begin{equation}
+\label{eq:poisson_tensor}
+\mathbf{J}_{\text{sym}} \triangleq \begin{pmatrix} \mathbf{0}_D & \mathbf{I}_D \\ -\mathbf{I}_D & \mathbf{0}_D \end{pmatrix}, \quad \text{with} \quad \mathbf{J}_{\text{sym}}^\top = -\mathbf{J}_{\text{sym}}, \quad \mathbf{J}_{\text{sym}}^2 = -\mathbf{I}_{2D}.
+\end{equation}
+
+When the running Lagrangian vanishes ($\mathcal{L}_{\text{run}} \equiv 0$), the Pontryagin Control Hamiltonian $\mathcal{H}_{\text{ctrl}} = \mathbf{p}^\top \mathbf{f}(\mathbf{z}, \mathbf{u})$ generates the coupled system:
+\begin{equation}
+\label{eq:canonical_hamilton_adjoint}
+\dot{\mathbf{z}} = \frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{p}} = \mathbf{f}(\mathbf{z}, \mathbf{u}), \quad \dot{\mathbf{p}} = -\frac{\partial \mathcal{H}_{\text{ctrl}}}{\partial \mathbf{z}} = -\left(\frac{\partial \mathbf{f}}{\partial \mathbf{z}}\right)^\top \mathbf{p}.
+\end{equation}
+In phase space notation, Equation~\eqref{eq:canonical_hamilton_adjoint} is expressed compactly as:
+\begin{equation}
+\label{eq:symplectic_flow_compact}
+\dot{\boldsymbol{\xi}}(t) = \mathbf{J}_{\text{sym}} \nabla_{\boldsymbol{\xi}} \mathcal{H}_{\text{ctrl}}(\boldsymbol{\xi}(t)).
+\end{equation}
+
+\begin{theorem}[Symplectic Area Invariance of Adjoint Flows]
+\label{thm:adjoint_symplectic}
+Let $\boldsymbol{\Phi}_t: \mathbb{R}^{2D} \to \mathbb{R}^{2D}$ denote the continuous time-$t$ flow map generated by the coupled state-adjoint equations~\eqref{eq:canonical_hamilton_adjoint}.
+Then $\boldsymbol{\Phi}_t$ is a \textbf{symplectic diffeomorphism}: it strictly preserves the differential 2-form $\omega$ across time:
+\begin{equation}
+\label{eq:pullback_omega}
+\boldsymbol{\Phi}_t^* \omega = \omega, \quad \forall t \in [0, T].
+\end{equation}
+Consequently, by Liouville's theorem, the continuous volume element in state-costate phase space is exactly conserved:
+\begin{equation}
+\label{eq:liouville_phase_volume}
+\det \left( \frac{\partial \boldsymbol{\xi}(t)}{\partial \boldsymbol{\xi}(0)} \right) \equiv 1.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Cartan's magic formula, the Lie derivative of the differential form $\omega$ along the phase space vector field $\mathbf{X}_{\mathcal{H}} = \mathbf{J}_{\text{sym}} \nabla \mathcal{H}_{\text{ctrl}}$ is:
+\begin{equation}
+\label{eq:cartan_magic}
+\mathcal{L}_{\mathbf{X}_{\mathcal{H}}} \omega = d\left( \iota_{\mathbf{X}_{\mathcal{H}}} \omega \right) + \iota_{\mathbf{X}_{\mathcal{H}}} (d\omega).
+\end{equation}
+Because $\omega = -d\theta$ is an exact 2-form (where $\theta = \sum p_i dz_i$ is the canonical Liouville 1-form), the exterior derivative vanishes identically: $d\omega = -d^2\theta = 0$.
+Furthermore, the interior contraction $\iota_{\mathbf{X}_{\mathcal{H}}} \omega$ is:
+\begin{equation}
+\iota_{\mathbf{X}_{\mathcal{H}}} \omega = -d\mathcal{H}_{\text{ctrl}}.
+\end{equation}
+Applying the exterior derivative:
+\begin{equation}
+d\left( \iota_{\mathbf{X}_{\mathcal{H}}} \omega \right) = -d(d\mathcal{H}_{\text{ctrl}}) = -d^2 \mathcal{H}_{\text{ctrl}} = 0.
+\end{equation}
+Therefore, $\mathcal{L}_{\mathbf{X}_{\mathcal{H}}} \omega = 0$, meaning the differential form is constant along the adjoint trajectory, proving $\boldsymbol{\Phi}_t^* \omega = \omega$.
+\end{proof}
+
+Theorem~\ref{thm:adjoint_symplectic} establishes that adjoint backpropagation is fundamentally the time-reversal of a symplectic Hamiltonian flow.
+When the forward process contracts volume in state space ($\operatorname{div} \mathbf{f} < 0$, as in dissipative or stable contracting neural networks), the adjoint costate $\mathbf{p}(t)$ must simultaneously expand volume by the reciprocal factor $\exp\left(\int_0^T -\operatorname{div} \mathbf{f} \, dt\right)$ to preserve total phase space symplectic volume.
+This explains why gradient exploding and vanishing pathologies occur in deep networks: they represent phase space volume shearing!
+
+\section{Computational Directed Acyclic Graphs (DAGs) and Evaluation Traces}
+\label{sec:computational_dags}
+
+To formalize automatic differentiation algebraically, every computer algorithm evaluating a mathematical function $f: \mathbb{R}^N \to \mathbb{R}^M$ can be decomposed into a sequence of elementary primitive operations.
+
+\begin{definition}[Computational Directed Acyclic Graph (DAG)]
+A computational graph is a directed acyclic graph $G = (\mathcal{V}, \mathcal{E})$, where:
+\begin{enumerate}
+    \item The vertices $\mathcal{V} = \{v_1, v_2, \dots, v_V\}$ represent intermediate scalar or tensor variables.
+    \item The directed edges $e = (v_i, v_j) \in \mathcal{E}$ indicate that variable $v_j$ depends directly on variable $v_i$.
+    \item The set of parents of node $v_j$ is denoted $\operatorname{Pa}(v_j) \triangleq \{ v_i \in \mathcal{V} \mid (v_i, v_j) \in \mathcal{E} \}$.
+    \item The set of children of node $v_i$ is denoted $\operatorname{Ch}(v_i) \triangleq \{ v_j \in \mathcal{V} \mid (v_i, v_j) \in \mathcal{E} \}$.
+\end{enumerate}
+\end{definition}
+
+The vertices are partitioned into three disjoint classes:
+\begin{enumerate}
+    \item \textbf{Input Nodes} $\{v_1, \dots, v_N\}$: Independent variables and model parameters ($\mathbf{x}, \mathbf{W}, \mathbf{b}$).
+    \item \textbf{Internal Nodes} $\{v_{N+1}, \dots, v_{V-M}\}$: Elementary operational primitives (addition, multiplication, exponentials, activations):
+    \begin{equation}
+    \label{eq:node_evaluation}
+    v_j = \phi_j\left( \{ v_i \}_{v_i \in \operatorname{Pa}(v_j)} \right).
+    \end{equation}
+    \item \textbf{Output Nodes} $\{v_{V-M+1}, \dots, v_V\}$: Final dependent objectives (scalar loss $\mathcal{L}$).
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=1.5cm and 2.0cm,
+    roundnode/.style={circle, draw=blue!60, fill=blue!5, very thick, minimum size=9mm},
+    opnode/.style={circle, draw=red!60, fill=red!5, very thick, minimum size=9mm},
+    lossnode/.style={circle, draw=purple!80, fill=purple!10, very thick, minimum size=11mm},
+    fwdarrow/.style={-Latex, blue!80, thick},
+    backarrow/.style={-Latex, red!80, dashed, very thick}
+]
+    % Nodes
+    \node[roundnode] (x) {$x$};
+    \node[roundnode] (w) [below=of x] {$w$};
+    \node[roundnode] (b) [below=of w] {$b$};
+    
+    \node[opnode] (prod) [right=of w] {$v_1 = \times$};
+    \node[opnode] (sum) [right=of prod] {$v_2 = +$};
+    \node[opnode] (act) [right=of sum] {$v_3 = \sigma$};
+    \node[lossnode] (loss) [right=of act] {$\mathcal{L}$};
+    
+    % Forward Edges
+    \draw[fwdarrow] (x) -- node[above, sloped] {\footnotesize $x$} (prod);
+    \draw[fwdarrow] (w) -- node[above] {\footnotesize $w$} (prod);
+    \draw[fwdarrow] (prod) -- node[above] {\footnotesize $v_1$} (sum);
+    \draw[fwdarrow] (b) -| node[near start, above] {\footnotesize $b$} (sum);
+    \draw[fwdarrow] (sum) -- node[above] {\footnotesize $v_2$} (act);
+    \draw[fwdarrow] (act) -- node[above] {\footnotesize $v_3$} (loss);
+    
+    % Backward Adjoint Edges
+    \draw[backarrow] (loss) to[bend left=30] node[above] {\footnotesize $\bar{v}_3 = 1 \cdot \frac{\partial \mathcal{L}}{\partial v_3}$} (act);
+    \draw[backarrow] (act) to[bend left=30] node[above] {\footnotesize $\bar{v}_2 = \bar{v}_3 \sigma'(v_2)$} (sum);
+    \draw[backarrow] (sum) to[bend left=30] node[above] {\footnotesize $\bar{v}_1 = \bar{v}_2$} (prod);
+    \draw[backarrow] (sum) to[bend left=40] node[below, sloped] {\footnotesize $\bar{b} = \bar{v}_2$} (b);
+    \draw[backarrow] (prod) to[bend left=30] node[below] {\footnotesize $\bar{w} = \bar{v}_1 x$} (w);
+    \draw[backarrow] (prod) to[bend left=40] node[above, sloped] {\footnotesize $\bar{x} = \bar{v}_1 w$} (x);
+\end{tikzpicture}
+\caption{\textbf{Computational Graph of a Single Neuron.} Forward evaluation trace (solid blue arrows) computing activations $v_1, v_2, v_3, \mathcal{L}$, contrasted with the reverse adjoint accumulation trace (dashed red arrows) propagating adjoint costate signals $\bar{v}_j = \frac{\partial \mathcal{L}}{\partial v_j}$ backward via Vector-Jacobian Products.}
+\label{fig:computational_dag}
+\end{figure}
+
+Because the graph is a DAG, there exists a \textbf{topological sorting} of the vertices: an ordering such that every directed edge $(v_i, v_j)$ satisfies $i < j$.
+Forward evaluation executes sequentially in topological order $j = 1, \dots, V$.
+
+---
+
+\section{Forward-Mode vs. Reverse-Mode Automatic Differentiation}
+\label{sec:forward_vs_reverse}
+
+Automatic differentiation (AD) is neither numerical differentiation (finite difference approximations $\frac{f(x+h) - f(x)}{h}$, which suffer from $\mathcal{O}(h)$ truncation error and floating-point subtractive cancellation) nor symbolic differentiation (computer algebra systems, which suffer from exponential expression swell).
+AD executes the \textbf{exact mathematical chain rule} at machine precision by evaluating derivatives alongside numerical values.
+
+\subsection{Forward-Mode AD: Dual Numbers and Tangent Vector Propagation}
+Forward-mode AD computes directional derivatives alongside the forward evaluation trace.
+Algebrically, it operates on the ring of \textbf{dual numbers} $\mathbb{D} \triangleq \mathbb{R}[\epsilon] / (\epsilon^2)$, consisting of elements:
+\begin{equation}
+\label{eq:dual_number}
+z = x + \dot{x} \epsilon, \quad x, \dot{x} \in \mathbb{R}, \quad \text{where } \epsilon^2 = 0 \text{ with } \epsilon \neq 0.
+\end{equation}
+
+For any real-analytic function $g: \mathbb{R} \to \mathbb{R}$, its Taylor series expansion on a dual number truncates exactly after the first derivative:
+\begin{equation}
+\label{eq:dual_taylor}
+g(x + \dot{x} \epsilon) = g(x) + g'(x) \dot{x} \epsilon + \frac{1}{2!} g''(x) (\dot{x} \epsilon)^2 + \dots = g(x) + \left[ g'(x) \dot{x} \right] \epsilon.
+\end{equation}
+The real part contains the primal value $g(x)$, while the nilpotent $\epsilon$-component contains the exact derivative $g'(x) \dot{x}$.
+
+In multi-dimensional spaces, let $\mathbf{f}: \mathbb{R}^N \to \mathbb{R}^M$.
+Forward-mode AD seeds the input with a chosen tangent seed vector $\mathbf{v} \in \mathbb{R}^N$:
+\begin{equation}
+\label{eq:forward_seed}
+\mathbf{x} + \mathbf{v} \epsilon \implies \mathbf{f}(\mathbf{x} + \mathbf{v} \epsilon) = \mathbf{f}(\mathbf{x}) + \left( \mathbf{J}_{\mathbf{f}}(\mathbf{x}) \mathbf{v} \right) \epsilon,
+\end{equation}
+where $\mathbf{J}_{\mathbf{f}}(\mathbf{x}) \in \mathbb{R}^{M \times N}$ is the Jacobian matrix:
+\begin{equation}
+\label{eq:jacobian_def}
+\left[ \mathbf{J}_{\mathbf{f}}(\mathbf{x}) \right]_{ij} \triangleq \frac{\partial f_i}{\partial x_j}.
+\end{equation}
+Thus, a single forward pass evaluates a \textbf{Jacobian-Vector Product (JVP)}:
+\begin{equation}
+\label{eq:jvp_def}
+\operatorname{JVP}(\mathbf{x}, \mathbf{v}) \triangleq \mathbf{J}_{\mathbf{f}}(\mathbf{x}) \mathbf{v} \in \mathbb{R}^M.
+\end{equation}
+
+\begin{proposition}[Computational Complexity of Forward-Mode AD]
+To compute the full Jacobian $\mathbf{J}_{\mathbf{f}} \in \mathbb{R}^{M \times N}$, forward-mode AD must be executed $N$ separate times, seeding $\mathbf{v}$ sequentially with the canonical basis vectors $\mathbf{e}_1, \dots, \mathbf{e}_N \in \mathbb{R}^N$:
+\begin{equation}
+\label{eq:forward_complexity}
+\operatorname{Cost}(\text{Full Jacobian via Forward AD}) = \mathcal{O}(N \cdot \operatorname{Cost}(\mathbf{f})).
+\end{equation}
+\end{proposition}
+
+\subsection{Reverse-Mode AD: Adjoint Propagation and Vector-Jacobian Products}
+In machine learning, the objective function is a \textbf{scalar loss} ($M = 1$), while the parameter dimension is massive ($N \sim 10^7 - 10^{11}$).
+Evaluating $N$ forward passes would require centuries of compute.
+Reverse-mode AD (Backpropagation) solves this dilemma by propagating derivatives backwards from the scalar loss.
+
+For any intermediate variable $v_i \in \mathcal{V}$ in the DAG, define the \textbf{adjoint variable} (cotangent vector):
+\begin{equation}
+\label{eq:adjoint_variable_def}
+\bar{v}_i \triangleq \frac{\partial \mathcal{L}}{\partial v_i}.
+\end{equation}
+By the multivariable chain rule on DAGs:
+\begin{equation}
+\label{eq:dag_chain_rule}
+\bar{v}_i = \sum_{v_j \in \operatorname{Ch}(v_i)} \frac{\partial \mathcal{L}}{\partial v_j} \frac{\partial v_j}{\partial v_i} = \sum_{v_j \in \operatorname{Ch}(v_i)} \bar{v}_j \frac{\partial \phi_j}{\partial v_i}.
+\end{equation}
+
+In vector notation, for a vector-valued mapping $\mathbf{y} = \mathbf{f}(\mathbf{x})$, given the incoming cotangent vector $\bar{\mathbf{y}} = \nabla_{\mathbf{y}} \mathcal{L} \in \mathbb{R}^M$, the outgoing cotangent vector is:
+\begin{equation}
+\label{eq:vjp_def}
+\bar{\mathbf{x}} = \mathbf{J}_{\mathbf{f}}(\mathbf{x})^\top \bar{\mathbf{y}} \in \mathbb{R}^N.
+\end{equation}
+This is the \textbf{Vector-Jacobian Product (VJP)}.
+Crucially, evaluating a VJP never requires constructing or storing the $M \times N$ Jacobian matrix in memory.
+It directly contracts the tensor contraction $\bar{\mathbf{y}}^\top \mathbf{J}_{\mathbf{f}}$.
+
+\begin{theorem}[Baur-Strassen Theorem, 1983: Operational Overhead of Reverse AD]
+\label{thm:baur_strassen}
+Let $f: \mathbb{R}^N \to \mathbb{R}$ be a rational function computed by an algebraic circuit in $C(f)$ elementary operations.
+Then the gradient vector:
+\begin{equation}
+\nabla f(\mathbf{x}) = \left( \frac{\partial f}{\partial x_1}, \dots, \frac{\partial f}{\partial x_N} \right)^\top \in \mathbb{R}^N
+\end{equation}
+can be evaluated simultaneously in at most $5 \cdot C(f)$ operations:
+\begin{equation}
+\label{eq:baur_strassen_bound}
+\operatorname{Cost}(\nabla f) \le 5 \cdot \operatorname{Cost}(f).
+\end{equation}
+The computational cost of computing the exact gradient with respect to all $N$ parameters is bounded by a small constant factor times the cost of a single forward pass, \textbf{completely independent of the parameter dimension $N$}!
+\end{theorem}
+
+Table~\ref{tab:fwd_vs_rev} summarizes the fundamental duality between forward and reverse mode.
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Fundamental Duality: Forward-Mode vs. Reverse-Mode Automatic Differentiation.}}
+\label{tab:fwd_vs_rev}
+\begin{tabular}{lll}
+\toprule
+\textbf{Feature} & \textbf{Forward-Mode AD} & \textbf{Reverse-Mode AD} \\
+\midrule
+\textbf{Primitive Operation} & Jacobian-Vector Product (JVP) & Vector-Jacobian Product (VJP) \\
+\textbf{Direction of Trace} & Forward in topological order & Reverse of topological order \\
+\textbf{Algebraic Domain} & Dual Numbers $\mathbb{R}[\epsilon]/(\epsilon^2)$ & Cotangent Bundles $T^*\mathcal{M}$ (Adjoints) \\
+\textbf{Cost to Compute $\mathbf{J} \in \mathbb{R}^{M \times N}$} & $\mathcal{O}(N \cdot \operatorname{Cost}(\mathbf{f}))$ & $\mathcal{O}(M \cdot \operatorname{Cost}(\mathbf{f}))$ \\
+\textbf{Optimal Regime} & Tall Jacobians ($M \gg N$, inputs few) & Flat Jacobians ($M \ll N$, inputs many) \\
+\textbf{Machine Learning Suitability} & Poor (requires $N$ passes for $\mathcal{L} \in \mathbb{R}$) & Optimal ($\mathcal{O}(1)$ passes for $\mathcal{L} \in \mathbb{R}$) \\
+\textbf{Memory Footprint} & $\mathcal{O}(1)$ (no activation history) & $\mathcal{O}(L)$ (must store all activations) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+---
+
+\section{Exact Tensor Contractions for Deep Learning Primitives}
+\label{sec:tensor_contractions}
+
+To implement reverse-mode autodiff with mathematical rigor, we derive exact Vector-Jacobian Products for matrix multiplications, spatial convolutions, and normalization operators.
+
+\subsection{Matrix Multiplications and Affine Projections}
+Let $\mathbf{X} \in \mathbb{R}^{B \times D_{\text{in}}}$ be a mini-batch of inputs, $\mathbf{W} \in \mathbb{R}^{D_{\text{in}} \times D_{\text{out}}}$ be the weight matrix, and $\mathbf{b} \in \mathbb{R}^{D_{\text{out}}}$ be the bias vector.
+The forward linear layer is:
+\begin{equation}
+\label{eq:linear_fwd}
+\mathbf{Y} = \mathbf{X} \mathbf{W} + \mathbf{1}_B \mathbf{b}^\top \in \mathbb{R}^{B \times D_{\text{out}}}.
+\end{equation}
+Let $\bar{\mathbf{Y}} \triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{Y}} \in \mathbb{R}^{B \times D_{\text{out}}}$ be the incoming adjoint tensor.
+
+We compute variations using the matrix Frobenius inner product $\langle \mathbf{A}, \mathbf{B} \rangle = \operatorname{tr}(\mathbf{A}^\top \mathbf{B})$:
+\begin{equation}
+\label{eq:matrix_variation}
+d\mathcal{L} = \operatorname{tr}\left( \bar{\mathbf{Y}}^\top d\mathbf{Y} \right) = \operatorname{tr}\left( \bar{\mathbf{Y}}^\top \left( d\mathbf{X} \mathbf{W} + \mathbf{X} d\mathbf{W} + \mathbf{1}_B d\mathbf{b}^\top \right) \right).
+\end{equation}
+Using the cyclic permutation property of the trace $\operatorname{tr}(\mathbf{A}\mathbf{B}\mathbf{C}) = \operatorname{tr}(\mathbf{C}\mathbf{A}\mathbf{B})$:
+\begin{align}
+\operatorname{tr}\left( \bar{\mathbf{Y}}^\top d\mathbf{X} \mathbf{W} \right) &= \operatorname{tr}\left( \mathbf{W} \bar{\mathbf{Y}}^\top d\mathbf{X} \right) = \operatorname{tr}\left( \left( \bar{\mathbf{Y}} \mathbf{W}^\top \right)^\top d\mathbf{X} \right), \\
+\operatorname{tr}\left( \bar{\mathbf{Y}}^\top \mathbf{X} d\mathbf{W} \right) &= \operatorname{tr}\left( \left( \mathbf{X}^\top \bar{\mathbf{Y}} \right)^\top d\mathbf{W} \right), \\
+\operatorname{tr}\left( \bar{\mathbf{Y}}^\top \mathbf{1}_B d\mathbf{b}^\top \right) &= \operatorname{tr}\left( d\mathbf{b}^\top \bar{\mathbf{Y}}^\top \mathbf{1}_B \right) = \operatorname{tr}\left( \left( \bar{\mathbf{Y}}^\top \mathbf{1}_B \right)^\top d\mathbf{b} \right).
+\end{align}
+Matching terms with $d\mathcal{L} = \operatorname{tr}\left( \bar{\mathbf{X}}^\top d\mathbf{X} \right) + \operatorname{tr}\left( \bar{\mathbf{W}}^\top d\mathbf{W} \right) + \bar{\mathbf{b}}^\top d\mathbf{b}$ yields:
+\begin{align}
+\label{eq:vjp_X}
+\bar{\mathbf{X}} &\triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{X}} = \bar{\mathbf{Y}} \mathbf{W}^\top \in \mathbb{R}^{B \times D_{\text{in}}}, \\
+\label{eq:vjp_W}
+\bar{\mathbf{W}} &\triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{W}} = \mathbf{X}^\top \bar{\mathbf{Y}} \in \mathbb{R}^{D_{\text{in}} \times D_{\text{out}}}, \\
+\label{eq:vjp_b}
+\bar{\mathbf{b}} &\triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{b}} = \bar{\mathbf{Y}}^\top \mathbf{1}_B = \sum_{i=1}^B \bar{\mathbf{Y}}_{i, :} \in \mathbb{R}^{D_{\text{out}}}.
+\end{align}
+
+\subsection{Multi-Dimensional Spatial Convolutions}
+Let $\mathbf{X} \in \mathbb{R}^{C_{\text{in}} \times H \times W}$ be a multi-channel spatial feature map and $\mathbf{K} \in \mathbb{R}^{C_{\text{out}} \times C_{\text{in}} \times K_h \times K_w}$ be a convolutional filter tensor.
+Under unit stride and valid padding, the forward spatial cross-correlation is:
+\begin{equation}
+\label{eq:conv_fwd}
+Y(c_{\text{out}}, i, j) = \sum_{c_{\text{in}}=1}^{C_{\text{in}}} \sum_{p=0}^{K_h-1} \sum_{q=0}^{K_w-1} X(c_{\text{in}}, i+p, j+q) K(c_{\text{out}}, c_{\text{in}}, p, q).
+\end{equation}
+Let $\bar{\mathbf{Y}} \in \mathbb{R}^{C_{\text{out}} \times H_{\text{out}} \times W_{\text{out}}}$ be the incoming adjoint tensor.
+By multivariable contraction:
+\begin{equation}
+\label{eq:conv_filter_adj}
+\bar{K}(c_{\text{out}}, c_{\text{in}}, p, q) = \sum_{i} \sum_{j} \bar{Y}(c_{\text{out}}, i, j) X(c_{\text{in}}, i+p, j+q).
+\end{equation}
+Equation~\eqref{eq:conv_filter_adj} shows that the gradient with respect to the filter is a spatial cross-correlation between the input activation $\mathbf{X}$ and the upstream adjoint $\bar{\mathbf{Y}}$.
+
+For the upstream activation adjoint $\bar{\mathbf{X}}$:
+\begin{equation}
+\label{eq:conv_input_adj}
+\bar{X}(c_{\text{in}}, i, j) = \sum_{c_{\text{out}}=1}^{C_{\text{out}}} \sum_{p=0}^{K_h-1} \sum_{q=0}^{K_w-1} \bar{Y}(c_{\text{out}}, i-p, j-q) K(c_{\text{out}}, c_{\text{in}}, p, q).
+\end{equation}
+Defining the spatially rotated kernel $\tilde{K}(c_{\text{out}}, c_{\text{in}}, p, q) \triangleq K(c_{\text{out}}, c_{\text{in}}, K_h - 1 - p, K_w - 1 - q)$, Equation~\eqref{eq:conv_input_adj} transforms into:
+\begin{equation}
+\label{eq:conv_rotated}
+\bar{\mathbf{X}} = \bar{\mathbf{Y}} \star_{\text{full}} \tilde{\mathbf{K}}.
+\end{equation}
+\textbf{Backpropagation through a convolution is an exact convolution with the 180-degree spatially flipped filter tensor!}
+
+\subsection{Batch Normalization: First-Principles Adjoint Derivation}
+Batch Normalization (Ioffe \& Szegedy, 2015) normalizes activations across a mini-batch of size $B$.
+Let $\mathbf{x} = (x_1, \dots, x_B) \in \mathbb{R}^B$ be a single channel feature vector across the batch.
+The forward pass computes:
+\begin{align}
+\label{eq:bn_mean}
+\mu &= \frac{1}{B} \sum_{i=1}^B x_i, \\
+\label{eq:bn_var}
+\sigma^2 &= \frac{1}{B} \sum_{i=1}^B (x_i - \mu)^2, \\
+\label{eq:bn_hat}
+\hat{x}_i &= \frac{x_i - \mu}{\sqrt{\sigma^2 + \epsilon}}, \\
+\label{eq:bn_out}
+y_i &= \gamma \hat{x}_i + \beta.
+\end{align}
+
+Given upstream adjoints $\bar{y}_i \triangleq \frac{\partial \mathcal{L}}{\partial y_i}$, we derive the exact analytic expression for $\bar{x}_i \triangleq \frac{\partial \mathcal{L}}{\partial x_i}$.
+
+\begin{theorem}[Exact Batch Normalization Adjoint Formula]
+\label{thm:bn_adjoint}
+The gradient of the scalar loss $\mathcal{L}$ with respect to the input activation $x_i$ is given by:
+\begin{equation}
+\label{eq:bn_exact_gradient}
+\bar{x}_i = \frac{\gamma}{B \sqrt{\sigma^2 + \epsilon}} \left[ B \bar{\hat{x}}_i - \sum_{j=1}^B \bar{\hat{x}}_j - \hat{x}_i \sum_{j=1}^B \bar{\hat{x}}_j \hat{x}_j \right],
+\end{equation}
+where $\bar{\hat{x}}_i = \bar{y}_i \gamma$.
+\end{theorem}
+
+\begin{proof}
+By the chain rule:
+\begin{equation}
+\label{eq:bn_step1}
+\frac{\partial \mathcal{L}}{\partial \hat{x}_i} = \bar{y}_i \gamma \triangleq \bar{\hat{x}}_i.
+\end{equation}
+The total differential of $\hat{x}_i$ in terms of variations in $x_i, \mu,$ and $\sigma^2$ is:
+\begin{equation}
+\label{eq:bn_d_hat}
+d\hat{x}_i = \frac{dx_i - d\mu}{\sqrt{\sigma^2 + \epsilon}} - \frac{1}{2} \frac{x_i - \mu}{(\sigma^2 + \epsilon)^{3/2}} d(\sigma^2).
+\end{equation}
+From Equations~\eqref{eq:bn_mean} and \eqref{eq:bn_var}:
+\begin{align}
+\label{eq:d_mu}
+d\mu &= \frac{1}{B} \sum_{j=1}^B dx_j, \\
+\label{eq:d_var}
+d(\sigma^2) &= \frac{2}{B} \sum_{j=1}^B (x_j - \mu) \left( dx_j - d\mu \right) = \frac{2}{B} \sum_{j=1}^B (x_j - \mu) dx_j,
+\end{align}
+where we used $\sum_{j=1}^B (x_j - \mu) d\mu = d\mu \sum_{j=1}^B (x_j - \mu) = 0$.
+Substituting Equations~\eqref{eq:d_mu} and \eqref{eq:d_var} into Equation~\eqref{eq:bn_d_hat}:
+\begin{equation}
+d\hat{x}_i = \frac{1}{\sqrt{\sigma^2 + \epsilon}} \left[ dx_i - \frac{1}{B} \sum_{j=1}^B dx_j \right] - \frac{\hat{x}_i}{B (\sigma^2 + \epsilon)} \sum_{j=1}^B (x_j - \mu) dx_j.
+\end{equation}
+Now, contract with $\bar{\hat{x}}_i$ to compute the total differential:
+\begin{align}
+d\mathcal{L} &= \sum_{i=1}^B \bar{\hat{x}}_i d\hat{x}_i \nonumber \\
+&= \frac{1}{\sqrt{\sigma^2 + \epsilon}} \sum_{i=1}^B \bar{\hat{x}}_i dx_i - \frac{1}{B \sqrt{\sigma^2 + \epsilon}} \left( \sum_{i=1}^B \bar{\hat{x}}_i \right) \sum_{j=1}^B dx_j - \frac{1}{B \sqrt{\sigma^2 + \epsilon}} \left( \sum_{i=1}^B \bar{\hat{x}}_i \hat{x}_i \right) \sum_{j=1}^B \hat{x}_j dx_j.
+\end{align}
+Relabeling summation indices and factoring out $dx_i$:
+\begin{equation}
+\bar{x}_i = \frac{\partial \mathcal{L}}{\partial x_i} = \frac{1}{\sqrt{\sigma^2 + \epsilon}} \left[ \bar{\hat{x}}_i - \frac{1}{B} \sum_{j=1}^B \bar{\hat{x}}_j - \frac{\hat{x}_i}{B} \sum_{j=1}^B \bar{\hat{x}}_j \hat{x}_j \right].
+\end{equation}
+Multiplying and dividing by $B$ completes the proof.
+\end{proof}
+
+Equation~\eqref{eq:bn_exact_gradient} reveals an essential geometric property: the gradient $\bar{\mathbf{x}}$ is orthogonal to both the all-ones vector $\mathbf{1}$ and the normalized activation vector $\hat{\mathbf{x}}$:
+\begin{equation}
+\sum_{i=1}^B \bar{x}_i = 0, \quad \text{and} \quad \sum_{i=1}^B \bar{x}_i \hat{x}_i = 0.
+\end{equation}
+Batch normalization automatically projects the backpropagated gradients onto the tangent space of the unit sphere!
+
+---
+
+
+\subsection{Layer Normalization and RMSNorm in Transformer Architectures}
+In Transformer architectures and Large Language Models, Batch Normalization is unsuitable because sequence lengths vary dynamically and mini-batch sizes can be small ($B = 1$).
+Instead, \textbf{Layer Normalization} (Ba, Kiros, \& Hinton, 2016) normalizes across the feature dimension $D$ independently for each token:
+\begin{align}
+\label{eq:ln_mean}
+\mu &= \frac{1}{D} \sum_{i=1}^D x_i, \\
+\label{eq:ln_var}
+\sigma^2 &= \frac{1}{D} \sum_{i=1}^D (x_i - \mu)^2, \\
+\label{eq:ln_hat}
+\hat{x}_i &= \frac{x_i - \mu}{\sqrt{\sigma^2 + \epsilon}}, \\
+\label{eq:ln_out}
+y_i &= \gamma_i \hat{x}_i + \beta_i.
+\end{align}
+
+Following the exact derivation of Theorem~\ref{thm:bn_adjoint} with the summation over features $D$ rather than batch $B$, the vector-valued adjoint $\bar{\mathbf{x}} \in \mathbb{R}^D$ is given by:
+\begin{equation}
+\label{eq:layernorm_adjoint}
+\bar{\mathbf{x}} = \frac{1}{\sqrt{\sigma^2 + \epsilon}} \left[ \bar{\hat{\mathbf{x}}} - \left( \frac{1}{D} \mathbf{1}^\top \bar{\hat{\mathbf{x}}} \right) \mathbf{1} - \left( \frac{1}{D} \hat{\mathbf{x}}^\top \bar{\hat{\mathbf{x}}} \right) \hat{\mathbf{x}} \right],
+\end{equation}
+where $\bar{\hat{\mathbf{x}}} = \bar{\mathbf{y}} \odot \boldsymbol{\gamma}$.
+In geometric terms, Equation~\eqref{eq:layernorm_adjoint} shows that LayerNorm projects the upstream cotangent vector $\bar{\hat{\mathbf{x}}}$ onto the $(D-2)$-dimensional subspace orthogonal to both $\mathbf{1}$ (mean shift invariance) and $\hat{\mathbf{x}}$ (scale scaling invariance).
+
+\subsubsection{Root Mean Square Normalization (RMSNorm)}
+Zhang and Sennrich (2019) demonstrated that the computational overhead of computing and backpropagating through the mean $\mu$ in LayerNorm is redundant; the primary regularizing effect stems strictly from scaling by the root-mean-square magnitude.
+\textbf{RMSNorm} simplifies the forward transformation to:
+\begin{align}
+\label{eq:rmsnorm_rms}
+\operatorname{RMS}(\mathbf{x}) &\triangleq \sqrt{\frac{1}{D} \sum_{i=1}^D x_i^2 + \epsilon}, \\
+\label{eq:rmsnorm_hat}
+\bar{x}_i^{\text{norm}} &= \frac{x_i}{\operatorname{RMS}(\mathbf{x})}, \\
+\label{eq:rmsnorm_out}
+y_i &= \gamma_i \bar{x}_i^{\text{norm}}.
+\end{align}
+
+\begin{proposition}[RMSNorm Exact Adjoint Formula]
+\label{prop:rmsnorm_adjoint}
+Let $\bar{\mathbf{y}} \triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{y}}$ and $\bar{\mathbf{x}}^{\text{norm}} \triangleq \bar{\mathbf{y}} \odot \boldsymbol{\gamma}$.
+The gradient with respect to the input activation $\mathbf{x} \in \mathbb{R}^D$ is:
+\begin{equation}
+\label{eq:rmsnorm_vjp}
+\bar{\mathbf{x}} = \frac{1}{\operatorname{RMS}(\mathbf{x})} \left[ \bar{\mathbf{x}}^{\text{norm}} - \left( \frac{1}{D} (\bar{\mathbf{x}}^{\text{norm}})^\top \bar{\mathbf{x}}^{\text{norm}} \right) \bar{\mathbf{x}}^{\text{norm}} \right] = \frac{1}{\operatorname{RMS}(\mathbf{x})} \mathbf{P}_{\bar{\mathbf{x}}^{\text{norm}}}^\perp \bar{\mathbf{x}}^{\text{norm}},
+\end{equation}
+where $\mathbf{P}_{\mathbf{u}}^\perp \triangleq \mathbf{I} - \frac{\mathbf{u} \mathbf{u}^\top}{\|\mathbf{u}\|^2}$ is the orthogonal projection operator onto the orthogonal complement of $\mathbf{u}$.
+\end{proposition}
+
+\begin{proof}
+Taking variations:
+\begin{equation}
+d y_i = \gamma_i d\bar{x}_i^{\text{norm}} = \gamma_i \left[ \frac{dx_i}{\operatorname{RMS}(\mathbf{x})} - \frac{x_i}{\operatorname{RMS}(\mathbf{x})^2} d\operatorname{RMS}(\mathbf{x}) \right].
+\end{equation}
+From Equation~\eqref{eq:rmsnorm_rms}:
+\begin{equation}
+d\operatorname{RMS}(\mathbf{x}) = \frac{1}{2 \operatorname{RMS}(\mathbf{x})} \frac{1}{D} \sum_{j=1}^D 2 x_j dx_j = \frac{1}{D \operatorname{RMS}(\mathbf{x})} \mathbf{x}^\top d\mathbf{x}.
+\end{equation}
+Contracting with $\bar{y}_i$:
+\begin{align}
+d\mathcal{L} &= \sum_{i=1}^D \bar{y}_i \gamma_i \left[ \frac{dx_i}{\operatorname{RMS}(\mathbf{x})} - \frac{x_i}{D \operatorname{RMS}(\mathbf{x})^3} (\mathbf{x}^\top d\mathbf{x}) \right] \nonumber \\
+&= \frac{1}{\operatorname{RMS}(\mathbf{x})} \sum_{i=1}^D \bar{x}_i^{\text{norm}} dx_i - \frac{1}{D \operatorname{RMS}(\mathbf{x})} \left( \sum_{i=1}^D \bar{x}_i^{\text{norm}} \frac{x_i}{\operatorname{RMS}(\mathbf{x})} \right) \left( \frac{\mathbf{x}}{\operatorname{RMS}(\mathbf{x})} \right)^\top d\mathbf{x} \nonumber \\
+&= \frac{1}{\operatorname{RMS}(\mathbf{x})} \left( \bar{\mathbf{x}}^{\text{norm}} - \frac{1}{D} \left( (\bar{\mathbf{x}}^{\text{norm}})^\top \bar{\mathbf{x}}^{\text{norm}} \right) \bar{\mathbf{x}}^{\text{norm}} \right)^\top d\mathbf{x}.
+\end{align}
+This proves Equation~\eqref{eq:rmsnorm_vjp}.
+\end{proof}
+RMSNorm eliminates the mean subtraction step entirely, saving $25\%$ of backward memory accesses while preserving strict scaling invariance.
+
+\subsection{The Discretize-then-Optimize vs. Optimize-then-Discretize Dilemma}
+In continuous deep learning (such as Neural Ordinary Differential Equations), we are faced with two distinct paradigms for computing gradients:
+
+\begin{enumerate}
+    \item \textbf{Discretize-then-Optimize (DtO):} First apply a numerical ODE integrator (such as explicit Runge-Kutta 4th order, RK4) to the forward continuous system $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z}, \boldsymbol{\theta})$ to generate a discrete computational graph $\{ \mathbf{z}_0, \mathbf{z}_1, \dots, \mathbf{z}_K \}$.
+    Then execute standard reverse-mode automatic differentiation through the numerical steps of the solver.
+    \item \textbf{Optimize-then-Discretize (OtD):} First derive the continuous Pontryagin adjoint differential equation:
+    \begin{equation}
+    \dot{\mathbf{p}}(t) = -\left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right)^\top \mathbf{p}(t), \quad \mathbf{p}(T) = \nabla \Phi(\mathbf{z}(T)).
+    \end{equation}
+    Then apply a numerical ODE solver backward in time to integrate the continuous adjoint ODE.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0, auto,
+    block/.style={rectangle, draw=blue!70, fill=blue!5, thick, text width=4.5cm, align=center, rounded corners, minimum height=1.2cm},
+    line/.style={draw=black, -Latex, thick}]
+    
+    \node[block] (cont_primal) {\textbf{Continuous System}\\ $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z}, \boldsymbol{\theta}), \quad \mathbf{z}(0) = \mathbf{z}_0$};
+    \node[block, right=3.5cm of cont_primal] (cont_adjoint) {\textbf{Continuous Adjoint ODE}\\ $\dot{\mathbf{p}} = -\mathbf{J}_{\mathbf{f}}^\top \mathbf{p}, \quad \mathbf{p}(T) = \nabla \Phi$};
+    \node[block, below=2.5cm of cont_primal] (disc_primal) {\textbf{Discrete Scheme}\\ $\mathbf{z}_{k+1} = \mathbf{z}_k + h \boldsymbol{\Psi}(\mathbf{z}_k, \boldsymbol{\theta})$};
+    \node[block, below=2.5cm of cont_adjoint] (disc_adjoint) {\textbf{Numerical Gradient}\\ $\nabla_{\boldsymbol{\theta}} \mathcal{L}_{\text{num}}$};
+    
+    % Paths
+    \draw[line, red!80] (cont_primal) -- node[above] {\textbf{Pontryagin Calculus}} node[below] {(OtD)} (cont_adjoint);
+    \draw[line, red!80] (cont_adjoint) -- node[right] {\textbf{Numerical ODE Solver}} (disc_adjoint);
+    \draw[line, blue!80] (cont_primal) -- node[left] {\textbf{Numerical Discretization}} (disc_primal);
+    \draw[line, blue!80] (disc_primal) -- node[above] {\textbf{Reverse Autodiff (DtO)}} (disc_adjoint);
+    
+    \node at (4.0, -1.25) [draw=red!70, fill=red!10, rounded corners] {\textbf{Do They Commute? $\mathbf{NO!}$}};
+\end{tikzpicture}
+\caption{\textbf{The Non-Commutative Diagram of Adjoint Sensitivity.} Discretize-then-Optimize (DtO, blue path) computes the exact gradient of the numerical loss $\mathcal{L}_{\text{num}}$, but requires $\mathcal{O}(K)$ memory to store intermediate stages. Optimize-then-Discretize (OtD, red path) achieves $\mathcal{O}(1)$ memory, but introduces an $\mathcal{O}(h^p)$ gradient error because discretization and differentiation do not commute.}
+\label{fig:dto_vs_otd}
+\end{figure}
+
+\begin{theorem}[Non-Commutativity of Discretization and Adjoint Sensitivity]
+\label{thm:non_commutativity}
+In general, the operations of discretization and adjoint optimization \textbf{do not commute}:
+\begin{equation}
+\label{eq:non_commute}
+\nabla_{\boldsymbol{\theta}} \left( \operatorname{Discretize}(\mathcal{S}[\mathbf{z}, \boldsymbol{\theta}]) \right) \neq \operatorname{Discretize}\left( \nabla_{\boldsymbol{\theta}} \mathcal{S}[\mathbf{z}, \boldsymbol{\theta}] \right).
+\end{equation}
+Specifically, for an explicit Runge-Kutta method of order $p$, the OtD gradient differs from the true gradient of the computed numerical loss by an error of order $\mathcal{O}(h^p)$:
+\begin{equation}
+\label{eq:otd_gradient_bias}
+\left\| \nabla_{\boldsymbol{\theta}} \mathcal{L}_{\text{num}} - \mathbf{g}_{\text{OtD}} \right\| = \mathcal{O}(h^p).
+\end{equation}
+\end{theorem}
+
+Theorem~\ref{thm:non_commutativity} implies a fundamental practical trade-off:
+\begin{itemize}
+    \item \textbf{DtO (Exact Gradient, High Memory):} Computes the true subgradient of the floating-point loss function evaluated by the computer. Guarantees monotonic descent in line-search optimization. However, storing all internal Runge-Kutta stages requires $\mathcal{O}(K)$ memory.
+    \item \textbf{OtD (Approximate Gradient, Constant Memory):} Solves the continuous adjoint ODE backwards in time without storing intermediate trajectory states, achieving $\mathcal{O}(1)$ memory footprint. However, the backward trajectory $\mathbf{z}(t)$ re-integrated backwards in time from $\mathbf{z}(T)$ can diverge from the forward trajectory due to numerical instability in non-reversible dynamics, introducing gradient bias.
+\end{itemize}
+
+\section{Memory-Computation Trade-offs: Griewank's Logarithmic Checkpointing}
+\label{sec:checkpointing}
+
+A major practical bottleneck of reverse-mode automatic differentiation is its \textbf{memory consumption}.
+To compute the VJP $\bar{\mathbf{x}}_{l-1} = \mathbf{J}_{f_l}^\top \bar{\mathbf{x}}_l$ at layer $l$, the forward activation $\mathbf{x}_{l-1}$ must be accessed to evaluate the Jacobian $\frac{\partial f_l}{\partial \mathbf{x}_{l-1}}$.
+In standard backpropagation, all intermediate activations $\{ \mathbf{x}_1, \mathbf{x}_2, \dots, \mathbf{x}_L \}$ must be stored in GPU VRAM during the forward pass.
+For deep networks ($L = 1000$) or large language models, this creates an $\mathcal{O}(L)$ memory footprint that exceeds hardware limits.
+
+\subsection{Standard Checkpointing vs. Griewank Treeverse}
+There are three fundamental memory-compute strategies:
+\begin{enumerate}
+    \item \textbf{Naive Backpropagation (Zero Recomputation):} Store all $L$ activations.
+    \begin{equation}
+    \text{Memory} = \mathcal{O}(L), \quad \text{Computation} = 1 \text{ fwd} + 1 \text{ bwd}.
+    \end{equation}
+    \item \textbf{Sub-linear $\sqrt{L}$ Checkpointing (Chen et al., 2016):} Divide the network into $\sqrt{L}$ segments of length $\sqrt{L}$. Store only the $\sqrt{L}$ segment boundaries. During the backward pass, recompute each segment forward from its stored checkpoint.
+    \begin{equation}
+    \text{Memory} = \mathcal{O}(\sqrt{L}), \quad \text{Computation} = 2 \text{ fwd} + 1 \text{ bwd}.
+    \end{equation}
+    \item \textbf{Andreas Griewank's Optimal Treeverse (1992, 2000):} Recursive multi-stage checkpointing achieving logarithmic memory scaling!
+\end{enumerate}
+
+\begin{theorem}[Griewank's Logarithmic Checkpointing Theorem, 1992]
+\label{thm:griewank}
+Let $L$ be the number of computational steps (layers), and let $K$ be the number of available memory checkpoint slots ($K \ll L$).
+The minimal computational overhead ratio $\rho(L, K) \triangleq \frac{\operatorname{Cost}_{\text{recompute}}}{\operatorname{Cost}_{\text{fwd}}}$ satisfies the binomial recurrence:
+\begin{equation}
+\label{eq:griewank_binomial}
+L \le \beta(K, R) \triangleq \binom{K + R}{K},
+\end{equation}
+where $R$ is the maximum number of times any single step is recomputed.
+In particular, choosing $K \sim \mathcal{O}(\log_2 L)$ memory buffers permits reverse-mode differentiation with an overhead ratio of:
+\begin{equation}
+\label{eq:griewank_log}
+\rho(L, K) \sim \mathcal{O}(\log_2 L).
+\end{equation}
+\end{theorem}
+
+Griewank's treeverse algorithm proves that reverse-mode autodiff can be executed on arbitrary deep computational graphs using \textbf{logarithmic memory $\mathcal{O}(\ln L)$} in exchange for a modest \textbf{logarithmic recomputation overhead $\mathcal{O}(\ln L)$}.
+
+---
+
+
+\subsection{Algorithmic Formulation of Griewank's Treeverse}
+To understand how Griewank achieves logarithmic memory $\mathcal{O}(\log_2 L)$, consider a discrete forward evaluation trace consisting of $L$ sequential state transitions:
+\begin{equation}
+\label{eq:trace_chain}
+\mathbf{x}_0 \xrightarrow{F_1} \mathbf{x}_1 \xrightarrow{F_2} \mathbf{x}_2 \xrightarrow{F_3} \dots \xrightarrow{F_L} \mathbf{x}_L \xrightarrow{\Phi} \mathcal{L}.
+\end{equation}
+Let $K$ denote the number of permanent memory registers available for storing snapshot checkpoint vectors $\mathbf{x}_j$.
+
+The \textbf{Treeverse algorithm} operates on the principle of recursive interval division:
+\begin{enumerate}
+    \item Instead of spacing checkpoints uniformly at $\Delta l = \sqrt{L}$, Treeverse spaces checkpoints according to the binomial coefficients:
+    \begin{equation}
+    \label{eq:binomial_partition}
+    L = \sum_{r=1}^R \binom{K - 1 + r - 1}{K - 1}.
+    \end{equation}
+    \item When an interval of length $l$ must be reversed using $k$ available buffers, the algorithm places the first checkpoint at a position:
+    \begin{equation}
+    \label{eq:griewank_split}
+    m = \beta(k - 1, r),
+    \end{equation}
+    which perfectly balances the remaining forward work with the remaining backward recomputation budget.
+    \item The forward trajectory is executed up to step $m$, where the state $\mathbf{x}_m$ is stored in buffer $k$.
+    \item The algorithm recursively reverses the remaining interval $[m, l]$ using the remaining $k-1$ buffers.
+    \item Once the sub-interval is completely backpropagated, buffer $k$ (containing $\mathbf{x}_m$) is released and reused to reverse the initial interval $[0, m]$.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  % Grid representing time steps 0 to 8
+  \foreach \t in {0,1,...,8} {
+    \draw[gray!30] (\t*1.5, 0) -- (\t*1.5, -4.5);
+    \node[above] at (\t*1.5, 0.1) {\footnotesize $t=\t$};
+  }
+  
+  % Level 0 forward run
+  \draw[blue!80, very thick, -Latex] (0, 0) -- (6*1.5, 0);
+  \filldraw[red!80] (0, 0) circle (3pt) node[below left] {\footnotesize Checkpoint 1};
+  \filldraw[red!80] (3*1.5, 0) circle (3pt) node[below] {\footnotesize Checkpoint 2};
+  \filldraw[red!80] (5*1.5, 0) circle (3pt) node[below] {\footnotesize Checkpoint 3};
+  
+  % Level 1 backward and forward recompute
+  \draw[teal!80, thick, -Latex] (6*1.5, 0) -- (8*1.5, 0);
+  \draw[purple!80, very thick, -Latex] (8*1.5, -1.0) -- (6*1.5, -1.0) node[midway, above] {\footnotesize Adjoint $[6, 8]$};
+  
+  % Level 2 recompute from Checkpoint 3
+  \draw[teal!80, thick, -Latex] (5*1.5, -2.0) -- (6*1.5, -2.0);
+  \draw[purple!80, very thick, -Latex] (6*1.5, -2.0) -- (5*1.5, -2.0) node[midway, below] {\footnotesize Adjoint $[5, 6]$};
+  
+  % Level 3 recompute from Checkpoint 2
+  \draw[teal!80, thick, -Latex] (3*1.5, -3.2) -- (5*1.5, -3.2);
+  \draw[purple!80, very thick, -Latex] (5*1.5, -3.2) -- (3*1.5, -3.2) node[midway, above] {\footnotesize Adjoint $[3, 5]$};
+  
+  % Final Level recompute from Checkpoint 1
+  \draw[teal!80, thick, -Latex] (0, -4.2) -- (3*1.5, -4.2);
+  \draw[purple!80, very thick, -Latex] (3*1.5, -4.2) -- (0, -4.2) node[midway, above] {\footnotesize Adjoint $[0, 3]$};
+\end{tikzpicture}
+\caption{\textbf{Griewank Treeverse Binomial Execution Trace.} Reversal of an $L=8$ step trajectory using only $K=3$ checkpoint buffers (red dots). Stored checkpoints are recursively re-evaluated and released, keeping maximum memory strictly logarithmic $\mathcal{O}(\log_2 L)$.}
+\label{fig:griewank_treeverse}
+\end{figure}
+
+The profound consequence of Griewank's Theorem~\ref{thm:griewank} is that memory constraints cease to be an asymptotic barrier for deep network differentiation.
+A sequence of length $L = 10^6$ can be reversed using only $K = 20$ checkpoint slots, with an average recomputation factor of only $R \approx 3.5$ forward passes!
+
+\section{Higher-Order Automatic Differentiation and Pearlmutter's $\mathcal{R}$-Operator}
+\label{sec:higher_order_autodiff}
+
+In second-order optimization (natural gradient descent, Newton-Raphson, trust-region policy optimization) and curvature analysis, one requires products of the Hessian matrix $\mathbf{H} = \nabla^2 \mathcal{L}(\mathbf{w}) \in \mathbb{R}^{D \times D}$ with an arbitrary vector $\mathbf{v} \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:hvp_goal}
+\mathbf{H} \mathbf{v} \equiv \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{v}.
+\end{equation}
+Constructing the full $D \times D$ Hessian explicitly requires $\mathcal{O}(D^2)$ memory and $\mathcal{O}(D^3)$ inversion cost, which is completely impossible for $D = 10^8$.
+
+In 1994, Barak Pearlmutter introduced an exact algorithmic operator—the \textbf{$\mathcal{R}$-operator}—that evaluates the exact Hessian-Vector Product in a single forward-over-reverse pass with $\mathcal{O}(D)$ compute and $\mathcal{O}(D)$ memory!
+
+\begin{definition}[Pearlmutter's $\mathcal{R}$-Operator]
+\label{def:pearlmutter_r}
+Let $\mathbf{v} \in \mathbb{R}^D$ be a fixed direction vector.
+The $\mathcal{R}$-operator $\mathcal{R}_{\mathbf{v}}\{ \cdot \}$ evaluates the directional derivative of an arbitrary functional or tensor expression with respect to the parameter vector $\mathbf{w}$ in the direction $\mathbf{v}$:
+\begin{equation}
+\label{eq:r_operator_def}
+\mathcal{R}_{\mathbf{v}}\{ f(\mathbf{w}) \} \triangleq \lim_{\epsilon \to 0} \frac{f(\mathbf{w} + \epsilon \mathbf{v}) - f(\mathbf{w})}{\epsilon} = \left. \frac{d}{d\epsilon} f(\mathbf{w} + \epsilon \mathbf{v}) \right|_{\epsilon = 0} = \langle \nabla_{\mathbf{w}} f(\mathbf{w}), \mathbf{v} \rangle.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Hessian-Vector Product via the $\mathcal{R}$-Operator]
+\label{thm:hvp_pearlmutter}
+Applying the $\mathcal{R}_{\mathbf{v}}$-operator directly to the reverse-mode gradient vector $\nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w})$ yields the exact Hessian-Vector Product:
+\begin{equation}
+\label{eq:r_on_gradient}
+\mathcal{R}_{\mathbf{v}}\{ \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}) \} = \nabla_{\mathbf{w}}^2 \mathcal{L}(\mathbf{w}) \mathbf{v} = \mathbf{H} \mathbf{v}.
+\end{equation}
+Equivalently, in terms of dual numbers or inner products:
+\begin{equation}
+\label{eq:hvp_inner_product}
+\mathbf{H} \mathbf{v} = \nabla_{\mathbf{w}} \left( \langle \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}), \mathbf{v} \rangle \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the definition of the Hessian matrix as the Jacobian of the gradient field $\mathbf{g}(\mathbf{w}) \triangleq \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w})$:
+\begin{equation}
+\mathbf{H}(\mathbf{w}) = \mathbf{J}_{\mathbf{g}}(\mathbf{w}).
+\end{equation}
+Applying the directional derivative in direction $\mathbf{v}$:
+\begin{equation}
+\mathcal{R}_{\mathbf{v}}\{ \mathbf{g}(\mathbf{w}) \} = \lim_{\epsilon \to 0} \frac{\mathbf{g}(\mathbf{w} + \epsilon \mathbf{v}) - \mathbf{g}(\mathbf{w})}{\epsilon} = \mathbf{J}_{\mathbf{g}}(\mathbf{w}) \mathbf{v} = \nabla_{\mathbf{w}}^2 \mathcal{L}(\mathbf{w}) \mathbf{v}.
+\end{equation}
+For Equation~\eqref{eq:hvp_inner_product}, consider the auxiliary scalar function $\psi(\mathbf{w}) \triangleq \mathbf{v}^\top \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w})$.
+Computing the gradient of $\psi$ with respect to $\mathbf{w}$:
+\begin{equation}
+\nabla_{\mathbf{w}} \psi(\mathbf{w}) = \nabla_{\mathbf{w}} \left( \sum_{j=1}^D v_j \frac{\partial \mathcal{L}}{\partial w_j} \right) = \sum_{j=1}^D v_j \nabla_{\mathbf{w}} \left( \frac{\partial \mathcal{L}}{\partial w_j} \right) = \sum_{j=1}^D v_j \left( \frac{\partial^2 \mathcal{L}}{\partial \mathbf{w} \partial w_j} \right) = \mathbf{H} \mathbf{v}.
+\end{equation}
+\end{proof}
+
+\subsection{Algorithmic Recipe for HVPs in Deep Learning Frameworks}
+Equation~\eqref{eq:hvp_inner_product} yields an exceptionally clean implementation:
+\begin{enumerate}
+    \item Compute the scalar loss $\mathcal{L}(\mathbf{w})$ in a standard forward pass.
+    \item Compute the parameter gradient $\mathbf{g} = \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w})$ via standard reverse-mode autodiff.
+    \item Form the inner product scalar $\zeta \triangleq \mathbf{g}^\top \mathbf{v} = \sum_i g_i v_i$.
+    \item Execute a second reverse-mode autodiff pass to compute the gradient of the scalar $\zeta$ with respect to $\mathbf{w}$:
+    \begin{equation}
+    \mathbf{H} \mathbf{v} = \nabla_{\mathbf{w}} \zeta.
+    \end{equation}
+\end{enumerate}
+The entire Hessian-vector product executes in \textbf{less than $3.5\times$ the cost of a single forward pass}, without ever forming a single row or column of the Hessian matrix!
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:exercises}
+
+\begin{exercise}[Dual Number Arithmetic for Elementary Functions]
+Let $z = x + \dot{x}\epsilon \in \mathbb{D}$. Using dual number arithmetic where $\epsilon^2 = 0$, explicitly derive the formulas for:
+\begin{enumerate}
+    \item The reciprocal $z^{-1} = \frac{1}{x + \dot{x}\epsilon}$.
+    \item The natural logarithm $\ln(z) = \ln(x + \dot{x}\epsilon)$ for $x > 0$.
+    \item The sigmoid activation $\sigma(z) = \frac{1}{1 + e^{-z}}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+\textbf{1. Reciprocal:} \\
+We seek $y = a + b\epsilon$ such that $(x + \dot{x}\epsilon)(a + b\epsilon) = 1$.
+Expanding:
+\begin{equation}
+x a + (x b + \dot{x} a)\epsilon + \dot{x} b \epsilon^2 = x a + (x b + \dot{x} a)\epsilon = 1 + 0\epsilon.
+\end{equation}
+Equating real and dual components:
+\begin{equation}
+x a = 1 \implies a = \frac{1}{x}, \quad x b + \dot{x} a = 0 \implies b = -\frac{\dot{x} a}{x} = -\frac{\dot{x}}{x^2}.
+\end{equation}
+Therefore:
+\begin{equation}
+(x + \dot{x}\epsilon)^{-1} = \frac{1}{x} - \frac{\dot{x}}{x^2} \epsilon.
+\end{equation}
+This matches the quotient rule derivative $\frac{d}{dx}(x^{-1}) = -x^{-2}$.
+
+\textbf{2. Natural Logarithm:} \\
+Factor out the real part $x > 0$:
+\begin{equation}
+\ln(x + \dot{x}\epsilon) = \ln\left( x \left( 1 + \frac{\dot{x}}{x}\epsilon \right) \right) = \ln(x) + \ln\left( 1 + \frac{\dot{x}}{x}\epsilon \right).
+\end{equation}
+Using the Taylor expansion $\ln(1 + u) = u - \frac{u^2}{2} + \dots$ with $u = \frac{\dot{x}}{x}\epsilon$:
+\begin{equation}
+\ln\left( 1 + \frac{\dot{x}}{x}\epsilon \right) = \frac{\dot{x}}{x}\epsilon - \frac{1}{2} \left( \frac{\dot{x}}{x}\epsilon \right)^2 = \frac{\dot{x}}{x}\epsilon.
+\end{equation}
+Thus:
+\begin{equation}
+\ln(x + \dot{x}\epsilon) = \ln(x) + \frac{\dot{x}}{x}\epsilon.
+\end{equation}
+
+\textbf{3. Sigmoid Activation:} \\
+Using $e^{-z} = e^{-(x + \dot{x}\epsilon)} = e^{-x} e^{-\dot{x}\epsilon} = e^{-x}(1 - \dot{x}\epsilon)$:
+\begin{equation}
+1 + e^{-z} = (1 + e^{-x}) - e^{-x} \dot{x} \epsilon.
+\end{equation}
+Applying the reciprocal formula:
+\begin{align}
+\sigma(z) &= \frac{1}{(1 + e^{-x}) - e^{-x} \dot{x}\epsilon} = \frac{1}{1 + e^{-x}} + \frac{e^{-x} \dot{x}}{(1 + e^{-x})^2} \epsilon \nonumber \\
+&= \sigma(x) + \left[ \sigma(x)(1 - \sigma(x)) \dot{x} \right] \epsilon.
+\end{align}
+\end{proof}
+
+\begin{exercise}[Softmax Cross-Entropy Adjoint Simplification]
+Let $\mathbf{z} \in \mathbb{R}^K$ be the raw logit vector, $\mathbf{p} = \operatorname{softmax}(\mathbf{z}) \in \mathbb{R}^K$ where $p_k = \frac{e^{z_k}}{\sum_j e^{z_j}}$, and $\mathbf{y} \in \{0, 1\}^K$ be a one-hot ground-truth target vector ($\sum_k y_k = 1$).
+The categorical cross-entropy loss is $\mathcal{L} = -\sum_{k=1}^K y_k \ln p_k$.
+Prove that the adjoint of the logits satisfies the celebrated elegant formula:
+\begin{equation}
+\bar{\mathbf{z}} \triangleq \frac{\partial \mathcal{L}}{\partial \mathbf{z}} = \mathbf{p} - \mathbf{y}.
+\end{equation}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+Substitute $p_k$ directly into $\mathcal{L}$:
+\begin{equation}
+\mathcal{L} = -\sum_{k=1}^K y_k \left[ z_k - \ln\left( \sum_{j=1}^K e^{z_j} \right) \right] = -\sum_{k=1}^K y_k z_k + \left( \sum_{k=1}^K y_k \right) \ln\left( \sum_{j=1}^K e^{z_j} \right).
+\end{equation}
+Because $\mathbf{y}$ is a probability distribution, $\sum_{k=1}^K y_k = 1$. Thus:
+\begin{equation}
+\mathcal{L} = -\sum_{k=1}^K y_k z_k + \ln\left( \sum_{j=1}^K e^{z_j} \right).
+\end{equation}
+Differentiating directly with respect to logit $z_i$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial z_i} = -y_i + \frac{1}{\sum_{j=1}^K e^{z_j}} \frac{\partial}{\partial z_i} \left( \sum_{j=1}^K e^{z_j} \right) = -y_i + \frac{e^{z_i}}{\sum_{j=1}^K e^{z_j}} = p_i - y_i.
+\end{equation}
+In vector form: $\bar{\mathbf{z}} = \mathbf{p} - \mathbf{y}$.
+\end{proof}
+
+\begin{exercise}[Pearlmutter HVP for a Generalized Linear Model]
+Consider the loss $\mathcal{L}(\mathbf{w}) = \frac{1}{2} (\sigma(\mathbf{w}^\top \mathbf{x}) - y)^2$.
+Using the $\mathcal{R}_{\mathbf{v}}$-operator, compute the exact Hessian-vector product $\mathbf{H} \mathbf{v}$ for an arbitrary vector $\mathbf{v} \in \mathbb{R}^D$.
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+Let $a = \mathbf{w}^\top \mathbf{x}$, $\hat{y} = \sigma(a)$, and residual $r = \hat{y} - y$.
+The gradient is:
+\begin{equation}
+\nabla_{\mathbf{w}} \mathcal{L} = r \sigma'(a) \mathbf{x}.
+\end{equation}
+Apply the $\mathcal{R}_{\mathbf{v}}$-operator:
+\begin{equation}
+\mathcal{R}_{\mathbf{v}}\{ \nabla_{\mathbf{w}} \mathcal{L} \} = \mathcal{R}_{\mathbf{v}}\{ r \sigma'(a) \} \mathbf{x} = \left[ \mathcal{R}_{\mathbf{v}}\{ r \} \sigma'(a) + r \mathcal{R}_{\mathbf{v}}\{ \sigma'(a) \} \right] \mathbf{x}.
+\end{equation}
+Now, $\mathcal{R}_{\mathbf{v}}\{ a \} = \mathcal{R}_{\mathbf{v}}\{ \mathbf{w}^\top \mathbf{x} \} = \mathbf{v}^\top \mathbf{x}$.
+Therefore:
+\begin{align}
+\mathcal{R}_{\mathbf{v}}\{ r \} &= \mathcal{R}_{\mathbf{v}}\{ \sigma(a) - y \} = \sigma'(a) \mathcal{R}_{\mathbf{v}}\{ a \} = \sigma'(a) (\mathbf{v}^\top \mathbf{x}), \\
+\mathcal{R}_{\mathbf{v}}\{ \sigma'(a) \} &= \sigma''(a) \mathcal{R}_{\mathbf{v}}\{ a \} = \sigma''(a) (\mathbf{v}^\top \mathbf{x}).
+\end{align}
+Substituting back:
+\begin{equation}
+\mathbf{H} \mathbf{v} = \left[ \left( \sigma'(a) \right)^2 + r \sigma''(a) \right] (\mathbf{v}^\top \mathbf{x}) \mathbf{x}.
+\end{equation}
+Notice that this decomposes into the Generalized Gauss-Newton curvature $(\sigma'(a))^2 (\mathbf{v}^\top \mathbf{x})\mathbf{x}$ plus the residual curvature term $r \sigma''(a) (\mathbf{v}^\top \mathbf{x})\mathbf{x}$.
+\end{proof}
+
+---
+
+
+\begin{exercise}[Reverse-Mode Autodiff through Implicit Functions and Equilibrium Layers]
+Consider an \textbf{implicit neural network} or deep equilibrium model (DEQ, Bai et al., 2019) whose internal hidden representation $\mathbf{z}^* \in \mathbb{R}^D$ is defined as the fixed-point solution of a non-linear algebraic equation:
+\begin{equation}
+\label{eq:implicit_fixed_point}
+\mathbf{z}^* = \mathbf{f}(\mathbf{z}^*, \mathbf{x}, \boldsymbol{\theta}),
+\end{equation}
+solved to numerical convergence via Picard fixed-point iterations $\mathbf{z}_{k+1} = \mathbf{f}(\mathbf{z}_k, \mathbf{x}, \boldsymbol{\theta})$.
+Let the loss be $\mathcal{L}(\mathbf{z}^*)$.
+Using the Implicit Function Theorem, derive the exact Vector-Jacobian Product for $\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}}$ and $\frac{\partial \mathcal{L}}{\partial \mathbf{x}}$ without backpropagating through the internal iterations of the solver.
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+Define the residual function:
+\begin{equation}
+\mathbf{g}(\mathbf{z}^*, \mathbf{x}, \boldsymbol{\theta}) \triangleq \mathbf{z}^* - \mathbf{f}(\mathbf{z}^*, \mathbf{x}, \boldsymbol{\theta}) = \mathbf{0}.
+\end{equation}
+Taking the total differential of the residual at the equilibrium point:
+\begin{equation}
+d\mathbf{g} = \left( \mathbf{I} - \frac{\partial \mathbf{f}}{\partial \mathbf{z}^*} \right) d\mathbf{z}^* - \frac{\partial \mathbf{f}}{\partial \mathbf{x}} d\mathbf{x} - \frac{\partial \mathbf{f}}{\partial \boldsymbol{\theta}} d\boldsymbol{\theta} = \mathbf{0}.
+\end{equation}
+Assuming $(\mathbf{I} - \frac{\partial \mathbf{f}}{\partial \mathbf{z}^*})$ is invertible (which is guaranteed if $\mathbf{f}$ is a contraction mapping with Lipschitz constant $< 1$ by the Banach Fixed-Point Theorem):
+\begin{equation}
+d\mathbf{z}^* = \left( \mathbf{I} - \frac{\partial \mathbf{f}}{\partial \mathbf{z}^*} \right)^{-1} \left( \frac{\partial \mathbf{f}}{\partial \mathbf{x}} d\mathbf{x} + \frac{\partial \mathbf{f}}{\partial \boldsymbol{\theta}} d\boldsymbol{\theta} \right).
+\end{equation}
+Now, consider the variation of the scalar loss $d\mathcal{L} = \left(\frac{\partial \mathcal{L}}{\partial \mathbf{z}^*}\right)^\top d\mathbf{z}^*$:
+\begin{equation}
+d\mathcal{L} = \left( \frac{\partial \mathcal{L}}{\partial \mathbf{z}^*} \right)^\top \left( \mathbf{I} - \frac{\partial \mathbf{f}}{\partial \mathbf{z}^*} \right)^{-1} \left( \frac{\partial \mathbf{f}}{\partial \mathbf{x}} d\mathbf{x} + \frac{\partial \mathbf{f}}{\partial \boldsymbol{\theta}} d\boldsymbol{\theta} \right).
+\end{equation}
+Define the adjoint vector $\mathbf{a}^* \in \mathbb{R}^D$ as the solution to the \textbf{linear adjoint system}:
+\begin{equation}
+\label{eq:implicit_adjoint_system}
+\left( \mathbf{I} - \frac{\partial \mathbf{f}}{\partial \mathbf{z}^*} \right)^\top \mathbf{a}^* = \frac{\partial \mathcal{L}}{\partial \mathbf{z}^*}.
+\end{equation}
+Once $\mathbf{a}^*$ is solved (using linear solvers such as GMRES or conjugate gradients), the parameter and input gradients collapse to standard single VJPs:
+\begin{align}
+\label{eq:implicit_grad_theta}
+\frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} &= \left( \frac{\partial \mathbf{f}}{\partial \boldsymbol{\theta}} \right)^\top \mathbf{a}^*, \\
+\label{eq:implicit_grad_x}
+\frac{\partial \mathcal{L}}{\partial \mathbf{x}} &= \left( \frac{\partial \mathbf{f}}{\partial \mathbf{x}} \right)^\top \mathbf{a}^*.
+\end{align}
+Notice that computing the gradient of an infinite-depth equilibrium layer requires $\mathcal{O}(1)$ memory: one never stores or differentiates through the 50 forward Picard iterations!
+\end{proof}
+
+\section{Historical Remarks and Corpus Grounding}
+\label{sec:corpus_grounding}
+
+The mathematical formulation of reverse-mode automatic differentiation and adjoint systems is grounded in classical literature:
+\begin{itemize}
+    \item \textbf{Lev Pontryagin et al. (1962):} \textit{The Mathematical Theory of Optimal Processes}, John Wiley \& Sons. Established continuous adjoint costate differential equations and maximum principles in optimal control.
+    \item \textbf{Seppo Linnainmaa (1970, 1976):} \textit{Taylor Expansion of the Accumulated Rounding Error and an Algorithmic Approach to Error Analysis}, BIT Numerical Mathematics. First published algorithm for reverse-mode automatic differentiation on discrete graphs.
+    \item \textbf{Walter Baur \& Volker Strassen (1983):} \textit{The Complexity of Partial Derivatives}, Theoretical Computer Science, 22(3), pp. 317–330. Proved that the gradient of any rational function can be computed within a constant factor of 5 times the cost of the function itself.
+    \item \textbf{Andreas Griewank (1992, 2000):} \textit{Achieving Logarithmic Growth of Temporal and Spatial Complexity in Reverse Automatic Differentiation}, Optimization Methods and Software, 1(1), pp. 35–54; and \textit{Evaluating Derivatives: Principles and Techniques of Algorithmic Differentiation}, SIAM. Formulated optimal checkpointing treeverse schedules.
+    \item \textbf{Barak Pearlmutter (1994):} \textit{Fast Exact Multiplication by the Hessian}, Neural Computation, 6(1), pp. 147–160. Introduced the $\mathcal{R}$-operator for Hessian-vector products.
+    \item \textbf{Corpus Ingestion References:} Grounded in \texttt{machinlenin\_kb} via Goodfellow et al. (\textit{Deep Learning}, MIT Press 2016), Chapter 6.5; Christopher M. Bishop \& Hugh Bishop (\textit{Deep Learning: Foundations and Concepts}, Springer 2023), Chapter 7; and Ovidiu Calin (\textit{Deep Learning Architectures}, Springer 2020), Chapter 1.
+\end{itemize}
+
+\end{document}

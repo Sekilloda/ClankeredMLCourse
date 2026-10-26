@@ -1,0 +1,790 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{counterexample}[theorem]{Counterexample}
+\newtheorem{exercise}[theorem]{Derivation Checkpoint}
+
+\title{\textbf{Stage 0: Mathematical Substrate of Machine Learning} \\ 
+\large \textbf{Lecture 5: Convex Analysis, Subdifferentials, and Fenchel-Legendre Duality}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture establishes the rigorous foundations of convex analysis, nonsmooth subdifferential calculus, and Fenchel duality in machine learning and mathematical physics. Beginning with the thermodynamic Legendre transformation connecting internal energy, free energy, and conjugate state variables, we formalize convex sets, epigraphs, and prove the Supporting Hyperplane Theorem via orthogonal projection. We develop subgradient calculus on relative interiors, prove Danskin's theorem for max-functions, and establish Fermat's optimality rule. We formulate the Fenchel-Legendre conjugate, prove the Fenchel-Young inequality, and establish the Fenchel-Moreau Biconjugation Theorem. We calculate explicit conjugates for norms, polynomials, and entropies, proving the exact thermodynamic duality connecting the LogSumExp partition function to negative Shannon entropy and the softmax distribution. We construct proximal operators, Moreau envelopes, and prove the Moreau Decomposition Theorem. Finally, we formulate Fenchel-Rockafellar duality for regularized empirical risk minimization, proving primal-dual recovery for Support Vector Machines and Lasso.
+\end{abstract}
+
+\tableofcontents
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section{Introduction and Physical Motivation: Thermodynamic Potentials}
+
+In classical equilibrium thermodynamics, the complete macroscopic state of a physical system is specified by extensive state variables: internal energy $U$, entropy $S$, volume $V$, and mole number $N$. The fundamental thermodynamic relation expresses the differential of internal energy:
+\begin{equation}
+\label{eq:thermo_first_law}
+dU = T dS - P dV + \mu dN.
+\end{equation}
+The partial derivatives of $U$ define the conjugate intensive variables:
+\begin{equation}
+T = \left( \frac{\partial U}{\partial S} \right)_{V, N}, \qquad P = -\left( \frac{\partial U}{\partial V} \right)_{S, N}, \qquad \mu = \left( \frac{\partial U}{\partial N} \right)_{S, V}.
+\end{equation}
+
+In an experimental laboratory, however, entropy $S$ is almost impossible to control directly; instead, temperature $T$ is easily controlled using thermal baths. To change our independent state variable from $S$ to $T$ without losing any thermodynamic information, we must perform a \textbf{Legendre transformation}.
+
+\paragraph{The Helmholtz Free Energy as a Legendre Conjugate.}
+The Helmholtz Free Energy $F(T, V, N)$ is defined as the Legendre transform of $U$ with respect to entropy:
+\begin{equation}
+\label{eq:helmholtz_def}
+F(T, V, N) = \inf_{S} \left( U(S, V, N) - T S \right) = U - T S.
+\end{equation}
+Differentiating $F$:
+\begin{equation}
+dF = d(U - TS) = (T dS - P dV + \mu dN) - (T dS + S dT) = -S dT - P dV + \mu dN.
+\end{equation}
+The entropy is recovered as the negative gradient of free energy:
+\begin{equation}
+S = -\left( \frac{\partial F}{\partial T} \right)_{V, N}.
+\end{equation}
+
+Similarly, the Enthalpy $H(S, P) = U + PV$ and the Gibbs Free Energy $G(T, P) = F + PV$ are successive Legendre transformations of $U$ with respect to volume $V$.
+
+\paragraph{Physical Stability Requires Convexity.}
+The Second Law of Thermodynamics dictates that for a macroscopic system to be stable against spontaneous phase fluctuations, the internal energy $U(S, V, N)$ must be a \textbf{strictly convex function} of its extensive variables:
+\begin{itemize}
+    \item Convexity with respect to entropy ($\frac{\partial^2 U}{\partial S^2} = \frac{\partial T}{\partial S} = \frac{T}{C_V} > 0$) guarantees that the heat capacity $C_V > 0$ is strictly positive.
+    \item Convexity with respect to volume ($\frac{\partial^2 U}{\partial V^2} = -\frac{\partial P}{\partial V} = \frac{1}{V \kappa_T} > 0$) guarantees that the isothermal compressibility $\kappa_T > 0$ is positive (compressing a gas increases its pressure).
+\end{itemize}
+When a physical system undergoes a first-order phase transition (e.g., liquid-gas boiling), the raw microscopic energy function develops a non-convex dip. Thermodynamics resolves this via the \textbf{Maxwell equal-area construction}, which is mathematically identical to replacing the non-convex energy with its \textbf{convex biconjugate envelope} $U^{**}$!
+
+In modern machine learning and mathematical optimization:
+\begin{enumerate}
+    \item We replace non-smooth or combinatorial constraints with their convex Fenchel dual programs.
+    \item We convert non-differentiable losses (like the hinge loss or $L_1$ penalty) into smooth dual problems via proximal operators and Moreau envelopes.
+    \item We establish the exact thermodynamic equivalence between cross-entropy loss, LogSumExp partition functions, and maximum entropy distributions.
+\end{enumerate}
+
+
+
+\section{Convex Sets, Epigraphs, and Hyperplane Separation}
+
+\subsection{Convex Sets and Epigraphs}
+
+Let $\mathbb{R}^D$ be equipped with the standard inner product $\langle x, y \rangle = \sum_{i=1}^D x_i y_i$ and Euclidean norm $\|x\| = \sqrt{\langle x, x \rangle}$.
+
+\begin{definition}[Convex Set]
+A subset $\mathcal{C} \subseteq \mathbb{R}^D$ is called \textbf{convex} if the line segment connecting any two points in $\mathcal{C}$ lies entirely within $\mathcal{C}$:
+\begin{equation}
+(1 - \theta) x + \theta y \in \mathcal{C}, \quad \forall x, y \in \mathcal{C}, \; \forall \theta \in [0, 1].
+\end{equation}
+\end{definition}
+
+To handle constraints and optimization domains elegantly, we allow functions to take values in the extended real numbers $\overline{\mathbb{R}} = \mathbb{R} \cup \{+\infty\}$.
+The \textbf{effective domain} of an extended real-valued function $f: \mathbb{R}^D \to (-\infty, +\infty]$ is:
+\begin{equation}
+\operatorname{dom}(f) = \{ x \in \mathbb{R}^D \mid f(x) < +\infty \}.
+\end{equation}
+A function $f$ is called \textbf{proper} if $\operatorname{dom}(f) \neq \emptyset$ and $f(x) > -\infty$ for all $x$.
+
+\begin{definition}[Epigraph]
+The \textbf{epigraph} of an extended real-valued function $f: \mathbb{R}^D \to (-\infty, +\infty]$ is the subset of $\mathbb{R}^{D+1}$ lying on or above the graph of $f$:
+\begin{equation}
+\operatorname{epi}(f) = \left\{ (x, t) \in \mathbb{R}^D \times \mathbb{R} \;\middle|\; f(x) \le t \right\}.
+\end{equation}
+\end{definition}
+
+\begin{definition}[Convex and Closed Functions]
+Let $f: \mathbb{R}^D \to (-\infty, +\infty]$ be a proper function.
+\begin{enumerate}
+    \item $f$ is a \textbf{convex function} if and only if its epigraph $\operatorname{epi}(f)$ is a convex subset of $\mathbb{R}^{D+1}$. Equivalently, for all $x, y \in \operatorname{dom}(f)$ and $\theta \in [0, 1]$:
+    \begin{equation}
+    f((1 - \theta) x + \theta y) \le (1 - \theta) f(x) + \theta f(y).
+    \end{equation}
+    \item $f$ is a \textbf{closed (lower semi-continuous) function} if and only if its epigraph $\operatorname{epi}(f)$ is a closed subset of $\mathbb{R}^{D+1}$. Equivalently, for every sequence $x_n \to x$:
+    \begin{equation}
+    f(x) \le \liminf_{n \to \infty} f(x_n).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\begin{example}[The Indicator Function of a Set]
+Let $\mathcal{C} \subseteq \mathbb{R}^D$ be a subset. The \textbf{convex indicator function} $\mathbf{I}_{\mathcal{C}}: \mathbb{R}^D \to [0, +\infty]$ is defined by:
+\begin{equation}
+\mathbf{I}_{\mathcal{C}}(x) = \begin{cases} 0 & \text{if } x \in \mathcal{C}, \\ +\infty & \text{if } x \notin \mathcal{C}. \end{cases}
+\end{equation}
+Notice that $\operatorname{epi}(\mathbf{I}_{\mathcal{C}}) = \mathcal{C} \times [0, \infty)$.
+Therefore, $\mathbf{I}_{\mathcal{C}}$ is a convex function if and only if $\mathcal{C}$ is a convex set, and $\mathbf{I}_{\mathcal{C}}$ is closed if and only if $\mathcal{C}$ is a closed set.
+This converts constrained optimization $\min_{x \in \mathcal{C}} f_0(x)$ into unconstrained optimization $\min_{x \in \mathbb{R}^D} (f_0(x) + \mathbf{I}_{\mathcal{C}}(x))$.
+\end{example}
+
+\subsection{The Hyperplane Separation Theorems}
+
+The geometry of convex optimization relies entirely on the ability to separate convex sets by linear hyperplanes.
+
+\begin{theorem}[Strict Separation of Point and Closed Convex Set]
+Let $\mathcal{C} \subset \mathbb{R}^D$ be a non-empty closed convex set, and let $x_0 \notin \mathcal{C}$.
+Then there exists a non-zero vector $a \in \mathbb{R}^D \setminus \{\mathbf{0}\}$ and a scalar $b \in \mathbb{R}$ such that:
+\begin{equation}
+\langle a, x_0 \rangle > b \quad \text{and} \quad \langle a, x \rangle \le b, \quad \forall x \in \mathcal{C}.
+\end{equation}
+The hyperplane $\mathcal{H} = \{ x \in \mathbb{R}^D \mid \langle a, x \rangle = b \}$ strictly separates $x_0$ from $\mathcal{C}$.
+\end{theorem}
+
+\begin{proof}
+By the Orthogonal Projection Theorem on closed convex sets (Lecture 2, Theorem 3.2), there exists a unique projection point $x^* = \Pi_{\mathcal{C}}(x_0) \in \mathcal{C}$ minimizing Euclidean distance:
+\begin{equation}
+\|x_0 - x^*\| = \inf_{x \in \mathcal{C}} \|x_0 - x\| > 0,
+\end{equation}
+since $x_0 \notin \mathcal{C}$ and $\mathcal{C}$ is closed.
+Define the normal vector:
+\begin{equation}
+a = x_0 - x^* \neq \mathbf{0}.
+\end{equation}
+By the variational inequality of the projection (Lecture 2, equation (81)):
+\begin{equation}
+\langle x_0 - x^*, x - x^* \rangle \le 0, \quad \forall x \in \mathcal{C}.
+\end{equation}
+Substituting $a = x_0 - x^*$:
+\begin{equation}
+\langle a, x - x^* \rangle \le 0 \implies \langle a, x \rangle \le \langle a, x^* \rangle, \quad \forall x \in \mathcal{C}.
+\end{equation}
+Now evaluate the inner product with $x_0$:
+\begin{equation}
+\langle a, x_0 \rangle = \langle a, x^* + a \rangle = \langle a, x^* \rangle + \|a\|^2 > \langle a, x^* \rangle,
+\end{equation}
+since $\|a\|^2 > 0$.
+Choosing the threshold $b = \langle a, x^* \rangle + \frac{1}{2}\|a\|^2$ satisfies:
+\begin{equation}
+\langle a, x \rangle \le \langle a, x^* \rangle < b < \langle a, x_0 \rangle, \quad \forall x \in \mathcal{C}.
+\end{equation}
+\end{proof}
+
+\begin{theorem}[Supporting Hyperplane Theorem]
+Let $\mathcal{C} \subset \mathbb{R}^D$ be a convex set, and let $x_0 \in \operatorname{bd}(\mathcal{C})$ be a boundary point.
+Then there exists a non-zero vector $a \in \mathbb{R}^D \setminus \{\mathbf{0}\}$ such that:
+\begin{equation}
+\langle a, x \rangle \le \langle a, x_0 \rangle, \quad \forall x \in \mathcal{C}.
+\end{equation}
+The hyperplane $\{ x \mid \langle a, x \rangle = \langle a, x_0 \rangle \}$ is a \textbf{supporting hyperplane} to $\mathcal{C}$ at $x_0$.
+\end{theorem}
+
+
+
+\section{Subgradients and Subdifferential Calculus}
+
+When a convex function is smooth ($C^1$), its gradient $\nabla f(x)$ defines the unique tangent supporting hyperplane to its graph.
+In machine learning, however, many essential loss and regularization functions are non-differentiable (such as the $L_1$ Lasso norm $\|x\|_1$, the SVM hinge loss $\max(0, 1 - y u)$, and ReLU activations $\max(0, x)$).
+The concept of the \textbf{subdifferential} extends differential calculus to arbitrary non-smooth convex functions.
+
+\subsection{Definition of Subgradients}
+
+\begin{definition}[Subgradient and Subdifferential]
+Let $f: \mathbb{R}^D \to (-\infty, +\infty]$ be a convex function, and let $x \in \operatorname{dom}(f)$.
+A vector $g \in \mathbb{R}^D$ is called a \textbf{subgradient} of $f$ at $x$ if it satisfies the global affine under-estimator inequality:
+\begin{equation}
+\label{eq:subgradient_inequality}
+f(y) \ge f(x) + \langle g, y - x \rangle, \quad \forall y \in \mathbb{R}^D.
+\end{equation}
+The set of all subgradients of $f$ at $x$ is called the \textbf{subdifferential} of $f$ at $x$, denoted:
+\begin{equation}
+\partial f(x) = \left\{ g \in \mathbb{R}^D \;\middle|\; f(y) \ge f(x) + \langle g, y - x \rangle, \; \forall y \in \mathbb{R}^D \right\}.
+\end{equation}
+If $\partial f(x) \neq \emptyset$, $f$ is said to be \textbf{subdifferentiable} at $x$.
+\end{definition}
+
+\paragraph{Geometric Interpretation via Epigraphs.}
+A vector $g \in \mathbb{R}^D$ is a subgradient of $f$ at $x$ if and only if the non-vertical hyperplane in $\mathbb{R}^{D+1}$ passing through $(x, f(x))$ with normal $(g, -1)$ supports the epigraph $\operatorname{epi}(f)$ from below:
+\begin{equation}
+\langle (g, -1), (y, t) - (x, f(x)) \rangle = \langle g, y - x \rangle - (t - f(x)) \le 0, \quad \forall (y, t) \in \operatorname{epi}(f).
+\end{equation}
+
+\begin{theorem}[Fundamental Properties of Subdifferentials]
+Let $f: \mathbb{R}^D \to (-\infty, +\infty]$ be a proper convex function.
+\begin{enumerate}
+    \item \textbf{Non-emptiness on Interior:} If $x \in \operatorname{int}(\operatorname{dom}(f))$, then $\partial f(x)$ is non-empty, convex, and compact (bounded).
+    \item \textbf{Differentiability Characterization:} $f$ is Fr\'echet differentiable at $x$ if and only if $\partial f(x) = \{ \nabla f(x) \}$ is a singleton containing only the gradient vector.
+    \item \textbf{Fermat's Optimality Rule:} A point $x^* \in \mathbb{R}^D$ is a global minimizer of $f$ if and only if zero belongs to the subdifferential:
+    \begin{equation}
+    \label{eq:fermat_subgradient}
+    \mathbf{0} \in \partial f(x^*) \iff f(y) \ge f(x^*), \quad \forall y \in \mathbb{R}^D.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{example}[Subdifferential of the Absolute Value Function]
+Consider $f(x) = |x|$ on $\mathbb{R}$.
+\begin{itemize}
+    \item If $x > 0$, $f$ is differentiable with derivative $+1$. Thus $\partial |x| = \{+1\}$.
+    \item If $x < 0$, $f$ is differentiable with derivative $-1$. Thus $\partial |x| = \{-1\}$.
+    \item At the kink $x = 0$: Inequality \eqref{eq:subgradient_inequality} requires $|y| \ge 0 + g(y - 0) = g y$ for all $y \in \mathbb{R}$.
+    Testing $y > 0 \implies g \le \frac{|y|}{y} = 1$.
+    Testing $y < 0 \implies g \ge \frac{|y|}{y} = -1$.
+    Therefore, the subdifferential at zero is the full closed interval:
+    \begin{equation}
+    \partial |0| = [-1, +1].
+    \end{equation}
+\end{itemize}
+Because $\partial |0| = [-1, +1]$ contains an entire interval including 0, optimization algorithms penalizing $|x|$ can set coordinates to \textbf{strictly exact zero}. This is the mathematical reason why $L_1$ regularization (Lasso) induces exact parameter sparsity!
+\end{example}
+
+\subsection{Subdifferential Calculus Rules}
+
+\begin{proposition}[Calculus of Subdifferentials]
+Let $f_1, f_2: \mathbb{R}^D \to (-\infty, +\infty]$ be proper convex functions.
+\begin{enumerate}
+    \item \textbf{Non-Negative Scaling:} For any scalar $\alpha > 0$:
+    \begin{equation}
+    \partial (\alpha f)(x) = \alpha \, \partial f(x).
+    \end{equation}
+    \item \textbf{Sum Rule (Moreau-Rockafellar):} If $\operatorname{ri}(\operatorname{dom} f_1) \cap \operatorname{ri}(\operatorname{dom} f_2) \neq \emptyset$ (where $\operatorname{ri}$ denotes the relative interior), then:
+    \begin{equation}
+    \partial(f_1 + f_2)(x) = \partial f_1(x) + \partial f_2(x) = \{ g_1 + g_2 \mid g_1 \in \partial f_1(x), \; g_2 \in \partial f_2(x) \}.
+    \end{equation}
+    \item \textbf{Affine Pre-Composition Rule:} Let $\mathbf{A} \in \mathbb{R}^{M \times D}$ and $b \in \mathbb{R}^M$. If $h(x) = f(\mathbf{A}x + b)$ and $\operatorname{range}(\mathbf{A}) \cap \operatorname{ri}(\operatorname{dom} f) \neq \emptyset$, then:
+    \begin{equation}
+    \partial h(x) = \mathbf{A}^T \partial f(\mathbf{A}x + b) = \{ \mathbf{A}^T g \mid g \in \partial f(\mathbf{A}x + b) \}.
+    \end{equation}
+    \item \textbf{Pointwise Maximum / Danskin's Rule:} Let $f(x) = \max_{i=1, \dots, m} f_i(x)$ for convex functions $f_i$. Define the active index set $I(x) = \{ i \in \{1, \dots, m\} \mid f_i(x) = f(x) \}$. Then:
+    \begin{equation}
+    \partial f(x) = \operatorname{conv}\left( \bigcup_{i \in I(x)} \partial f_i(x) \right),
+    \end{equation}
+    where $\operatorname{conv}$ denotes the convex hull.
+    \item \textbf{Normal Cone to a Convex Set:} For the indicator function $\mathbf{I}_{\mathcal{C}}(x)$ of a closed convex set $\mathcal{C}$:
+    \begin{equation}
+    \partial \mathbf{I}_{\mathcal{C}}(x) = N_{\mathcal{C}}(x) \equiv \{ g \in \mathbb{R}^D \mid \langle g, y - x \rangle \le 0, \; \forall y \in \mathcal{C} \}.
+    \end{equation}
+    $N_{\mathcal{C}}(x)$ is the classical \textbf{normal cone} of convex geometry.
+\end{enumerate}
+\end{proposition}
+
+
+
+\section{The Fenchel-Legendre Convex Conjugate}
+
+We now formulate the general theory of convex conjugacy, generalizing the thermodynamic Legendre transform to arbitrary (possibly non-differentiable or non-convex) functions on $\mathbb{R}^D$.
+
+\subsection{Definition of the Fenchel Conjugate}
+
+\begin{definition}[Fenchel-Legendre Conjugate]
+Let $f: \mathbb{R}^D \to (-\infty, +\infty]$ be an extended real-valued function. The \textbf{Fenchel-Legendre conjugate} (or convex dual) $f^*: \mathbb{R}^D \to [-\infty, +\infty]$ is defined by:
+\begin{equation}
+\label{eq:fenchel_def}
+f^*(y) = \sup_{x \in \mathbb{R}^D} \left( \langle y, x \rangle - f(x) \right).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Universal Convexity of the Conjugate]
+For \textbf{any} arbitrary function $f$ (even if $f$ is wildly non-convex or discontinuous), its conjugate $f^*$ is \textbf{always a closed, convex function}.
+\end{theorem}
+
+\begin{proof}
+For each fixed $x \in \mathbb{R}^D$, consider the affine function in $y$:
+\begin{equation}
+\phi_x(y) = \langle x, y \rangle - f(x).
+\end{equation}
+$\phi_x(y)$ is linear plus a constant in $y$, so it is both convex and continuous (hence closed).
+The conjugate $f^*(y) = \sup_{x \in \operatorname{dom}(f)} \phi_x(y)$ is the pointwise supremum of an arbitrary family of affine functions.
+The epigraph of a pointwise supremum of functions is the intersection of their individual epigraphs:
+\begin{equation}
+\operatorname{epi}(f^*) = \bigcap_{x \in \operatorname{dom}(f)} \operatorname{epi}(\phi_x).
+\end{equation}
+Because the intersection of an arbitrary collection of closed convex sets is always closed and convex, $\operatorname{epi}(f^*)$ is a closed convex set.
+Therefore, $f^*$ is a closed, convex function.
+\end{proof}
+
+\subsection{The Fenchel-Young Inequality and Subgradient Duality}
+
+\begin{theorem}[Fenchel-Young Inequality]
+For any function $f: \mathbb{R}^D \to (-\infty, +\infty]$ and any vectors $x, y \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:fenchel_young}
+\langle x, y \rangle \le f(x) + f^*(y).
+\end{equation}
+Furthermore, equality holds:
+\begin{equation}
+\label{eq:fenchel_young_equality}
+\langle x, y \rangle = f(x) + f^*(y)
+\end{equation}
+if and only if:
+\begin{equation}
+y \in \partial f(x).
+\end{equation}
+When $f$ is closed and convex, this is also equivalent to:
+\begin{equation}
+x \in \partial f^*(y).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By definition of the supremum in equation \eqref{eq:fenchel_def}:
+\begin{equation}
+f^*(y) = \sup_{x' \in \mathbb{R}^D} (\langle y, x' \rangle - f(x')) \ge \langle y, x \rangle - f(x).
+\end{equation}
+Adding $f(x)$ to both sides proves the Fenchel-Young inequality:
+\begin{equation}
+\langle x, y \rangle \le f(x) + f^*(y).
+\end{equation}
+
+Now examine the equality condition:
+Suppose $y \in \partial f(x)$. By definition of the subgradient:
+\begin{equation}
+f(x') \ge f(x) + \langle y, x' - x \rangle, \quad \forall x' \in \mathbb{R}^D.
+\end{equation}
+Rearranging terms:
+\begin{equation}
+\langle y, x' \rangle - f(x') \le \langle y, x \rangle - f(x), \quad \forall x' \in \mathbb{R}^D.
+\end{equation}
+Taking the supremum over all $x' \in \mathbb{R}^D$ on the left-hand side:
+\begin{equation}
+f^*(y) \equiv \sup_{x'} (\langle y, x' \rangle - f(x')) \le \langle y, x \rangle - f(x).
+\end{equation}
+Combining this with the general inequality $f^*(y) \ge \langle y, x \rangle - f(x)$ forces:
+\begin{equation}
+f^*(y) = \langle y, x \rangle - f(x) \iff \langle x, y \rangle = f(x) + f^*(y).
+\end{equation}
+
+Conversely, suppose $\langle x, y \rangle = f(x) + f^*(y)$.
+Then for any $x' \in \mathbb{R}^D$, by definition of $f^*(y)$:
+\begin{equation}
+f^*(y) \ge \langle y, x' \rangle - f(x') \implies \langle x, y \rangle - f(x) \ge \langle y, x' \rangle - f(x').
+\end{equation}
+Rearranging terms:
+\begin{equation}
+f(x') \ge f(x) + \langle y, x' - x \rangle, \quad \forall x' \in \mathbb{R}^D.
+\end{equation}
+This is precisely the definition of $y \in \partial f(x)$.
+\end{proof}
+
+\subsection{The Fenchel-Moreau Biconjugation Theorem}
+
+\begin{definition}[Biconjugate Function]
+The \textbf{biconjugate} (or second conjugate) of $f$ is the conjugate of the conjugate:
+\begin{equation}
+f^{**}(x) = (f^*)^*(x) = \sup_{y \in \mathbb{R}^D} \left( \langle x, y \rangle - f^*(y) \right).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Fenchel-Moreau Biconjugation Theorem]
+Let $f: \mathbb{R}^D \to (-\infty, +\infty]$ be a proper function.
+\begin{enumerate}
+    \item $f^{**}(x) \le f(x)$ for all $x \in \mathbb{R}^D$.
+    \item $f^{**} = f$ identically if and only if $f$ is a \textbf{closed, convex, and proper function}.
+    \item For any arbitrary (possibly non-convex) function $f$, $f^{**}$ is the \textbf{convex envelope} of $f$: the largest closed convex function that lower-bounds $f$ everywhere.
+\end{enumerate}
+\end{theorem}
+
+
+
+\section{Explicit Analytical Calculation of Canonical Conjugates}
+
+To build practical mastery, we explicitly calculate the Fenchel conjugates of the fundamental functions of machine learning.
+
+\subsection{Quadratic Forms}
+Let $\mathbf{A} \in \mathbb{R}^{D \times D}$ be a symmetric positive definite matrix ($\mathbf{A} \succ 0$), and define:
+\begin{equation}
+f(x) = \frac{1}{2} x^T \mathbf{A} x.
+\end{equation}
+Compute the conjugate:
+\begin{equation}
+f^*(y) = \sup_{x \in \mathbb{R}^D} \left( y^T x - \frac{1}{2} x^T \mathbf{A} x \right).
+\end{equation}
+The objective is strictly concave in $x$. Setting the gradient with respect to $x$ to zero:
+\begin{equation}
+y - \mathbf{A} x = \mathbf{0} \implies x^* = \mathbf{A}^{-1} y.
+\end{equation}
+Substituting $x^*$ into the objective:
+\begin{equation}
+f^*(y) = y^T (\mathbf{A}^{-1} y) - \frac{1}{2} (\mathbf{A}^{-1} y)^T \mathbf{A} (\mathbf{A}^{-1} y) = y^T \mathbf{A}^{-1} y - \frac{1}{2} y^T \mathbf{A}^{-1} y = \frac{1}{2} y^T \mathbf{A}^{-1} y.
+\end{equation}
+The conjugate of a quadratic form is a quadratic form generated by the \textbf{inverse matrix} $\mathbf{A}^{-1}$!
+
+\subsection{$L_p$ Powers and H\"older's Inequality}
+Let $p > 1$, and let $q > 1$ be its H\"older conjugate satisfying $\frac{1}{p} + \frac{1}{q} = 1$.
+Consider the scalar power function:
+\begin{equation}
+f(x) = \frac{1}{p} |x|^p, \quad x \in \mathbb{R}.
+\end{equation}
+Compute the conjugate:
+\begin{equation}
+f^*(y) = \sup_{x \in \mathbb{R}} \left( y x - \frac{1}{p} |x|^p \right).
+\end{equation}
+For $y > 0$, the maximum occurs at $x > 0$. Setting the derivative to zero:
+\begin{equation}
+y - x^{p-1} = 0 \implies x^* = y^{1/(p-1)} = y^{q-1}, \quad \text{since } \frac{1}{p-1} = q-1.
+\end{equation}
+Evaluate the objective at $x^*$:
+\begin{equation}
+f^*(y) = y (y^{q-1}) - \frac{1}{p} (y^{q-1})^p = y^q - \frac{1}{p} y^q = \left( 1 - \frac{1}{p} \right) y^q = \frac{1}{q} y^q.
+\end{equation}
+By symmetry for negative $y$:
+\begin{equation}
+f^*(y) = \frac{1}{q} |y|^q.
+\end{equation}
+Applying the Fenchel-Young inequality $x y \le f(x) + f^*(y)$ immediately yields:
+\begin{equation}
+x y \le \frac{1}{p} |x|^p + \frac{1}{q} |y|^q,
+\end{equation}
+which is \textbf{Young's classical inequality}! Integrating this yields \textbf{H\"older's inequality} $\|u v\|_1 \le \|u\|_p \|v\|_q$.
+
+\subsection{General Norms and Dual Norm Ball Indicators}
+Let $\|\cdot\|$ be any general norm on $\mathbb{R}^D$.
+The \textbf{dual norm} $\|\cdot\|_*$ is defined by:
+\begin{equation}
+\|y\|_* = \sup_{x \in \mathbb{R}^D, \|x\| \le 1} \langle y, x \rangle.
+\end{equation}
+Consider the norm function $f(x) = \|x\|$. Compute its conjugate:
+\begin{equation}
+f^*(y) = \sup_{x \in \mathbb{R}^D} \left( \langle y, x \rangle - \|x\| \right).
+\end{equation}
+Write $x = r u$ where $r = \|x\| \ge 0$ and $\|u\| = 1$:
+\begin{equation}
+f^*(y) = \sup_{r \ge 0} \sup_{\|u\|=1} \left( r \langle y, u \rangle - r \right) = \sup_{r \ge 0} r \left( \|y\|_* - 1 \right).
+\end{equation}
+Notice the two cases:
+\begin{itemize}
+    \item If $\|y\|_* > 1$, then $\|y\|_* - 1 > 0$. Taking $r \to \infty$ sends the supremum to $+\infty$.
+    \item If $\|y\|_* \le 1$, then $\|y\|_* - 1 \le 0$. The maximum over $r \ge 0$ is achieved at $r = 0$, giving 0.
+\end{itemize}
+Therefore:
+\begin{equation}
+f^*(y) = \mathbf{I}_{\mathcal{B}_*}(y) = \begin{cases} 0 & \text{if } \|y\|_* \le 1, \\ +\infty & \text{if } \|y\|_* > 1. \end{cases}
+\end{equation}
+The conjugate of a norm is the \textbf{indicator function of the unit ball of the dual norm}!
+By biconjugation, the conjugate of an indicator function $\mathbf{I}_{\mathcal{B}}(x)$ is the dual gauge support function.
+
+
+
+\section{Thermodynamic Duality: LogSumExp and Negative Shannon Entropy}
+
+We now provide the rigorous derivation connecting statistical mechanics, categorical probability distributions, and the LogSumExp function.
+
+\begin{theorem}[Conjugate of Negative Shannon Entropy]
+Let $\Delta^K = \{ \mathbf{p} \in \mathbb{R}^K \mid p_i \ge 0, \sum_{i=1}^K p_i = 1 \}$ be the probability simplex in $\mathbb{R}^K$.
+Define the negative Shannon entropy function:
+\begin{equation}
+f(\mathbf{p}) = \begin{cases} \sum_{i=1}^K p_i \ln p_i & \text{if } \mathbf{p} \in \Delta^K, \\ +\infty & \text{if } \mathbf{p} \notin \Delta^K. \end{cases}
+\end{equation}
+(with the convention $0 \ln 0 = 0$).
+Then:
+\begin{enumerate}
+    \item The Fenchel conjugate $f^*(\mathbf{y})$ is the \textbf{LogSumExp} (free energy) function:
+    \begin{equation}
+    f^*(\mathbf{y}) = \ln\left( \sum_{i=1}^K e^{y_i} \right).
+    \end{equation}
+    \item The unique optimal primal probability distribution achieving the supremum is the \textbf{Softmax (Gibbs/Boltzmann) distribution}:
+    \begin{equation}
+    p_i^*(\mathbf{y}) = \frac{e^{y_i}}{\sum_{j=1}^K e^{y_j}} = \nabla_{y_i} f^*(\mathbf{y}).
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+By definition of the Fenchel conjugate:
+\begin{equation}
+f^*(\mathbf{y}) = \sup_{\mathbf{p} \in \Delta^K} \left( \sum_{i=1}^K y_i p_i - \sum_{i=1}^K p_i \ln p_i \right).
+\end{equation}
+This is a constrained maximization of a strictly concave objective over the convex simplex $\Delta^K$.
+Formulate the Lagrangian with scalar Lagrange multiplier $\lambda \in \mathbb{R}$ for the normalization constraint $\sum_i p_i = 1$:
+\begin{equation}
+\mathcal{L}(\mathbf{p}, \lambda) = \sum_{i=1}^K y_i p_i - \sum_{i=1}^K p_i \ln p_i - \lambda \left( \sum_{i=1}^K p_i - 1 \right).
+\end{equation}
+Compute the partial derivative with respect to $p_i$ and set to zero:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial p_i} = y_i - (\ln p_i + 1) - \lambda = 0 \implies \ln p_i = y_i - 1 - \lambda \implies p_i = \exp(y_i - 1 - \lambda).
+\end{equation}
+Because the exponential is strictly positive, $p_i > 0$ strictly for all $i$. The boundary non-negativity inequality constraints $p_i \ge 0$ are strictly inactive.
+Enforce the normalization constraint $\sum_{i=1}^K p_i = 1$:
+\begin{equation}
+\sum_{i=1}^K \exp(y_i - 1 - \lambda) = e^{-(1 + \lambda)} \sum_{i=1}^K e^{y_i} = 1 \implies e^{1 + \lambda} = \sum_{i=1}^K e^{y_i}.
+\end{equation}
+Substitute $e^{-(1 + \lambda)} = \frac{1}{\sum_{j=1}^K e^{y_j}}$ back into $p_i$:
+\begin{equation}
+p_i^*(\mathbf{y}) = \frac{e^{y_i}}{\sum_{j=1}^K e^{y_j}} \quad (\textbf{The Softmax Operator}).
+\end{equation}
+Now evaluate the dual objective $f^*(\mathbf{y}) = \sum_i y_i p_i^* - \sum_i p_i^* \ln p_i^*$ at the optimizer:
+\begin{align}
+\ln p_i^* &= y_i - \ln\left( \sum_{j=1}^K e^{y_j} \right), \\
+\sum_{i=1}^K p_i^* \ln p_i^* &= \sum_{i=1}^K p_i^* y_i - \sum_{i=1}^K p_i^* \ln\left( \sum_{j=1}^K e^{y_j} \right) = \sum_{i=1}^K y_i p_i^* - \ln\left( \sum_{j=1}^K e^{y_j} \right) \underbrace{\sum_{i=1}^K p_i^*}_{1} \nonumber \\
+&= \sum_{i=1}^K y_i p_i^* - \ln\left( \sum_{j=1}^K e^{y_j} \right).
+\end{align}
+Substituting this into $f^*(\mathbf{y})$:
+\begin{equation}
+f^*(\mathbf{y}) = \sum_{i=1}^K y_i p_i^* - \left( \sum_{i=1}^K y_i p_i^* - \ln \sum_{j=1}^K e^{y_j} \right) = \ln\left( \sum_{j=1}^K e^{y_j} \right).
+\end{equation}
+Finally, by the Danskin-Fenchel theorem (Theorem 4.2):
+\begin{equation}
+\frac{\partial f^*}{\partial y_i} = \frac{\frac{\partial}{\partial y_i} \left( \sum_j e^{y_j} \right)}{\sum_j e^{y_j}} = \frac{e^{y_i}}{\sum_j e^{y_j}} = p_i^*(\mathbf{y}).
+\end{equation}
+\end{proof}
+
+
+
+\section{Proximal Operators, Moreau Envelopes, and Splitting Algorithms}
+
+In modern high-dimensional machine learning (Lasso, group Lasso, image deblurring, nuclear norm matrix completion), objectives are composite:
+\begin{equation}
+\label{eq:composite_opt}
+\min_{x \in \mathbb{R}^D} \left\{ \Phi(x) \equiv g(x) + h(x) \right\},
+\end{equation}
+where $g(x)$ is smooth ($C^1$ with Lipschitz gradient), but $h(x)$ is non-smooth (e.g., $h(x) = \lambda \|x\|_1$).
+Standard gradient descent cannot be applied because $\nabla h$ does not exist.
+The \textbf{proximal operator} provides the definitive mathematical solution.
+
+\subsection{The Proximal Operator and Moreau Envelope}
+
+\begin{definition}[Proximal Operator]
+Let $h: \mathbb{R}^D \to (-\infty, +\infty]$ be a proper, closed, convex function, and let $\gamma > 0$ be a step size parameter.
+The \textbf{proximal operator} $\operatorname{prox}_{\gamma h}: \mathbb{R}^D \to \mathbb{R}^D$ is defined by:
+\begin{equation}
+\label{eq:prox_def}
+\operatorname{prox}_{\gamma h}(x) = \arg\min_{z \in \mathbb{R}^D} \left( h(z) + \frac{1}{2\gamma} \|z - x\|^2 \right).
+\end{equation}
+Because the objective is strictly convex and coercive, the minimizer exists and is \textbf{strictly unique}.
+\end{definition}
+
+\begin{definition}[Moreau Envelope]
+The \textbf{Moreau envelope} (or Moreau-Yosida regularization) $e_\gamma h: \mathbb{R}^D \to \mathbb{R}$ is the infimal value of the proximal objective:
+\begin{equation}
+\label{eq:moreau_envelope_def}
+e_\gamma h(x) = \inf_{z \in \mathbb{R}^D} \left( h(z) + \frac{1}{2\gamma} \|z - x\|^2 \right) = h(\operatorname{prox}_{\gamma h}(x)) + \frac{1}{2\gamma} \|\operatorname{prox}_{\gamma h}(x) - x\|^2.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Smoothing Properties of the Moreau Envelope]
+Let $h$ be a proper, closed, convex function.
+\begin{enumerate}
+    \item $e_\gamma h$ is a \textbf{smooth ($C^1$) convex function} everywhere on $\mathbb{R}^D$, even if $h$ is non-differentiable!
+    \item The gradient of the Moreau envelope is given by:
+    \begin{equation}
+    \label{eq:moreau_grad}
+    \nabla (e_\gamma h)(x) = \frac{1}{\gamma} \left( x - \operatorname{prox}_{\gamma h}(x) \right).
+    \end{equation}
+    \item $\nabla (e_\gamma h)$ is Lipschitz continuous with Lipschitz constant $L = 1/\gamma$.
+    \item The proximal operator is \textbf{firmly non-expansive}:
+    \begin{equation}
+    \|\operatorname{prox}_{\gamma h}(x) - \operatorname{prox}_{\gamma h}(y)\|^2 \le \langle \operatorname{prox}_{\gamma h}(x) - \operatorname{prox}_{\gamma h}(y), x - y \rangle \le \|x - y\|^2.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Moreau Decomposition Theorem]
+For any proper, closed, convex function $h$ and any scalar $\gamma > 0$, the identity operator on $\mathbb{R}^D$ decomposes into the sum of the proximal operator of $h$ and the scaled proximal operator of its Fenchel conjugate $h^*$:
+\begin{equation}
+\label{eq:moreau_decomposition}
+x = \operatorname{prox}_{\gamma h}(x) + \gamma \operatorname{prox}_{\frac{1}{\gamma} h^*}\left( \frac{x}{\gamma} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $z = \operatorname{prox}_{\gamma h}(x)$. By the Fermat optimality condition for problem \eqref{eq:prox_def}:
+\begin{equation}
+\mathbf{0} \in \partial h(z) + \frac{1}{\gamma}(z - x) \iff \frac{x - z}{\gamma} \in \partial h(z).
+\end{equation}
+Define $v = \frac{x - z}{\gamma}$. Then $v \in \partial h(z)$.
+By Fenchel-Young equality (Theorem 4.2), for closed convex functions $v \in \partial h(z) \iff z \in \partial h^*(v)$.
+Multiply by $\gamma$:
+\begin{equation}
+z \in \gamma \partial h^*(v) \iff \mathbf{0} \in \gamma \partial h^*(v) + z - x \iff \mathbf{0} \in \partial \left(\frac{1}{\gamma} h^*\right)(v) + \left( v - \frac{x}{\gamma} \right).
+\end{equation}
+This is precisely the optimality condition characterizing $v$ as the proximal operator of $\frac{1}{\gamma} h^*$ evaluated at $\frac{x}{\gamma}$:
+\begin{equation}
+v = \operatorname{prox}_{\frac{1}{\gamma} h^*}\left( \frac{x}{\gamma} \right).
+\end{equation}
+Substituting $v = \frac{x - z}{\gamma}$:
+\begin{equation}
+\frac{x - z}{\gamma} = \operatorname{prox}_{\frac{1}{\gamma} h^*}\left( \frac{x}{\gamma} \right) \implies x - z = \gamma \operatorname{prox}_{\frac{1}{\gamma} h^*}\left( \frac{x}{\gamma} \right).
+\end{equation}
+Replacing $z = \operatorname{prox}_{\gamma h}(x)$ completes the proof:
+\begin{equation}
+x = \operatorname{prox}_{\gamma h}(x) + \gamma \operatorname{prox}_{\frac{1}{\gamma} h^*}\left( \frac{x}{\gamma} \right).
+\end{equation}
+\end{proof}
+
+\subsection{Explicit Proximal Calculation: The Soft-Thresholding Operator}
+
+Let $h(x) = \lambda \|x\|_1 = \lambda \sum_{i=1}^D |x_i|$ on $\mathbb{R}^D$.
+Because the objective separates coordinate-wise:
+\begin{equation}
+\min_z \left( \lambda |z_i| + \frac{1}{2\gamma} (z_i - x_i)^2 \right).
+\end{equation}
+Setting the subgradient to zero:
+\begin{equation}
+0 \in \partial (\lambda |z_i|) + \frac{1}{\gamma}(z_i - x_i) \implies x_i - z_i \in \gamma \lambda \partial |z_i|.
+\end{equation}
+Analyze the three cases:
+\begin{enumerate}
+    \item If $z_i > 0$, $\partial |z_i| = \{+1\} \implies x_i - z_i = \gamma \lambda \implies z_i = x_i - \gamma \lambda$. This requires $x_i > \gamma \lambda$.
+    \item If $z_i < 0$, $\partial |z_i| = \{-1\} \implies x_i - z_i = -\gamma \lambda \implies z_i = x_i + \gamma \lambda$. This requires $x_i < -\gamma \lambda$.
+    \item If $z_i = 0$, $\partial |0| = [-1, +1] \implies x_i - 0 \in [-\gamma \lambda, \gamma \lambda] \implies |x_i| \le \gamma \lambda$.
+\end{enumerate}
+Combining all three branches yields the celebrated \textbf{Soft-Thresholding Operator} $\mathcal{S}_{\gamma \lambda}(x)$:
+\begin{equation}
+\label{eq:soft_thresholding}
+\left( \operatorname{prox}_{\gamma \lambda \|\cdot\|_1}(x) \right)_i = \operatorname{sign}(x_i) \max\left( |x_i| - \gamma \lambda, \; 0 \right).
+\end{equation}
+
+\paragraph{Proximal Gradient Descent (ISTA).}
+To solve the composite problem $\min_x (g(x) + h(x))$, the \textbf{Proximal Gradient Method} (Forward-Backward splitting) iterates:
+\begin{equation}
+x_{k+1} = \operatorname{prox}_{\gamma h}\left( x_k - \gamma \nabla g(x_k) \right).
+\end{equation}
+First take a forward gradient step along the smooth loss $g$, then apply the proximal operator to project and shrink via non-smooth $h$. For Lasso regression ($g = \frac{1}{2}\|\mathbf{X}w - y\|^2$ and $h = \lambda \|w\|_1$), this yields the \textbf{Iterative Shrinkage-Thresholding Algorithm (ISTA)}.
+
+
+
+\section{Fenchel-Rockafellar Duality in Regularized Machine Learning}
+
+We conclude by applying Fenchel duality to the universal archetype of supervised learning: regularized empirical risk minimization.
+
+\subsection{Primal-Dual Problem Formulation}
+
+Consider the primal learning problem:
+\begin{equation}
+\label{eq:primal_erm}
+\min_{\mathbf{w} \in \mathbb{R}^D} \left\{ \mathcal{P}(\mathbf{w}) \equiv \sum_{i=1}^N \ell_i(\mathbf{x}_i^T \mathbf{w}) + R(\mathbf{w}) \right\},
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{X} = [\mathbf{x}_1, \dots, \mathbf{x}_N]^T \in \mathbb{R}^{N \times D}$ is the data feature matrix;
+    \item $\ell_i: \mathbb{R} \to \mathbb{R}$ is a convex loss function for sample $i$ evaluated at prediction $u_i = \mathbf{x}_i^T \mathbf{w}$;
+    \item $R: \mathbb{R}^D \to \mathbb{R}$ is a convex regularizer (e.g., Ridge $\frac{\lambda}{2}\|\mathbf{w}\|_2^2$ or Lasso $\lambda \|\mathbf{w}\|_1$).
+\end{itemize}
+
+Introduce auxiliary variables $\mathbf{u} = \mathbf{X}\mathbf{w} \in \mathbb{R}^N$. The problem becomes constrained:
+\begin{equation}
+\min_{\mathbf{w} \in \mathbb{R}^D, \; \mathbf{u} \in \mathbb{R}^N} \sum_{i=1}^N \ell_i(u_i) + R(\mathbf{w}) \quad \text{subject to} \quad \mathbf{u} = \mathbf{X}\mathbf{w}.
+\end{equation}
+
+\begin{theorem}[Fenchel Dual of Regularized ERM]
+The Fenchel dual problem to the primal problem \eqref{eq:primal_erm} is:
+\begin{equation}
+\label{eq:fenchel_dual_erm}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^N} \left\{ \mathcal{D}(\boldsymbol{\alpha}) \equiv -\sum_{i=1}^N \ell_i^*(-\alpha_i) - R^*(\mathbf{X}^T \boldsymbol{\alpha}) \right\},
+\end{equation}
+where $\ell_i^*$ is the scalar Fenchel conjugate of loss $\ell_i$, and $R^*$ is the conjugate of the regularizer $R$.
+Furthermore, weak duality $\mathcal{P}(\mathbf{w}) \ge \mathcal{D}(\boldsymbol{\alpha})$ holds universally.
+If Slater's qualification condition holds, \textbf{strong duality} holds ($\min \mathcal{P} = \max \mathcal{D}$), and the primal optimal solution $\mathbf{w}^*$ is recovered from the dual optimal solution $\boldsymbol{\alpha}^*$ via:
+\begin{equation}
+\label{eq:primal_dual_recovery}
+\mathbf{w}^* \in \partial R^*(\mathbf{X}^T \boldsymbol{\alpha}^*).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Formulate the Lagrangian using dual multiplier vector $\boldsymbol{\alpha} \in \mathbb{R}^N$:
+\begin{align}
+\mathcal{L}(\mathbf{w}, \mathbf{u}, \boldsymbol{\alpha}) &= \sum_{i=1}^N \ell_i(u_i) + R(\mathbf{w}) + \boldsymbol{\alpha}^T (\mathbf{X}\mathbf{w} - \mathbf{u}) \nonumber \\
+&= \left( \sum_{i=1}^N \ell_i(u_i) - \boldsymbol{\alpha}^T \mathbf{u} \right) + \left( R(\mathbf{w}) + (\mathbf{X}^T \boldsymbol{\alpha})^T \mathbf{w} \right).
+\end{align}
+The Lagrange dual function is obtained by minimizing over the primal variables $(\mathbf{w}, \mathbf{u})$:
+\begin{equation}
+\mathcal{D}(\boldsymbol{\alpha}) = \inf_{\mathbf{u} \in \mathbb{R}^N} \left( \sum_{i=1}^N \ell_i(u_i) - \sum_{i=1}^N \alpha_i u_i \right) + \inf_{\mathbf{w} \in \mathbb{R}^D} \left( R(\mathbf{w}) + (\mathbf{X}^T \boldsymbol{\alpha})^T \mathbf{w} \right).
+\end{equation}
+Convert the infima into suprema to apply the definition of the Fenchel conjugate:
+\begin{align}
+\inf_{\mathbf{u}} \left( \sum_{i=1}^N \ell_i(u_i) - \sum_{i=1}^N \alpha_i u_i \right) &= -\sup_{\mathbf{u}} \left( \sum_{i=1}^N (-\alpha_i) u_i - \sum_{i=1}^N \ell_i(u_i) \right) \nonumber \\
+&= -\sum_{i=1}^N \sup_{u_i} \left( (-\alpha_i) u_i - \ell_i(u_i) \right) = -\sum_{i=1}^N \ell_i^*(-\alpha_i).
+\end{align}
+Similarly for the regularizer term:
+\begin{align}
+\inf_{\mathbf{w}} \left( R(\mathbf{w}) + (\mathbf{X}^T \boldsymbol{\alpha})^T \mathbf{w} \right) &= -\sup_{\mathbf{w}} \left( -(\mathbf{X}^T \boldsymbol{\alpha})^T \mathbf{w} - R(\mathbf{w}) \right) \nonumber \\
+&= -R^*(-\mathbf{X}^T \boldsymbol{\alpha}).
+\end{align}
+Redefining the sign convention of $\boldsymbol{\alpha} \to -\boldsymbol{\alpha}$ yields the dual objective \eqref{eq:fenchel_dual_erm}.
+By Fenchel-Young equality at the optimum, $\mathbf{X}^T \boldsymbol{\alpha}^* \in \partial R(\mathbf{w}^*)$, which by Theorem 4.2 inverts to $\mathbf{w}^* \in \partial R^*(\mathbf{X}^T \boldsymbol{\alpha}^*)$.
+\end{proof}
+
+\begin{example}[Application to Ridge Regression]
+Let $\ell_i(u_i) = \frac{1}{2}(u_i - y_i)^2$ and $R(\mathbf{w}) = \frac{\lambda}{2}\|\mathbf{w}\|_2^2$.
+\begin{itemize}
+    \item Conjugate of loss: $\ell_i^*(v) = \sup_u (v u - \frac{1}{2}(u - y_i)^2) = v y_i + \frac{1}{2} v^2$.
+    Thus $\ell_i^*(-\alpha_i) = -\alpha_i y_i + \frac{1}{2} \alpha_i^2$.
+    \item Conjugate of regularizer: $R^*(\mathbf{z}) = \frac{1}{2\lambda}\|\mathbf{z}\|_2^2$.
+    Thus $R^*(\mathbf{X}^T \boldsymbol{\alpha}) = \frac{1}{2\lambda} \boldsymbol{\alpha}^T \mathbf{X} \mathbf{X}^T \boldsymbol{\alpha}$.
+\end{itemize}
+Substituting into the Fenchel dual:
+\begin{equation}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^N} \left\{ \mathbf{y}^T \boldsymbol{\alpha} - \frac{1}{2} \boldsymbol{\alpha}^T \boldsymbol{\alpha} - \frac{1}{2\lambda} \boldsymbol{\alpha}^T \mathbf{X} \mathbf{X}^T \boldsymbol{\alpha} \right\} = \max_{\boldsymbol{\alpha}} \left\{ \mathbf{y}^T \boldsymbol{\alpha} - \frac{1}{2} \boldsymbol{\alpha}^T \left( \mathbf{I}_N + \frac{1}{\lambda} \mathbf{X}\mathbf{X}^T \right) \boldsymbol{\alpha} \right\}.
+\end{equation}
+Setting the gradient with respect to $\boldsymbol{\alpha}$ to zero yields the exact dual solution $\boldsymbol{\alpha}^* = (\mathbf{I}_N + \frac{1}{\lambda}\mathbf{K})^{-1}\mathbf{y}$, and primal recovery yields $\mathbf{w}^* = \frac{1}{\lambda} \mathbf{X}^T \boldsymbol{\alpha}^*$, in exact agreement with Kernel Ridge Regression!
+\end{example}
+
+
+
+\section{Derivation Checkpoints and Analytical Problems}
+
+\begin{exercise}[The Moreau Envelope of the $L_1$ Norm is the Huber Loss]
+Let $f(x) = \lambda |x|$ on $\mathbb{R}$.
+\begin{enumerate}
+    \item Use the definition of the Moreau envelope $e_\gamma f(x) = \inf_{z \in \mathbb{R}} \left( \lambda |z| + \frac{1}{2\gamma} (z - x)^2 \right)$ and the soft-thresholding operator to evaluate $e_\gamma f(x)$ explicitly.
+    \item Prove that:
+    \begin{equation}
+    e_\gamma f(x) = \begin{cases} \frac{1}{2\gamma} x^2 & \text{if } |x| \le \gamma \lambda, \\ \lambda |x| - \frac{1}{2} \gamma \lambda^2 & \text{if } |x| > \gamma \lambda. \end{cases}
+    \end{equation}
+    (This is the \textbf{Huber Loss function}, widely used in robust regression!).
+    \item Verify that $e_\gamma f(x)$ is continuously differentiable ($C^1$) and compute its derivative $\nabla (e_\gamma f)(x)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Fenchel Dual of Support Vector Machines]
+Consider the binary linear Support Vector Machine with hinge loss:
+\begin{equation}
+\min_{\mathbf{w} \in \mathbb{R}^D} \sum_{i=1}^N \max(0, \; 1 - y_i \mathbf{x}_i^T \mathbf{w}) + \frac{\lambda}{2} \|\mathbf{w}\|_2^2, \quad \text{where } y_i \in \{-1, +1\}.
+\end{equation}
+\begin{enumerate}
+    \item Compute the Fenchel conjugate of the scalar hinge loss $\ell_i(u) = \max(0, 1 - y_i u)$.
+    \item Show that $\ell_i^*(v) = \frac{v}{y_i}$ if $-\frac{v}{y_i} \in [0, 1]$, and $+\infty$ otherwise.
+    \item Substitute into the general Fenchel dual formula \eqref{eq:fenchel_dual_erm} and show that it reproduces the classic SVM dual quadratic program:
+    \begin{equation}
+    \max_{\boldsymbol{\alpha} \in \mathbb{R}^N} \sum_{i=1}^N \alpha_i - \frac{1}{2\lambda} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^T \mathbf{x}_j) \quad \text{subject to } 0 \le \alpha_i \le 1.
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Boyd, Stephen; Vandenberghe, Lieven} (\textit{Convex Optimization}), Cambridge University Press 2004:
+    \begin{itemize}
+        \item Chapter 2.5 (\textit{Separating and Supporting Hyperplanes}), pp. 46–50.
+        \item Chapter 3.3 (\textit{The Conjugate Function}), pp. 90–95.
+        \item Chapter 5.1–5.4 (\textit{Duality Theory and Slater's Condition}), pp. 215–245.
+    \end{itemize}
+    \item \textbf{Rockafellar, R. Tyrrell} (\textit{Convex Analysis}), Princeton University Press 1970:
+    \begin{itemize}
+        \item Sections 12–14 (\textit{Subgradients and Support Functions}), pp. 100–125.
+        \item Section 23 (\textit{The Subdifferential and Fermat's Rule}), pp. 214–227.
+    \end{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Appendix B.4 (\textit{Fenchel Duality and Conjugate Functions}), pp. 438–445 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0438\_001}, \texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0439\_002}).
+    \end{itemize}
+    \item \textbf{Bach, Francis} (\textit{Learning Theory from First Principles}), Draft 2024:
+    \begin{itemize}
+        \item Chapter 5.2–5.5 (\textit{Fenchel Conjugates, Moreau Envelopes, and Proximal Methods}), pp. 135–155 (\texttt{ltfp\_bookpdf\_p0138\_002}).
+    \end{itemize}
+    \item \textbf{Jentzen, Arnulf; Kuckuck, Benno; von Wurstemberger, Philippe} (\textit{Mathematical Introduction to Deep Learning}), 2023:
+    \begin{itemize}
+        \item Chapter 50–51 (\textit{Conjugate Functions and Subdifferentials}), pp. 1775–1860 (\texttt{math\_deeppdf\_p1792\_000}, \texttt{math\_deeppdf\_p1853\_000}).
+    \end{itemize}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,990 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Lecture 6.1: Ergodicity, Detailed Balance, and the Metropolis-Hastings Foundation}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous foundation for Markov Chain Monte Carlo (MCMC) sampling, bridging statistical mechanics and contemporary probabilistic inference. We begin with the physical origin of sampling: the Ergodic Hypothesis of Boltzmann and Gibbs, establishing the equivalence between infinite-time trajectory averages and microstate ensemble expectations. We formulate discrete-time Markov chains on continuous state spaces using transition probability kernels, positive Harris recurrence, and operator-theoretic invariant measures. We prove from first principles that microscopic reversibility—formalized via the detailed balance condition—is a sufficient condition for distribution invariance, and examine the geometric and physical implications of non-reversible probability current curls. We then execute an unabridged derivation of the Metropolis-Hastings algorithm, proving that its acceptance probability maximizes exploration efficiency under Peskun ordering while eliminating intractable partition functions. We explore the high-dimensional geometry of random-walk proposals, providing an analytical derivation of the Gelman-Roberts-Gilks optimal scaling theorem ($0.234$ acceptance in infinite dimensions). Finally, we formalize the spectral theory of reversible transition operators on Hilbert spaces, deriving the integrated autocorrelation time, effective sample size, and Markov Chain Central Limit Theorem, concluding with rigorous convergence diagnostics ($\hat{R}$ and Geweke) and detailed analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: The Ergodic Hypothesis and Microscopic Reversibility}
+\label{sec:physical_scaffolding}
+
+In classical statistical mechanics, a macroscopic physical system (such as a mole of gas containing $N \sim 10^{23}$ particles) is characterized by an immense phase space $\Omega \subset \mathbb{R}^{6N}$, where each microscopic state $\mathbf{x} = (\mathbf{q}_1, \dots, \mathbf{q}_N, \mathbf{p}_1, \dots, \mathbf{p}_N)$ specifies the Cartesian coordinates and conjugate momentum vectors of all constituents.
+The deterministic evolution of this microstate is governed by Hamilton's equations of motion:
+\begin{equation}
+\label{eq:hamilton_eqs_intro}
+\dot{\mathbf{q}}_i = \frac{\partial \mathcal{H}}{\partial \mathbf{p}_i}, \quad \dot{\mathbf{p}}_i = -\frac{\partial \mathcal{H}}{\partial \mathbf{q}_i}, \quad i = 1, \dots, N,
+\end{equation}
+where $\mathcal{H}(\mathbf{q}, \mathbf{p})$ denotes the total microscopic Hamiltonian (energy).
+
+When an experimental physicist measures a macroscopic observable $A(\mathbf{x})$—such as pressure, temperature, or magnetic susceptibility—the measurement instrument integrates the observable over a macroscopic temporal window $[0, T]$ that is vastly larger than microscopic collision timescales ($\tau_{\text{coll}} \sim 10^{-14}\text{ s}$):
+\begin{equation}
+\label{eq:time_average_obs}
+\bar{A}_{\text{time}} \triangleq \lim_{T \to \infty} \frac{1}{T} \int_0^T A(\mathbf{x}(t)) \, dt.
+\end{equation}
+Solving $10^{23}$ coupled non-linear differential equations to compute $\mathbf{x}(t)$ is fundamentally impossible.
+To resolve this impasse, Ludwig Boltzmann and Josiah Willard Gibbs introduced the concept of an \textbf{ensemble}: a fictitious collection of an infinite number of mental copies of the system, each residing in a different microscopic state consistent with the macroscopic constraints.
+The macroscopic observable is then predicted by the ensemble average:
+\begin{equation}
+\label{eq:ensemble_average_obs}
+\langle A \rangle_{\text{ensemble}} \triangleq \int_\Omega A(\mathbf{x}) \, p(\mathbf{x}) \, d\mathbf{x},
+\end{equation}
+where $p(\mathbf{x})$ is the equilibrium probability density on phase space.
+
+\subsection{The Ergodic Hypothesis}
+
+The foundational bridge uniting temporal observations with ensemble calculations is the \textbf{Ergodic Hypothesis}.
+
+\begin{definition}[Ergodic Dynamical System]
+Let $(\Omega, \mathcal{F}, \mu)$ be a probability space, and let $\phi_t: \Omega \to \Omega$ be a measure-preserving dynamical flow (meaning $\mu(\phi_t^{-1}(B)) = \mu(B)$ for all $B \in \mathcal{F}$ and $t \in \mathbb{R}$).
+The flow is said to be \textbf{ergodic} with respect to $\mu$ if every invariant set $B \in \mathcal{F}$ (i.e., $\phi_t^{-1}(B) = B$ for all $t$) has measure $\mu(B) \in \{0, 1\}$.
+\end{definition}
+
+\begin{theorem}[Birkhoff-von Neumann Individual Ergodic Theorem]
+\label{thm:birkhoff_ergodic}
+Let $\phi_t$ be an ergodic, measure-preserving flow on $(\Omega, \mathcal{F}, \mu)$, and let $A \in L^1(\Omega, \mu)$ be an integrable observable.
+Then, for $\mu$-almost every initial condition $\mathbf{x}(0) \in \Omega$, the infinite time average exists and equals the phase space ensemble average:
+\begin{equation}
+\label{eq:birkhoff_equality}
+\lim_{T \to \infty} \frac{1}{T} \int_0^T A(\phi_t(\mathbf{x}(0))) \, dt = \int_\Omega A(\mathbf{x}) \, \mu(d\mathbf{x}) = \langle A \rangle_\mu.
+\end{equation}
+\end{theorem}
+
+In an isothermal canonical ensemble at absolute temperature $T$ (with inverse temperature $\beta \triangleq \frac{1}{k_B T}$), the invariant measure is the Gibbs-Boltzmann distribution:
+\begin{equation}
+\label{eq:gibbs_measure}
+p(\mathbf{x}) = \frac{1}{Z(\beta)} \exp\left( -\beta \mathcal{H}(\mathbf{x}) \right), \quad Z(\beta) \triangleq \int_\Omega \exp\left( -\beta \mathcal{H}(\mathbf{x}) \right) d\mathbf{x}.
+\end{equation}
+Here lies the central computational challenge of both statistical physics and modern Bayesian machine learning:
+The normalizing constant $Z(\beta)$—known as the \textbf{canonical partition function}—is an integral over thousands or millions of coupled continuous dimensions.
+Evaluating $Z(\beta)$ by standard numerical quadrature requires a grid whose size scales as $\mathcal{O}(K^D)$, suffering the catastrophic curse of dimensionality.
+
+The core insight of Markov Chain Monte Carlo (MCMC) is to reverse the physical paradigm:
+Instead of observing a physical system in nature to estimate ensemble averages, we \textit{artificially construct a stochastic dynamical system} (a discrete-time Markov chain) whose unique invariant ergodic measure is precisely the target probability distribution $p(\mathbf{x})$.
+By simulating sample paths $\mathbf{x}_0, \mathbf{x}_1, \dots, \mathbf{x}_{N-1}$ from this artificial chain, the temporal sample mean converges almost surely to the true ensemble expectation:
+\begin{equation}
+\label{eq:mcmc_sample_mean_conv}
+\hat{A}_N \triangleq \frac{1}{N} \sum_{t=0}^{N-1} A(\mathbf{x}_t) \xrightarrow{N \to \infty} \mathbb{E}_p[A] = \int_\Omega A(\mathbf{x}) p(\mathbf{x}) d\mathbf{x}.
+\end{equation}
+
+\subsection{Microscopic Reversibility and Detailed Balance}
+
+In non-equilibrium thermodynamics, when an isolated system reaches thermodynamic equilibrium, all net macroscopic fluxes of matter, momentum, and heat vanish.
+More fundamentally, at the microscopic level, the principle of \textbf{microscopic reversibility} (derived by Lars Onsager from the time-reversal symmetry of quantum and classical mechanics) dictates that every elementary microscopic transition occurs at the exact same rate as its reverse transition.
+
+Consider a system with discrete states $i, j \in \mathcal{S}$.
+Let $\pi_i$ be the equilibrium probability of occupying state $i$, and let $T_{ij} \triangleq \mathbb{P}(X_{t+1} = j \mid X_t = i)$ be the transition probability from state $i$ to state $j$.
+The directed probability flux from state $i$ to state $j$ is:
+\begin{equation}
+\label{eq:flux_def_discrete}
+J(i \to j) \triangleq \pi_i T_{ij}.
+\end{equation}
+Stationarity of the distribution $\pi$ requires that for every state $i$, the total incoming flux equals the total outgoing flux:
+\begin{equation}
+\label{eq:global_balance_discrete}
+\sum_{j \neq i} J(j \to i) = \sum_{j \neq i} J(i \to j) \iff \sum_j \pi_j T_{ji} = \pi_i \sum_j T_{ij} = \pi_i.
+\end{equation}
+Equation~\eqref{eq:global_balance_discrete} is termed \textbf{Global Balance} (or probability conservation).
+However, a much stronger condition is \textbf{Detailed Balance} (microscopic reversibility), which demands that the flux between every individual pair of states cancels identically:
+\begin{equation}
+\label{eq:detailed_balance_discrete}
+J(i \to j) = J(j \to i) \iff \pi_i T_{ij} = \pi_j T_{ji}, \quad \forall i, j \in \mathcal{S}.
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1, >=latex]
+    % Global balance with cycle (non-reversible)
+    \node[circle, draw=blue!80, fill=blue!10, thick, minimum size=1.1cm] (A1) at (0, 2) {$1$};
+    \node[circle, draw=blue!80, fill=blue!10, thick, minimum size=1.1cm] (B1) at (2.2, 0) {$2$};
+    \node[circle, draw=blue!80, fill=blue!10, thick, minimum size=1.1cm] (C1) at (-2.2, 0) {$3$};
+    \draw[->, very thick, red!80] (A1) to[bend left=20] node[midway, right] {$0.6$} (B1);
+    \draw[->, very thick, red!80] (B1) to[bend left=20] node[midway, below] {$0.6$} (C1);
+    \draw[->, very thick, red!80] (C1) to[bend left=20] node[midway, left] {$0.6$} (A1);
+    \draw[->, thick, dashed, blue!60] (B1) to[bend left=20] node[midway, left] {$0.1$} (A1);
+    \draw[->, thick, dashed, blue!60] (C1) to[bend left=20] node[midway, above] {$0.1$} (B1);
+    \draw[->, thick, dashed, blue!60] (A1) to[bend left=20] node[midway, right] {$0.1$} (C1);
+    \node at (0, -1.2) {\textbf{(a) Non-Reversible Flux Loop ($\nabla \times \mathbf{J} \neq \mathbf{0}$)}};
+    \node at (0, -1.6) {Global balance satisfied; detailed balance violated.};
+
+    % Detailed balance (reversible)
+    \node[circle, draw=green!60!black, fill=green!10, thick, minimum size=1.1cm] (A2) at (7, 2) {$1$};
+    \node[circle, draw=green!60!black, fill=green!10, thick, minimum size=1.1cm] (B2) at (9.2, 0) {$2$};
+    \node[circle, draw=green!60!black, fill=green!10, thick, minimum size=1.1cm] (C2) at (4.8, 0) {$3$};
+    \draw[<->, very thick, green!50!black] (A2) -- node[midway, right] {$\pi_1 T_{12} = \pi_2 T_{21}$} (B2);
+    \draw[<->, very thick, green!50!black] (B2) -- node[midway, below] {$\pi_2 T_{23} = \pi_3 T_{32}$} (C2);
+    \draw[<->, very thick, green!50!black] (C2) -- node[midway, left] {$\pi_3 T_{31} = \pi_1 T_{13}$} (A2);
+    \node at (7, -1.2) {\textbf{(b) Detailed Balance ($\mathbf{J}_{\text{net}} = \mathbf{0}$)}};
+    \node at (7, -1.6) {Zero net probability flux along every edge.};
+\end{tikzpicture}
+\caption{Comparison of stationary probability flux architectures. In (a), a non-reversible Markov chain maintains stationarity via a macroscopic circulating flux vortex. In (b), detailed balance guarantees that the microscopic forward and reverse fluxes across every edge cancel pairwise.}
+\label{fig:detailed_balance_flux}
+\end{figure}
+
+Detailed balance is a \textit{sufficient} condition for stationarity.
+Indeed, summing both sides of Equation~\eqref{eq:detailed_balance_discrete} over $i$:
+\begin{equation}
+\label{eq:db_implies_stationarity_discrete}
+\sum_{i} \pi_i T_{ij} = \sum_{i} \pi_j T_{ji} = \pi_j \sum_{i} T_{ji} = \pi_j (1) = \pi_j.
+\end{equation}
+Detailed balance transforms an intractable global condition involving a sum over all states into a purely local, pairwise algebraic relationship between any two states $i$ and $j$.
+This local property is the foundational mechanism that allows the construction of the Metropolis-Hastings algorithm.
+
+---
+
+\section{Mathematical Theory of Markov Chains on General State Spaces}
+\label{sec:markov_chain_theory}
+
+To deploy MCMC for machine learning models parameterized by continuous latent variables or weights $\mathbf{x} \in \mathbb{R}^D$, we must formalize Markov chains on general measurable state spaces $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$, where $\mathcal{B}(\mathcal{X})$ denotes the Borel $\sigma$-algebra.
+
+\begin{definition}[Markov Transition Kernel]
+A function $K: \mathcal{X} \times \mathcal{B}(\mathcal{X}) \to [0, 1]$ is a \textbf{Markov transition kernel} if:
+\begin{enumerate}
+    \item For each $\mathbf{x} \in \mathcal{X}$, the mapping $A \mapsto K(\mathbf{x}, A)$ is a probability measure on $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$.
+    \item For each $A \in \mathcal{B}(\mathcal{X})$, the mapping $\mathbf{x} \mapsto K(\mathbf{x}, A)$ is a $\mathcal{B}(\mathcal{X})$-measurable function.
+\end{enumerate}
+When $K(\mathbf{x}, \cdot)$ is absolutely continuous with respect to the Lebesgue measure $\lambda$, there exists a transition density $k(\mathbf{x}, \mathbf{y})$ such that:
+\begin{equation}
+\label{eq:kernel_density_rep}
+K(\mathbf{x}, A) = \int_A k(\mathbf{x}, \mathbf{y}) \, d\mathbf{y}.
+\end{equation}
+\end{definition}
+
+The $n$-step transition kernel $K^n(\mathbf{x}, A) \triangleq \mathbb{P}(\mathbf{X}_{t+n} \in A \mid \mathbf{X}_t = \mathbf{x})$ satisfies the recursive \textbf{Chapman-Kolmogorov functional equation}:
+\begin{equation}
+\label{eq:chapman_kolmogorov}
+K^{n+m}(\mathbf{x}, A) = \int_{\mathcal{X}} K^n(\mathbf{x}, d\mathbf{y}) \, K^m(\mathbf{y}, A), \quad \forall n, m \ge 1.
+\end{equation}
+
+\begin{definition}[Invariant / Stationary Measure]
+A probability measure $\pi$ on $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$ is said to be \textbf{invariant} (or \textbf{stationary}) with respect to the Markov kernel $K$ if:
+\begin{equation}
+\label{eq:invariant_measure_def}
+\pi(A) = \int_{\mathcal{X}} \pi(d\mathbf{x}) \, K(\mathbf{x}, A), \quad \forall A \in \mathcal{B}(\mathcal{X}).
+\end{equation}
+In density notation, $\pi(\mathbf{y}) = \int_{\mathcal{X}} \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) d\mathbf{x}$.
+\end{definition}
+
+\subsection{Irreducibility, Recurrence, and Aperiodicity}
+
+Stationarity alone does not guarantee that a Markov chain will converge to $\pi$ from an arbitrary starting state $\mathbf{x}_0$, nor that its sample path averages will estimate expectations under $\pi$.
+We require three topological and measure-theoretic properties:
+
+\begin{definition}[$\phi$-Irreducibility]
+A Markov chain with transition kernel $K$ is \textbf{$\phi$-irreducible} if there exists a non-zero $\sigma$-finite measure $\phi$ on $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$ such that for all $\mathbf{x} \in \mathcal{X}$ and any $A \in \mathcal{B}(\mathcal{X})$ with $\phi(A) > 0$, there exists an integer $n = n(\mathbf{x}, A) \ge 1$ such that:
+\begin{equation}
+\label{eq:irreducibility_def}
+K^n(\mathbf{x}, A) > 0.
+\end{equation}
+Physical interpretation: The chain can reach any region of non-zero target probability mass in finite time from any starting point; the state space has no disconnected, trapped components.
+\end{definition}
+
+\begin{definition}[Positive Harris Recurrence]
+A $\phi$-irreducible Markov chain is \textbf{Harris recurrent} if for every $A \in \mathcal{B}(\mathcal{X})$ with $\phi(A) > 0$ and every initial state $\mathbf{x} \in \mathcal{X}$, the probability of visiting $A$ infinitely often is 1:
+\begin{equation}
+\label{eq:harris_recurrence_def}
+\mathbb{P}\left( \sum_{t=1}^\infty \mathbb{I}(\mathbf{X}_t \in A) = \infty \;\middle|\; \mathbf{X}_0 = \mathbf{x} \right) = 1.
+\end{equation}
+If, in addition, the chain admits an invariant probability measure $\pi$, it is termed \textbf{positive Harris recurrent}.
+\end{definition}
+
+\begin{definition}[Aperiodicity]
+A $\phi$-irreducible Markov chain with invariant distribution $\pi$ is \textbf{aperiodic} if there do not exist disjoint sets $D_0, D_1, \dots, D_{d-1} \in \mathcal{B}(\mathcal{X})$ with $d \ge 2$ such that for all $i \in \{0, \dots, d-1\}$ and $\mathbf{x} \in D_i$, $K(\mathbf{x}, D_{(i+1) \bmod d}) = 1$.
+Aperiodicity prevents the chain from becoming trapped in rigid, deterministic cyclical loops.
+\end{definition}
+
+\begin{theorem}[Ergodic Convergence in Total Variation]
+\label{thm:ergodic_convergence_tv}
+If a Markov chain on $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$ is positive Harris recurrent and aperiodic with invariant probability measure $\pi$, then for every initial state $\mathbf{x} \in \mathcal{X}$:
+\begin{equation}
+\label{eq:tv_convergence}
+\lim_{n \to \infty} \|K^n(\mathbf{x}, \cdot) - \pi\|_{\text{TV}} = 0,
+\end{equation}
+where the total variation distance between two probability measures $\mu$ and $\nu$ is defined as:
+\begin{equation}
+\label{eq:tv_distance_def}
+\|\mu - \nu\|_{\text{TV}} \triangleq \sup_{A \in \mathcal{B}(\mathcal{X})} |\mu(A) - \nu(A)| = \frac{1}{2} \int_{\mathcal{X}} |p_\mu(\mathbf{x}) - p_\nu(\mathbf{x})| \, d\mathbf{x}.
+\end{equation}
+Furthermore, the Strong Law of Large Numbers holds: for any observable $f \in L^1(\pi)$,
+\begin{equation}
+\label{eq:slln_markov}
+\lim_{N \to \infty} \frac{1}{N} \sum_{t=0}^{N-1} f(\mathbf{X}_t) \xrightarrow{\text{a.s.}} \mathbb{E}_\pi[f] = \int_{\mathcal{X}} f(\mathbf{x}) \pi(d\mathbf{x}).
+\end{equation}
+\end{theorem}
+
+---
+
+\section{Detailed Balance as a Sufficient Invariance Condition}
+\label{sec:detailed_balance_derivation}
+
+We now formalize the detailed balance condition on continuous measurable state spaces.
+
+\begin{definition}[Detailed Balance for Continuous Kernels]
+A Markov transition kernel $K(\mathbf{x}, d\mathbf{y})$ satisfies \textbf{detailed balance} with respect to a probability density $\pi(\mathbf{x})$ if for all measurable subsets $A, B \in \mathcal{B}(\mathcal{X})$:
+\begin{equation}
+\label{eq:detailed_balance_measure}
+\int_A \pi(d\mathbf{x}) \, K(\mathbf{x}, B) = \int_B \pi(d\mathbf{y}) \, K(\mathbf{y}, A).
+\end{equation}
+In terms of transition densities $k(\mathbf{x}, \mathbf{y})$, detailed balance is expressed as the pointwise algebraic identity:
+\begin{equation}
+\label{eq:detailed_balance_density}
+\pi(\mathbf{x}) \, k(\mathbf{x}, \mathbf{y}) = \pi(\mathbf{y}) \, k(\mathbf{y}, \mathbf{x}), \quad \forall \mathbf{x}, \mathbf{y} \in \mathcal{X}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Detailed Balance Implies Invariance]
+\label{thm:db_implies_invariance}
+If a transition kernel $K(\mathbf{x}, d\mathbf{y})$ satisfies detailed balance with respect to $\pi$, then $\pi$ is an invariant measure of the Markov chain.
+\end{theorem}
+
+\begin{proof}
+Let $B \in \mathcal{B}(\mathcal{X})$ be an arbitrary measurable set.
+We evaluate the measure of $B$ under the one-step forward evolution of the distribution $\pi$:
+\begin{equation}
+\label{eq:proof_db_step1}
+\int_{\mathcal{X}} \pi(d\mathbf{x}) \, K(\mathbf{x}, B).
+\end{equation}
+Applying the detailed balance condition~\eqref{eq:detailed_balance_measure} with set $A = \mathcal{X}$:
+\begin{equation}
+\label{eq:proof_db_step2}
+\int_{\mathcal{X}} \pi(d\mathbf{x}) \, K(\mathbf{x}, B) = \int_B \pi(d\mathbf{y}) \, K(\mathbf{y}, \mathcal{X}).
+\end{equation}
+Because $K$ is a Markov transition kernel, the probability of transitioning from any state $\mathbf{y}$ into the entire state space $\mathcal{X}$ is identically one:
+\begin{equation}
+\label{eq:kernel_conservation_one}
+K(\mathbf{y}, \mathcal{X}) = 1, \quad \forall \mathbf{y} \in \mathcal{X}.
+\end{equation}
+Substituting Equation~\eqref{eq:kernel_conservation_one} into Equation~\eqref{eq:proof_db_step2}:
+\begin{equation}
+\label{eq:proof_db_step3}
+\int_{\mathcal{X}} \pi(d\mathbf{x}) \, K(\mathbf{x}, B) = \int_B \pi(d\mathbf{y}) \cdot 1 = \pi(B).
+\end{equation}
+Since Equation~\eqref{eq:proof_db_step3} holds for all measurable sets $B \in \mathcal{B}(\mathcal{X})$, $\pi$ is an invariant probability measure of $K$.
+\end{proof}
+
+\subsection{Physical Insight: Probability Curls and Non-Reversible Markov Chains}
+
+While detailed balance is sufficient for stationarity, it is \textit{not} necessary.
+In continuous state spaces, we can define the net probability current density vector field:
+\begin{equation}
+\label{eq:net_prob_current}
+\mathbf{J}_{\text{net}}(\mathbf{x}) \triangleq \mathbf{v}(\mathbf{x}) \pi(\mathbf{x}) - \mathbf{D} \nabla \pi(\mathbf{x}).
+\end{equation}
+Stationarity requires only that the probability current is divergence-free:
+\begin{equation}
+\label{eq:div_free_current}
+\nabla \cdot \mathbf{J}_{\text{net}}(\mathbf{x}) = 0.
+\end{equation}
+Under detailed balance, the net current vanishes identically everywhere: $\mathbf{J}_{\text{net}}(\mathbf{x}) = \mathbf{0}$.
+In contrast, a \textbf{non-reversible Markov chain} satisfies $\nabla \cdot \mathbf{J}_{\text{net}}(\mathbf{x}) = 0$ while possessing a non-zero solenoidal (rotational) component:
+\begin{equation}
+\label{eq:solenoidal_curl}
+\nabla \times \mathbf{J}_{\text{net}}(\mathbf{x}) \neq \mathbf{0}.
+\end{equation}
+In statistical mechanics, non-reversible dynamics correspond to driven non-equilibrium steady states maintained by continuous thermodynamic dissipation.
+In machine learning and statistics, deliberately introducing a non-zero curl ($\nabla \times \mathbf{J} \neq \mathbf{0}$) through non-reversible drift operators (such as lifting or unadjusted Hamiltonian flows) suppresses diffusive back-tracking, dramatically accelerating convergence and mixing rates!
+
+---
+
+\section{The Metropolis-Hastings Construction and Derivation}
+\label{sec:metropolis_hastings}
+
+We now address the core constructive problem:
+Given an arbitrary, unnormalized target probability density $\tilde{p}(\mathbf{x}) \ge 0$, where the true density is:
+\begin{equation}
+\label{eq:unnorm_target_def}
+p(\mathbf{x}) = \frac{\tilde{p}(\mathbf{x})}{Z}, \quad Z \triangleq \int_{\mathcal{X}} \tilde{p}(\mathbf{x}) \, d\mathbf{x} < \infty,
+\end{equation}
+how can we construct an aperiodic, positive Harris recurrent Markov transition kernel $K(\mathbf{x}, d\mathbf{y})$ satisfying detailed balance with respect to $p(\mathbf{x})$ \textit{without ever calculating the partition function $Z$}?
+
+\subsection{Kernel Decomposition: Proposal and Acceptance}
+
+In 1953, Nicholas Metropolis, Arianna Rosenbluth, Marshall Rosenbluth, Augusta Teller, and Edward Teller proposed a scheme for symmetric transitions in equation-of-state calculations on MANIAC I.
+In 1970, W.~K.~Hastings generalized the framework to arbitrary, non-symmetric proposal distributions.
+
+We decompose the transition from current state $\mathbf{x}$ to candidate state $\mathbf{y}$ into a two-stage stochastic mechanism:
+\begin{enumerate}
+    \item \textbf{Proposal Step:} Generate a tentative candidate state $\mathbf{y} \in \mathcal{X}$ drawn from an easily sampleable proposal density $q(\mathbf{y} \mid \mathbf{x})$.
+    \item \textbf{Acceptance/Rejection Step:} Accept the proposal with probability $\alpha(\mathbf{x}, \mathbf{y}) \in [0, 1]$.
+    If accepted, set $\mathbf{X}_{t+1} = \mathbf{y}$.
+    If rejected, discard $\mathbf{y}$ and retain the previous state: $\mathbf{X}_{t+1} = \mathbf{x}$.
+\end{enumerate}
+
+The continuous transition kernel $K(\mathbf{x}, d\mathbf{y})$ for this two-stage process contains both an absolutely continuous component (for $\mathbf{y} \neq \mathbf{x}$) and an atomic Dirac measure component at $\mathbf{y} = \mathbf{x}$ (corresponding to rejections):
+\begin{equation}
+\label{eq:mh_kernel_complete}
+K(\mathbf{x}, d\mathbf{y}) = q(\mathbf{y} \mid \mathbf{x}) \, \alpha(\mathbf{x}, \mathbf{y}) \, d\mathbf{y} + r(\mathbf{x}) \, \delta_{\mathbf{x}}(d\mathbf{y}),
+\end{equation}
+where $r(\mathbf{x})$ is the total probability of rejecting a proposal from $\mathbf{x}$:
+\begin{equation}
+\label{eq:rejection_prob_def}
+r(\mathbf{x}) \triangleq 1 - \int_{\mathcal{X}} q(\mathbf{y} \mid \mathbf{x}) \, \alpha(\mathbf{x}, \mathbf{y}) \, d\mathbf{y}.
+\end{equation}
+
+\subsection{Unabridged Derivation of the Acceptance Probability}
+
+We seek an acceptance function $\alpha(\mathbf{x}, \mathbf{y})$ such that $K(\mathbf{x}, d\mathbf{y})$ satisfies detailed balance with respect to $p(\mathbf{x})$.
+For the atomic diagonal component ($\mathbf{x} = \mathbf{y}$), detailed balance holds trivially:
+\begin{equation}
+\label{eq:diagonal_db_trivial}
+p(\mathbf{x}) \, r(\mathbf{x}) \, \delta_{\mathbf{x}}(d\mathbf{y}) = p(\mathbf{y}) \, r(\mathbf{y}) \, \delta_{\mathbf{y}}(d\mathbf{x}).
+\end{equation}
+For any two distinct states $\mathbf{x} \neq \mathbf{y}$, the detailed balance condition requires:
+\begin{equation}
+\label{eq:db_mh_continuous}
+p(\mathbf{x}) \, q(\mathbf{y} \mid \mathbf{x}) \, \alpha(\mathbf{x}, \mathbf{y}) = p(\mathbf{y}) \, q(\mathbf{x} \mid \mathbf{y}) \, \alpha(\mathbf{y}, \mathbf{x}).
+\end{equation}
+Rearranging the ratio of acceptance probabilities:
+\begin{equation}
+\label{eq:ratio_acceptance_eq}
+\frac{\alpha(\mathbf{x}, \mathbf{y})}{\alpha(\mathbf{y}, \mathbf{x})} = \frac{p(\mathbf{y}) \, q(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) \, q(\mathbf{y} \mid \mathbf{x})}.
+\end{equation}
+Let us define the \textbf{Metropolis-Hastings Hastings ratio} (or raw odds ratio) $\rho(\mathbf{x}, \mathbf{y})$:
+\begin{equation}
+\label{eq:raw_odds_ratio}
+\rho(\mathbf{x}, \mathbf{y}) \triangleq \frac{p(\mathbf{y}) \, q(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) \, q(\mathbf{y} \mid \mathbf{x})}.
+\end{equation}
+Notice that the reciprocal property holds identically:
+\begin{equation}
+\label{eq:reciprocal_odds}
+\rho(\mathbf{y}, \mathbf{x}) = \frac{1}{\rho(\mathbf{x}, \mathbf{y})}.
+\end{equation}
+Equation~\eqref{eq:ratio_acceptance_eq} establishes that the ratio $\frac{\alpha(\mathbf{x}, \mathbf{y})}{\alpha(\mathbf{y}, \mathbf{x})}$ is fixed by the target distribution and proposal kernel.
+However, since $\alpha(\mathbf{x}, \mathbf{y})$ and $\alpha(\mathbf{y}, \mathbf{x})$ are probabilities, they are constrained to the unit interval:
+\begin{equation}
+\label{eq:unit_interval_constraint}
+0 \le \alpha(\mathbf{x}, \mathbf{y}) \le 1, \quad 0 \le \alpha(\mathbf{y}, \mathbf{x}) \le 1.
+\end{equation}
+
+To maximize the exploration speed of the Markov chain and minimize the rejection probability $r(\mathbf{x})$, we should make $\alpha(\mathbf{x}, \mathbf{y})$ and $\alpha(\mathbf{y}, \mathbf{x})$ as large as possible subject to Equation~\eqref{eq:ratio_acceptance_eq}.
+Consider the two complementary cases:
+
+\begin{enumerate}
+    \item \textbf{Case 1: $\rho(\mathbf{x}, \mathbf{y}) \ge 1$.}
+    This condition implies that the forward transition is probabilistically favored over the reverse transition.
+    From Equation~\eqref{eq:ratio_acceptance_eq}, $\alpha(\mathbf{x}, \mathbf{y}) = \rho(\mathbf{x}, \mathbf{y}) \, \alpha(\mathbf{y}, \mathbf{x}) \ge \alpha(\mathbf{y}, \mathbf{x})$.
+    To make $\alpha(\mathbf{x}, \mathbf{y})$ as large as possible without exceeding the upper bound of 1, we set:
+    \begin{equation}
+    \label{eq:alpha_case1_set}
+    \alpha(\mathbf{x}, \mathbf{y}) = 1.
+    \end{equation}
+    Substituting Equation~\eqref{eq:alpha_case1_set} into Equation~\eqref{eq:ratio_acceptance_eq}:
+    \begin{equation}
+    \label{eq:alpha_case1_reverse}
+    \alpha(\mathbf{y}, \mathbf{x}) = \frac{1}{\rho(\mathbf{x}, \mathbf{y})} = \rho(\mathbf{y}, \mathbf{x}) \le 1.
+    \end{equation}
+
+    \item \textbf{Case 2: $\rho(\mathbf{x}, \mathbf{y}) < 1$.}
+    This implies $\rho(\mathbf{y}, \mathbf{x}) = \frac{1}{\rho(\mathbf{x}, \mathbf{y})} > 1$.
+    By exact symmetry with Case 1 (swapping the roles of $\mathbf{x}$ and $\mathbf{y}$), we maximize the reverse acceptance probability:
+    \begin{equation}
+    \label{eq:alpha_case2_reverse}
+    \alpha(\mathbf{y}, \mathbf{x}) = 1.
+    \end{equation}
+    Substituting Equation~\eqref{eq:alpha_case2_reverse} into Equation~\eqref{eq:ratio_acceptance_eq}:
+    \begin{equation}
+    \label{eq:alpha_case2_set}
+    \alpha(\mathbf{x}, \mathbf{y}) = \rho(\mathbf{x}, \mathbf{y}) < 1.
+    \end{equation}
+\end{enumerate}
+
+Combining Case 1 and Case 2 into a single unified analytical expression yields the iconic \textbf{Metropolis-Hastings acceptance probability}:
+\begin{equation}
+\label{eq:mh_acceptance_final}
+\alpha(\mathbf{x}, \mathbf{y}) = \min\left(1, \rho(\mathbf{x}, \mathbf{y})\right) = \min\left(1, \frac{p(\mathbf{y}) \, q(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) \, q(\mathbf{y} \mid \mathbf{x})}\right).
+\end{equation}
+
+\subsection{Cancellation of the Normalizing Constant}
+
+The profound computational virtue of the Metropolis-Hastings acceptance formula becomes evident when we substitute the unnormalized target density $\tilde{p}(\mathbf{x})$:
+\begin{equation}
+\label{eq:cancellation_partition_func}
+\frac{p(\mathbf{y})}{p(\mathbf{x})} = \frac{\frac{\tilde{p}(\mathbf{y})}{Z}}{\frac{\tilde{p}(\mathbf{x})}{Z}} = \frac{\tilde{p}(\mathbf{y})}{\tilde{p}(\mathbf{x})}.
+\end{equation}
+The intractable multi-dimensional partition function $Z$ cancels identically!
+Therefore, the acceptance probability is evaluated entirely using known, unnormalized potential functions:
+\begin{equation}
+\label{eq:mh_unnormalized_acceptance}
+\alpha(\mathbf{x}, \mathbf{y}) = \min\left(1, \frac{\tilde{p}(\mathbf{y}) \, q(\mathbf{x} \mid \mathbf{y})}{\tilde{p}(\mathbf{x}) \, q(\mathbf{y} \mid \mathbf{x})}\right).
+\end{equation}
+
+\subsection{Peskun Ordering and the Sub-Optimality of Barker's Criterion}
+
+Is the choice $\alpha(\mathbf{x}, \mathbf{y}) = \min(1, \rho(\mathbf{x}, \mathbf{y}))$ unique?
+No. Another choice that satisfies the ratio condition~\eqref{eq:ratio_acceptance_eq} is \textbf{Barker's acceptance criterion} (Barker, 1965):
+\begin{equation}
+\label{eq:barkers_criterion}
+\alpha_{\text{Barker}}(\mathbf{x}, \mathbf{y}) \triangleq \frac{\rho(\mathbf{x}, \mathbf{y})}{1 + \rho(\mathbf{x}, \mathbf{y})} = \frac{p(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x}) + p(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}.
+\end{equation}
+Dividing $\alpha_{\text{Barker}}(\mathbf{x}, \mathbf{y})$ by $\alpha_{\text{Barker}}(\mathbf{y}, \mathbf{x})$ confirms that detailed balance holds.
+However, Barker's rule is strictly inferior in sampling performance, as formalized by Peter Peskun.
+
+\begin{theorem}[Peskun's Ordering Theorem (1973)]
+\label{thm:peskun_ordering}
+Let $K_1$ and $K_2$ be two transition kernels satisfying detailed balance with respect to $\pi$.
+If $K_1$ dominates $K_2$ off the diagonal:
+\begin{equation}
+\label{eq:peskun_domination_def}
+K_1(\mathbf{x}, \mathbf{y}) \ge K_2(\mathbf{x}, \mathbf{y}), \quad \forall \mathbf{x} \neq \mathbf{y},
+\end{equation}
+then for any observable $f \in L^2(\pi)$, the asymptotic Monte Carlo variance under $K_1$ is less than or equal to that under $K_2$:
+\begin{equation}
+\label{eq:peskun_variance_inequality}
+\sigma^2_{\text{asymp}}(f, K_1) \le \sigma^2_{\text{asymp}}(f, K_2).
+\end{equation}
+\end{theorem}
+
+Since for any $\rho > 0$,
+\begin{equation}
+\label{eq:peskun_mh_vs_barker}
+\min(1, \rho) \ge \frac{\rho}{1 + \rho},
+\end{equation}
+the Metropolis-Hastings acceptance rule strictly Peskun-dominates Barker's criterion, producing strictly smaller asymptotic variance for all observables.
+
+---
+
+\section{The Geometry of Proposals and Diffusive Scaling}
+\label{sec:proposal_geometry}
+
+The practical performance of the Metropolis-Hastings algorithm depends decisively on the choice of proposal distribution $q(\mathbf{y} \mid \mathbf{x})$.
+
+\subsection{Random Walk Metropolis-Hastings (RWMH)}
+
+The most ubiquitous proposal mechanism is the Gaussian \textbf{Random Walk Metropolis-Hastings (RWMH)}:
+\begin{equation}
+\label{eq:rwmh_proposal}
+\mathbf{y} = \mathbf{x} + \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}\left(\mathbf{0}, \sigma^2 \mathbf{I}_D\right).
+\end{equation}
+Because the Gaussian density is symmetric:
+\begin{equation}
+\label{eq:gaussian_symmetric_prop}
+q(\mathbf{y} \mid \mathbf{x}) = (2\pi \sigma^2)^{-D/2} \exp\left( -\frac{\|\mathbf{y} - \mathbf{x}\|^2}{2\sigma^2} \right) = q(\mathbf{x} \mid \mathbf{y}),
+\end{equation}
+the proposal densities cancel from the acceptance ratio, recovering the original \textbf{Metropolis rule}:
+\begin{equation}
+\label{eq:metropolis_original_rule}
+\alpha(\mathbf{x}, \mathbf{y}) = \min\left(1, \frac{p(\mathbf{y})}{p(\mathbf{x})}\right) = \min\left(1, \exp\left( -[\mathcal{H}(\mathbf{y}) - \mathcal{H}(\mathbf{x})] \right) \right),
+\end{equation}
+where $\mathcal{H}(\mathbf{x}) \triangleq -\ln \tilde{p}(\mathbf{x})$ is the statistical energy.
+If the proposed state lowers the energy ($\mathcal{H}(\mathbf{y}) \le \mathcal{H}(\mathbf{x})$), it is accepted unconditionally ($\alpha = 1$).
+If it increases the energy ($\Delta \mathcal{H} > 0$), it is accepted with the Boltzmann factor probability $e^{-\Delta \mathcal{H}}$.
+
+\subsection{The Diffusive Scaling Pathology}
+
+Despite its simplicity, RWMH suffers from a severe physical pathology: \textbf{diffusive Brownian motion}.
+At each accepted step, the particle takes a random step of magnitude $\mathcal{O}(\sigma)$ in an arbitrary direction.
+By the central limit theorem of random walks, the expected net squared displacement from the initial position after $N$ accepted steps is:
+\begin{equation}
+\label{eq:diffusive_displacement}
+\mathbb{E}\left[ \|\mathbf{x}_N - \mathbf{x}_0\|^2 \right] \approx N \sigma^2.
+\end{equation}
+To explore a characteristic target scale of diameter $R$, the number of required Markov chain steps scales quadratically:
+\begin{equation}
+\label{eq:diffusive_quad_scaling}
+N_{\text{explore}} \sim \mathcal{O}\left( \frac{R^2}{\sigma^2} \right).
+\end{equation}
+This diffusive exploration causes random-walk MCMC to exhibit intense auto-correlation and agonizingly slow mixing across high-dimensional target distributions.
+
+\subsection{High-Dimensional Typical Set and Proposal Step Tuning}
+
+In high-dimensional spaces ($D \gg 1$), intuitive geometric concepts from 2D or 3D Euclidean space fail catastrophically due to the phenomenon of \textbf{Concentration of Measure}.
+Consider an isotropic standard Gaussian target distribution $p(\mathbf{x}) = (2\pi)^{-D/2} e^{-\frac{1}{2}\|\mathbf{x}\|^2}$.
+The probability density is maximized at the mode $\mathbf{x} = \mathbf{0}$.
+However, the differential volume element in spherical coordinates is:
+\begin{equation}
+\label{eq:spherical_volume_element}
+d\mathbf{x} = S_{D-1} r^{D-1} \, dr, \quad S_{D-1} \triangleq \frac{2 \pi^{D/2}}{\Gamma(D/2)}.
+\end{equation}
+The total radial probability measure is the product of the probability density and the geometric volume element:
+\begin{equation}
+\label{eq:radial_prob_measure}
+p(r) \, dr \propto r^{D-1} \exp\left( -\frac{r^2}{2} \right) \, dr.
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0]
+\begin{axis}[
+    width=13cm, height=6.5cm,
+    xlabel={Radial Distance $r = \|\mathbf{x}\|$},
+    ylabel={Probability Density / Measure},
+    xmin=0, xmax=16, ymin=0, ymax=0.45,
+    legend pos=north east,
+    grid=both, major grid style={line width=.2pt,draw=gray!30}
+]
+    % Mode density
+    \addplot[domain=0:16, samples=200, thick, blue!80, dashed] {0.4*exp(-x^2 / 20)};
+    \addlegendentry{Density $e^{-U(\mathbf{q})}$ (max at mode $r=0$)};
+
+    % Volume element
+    \addplot[domain=0:16, samples=200, thick, red!80, dotted] {0.00015 * x^4};
+    \addlegendentry{Volume Element $r^{D-1}$ ($D=5$)};
+
+    % Typical set product
+    \addplot[domain=0:16, samples=200, very thick, green!50!black] {0.38 * (x/4.5)^4 * exp(-x^2 / 20)};
+    \addlegendentry{Typical Set Measure $r^{D-1} e^{-U(\mathbf{q})}$};
+
+    % Annotations
+    \draw[<->, thick, red!80] (axis cs: 4.0, 0.35) -- (axis cs: 5.5, 0.35) node[midway, above] {\small Width $\mathcal{O}(1)$};
+    \node at (axis cs: 4.8, 0.22) {\textbf{Typical Set ($r \approx \sqrt{D}$)}};
+\end{axis}
+\end{tikzpicture}
+\caption{The geometry of the high-dimensional Typical Set. While the probability density is maximal at the mode $r = 0$, the volume of phase space vanishes there. Almost all probability mass concentrates in a thin spherical shell (the typical set) of radius $r \approx \sqrt{D}$ and thickness $\Delta r \sim \mathcal{O}(1)$.}
+\label{fig:typical_set_geometry}
+\end{figure}
+
+Differentiating $\ln p(r) = (D-1) \ln r - \frac{r^2}{2}$ with respect to $r$:
+\begin{equation}
+\label{eq:typical_radius_mode}
+\frac{d \ln p(r)}{dr} = \frac{D-1}{r} - r = 0 \implies r_{\text{typical}} = \sqrt{D - 1} \approx \sqrt{D}.
+\end{equation}
+Evaluating the second derivative:
+\begin{equation}
+\label{eq:typical_radius_variance}
+\left. \frac{d^2 \ln p(r)}{dr^2} \right|_{r_{\text{typical}}} = -\frac{D-1}{r^2} - 1 \approx -2 \implies \sigma_r \approx \frac{1}{\sqrt{2}} \sim \mathcal{O}(1).
+\end{equation}
+As $D \to \infty$, essentially 100\% of the probability mass concentrates within a razor-thin hyperspherical shell of radius $\sqrt{D}$ and constant thickness $\mathcal{O}(1)$—termed the \textbf{Typical Set}.
+This geometry exposes the delicate dilemma of tuning the proposal scale $\sigma$ in RWMH:
+\begin{itemize}
+    \item If $\sigma$ is chosen too large ($\sigma \sim \mathcal{O}(1)$), proposals randomly step off the typical set into the vast empty exterior where probability density is zero, causing the acceptance rate to drop exponentially to zero ($\alpha \to 0$).
+    \item If $\sigma$ is chosen too small ($\sigma \ll D^{-1/2}$), proposals are accepted with near certainty ($\alpha \approx 1$), but the chain moves in infinitesimal diffusive baby steps, requiring billions of iterations to traverse the typical set.
+\end{itemize}
+
+\subsection{The Gelman-Roberts-Gilks Optimal Scaling Theorem}
+
+The exact mathematical resolution to this tuning trade-off was proven by Andrew Gelman, Gareth Roberts, and Walter Gilks (1997).
+
+\begin{theorem}[Gelman-Roberts-Gilks (1997) Optimal Scaling]
+\label{thm:grg_optimal_scaling}
+Let the target distribution be a product of $D$ independent, identical 1D densities:
+\begin{equation}
+\label{eq:iid_product_target}
+p(\mathbf{x}) = \prod_{i=1}^D f(x_i).
+\end{equation}
+Consider an RWMH chain with proposal variance scaled inversely with dimension:
+\begin{equation}
+\label{eq:grg_proposal_scale}
+\mathbf{y} \sim \mathcal{N}\left(\mathbf{x}, \frac{\ell^2}{D} \mathbf{I}_D\right).
+\end{equation}
+Then, as $D \to \infty$, the speed of exploration of the first coordinate $X_1(t)$ converges weakly to a continuous Langevin diffusion process whose speed measure is given by:
+\begin{equation}
+\label{eq:grg_speed_measure}
+h(\ell) = 2 \, \ell \, \Phi\left( -\frac{\ell \sqrt{I}}{2} \right),
+\end{equation}
+where $\Phi(z) \triangleq \int_{-\infty}^z \frac{e^{-u^2/2}}{\sqrt{2\pi}} du$ is the standard normal cumulative distribution function, and $I \triangleq \mathbb{E}_f\left[ \left(\frac{f'(x)}{f(x)}\right)^2 \right]$ is the Fisher information of the 1D marginal.
+\end{theorem}
+
+\begin{proof}[Analytical Optimization Sketch]
+We maximize the diffusion speed $h(\ell)$ with respect to $\hat{\ell} \triangleq \frac{\ell \sqrt{I}}{2}$:
+\begin{equation}
+\label{eq:grg_maximization_deriv}
+\frac{d}{d\hat{\ell}} \left[ \hat{\ell} \, \Phi(-\hat{\ell}) \right] = \Phi(-\hat{\ell}) - \hat{\ell} \, \frac{1}{\sqrt{2\pi}} e^{-\frac{\hat{\ell}^2}{2}} = 0.
+\end{equation}
+Solving this transcendental equation numerically:
+\begin{equation}
+\label{eq:grg_optimal_l_hat}
+\hat{\ell}^* \approx 1.1906 \implies \ell^* \sqrt{I} = 2(1.1906) \approx 2.3812.
+\end{equation}
+For standard normal marginals where $I = 1$, the optimal proposal scale is:
+\begin{equation}
+\label{eq:grg_optimal_sigma}
+\sigma^* = \frac{2.38}{\sqrt{D}}.
+\end{equation}
+We now calculate the asymptotic average acceptance rate $\bar{\alpha}^*$ at this optimal operating point:
+\begin{equation}
+\label{eq:grg_optimal_acceptance_rate}
+\bar{\alpha}^* = 2 \, \Phi(-\hat{\ell}^*) = 2 \, \Phi(-1.1906) = 2(0.1169) \approx 0.2338 \approx \mathbf{23.4\%}.
+\end{equation}
+\end{proof}
+
+\begin{corollary}[One-Dimensional Limit]
+In one dimension ($D = 1$), the optimal acceptance rate that balances step size against rejection probability is approximately:
+\begin{equation}
+\label{eq:one_d_optimal_acceptance}
+\bar{\alpha}_{1D}^* \approx \mathbf{44\%}.
+\end{equation}
+\end{corollary}
+
+The \textbf{$0.234$ acceptance rule} serves as the universal empirical gold standard for tuning high-dimensional Metropolis-Hastings proposals:
+Adaptive MCMC algorithms dynamically inflate or deflate the proposal variance $\sigma^2$ during warmup until the empirical acceptance fraction stabilizes near $23\%$.
+
+---
+
+\section{Spectral Theory, Autocorrelation, and the Monte Carlo CLT}
+\label{sec:spectral_theory}
+
+To quantify the statistical error of MCMC estimators, we formalize the spectral theory of transition operators on the weighted Hilbert space $L^2(\pi)$.
+
+\subsection{Transition Operators on Hilbert Spaces}
+
+Let $\pi$ be a probability measure on $(\mathcal{X}, \mathcal{B}(\mathcal{X}))$.
+We define the real Hilbert space $L^2(\pi) \triangleq \left\{ f: \mathcal{X} \to \mathbb{R} \;\middle|\; \int_{\mathcal{X}} f(\mathbf{x})^2 \, \pi(d\mathbf{x}) < \infty \right\}$, equipped with the inner product:
+\begin{equation}
+\label{eq:hilbert_inner_product}
+\langle f, g \rangle_\pi \triangleq \int_{\mathcal{X}} f(\mathbf{x}) \, g(\mathbf{x}) \, \pi(d\mathbf{x}) = \mathbb{E}_\pi[f g], \quad \|f\|_\pi \triangleq \sqrt{\langle f, f \rangle_\pi}.
+\end{equation}
+The Markov transition kernel $K(\mathbf{x}, d\mathbf{y})$ induces a continuous linear operator $\mathcal{T}: L^2(\pi) \to L^2(\pi)$, defined by its action on observables:
+\begin{equation}
+\label{eq:operator_action_obs}
+(\mathcal{T} f)(\mathbf{x}) \triangleq \int_{\mathcal{X}} f(\mathbf{y}) \, K(\mathbf{x}, d\mathbf{y}) = \mathbb{E}\left[ f(\mathbf{X}_{t+1}) \;\middle|\; \mathbf{X}_t = \mathbf{x} \right].
+\end{equation}
+
+\begin{proposition}[Self-Adjointness of Reversible Chains]
+\label{prop:self_adjointness}
+A Markov transition kernel $K$ satisfies detailed balance with respect to $\pi$ if and only if the induced operator $\mathcal{T}$ is self-adjoint on $L^2(\pi)$:
+\begin{equation}
+\label{eq:self_adjoint_def}
+\langle f, \mathcal{T} g \rangle_\pi = \langle \mathcal{T} f, g \rangle_\pi, \quad \forall f, g \in L^2(\pi).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+By expanding both inner products using Fubini's theorem:
+\begin{align}
+\langle f, \mathcal{T} g \rangle_\pi &= \int_{\mathcal{X}} f(\mathbf{x}) \left( \int_{\mathcal{X}} g(\mathbf{y}) K(\mathbf{x}, d\mathbf{y}) \right) \pi(d\mathbf{x}) = \int_{\mathcal{X}} \int_{\mathcal{X}} f(\mathbf{x}) g(\mathbf{y}) \, \pi(d\mathbf{x}) K(\mathbf{x}, d\mathbf{y}), \label{eq:proof_sa_1} \\
+\langle \mathcal{T} f, g \rangle_\pi &= \int_{\mathcal{X}} \left( \int_{\mathcal{X}} f(\mathbf{x}) K(\mathbf{y}, d\mathbf{x}) \right) g(\mathbf{y}) \, \pi(d\mathbf{y}) = \int_{\mathcal{X}} \int_{\mathcal{X}} f(\mathbf{x}) g(\mathbf{y}) \, \pi(d\mathbf{y}) K(\mathbf{y}, d\mathbf{x}). \label{eq:proof_sa_2}
+\end{align}
+Equations~\eqref{eq:proof_sa_1} and \eqref{eq:proof_sa_2} are equal for all test functions $f, g \in L^2(\pi)$ if and only if the joint measures $\pi(d\mathbf{x}) K(\mathbf{x}, d\mathbf{y})$ and $\pi(d\mathbf{y}) K(\mathbf{y}, d\mathbf{x})$ coincide, which is identically the detailed balance condition~\eqref{eq:detailed_balance_measure}.
+\end{proof}
+
+\subsection{The Spectral Gap and Geometric Ergodicity}
+
+Because $\mathcal{T}$ is self-adjoint and a contraction ($\|\mathcal{T}\| \le 1$), its spectrum $\sigma(\mathcal{T}) \subset [-1, 1]$ is purely real.
+The constant function $f_0(\mathbf{x}) \equiv 1$ is an eigenfunction with eigenvalue $\lambda_0 = 1$:
+\begin{equation}
+\label{eq:trivial_eigenvalue}
+(\mathcal{T} f_0)(\mathbf{x}) = \int_{\mathcal{X}} 1 \cdot K(\mathbf{x}, d\mathbf{y}) = 1 = 1 \cdot f_0(\mathbf{x}).
+\end{equation}
+Let $L_0^2(\pi) \triangleq \left\{ f \in L^2(\pi) \;\middle|\; \mathbb{E}_\pi[f] = 0 \right\}$ denote the subspace of zero-mean observables.
+
+\begin{definition}[Spectral Gap]
+The \textbf{spectral gap} $\gamma$ of the reversible transition operator $\mathcal{T}$ is defined as:
+\begin{equation}
+\label{eq:spectral_gap_def}
+\gamma \triangleq 1 - \sup \left\{ |\lambda| \;\middle|\; \lambda \in \sigma(\mathcal{T}) \setminus \{1\} \right\} = 1 - \|\mathcal{T}\|_{L_0^2(\pi)}.
+\end{equation}
+The \textbf{relaxation time} of the chain is $\tau_{\text{rel}} \triangleq \frac{1}{\gamma}$.
+\end{definition}
+
+If $\gamma > 0$, the chain is said to possess a spectral gap, which guarantees that the total variation distance to $\pi$ decays exponentially fast (geometric ergodicity):
+\begin{equation}
+\label{eq:geometric_ergodicity_decay}
+\|K^t(\mathbf{x}, \cdot) - \pi\|_{\text{TV}} \le M(\mathbf{x}) (1 - \gamma)^t.
+\end{equation}
+
+\subsection{Autocorrelation Time and Effective Sample Size (ESS)}
+
+Let $\mathbf{X}_0, \mathbf{X}_1, \dots$ be a stationary Markov chain ($\mathbf{X}_0 \sim \pi$).
+For any scalar observable $f \in L^2(\pi)$, the lag-$k$ autocovariance is:
+\begin{equation}
+\label{eq:autocovariance_def}
+C_k \triangleq \operatorname{Cov}_\pi\left( f(\mathbf{X}_t), f(\mathbf{X}_{t+k}) \right) = \mathbb{E}_\pi\left[ (f(\mathbf{X}_t) - \mu_f)(f(\mathbf{X}_{t+k}) - \mu_f) \right],
+\end{equation}
+where $\mu_f \triangleq \mathbb{E}_\pi[f]$ and $\sigma_f^2 \triangleq C_0 = \operatorname{Var}_\pi(f)$.
+The lag-$k$ autocorrelation coefficient is:
+\begin{equation}
+\label{eq:autocorrelation_def}
+\rho_k \triangleq \frac{C_k}{C_0} = \frac{C_k}{\sigma_f^2}, \quad \rho_0 = 1, \quad \rho_{-k} = \rho_k.
+\end{equation}
+
+Consider the empirical MCMC estimator $\hat{\mu}_N \triangleq \frac{1}{N} \sum_{t=0}^{N-1} f(\mathbf{X}_t)$.
+Its exact variance is:
+\begin{align}
+\operatorname{Var}\left(\hat{\mu}_N\right) &= \operatorname{Var}\left( \frac{1}{N} \sum_{t=0}^{N-1} f(\mathbf{X}_t) \right) = \frac{1}{N^2} \sum_{s=0}^{N-1} \sum_{t=0}^{N-1} \operatorname{Cov}\left( f(\mathbf{X}_s), f(\mathbf{X}_t) \right) \nonumber \\
+&= \frac{1}{N^2} \sum_{s=0}^{N-1} \sum_{t=0}^{N-1} C_{|s-t|} = \frac{\sigma_f^2}{N} \left[ 1 + 2 \sum_{k=1}^{N-1} \left( 1 - \frac{k}{N} \right) \rho_k \right]. \label{eq:exact_mcmc_variance}
+\end{align}
+
+\begin{definition}[Integrated Autocorrelation Time]
+The \textbf{integrated autocorrelation time} $\tau_{\text{int}}$ of the observable $f$ is defined as the infinite series:
+\begin{equation}
+\label{eq:tau_int_def}
+\tau_{\text{int}} \triangleq 1 + 2 \sum_{k=1}^\infty \rho_k = \sum_{k=-\infty}^\infty \rho_k.
+\end{equation}
+\end{definition}
+
+Taking the asymptotic limit $N \to \infty$ in Equation~\eqref{eq:exact_mcmc_variance}:
+\begin{equation}
+\label{eq:asymptotic_var_limit}
+\lim_{N \to \infty} N \operatorname{Var}\left(\hat{\mu}_N\right) = \sigma_f^2 \, \tau_{\text{int}} \triangleq \sigma_{\text{asymp}}^2.
+\end{equation}
+
+\begin{theorem}[Markov Chain Central Limit Theorem]
+\label{thm:mcmc_clt}
+If a reversible Markov chain is geometrically ergodic with spectral gap $\gamma > 0$ and $f \in L^{2+\delta}(\pi)$ for some $\delta > 0$, then as $N \to \infty$:
+\begin{equation}
+\label{eq:mcmc_clt_gaussian}
+\sqrt{N} \left( \hat{\mu}_N - \mu_f \right) \xrightarrow{d} \mathcal{N}\left(0, \sigma_{\text{asymp}}^2\right), \quad \sigma_{\text{asymp}}^2 = \sigma_f^2 \, \tau_{\text{int}}.
+\end{equation}
+\end{theorem}
+
+Compare this with independent and identically distributed (i.i.d.) Monte Carlo:
+If we had drawn $M$ independent samples from $\pi$, the variance of the estimator would be $\frac{\sigma_f^2}{M}$.
+Equating the MCMC variance to the i.i.d.\ variance:
+\begin{equation}
+\label{eq:ess_equating_vars}
+\frac{\sigma_f^2 \tau_{\text{int}}}{N} = \frac{\sigma_f^2}{N_{\text{eff}}} \implies N_{\text{eff}} = \frac{N}{\tau_{\text{int}}}.
+\end{equation}
+
+\begin{definition}[Effective Sample Size (ESS)]
+The \textbf{Effective Sample Size} $N_{\text{eff}}$ of an MCMC trajectory of length $N$ is:
+\begin{equation}
+\label{eq:ess_definition}
+N_{\text{eff}} \triangleq \frac{N}{\tau_{\text{int}}} = \frac{N}{1 + 2 \sum_{k=1}^\infty \rho_k}.
+\end{equation}
+\end{definition}
+Physical interpretation: An MCMC trajectory of $N = 100{,}000$ correlated states with $\tau_{\text{int}} = 100$ carries the exact same statistical estimation power as only $N_{\text{eff}} = 1{,}000$ independent samples!
+
+---
+
+\section{MCMC Convergence Diagnostics in Practice}
+\label{sec:convergence_diagnostics}
+
+Because MCMC chains are initialized at arbitrary points $\mathbf{X}_0$ that do not follow $\pi$, practitioners must discard an initial transient segment (termed \textbf{warmup} or \textbf{burn-in}) and verify that the chain has converged to the stationary distribution.
+
+\subsection{The Gelman-Rubin Diagnostic ($\hat{R}$)}
+
+The most authoritative diagnostic for MCMC convergence is the \textbf{Gelman-Rubin potential scale reduction factor} $\hat{R}$ (Gelman \& Rubin, 1992), which monitors multiple ($M \ge 4$) chains initialized from overdispersed starting locations.
+
+Let $x_{m, t}$ denote the value of an observable at iteration $t \in \{1, \dots, N\}$ in chain $m \in \{1, \dots, M\}$.
+Define the chain-specific means and the overall grand mean:
+\begin{equation}
+\label{eq:chain_means}
+\bar{x}_m \triangleq \frac{1}{N} \sum_{t=1}^N x_{m, t}, \quad \bar{x}_{\bullet} \triangleq \frac{1}{M} \sum_{m=1}^M \bar{x}_m.
+\end{equation}
+We decompose the total variance across chains into between-chain variance $B$ and within-chain variance $W$:
+\begin{align}
+B &\triangleq \frac{N}{M - 1} \sum_{m=1}^M \left(\bar{x}_m - \bar{x}_{\bullet}\right)^2, \label{eq:between_chain_var} \\
+W &\triangleq \frac{1}{M(N - 1)} \sum_{m=1}^M \sum_{t=1}^N \left(x_{m, t} - \bar{x}_m\right)^2. \label{eq:within_chain_var}
+\end{align}
+An unbiased estimator of the true target variance $\sigma^2$ is constructed as a weighted combination of $W$ and $B$:
+\begin{equation}
+\label{eq:pooled_var_est}
+\widehat{\operatorname{Var}}^+(x) \triangleq \frac{N - 1}{N} W + \frac{1}{N} B.
+\end{equation}
+The \textbf{potential scale reduction factor} $\hat{R}$ is the square root of the ratio of the pooled variance to the within-chain variance:
+\begin{equation}
+\label{eq:rhat_def}
+\hat{R} \triangleq \sqrt{\frac{\widehat{\operatorname{Var}}^+(x)}{W}} = \sqrt{\frac{N - 1}{N} + \frac{1}{N} \frac{B}{W}}.
+\end{equation}
+
+\begin{proposition}[Properties of $\hat{R}$]
+\begin{enumerate}
+    \item If the chains have not converged and remain trapped in separate modes, the between-chain variance $B$ is vastly larger than within-chain variance $W$, yielding $\hat{R} \gg 1$.
+    \item When all chains have fully explored the stationary distribution, the chain means coincide ($\bar{x}_m \to \bar{x}_{\bullet}$), causing $B / N \to 0$ and $\frac{N-1}{N} W \to W$.
+    Consequently:
+    \begin{equation}
+    \label{eq:rhat_convergence_limit}
+    \lim_{N \to \infty} \hat{R} = 1.0.
+    \end{equation}
+\end{enumerate}
+\end{proposition}
+
+In modern statistical software (such as Stan, PyMC, and ArviZ), the threshold for declaring convergence is strictly $\hat{R} < 1.05$ (or $\hat{R} < 1.01$).
+Furthermore, \textbf{Split-$\hat{R}$} splits each chain in half to detect non-stationarity within individual chains as well as between chains.
+
+\subsection{The Geweke Spectral Diagnostic}
+
+The \textbf{Geweke diagnostic} (Geweke, 1992) compares the sample mean of the initial window (e.g., the first 10\% of iterations: $A = \{1, \dots, N_A\}$) with the terminal window (e.g., the last 50\% of iterations: $B = \{N - N_B + 1, \dots, N\}$) within a single chain.
+The test statistic is:
+\begin{equation}
+\label{eq:geweke_statistic}
+Z_{\text{Geweke}} \triangleq \frac{\bar{x}_A - \bar{x}_B}{\sqrt{\frac{\hat{S}_A(0)}{N_A} + \frac{\hat{S}_B(0)}{N_B}}},
+\end{equation}
+where $\hat{S}_A(0)$ and $\hat{S}_B(0)$ are spectral density estimates at zero frequency (estimating the asymptotic variances $\sigma_f^2 \tau_{\text{int}}$ of each segment).
+Under the null hypothesis of stationarity, $Z_{\text{Geweke}} \xrightarrow{d} \mathcal{N}(0, 1)$.
+Values $|Z_{\text{Geweke}}| > 2$ indicate significant drift and non-convergence.
+
+---
+
+\section{Detailed Analytical Exercises with Complete Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Detailed Balance on a 3-State Non-Symmetric Chain]
+Consider a discrete 3-state system $\mathcal{S} = \{1, 2, 3\}$ with unnormalized target weights:
+\begin{equation}
+\label{eq:ex1_target}
+\tilde{\pi} = (2, \; 3, \; 5)^\top \implies Z = 2 + 3 + 5 = 10 \implies \pi = (0.2, \; 0.3, \; 0.5)^\top.
+\end{equation}
+Let the proposal matrix be non-symmetric:
+\begin{equation}
+\label{eq:ex1_proposal_matrix}
+\mathbf{Q} = \begin{pmatrix}
+0.0 & 0.7 & 0.3 \\
+0.2 & 0.0 & 0.8 \\
+0.5 & 0.5 & 0.0
+\end{pmatrix}.
+\end{equation}
+Execute the following:
+\begin{enumerate}
+    \item Compute the Metropolis-Hastings acceptance matrix $\mathbf{A} = [\alpha(i, j)]$.
+    \item Compute the full transition probability matrix $\mathbf{T} = [T_{ij}]$.
+    \item Verify that detailed balance $\pi_i T_{ij} = \pi_j T_{ji}$ holds for all $i \neq j$.
+    \item Verify that $\boldsymbol{\pi}^\top \mathbf{T} = \boldsymbol{\pi}^\top$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Computing Acceptance Probabilities:}\quad
+Using the formula $\alpha(i, j) = \min\left(1, \frac{\tilde{\pi}_j Q_{ji}}{\tilde{\pi}_i Q_{ij}}\right)$:
+\begin{itemize}
+    \item Transition $1 \leftrightarrow 2$:
+    $$\rho(1, 2) = \frac{\tilde{\pi}_2 Q_{21}}{\tilde{\pi}_1 Q_{12}} = \frac{3 \cdot 0.2}{2 \cdot 0.7} = \frac{0.6}{1.4} = \frac{3}{7} \approx 0.4286 \implies \alpha(1, 2) = \frac{3}{7}, \quad \alpha(2, 1) = 1.0.$$
+    \item Transition $1 \leftrightarrow 3$:
+    $$\rho(1, 3) = \frac{\tilde{\pi}_3 Q_{31}}{\tilde{\pi}_1 Q_{13}} = \frac{5 \cdot 0.5}{2 \cdot 0.3} = \frac{2.5}{0.6} = \frac{25}{6} \approx 4.1667 \implies \alpha(1, 3) = 1.0, \quad \alpha(3, 1) = \frac{6}{25} = 0.24.$$
+    \item Transition $2 \leftrightarrow 3$:
+    $$\rho(2, 3) = \frac{\tilde{\pi}_3 Q_{32}}{\tilde{\pi}_2 Q_{23}} = \frac{5 \cdot 0.5}{3 \cdot 0.8} = \frac{2.5}{2.4} = \frac{25}{24} \approx 1.0417 \implies \alpha(2, 3) = 1.0, \quad \alpha(3, 2) = \frac{24}{25} = 0.96.$$
+\end{itemize}
+Therefore, the acceptance matrix is:
+\begin{equation}
+\mathbf{A} = \begin{pmatrix}
+1 & 3/7 & 1 \\
+1 & 1 & 1 \\
+0.24 & 0.96 & 1
+\end{pmatrix}.
+\end{equation}
+
+\noindent\textbf{2. Computing the Transition Matrix $\mathbf{T}$:}\quad
+For $i \neq j$, $T_{ij} = Q_{ij} \alpha(i, j)$:
+\begin{itemize}
+    \item Row 1:
+    $T_{12} = 0.7 \cdot \frac{3}{7} = 0.3$.
+    $T_{13} = 0.3 \cdot 1.0 = 0.3$.
+    The diagonal rejection probability is $T_{11} = 1 - (T_{12} + T_{13}) = 1 - 0.6 = 0.4$.
+    \item Row 2:
+    $T_{21} = 0.2 \cdot 1.0 = 0.2$.
+    $T_{23} = 0.8 \cdot 1.0 = 0.8$.
+    $T_{22} = 1 - (T_{21} + T_{23}) = 1 - 1.0 = 0.0$.
+    \item Row 3:
+    $T_{31} = 0.5 \cdot 0.24 = 0.12$.
+    $T_{32} = 0.5 \cdot 0.96 = 0.48$.
+    $T_{33} = 1 - (T_{31} + T_{32}) = 1 - 0.60 = 0.40$.
+\end{itemize}
+Thus:
+\begin{equation}
+\mathbf{T} = \begin{pmatrix}
+0.40 & 0.30 & 0.30 \\
+0.20 & 0.00 & 0.80 \\
+0.12 & 0.48 & 0.40
+\end{pmatrix}.
+\end{equation}
+
+\noindent\textbf{3. Verification of Detailed Balance:}\quad
+\begin{itemize}
+    \item Pair $(1, 2)$: $\pi_1 T_{12} = 0.2 \cdot 0.30 = 0.06$. $\pi_2 T_{21} = 0.3 \cdot 0.20 = 0.06$. Match!
+    \item Pair $(1, 3)$: $\pi_1 T_{13} = 0.2 \cdot 0.30 = 0.06$. $\pi_3 T_{31} = 0.5 \cdot 0.12 = 0.06$. Match!
+    \item Pair $(2, 3)$: $\pi_2 T_{23} = 0.3 \cdot 0.80 = 0.24$. $\pi_3 T_{32} = 0.5 \cdot 0.48 = 0.24$. Match!
+\end{itemize}
+
+\noindent\textbf{4. Verification of Stationarity:}\quad
+Multiplying $\boldsymbol{\pi}^\top \mathbf{T}$:
+\begin{align}
+(\boldsymbol{\pi}^\top \mathbf{T})_1 &= 0.2(0.40) + 0.3(0.20) + 0.5(0.12) = 0.08 + 0.06 + 0.06 = 0.20 = \pi_1, \\
+(\boldsymbol{\pi}^\top \mathbf{T})_2 &= 0.2(0.30) + 0.3(0.00) + 0.5(0.48) = 0.06 + 0.00 + 0.24 = 0.30 = \pi_2, \\
+(\boldsymbol{\pi}^\top \mathbf{T})_3 &= 0.2(0.30) + 0.3(0.80) + 0.5(0.40) = 0.06 + 0.24 + 0.20 = 0.50 = \pi_3.
+\end{align}
+Exact stationarity is analytically verified.
+\end{proof}
+
+\vspace{1em}
+
+\begin{exercise}[Autocorrelation Time and ESS of an AR(1) Markov Chain]
+Consider an autoregressive process of order 1 representing an MCMC trace:
+\begin{equation}
+\label{eq:ar1_model}
+X_t = \rho X_{t-1} + \epsilon_t, \quad |\rho| < 1, \quad \epsilon_t \overset{\text{i.i.d.}}{\sim} \mathcal{N}\left(0, \sigma_\epsilon^2\right).
+\end{equation}
+\begin{enumerate}
+    \item Derive the stationary variance $\sigma_X^2 = \operatorname{Var}(X_t)$.
+    \item Derive the lag-$k$ autocorrelation $\rho_k = \operatorname{Corr}(X_t, X_{t+k})$.
+    \item Compute the exact integrated autocorrelation time $\tau_{\text{int}}$.
+    \item Evaluate the Effective Sample Size $N_{\text{eff}}$ when $N = 10{,}000$ for $\rho = 0.90$ and $\rho = 0.99$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Stationary Variance:}\quad
+Taking the variance of both sides of Equation~\eqref{eq:ar1_model} under stationarity:
+\begin{equation}
+\operatorname{Var}(X_t) = \rho^2 \operatorname{Var}(X_{t-1}) + \operatorname{Var}(\epsilon_t) \implies \sigma_X^2 = \rho^2 \sigma_X^2 + \sigma_\epsilon^2 \implies \sigma_X^2 = \frac{\sigma_\epsilon^2}{1 - \rho^2}.
+\end{equation}
+
+\noindent\textbf{2. Lag-$k$ Autocorrelation:}\quad
+By repeated recursion, $X_{t+k} = \rho^k X_t + \sum_{j=0}^{k-1} \rho^j \epsilon_{t+k-j}$.
+Multiplying by $X_t$ and taking the expectation (since $\mathbb{E}[X_t \epsilon_s] = 0$ for $s > t$):
+\begin{equation}
+\operatorname{Cov}(X_t, X_{t+k}) = \rho^k \operatorname{Var}(X_t) = \rho^k \sigma_X^2 \implies \rho_k = \frac{\operatorname{Cov}(X_t, X_{t+k})}{\sigma_X^2} = \rho^k.
+\end{equation}
+
+\noindent\textbf{3. Integrated Autocorrelation Time:}\quad
+Using the definition~\eqref{eq:tau_int_def}:
+\begin{equation}
+\tau_{\text{int}} = 1 + 2 \sum_{k=1}^\infty \rho_k = 1 + 2 \sum_{k=1}^\infty \rho^k.
+\end{equation}
+For $|\rho| < 1$, the geometric series evaluates to:
+\begin{equation}
+\sum_{k=1}^\infty \rho^k = \frac{\rho}{1 - \rho}.
+\end{equation}
+Substituting this back:
+\begin{equation}
+\tau_{\text{int}} = 1 + 2 \left( \frac{\rho}{1 - \rho} \right) = \frac{1 - \rho + 2\rho}{1 - \rho} = \frac{1 + \rho}{1 - \rho}.
+\end{equation}
+
+\noindent\textbf{4. Numerical Evaluation of ESS:}\quad
+\begin{itemize}
+    \item For $\rho = 0.90$:
+    $$\tau_{\text{int}} = \frac{1 + 0.90}{1 - 0.90} = \frac{1.90}{0.10} = 19. \quad N_{\text{eff}} = \frac{10{,}000}{19} \approx 526.$$
+    \item For $\rho = 0.99$:
+    $$\tau_{\text{int}} = \frac{1 + 0.99}{1 - 0.99} = \frac{1.99}{0.01} = 199. \quad N_{\text{eff}} = \frac{10{,}000}{199} \approx 50.$$
+\end{itemize}
+When correlation increases from $0.90$ to $0.99$, the effective information content drops by an entire order of magnitude, vividly demonstrating the computational cost of slow mixing.
+\end{proof}
+
+---
+
+\section{Historical and Literature Grounding}
+\label{sec:historical_grounding}
+
+The foundational literature grounding this module encompasses classical statistical mechanics, applied mathematics, and machine learning:
+\begin{itemize}
+    \item \textbf{Metropolis et al.\ (1953):} \textit{Equation of State Calculations by Fast Computing Machines}, Journal of Chemical Physics. Introduced the symmetric MCMC algorithm to compute hard-sphere equations of state on the MANIAC computer.
+    \item \textbf{Hastings (1970):} \textit{Monte Carlo Sampling Methods Using Markov Chains and Their Applications}, Biometrika. Generalized the Metropolis method to arbitrary non-symmetric proposals, establishing general state space sampling.
+    \item \textbf{Peskun (1973):} \textit{Optimum Monte-Carlo Sampling Using Markov Chains}, Biometrika. Established the Peskun ordering theorem, proving that the Metropolis-Hastings acceptance ratio minimizes asymptotic variance.
+    \item \textbf{Gelman, Roberts, \& Gilks (1997):} \textit{Weak Convergence and Optimal Scaling of Random Walk Metropolis Algorithms}, Annals of Applied Probability. Proved the $0.234$ acceptance rule in infinite dimensions.
+    \item \textbf{Bishop (PRML, Chapter 11.1--11.2):} Connects rejection sampling, importance sampling, and Metropolis-Hastings to probabilistic inference.
+    \item \textbf{Murphy (MLaPP, Chapter 24.1--24.3):} Provides contemporary Bayesian perspectives on Markov chain convergence and MCMC diagnostics.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,380 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Exhaustive Solution Set 5: Free Energy Bounds, Mean-Field CAVI, and Stochastic Gradients}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged solutions to Analytical Problem Set 5. All derivations are executed from first principles without skipping algebraic steps, encompassing Expectation-Maximization for heavy-tailed student-t scale mixtures, full CAVI coordinate updates for Bayesian matrix factorization with ARD, exact non-equilibrium work distributions satisfying the Jarzynski equality, and analytical variance comparisons between score function and pathwise gradient estimators.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{problem}[EM for Multivariate Student-t Distribution as a Gaussian Scale Mixture]
+\end{problem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Complete-Data Log-Likelihood}\quad
+The joint distribution of the observed vector $\mathbf{x}_i \in \mathbb{R}^D$ and latent scale $u_i \in (0, \infty)$ is:
+\begin{align}
+p(\mathbf{x}_i, u_i \mid \boldsymbol{\mu}, \mathbf{\Sigma}, \nu) &= p(\mathbf{x}_i \mid u_i, \boldsymbol{\mu}, \mathbf{\Sigma}) p(u_i \mid \nu) \nonumber \\
+&= \left[ (2\pi)^{-D/2} |\mathbf{\Sigma}|^{-1/2} u_i^{D/2} \exp\left( -\frac{u_i}{2} (\mathbf{x}_i - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x}_i - \boldsymbol{\mu}) \right) \right] \nonumber \\
+&\quad \times \left[ \frac{(\nu/2)^{\nu/2}}{\Gamma(\nu/2)} u_i^{\nu/2 - 1} \exp\left( -\frac{\nu}{2} u_i \right) \right].
+\end{align}
+Taking the logarithm for a single observation:
+\begin{align}
+\ln p(\mathbf{x}_i, u_i \mid \boldsymbol{\mu}, \mathbf{\Sigma}, \nu) &= -\frac{D}{2}\ln(2\pi) - \frac{1}{2}\ln|\mathbf{\Sigma}| + \frac{\nu}{2}\ln\left(\frac{\nu}{2}\right) - \ln\Gamma\left(\frac{\nu}{2}\right) \nonumber \\
+&\quad + \left( \frac{\nu + D}{2} - 1 \right) \ln u_i - \frac{u_i}{2} \left[ \nu + (\mathbf{x}_i - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x}_i - \boldsymbol{\mu}) \right].
+\end{align}
+Summing over all $N$ independent observations $\mathbf{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$:
+\begin{align}
+\ln p(\mathbf{X}, \mathbf{u} \mid \boldsymbol{\mu}, \mathbf{\Sigma}, \nu) &= -\frac{N D}{2}\ln(2\pi) - \frac{N}{2}\ln|\mathbf{\Sigma}| + N \left[ \frac{\nu}{2}\ln\left(\frac{\nu}{2}\right) - \ln\Gamma\left(\frac{\nu}{2}\right) \right] \nonumber \\
+&\quad + \sum_{i=1}^N \left( \frac{\nu + D}{2} - 1 \right) \ln u_i - \frac{1}{2}\sum_{i=1}^N u_i \left[ \nu + (\mathbf{x}_i - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x}_i - \boldsymbol{\mu}) \right].
+\label{eq:student_t_complete_log_lik}
+\end{align}
+
+\noindent\textbf{Part (b): E-Step and Posterior Latent Scale Expectation}\quad
+In the E-step, we evaluate the posterior distribution $p(u_i \mid \mathbf{x}_i, \boldsymbol{\mu}^{(t)}, \mathbf{\Sigma}^{(t)})$.
+By Bayes' rule:
+\begin{align}
+p(u_i \mid \mathbf{x}_i) &\propto p(\mathbf{x}_i, u_i) \propto u_i^{\frac{\nu + D}{2} - 1} \exp\left( -u_i \left[ \frac{\nu + (\mathbf{x}_i - \boldsymbol{\mu}^{(t)})^\top (\mathbf{\Sigma}^{(t)})^{-1} (\mathbf{x}_i - \boldsymbol{\mu}^{(t)})}{2} \right] \right).
+\end{align}
+Define the Mahalanobis distance under current parameters:
+\begin{equation}
+\Delta_i^2 \triangleq (\mathbf{x}_i - \boldsymbol{\mu}^{(t)})^\top (\mathbf{\Sigma}^{(t)})^{-1} (\mathbf{x}_i - \boldsymbol{\mu}^{(t)}).
+\end{equation}
+The posterior density matches a \textbf{Gamma distribution} $p(u_i \mid \mathbf{x}_i) = \text{Gamma}(a_i, b_i)$ with:
+\begin{equation}
+a_i = \frac{\nu + D}{2}, \quad b_i = \frac{\nu + \Delta_i^2}{2}.
+\end{equation}
+Recall that for a Gamma distribution $\text{Gamma}(a, b)$, the mean is $\mathbb{E}[u] = a / b$.
+Therefore, the expected latent scale is:
+\begin{equation}
+\label{eq:u_hat_solved}
+\hat{u}_i \triangleq \mathbb{E}[u_i \mid \mathbf{x}_i, \boldsymbol{\mu}^{(t)}, \mathbf{\Sigma}^{(t)}] = \frac{a_i}{b_i} = \frac{\frac{\nu + D}{2}}{\frac{\nu + \Delta_i^2}{2}} = \frac{\nu + D}{\nu + \Delta_i^2}.
+\end{equation}
+
+\noindent\textbf{Part (c): M-Step Updates for Mean and Covariance}\quad
+In the M-step, we maximize the expected complete-data log-likelihood $\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) \triangleq \mathbb{E}_{\mathbf{u}}[\ln p(\mathbf{X}, \mathbf{u} \mid \boldsymbol{\theta})]$.
+Substituting $\hat{u}_i$ into \eqref{eq:student_t_complete_log_lik} and isolating terms in $\boldsymbol{\mu}$ and $\mathbf{\Sigma}$:
+\begin{equation}
+\mathcal{Q}(\boldsymbol{\mu}, \mathbf{\Sigma}) = -\frac{N}{2}\ln|\mathbf{\Sigma}| - \frac{1}{2}\sum_{i=1}^N \hat{u}_i (\mathbf{x}_i - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x}_i - \boldsymbol{\mu}) + \text{const}.
+\end{equation}
+
+\paragraph{1. Updating the Mean $\boldsymbol{\mu}$:}
+Differentiating $\mathcal{Q}$ with respect to $\boldsymbol{\mu}$:
+\begin{equation}
+\nabla_{\boldsymbol{\mu}} \mathcal{Q} = \sum_{i=1}^N \hat{u}_i \mathbf{\Sigma}^{-1} (\mathbf{x}_i - \boldsymbol{\mu}) = \mathbf{\Sigma}^{-1} \left( \sum_{i=1}^N \hat{u}_i \mathbf{x}_i - \left(\sum_{i=1}^N \hat{u}_i\right) \boldsymbol{\mu} \right) = \mathbf{0}.
+\end{equation}
+Multiplying by $\mathbf{\Sigma}$ and solving for $\boldsymbol{\mu}$:
+\begin{equation}
+\label{eq:mu_student_update}
+\boldsymbol{\mu}^{(t+1)} = \frac{\sum_{i=1}^N \hat{u}_i \mathbf{x}_i}{\sum_{i=1}^N \hat{u}_i}.
+\end{equation}
+
+\paragraph{2. Updating the Scale Matrix $\mathbf{\Sigma}$:}
+Let $\mathbf{\Lambda} \triangleq \mathbf{\Sigma}^{-1}$.
+Using the matrix derivative $\nabla_{\mathbf{\Lambda}} \ln|\mathbf{\Lambda}| = \mathbf{\Sigma}$ and $\nabla_{\mathbf{\Lambda}} \operatorname{Tr}(\mathbf{\Lambda} \mathbf{A}) = \mathbf{A}$:
+\begin{equation}
+\nabla_{\mathbf{\Lambda}} \mathcal{Q} = \frac{N}{2}\mathbf{\Sigma} - \frac{1}{2}\sum_{i=1}^N \hat{u}_i (\mathbf{x}_i - \boldsymbol{\mu}^{(t+1)})(\mathbf{x}_i - \boldsymbol{\mu}^{(t+1)})^\top = \mathbf{0}.
+\end{equation}
+Multiplying by $2/N$ and solving for $\mathbf{\Sigma}$:
+\begin{equation}
+\label{eq:sigma_student_update}
+\mathbf{\Sigma}^{(t+1)} = \frac{1}{N}\sum_{i=1}^N \hat{u}_i (\mathbf{x}_i - \boldsymbol{\mu}^{(t+1)})(\mathbf{x}_i - \boldsymbol{\mu}^{(t+1)})^\top.
+\end{equation}
+
+\paragraph{Physical Interpretation of Outlier Down-weighting:}
+Look at the weight $\hat{u}_i = \frac{\nu + D}{\nu + \Delta_i^2}$.
+If an observation $\mathbf{x}_i$ is an extreme outlier, its Mahalanobis distance $\Delta_i^2 \gg 1$.
+Consequently, its weight $\hat{u}_i \to 0$ collapses to zero!
+In both the mean update \eqref{eq:mu_student_update} and covariance update \eqref{eq:sigma_student_update}, the contribution of outlier points is dynamically quenched by the scale factor $\hat{u}_i$, providing robust estimation.
+
+\noindent\textbf{Part (d): Missing Information Fraction and Convergence Rate}\quad
+By the Dempster-Laird-Rubin theorem, the convergence rate of EM is governed by the missing information ratio $\mathbf{J}_M = \mathbf{I}_{\text{comp}}^{-1} \mathbf{I}_{\text{miss}} = \mathbf{I} - \mathbf{I}_{\text{comp}}^{-1} \mathbf{I}_{\text{obs}}$.
+For the Student-t distribution:
+\begin{itemize}
+    \item As $\nu \to \infty$, the degrees of freedom diverge.
+    Then $\hat{u}_i = \frac{\nu + D}{\nu + \Delta_i^2} \to 1$.
+    The variance of the scale variable $\operatorname{Var}(u_i) = \frac{2}{\nu} \to 0$, meaning the latent variable becomes completely deterministic ($u_i \equiv 1$).
+    Thus, missing information $\mathbf{I}_{\text{miss}} \to \mathbf{0}$, and the spectral radius $\rho(\mathbf{J}_M) \to 0$: EM converges in a single step to the Gaussian sample mean and covariance!
+    \item As $\nu \to 1$ (multivariate Cauchy distribution), the degrees of freedom approach 1, producing extremely heavy tails.
+    The fluctuations in $u_i$ are massive, and missing information $\mathbf{I}_{\text{miss}}$ dominates observed information $\mathbf{I}_{\text{obs}}$.
+    The spectral radius $\rho(\mathbf{J}_M) \to 1$, leading to critical slowing down where EM requires many hundreds of iterations to converge.
+\end{itemize}
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{problem}[Mean-Field Variational Inference for Bayesian Matrix Factorization and ARD]
+\end{problem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): CAVI Update for Latent Factors $q^*(\mathbf{z}_n)$}\quad
+The joint log-likelihood of observation $\mathbf{x}_n \in \mathbb{R}^D$ given $\mathbf{W} \in \mathbb{R}^{D \times K}$, $\mathbf{z}_n \in \mathbb{R}^K$, and precision $\tau$ is:
+\begin{equation}
+\ln p(\mathbf{x}_n \mid \mathbf{W}, \mathbf{z}_n, \tau) = -\frac{D}{2}\ln(2\pi) + \frac{D}{2}\ln \tau - \frac{\tau}{2} \|\mathbf{x}_n - \mathbf{W} \mathbf{z}_n\|_2^2.
+\end{equation}
+The prior on $\mathbf{z}_n$ is $\ln p(\mathbf{z}_n) = -\frac{K}{2}\ln(2\pi) - \frac{1}{2}\mathbf{z}_n^\top \mathbf{z}_n$.
+By Theorem~5.2, isolating terms containing $\mathbf{z}_n$:
+\begin{align}
+\ln q^*(\mathbf{z}_n) &= \mathbb{E}_{\mathbf{W}, \tau}\left[ -\frac{\tau}{2} \|\mathbf{x}_n - \mathbf{W} \mathbf{z}_n\|_2^2 \right] - \frac{1}{2}\mathbf{z}_n^\top \mathbf{z}_n + \text{const} \nonumber \\
+&= -\frac{\tau}{2} \mathbb{E}\left[ \mathbf{x}_n^\top \mathbf{x}_n - 2 \mathbf{x}_n^\top \mathbf{W} \mathbf{z}_n + \mathbf{z}_n^\top \mathbf{W}^\top \mathbf{W} \mathbf{z}_n \right] - \frac{1}{2}\mathbf{z}_n^\top \mathbf{z}_n + \text{const} \nonumber \\
+&= -\frac{1}{2} \mathbf{z}_n^\top \left( \mathbf{I}_K + \tau \mathbb{E}[\mathbf{W}^\top \mathbf{W}] \right) \mathbf{z}_n + \tau \mathbf{x}_n^\top \mathbb{E}[\mathbf{W}] \mathbf{z}_n + \text{const}.
+\end{align}
+This is a multivariate Gaussian $\mathcal{N}(\mathbf{m}_n, \mathbf{\Sigma}_{\mathbf{z}})$ with:
+\begin{align}
+\mathbf{\Sigma}_{\mathbf{z}} &= \left( \mathbf{I}_K + \tau \mathbb{E}[\mathbf{W}^\top \mathbf{W}] \right)^{-1}, \label{eq:sigma_z_solved} \\
+\mathbf{m}_n &= \tau \mathbf{\Sigma}_{\mathbf{z}} \mathbb{E}[\mathbf{W}]^\top \mathbf{x}_n. \label{eq:m_n_solved}
+\end{align}
+Notice that $\mathbf{\Sigma}_{\mathbf{z}}$ is identical for all $N$ data points!
+
+\noindent\textbf{Part (b): CAVI Update for Loading Rows $q^*(\mathbf{w}_{d\cdot})$}\quad
+Let $\mathbf{w}_{d\cdot} \in \mathbb{R}^K$ be the $d$-th row of $\mathbf{W}$.
+The $d$-th component of the reconstruction is $x_{nd} \approx \mathbf{w}_{d\cdot}^\top \mathbf{z}_n$.
+The prior on the elements of row $d$ is:
+\begin{equation}
+\ln p(\mathbf{w}_{d\cdot} \mid \boldsymbol{\alpha}) = \sum_{k=1}^K \left[ \frac{1}{2}\ln \alpha_k - \frac{\alpha_k}{2} w_{dk}^2 \right] = \frac{1}{2}\sum_{k=1}^K \ln \alpha_k - \frac{1}{2} \mathbf{w}_{d\cdot}^\top \operatorname{diag}(\boldsymbol{\alpha}) \mathbf{w}_{d\cdot}.
+\end{equation}
+Summing the reconstruction term across all $N$ data points for row $d$:
+\begin{equation}
+\sum_{n=1}^N \ln p(x_{nd} \mid \mathbf{w}_{d\cdot}, \mathbf{z}_n, \tau) = -\frac{\tau}{2}\sum_{n=1}^N (x_{nd} - \mathbf{w}_{d\cdot}^\top \mathbf{z}_n)^2 + \text{const}.
+\end{equation}
+Taking the expectation with respect to $q(\mathbf{Z})$ and $q(\boldsymbol{\alpha})$:
+\begin{align}
+\ln q^*(\mathbf{w}_{d\cdot}) &= -\frac{1}{2} \mathbf{w}_{d\cdot}^\top \operatorname{diag}(\mathbb{E}[\boldsymbol{\alpha}]) \mathbf{w}_{d\cdot} - \frac{\tau}{2}\sum_{n=1}^N \left( x_{nd}^2 - 2 x_{nd} \mathbf{w}_{d\cdot}^\top \mathbb{E}[\mathbf{z}_n] + \mathbf{w}_{d\cdot}^\top \mathbb{E}[\mathbf{z}_n \mathbf{z}_n^\top] \mathbf{w}_{d\cdot} \right) + \text{const} \nonumber \\
+&= -\frac{1}{2} \mathbf{w}_{d\cdot}^\top \left( \operatorname{diag}(\mathbb{E}[\boldsymbol{\alpha}]) + \tau \sum_{n=1}^N \mathbb{E}[\mathbf{z}_n \mathbf{z}_n^\top] \right) \mathbf{w}_{d\cdot} + \tau \left( \sum_{n=1}^N x_{nd} \mathbb{E}[\mathbf{z}_n] \right)^\top \mathbf{w}_{d\cdot} + \text{const}.
+\end{align}
+This is a multivariate Gaussian $\mathcal{N}(\mathbf{r}_d, \mathbf{\Sigma}_{\mathbf{w}})$ with:
+\begin{align}
+\mathbf{\Sigma}_{\mathbf{w}} &= \left( \operatorname{diag}(\mathbb{E}[\boldsymbol{\alpha}]) + \tau \sum_{n=1}^N \left( \mathbf{\Sigma}_{\mathbf{z}} + \mathbf{m}_n \mathbf{m}_n^\top \right) \right)^{-1}, \label{eq:sigma_w_solved} \\
+\mathbf{r}_d &= \tau \mathbf{\Sigma}_{\mathbf{w}} \sum_{n=1}^N x_{nd} \mathbf{m}_n. \label{eq:r_d_solved}
+\end{align}
+The covariance $\mathbf{\Sigma}_{\mathbf{w}}$ is identical for all $D$ feature rows.
+Moreover, the expectation $\mathbb{E}[\mathbf{W}^\top \mathbf{W}]$ required in Part (a) is evaluated as:
+\begin{equation}
+\mathbb{E}[\mathbf{W}^\top \mathbf{W}] = \sum_{d=1}^D \mathbb{E}[\mathbf{w}_{d\cdot} \mathbf{w}_{d\cdot}^\top] = D \mathbf{\Sigma}_{\mathbf{w}} + \sum_{d=1}^D \mathbf{r}_d \mathbf{r}_d^\top.
+\end{equation}
+
+\noindent\textbf{Part (c): CAVI Update for ARD Hyperparameters $q^*(\alpha_k)$}\quad
+Collecting terms containing $\alpha_k$:
+\begin{align}
+\ln q^*(\alpha_k) &= \mathbb{E}_{\mathbf{W}} \left[ \frac{D}{2}\ln \alpha_k - \frac{\alpha_k}{2}\sum_{d=1}^D w_{dk}^2 \right] + (a_0 - 1)\ln \alpha_k - b_0 \alpha_k + \text{const} \nonumber \\
+&= \left( a_0 + \frac{D}{2} - 1 \right) \ln \alpha_k - \alpha_k \left( b_0 + \frac{1}{2}\sum_{d=1}^D \mathbb{E}[w_{dk}^2] \right) + \text{const}.
+\end{align}
+This is identically a \textbf{Gamma distribution} $q^*(\alpha_k) = \text{Gamma}(a_k, b_k)$ with:
+\begin{align}
+a_k &= a_0 + \frac{D}{2}, \label{eq:a_k_update_solved} \\
+b_k &= b_0 + \frac{1}{2}\sum_{d=1}^D \left( (\mathbf{\Sigma}_{\mathbf{w}})_{kk} + r_{dk}^2 \right). \label{eq:b_k_update_solved}
+\end{align}
+
+\noindent\textbf{Part (d): Automatic Dimension Pruning Mechanism}\quad
+Suppose latent component $k$ explains negligible variance in $\mathbf{X}$.
+Then the loadings $r_{dk} \approx 0$ across all rows $d$.
+From \eqref{eq:b_k_update_solved}, $b_k \approx b_0 + \frac{D}{2}(\mathbf{\Sigma}_{\mathbf{w}})_{kk}$.
+If $a_0, b_0 \to 0$ (uninformative prior), the expected precision is $\mathbb{E}[\alpha_k] = \frac{a_k}{b_k} \to \infty$.
+From \eqref{eq:sigma_w_solved}, as $\mathbb{E}[\alpha_k] \to \infty$, the $k$-th diagonal entry of the prior precision blows up to infinity.
+This drives $(\mathbf{\Sigma}_{\mathbf{w}})_{kk} \to 0$ and forces $r_{dk} \to 0$ for all $d \in \{1, \dots, D\}$.
+The entire $k$-th column of $\mathbf{W}$ is permanently extinguished to zero, automatically pruning the redundant latent dimension from the model.
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{problem}[Non-Equilibrium Work Distributions and the Jarzynski Equality in Harmonic Traps]
+\end{problem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Equilibrium Free Energy Difference}\quad
+At stiffness $k$, the canonical partition function of a harmonic oscillator in one dimension is:
+\begin{equation}
+Z(k) = \int_{-\infty}^\infty \exp\left( -\frac{\beta k}{2} x^2 \right) dx = \sqrt{\frac{2\pi}{\beta k}}.
+\end{equation}
+The Helmholtz free energy is:
+\begin{equation}
+F(k) = -\frac{1}{\beta}\ln Z(k) = -\frac{1}{2\beta}\ln\left( \frac{2\pi}{\beta k} \right) = \frac{1}{2\beta}\ln k + \text{const}.
+\end{equation}
+The free energy difference between final state $k_1$ and initial state $k_0$ is:
+\begin{equation}
+\label{eq:delta_f_harmonic_solved}
+\Delta F = F(k_1) - F(k_0) = \frac{1}{2\beta}\ln\left( \frac{k_1}{k_0} \right).
+\end{equation}
+
+\noindent\textbf{Part (b): Probability Density of Work $P(W)$ in the Sudden Limit}\quad
+In the instantaneous limit $\tau \to 0^+$, the particle position does not change during the jump: $x(\tau) = x(0) \equiv x_0$.
+The work performed is purely potential energy difference:
+\begin{equation}
+W = \mathcal{U}(x_0, k_1) - \mathcal{U}(x_0, k_0) = \frac{1}{2}(k_1 - k_0) x_0^2.
+\end{equation}
+Define $\Delta k \triangleq k_1 - k_0$.
+Assume $\Delta k > 0$ (compression/stiffening).
+Then $W \ge 0$.
+The initial position is distributed according to thermal equilibrium at $k_0$:
+\begin{equation}
+p(x_0) = \sqrt{\frac{\beta k_0}{2\pi}} \exp\left( -\frac{\beta k_0}{2} x_0^2 \right).
+\end{equation}
+To find the probability distribution $P(W)$, use the transformation of random variables:
+\begin{equation}
+W = \frac{1}{2}\Delta k x_0^2 \implies x_0 = \pm \sqrt{\frac{2W}{\Delta k}} \implies \frac{dW}{dx_0} = \Delta k x_0 = \sqrt{2 \Delta k W}.
+\end{equation}
+Because both $+x_0$ and $-x_0$ map to the same work $W$:
+\begin{align}
+P(W) &= 2 p(x_0(W)) \left| \frac{dx_0}{dW} \right| = 2 \left( \sqrt{\frac{\beta k_0}{2\pi}} \exp\left( -\frac{\beta k_0}{2} \left(\frac{2W}{\Delta k}\right) \right) \right) \frac{1}{\sqrt{2 \Delta k W}} \nonumber \\
+&= \sqrt{\frac{\beta k_0}{\pi \Delta k}} W^{-1/2} \exp\left( -\frac{\beta k_0}{\Delta k} W \right), \quad \text{for } W > 0.
+\label{eq:p_w_gamma_half}
+\end{align}
+This is identically a standard \textbf{Gamma distribution} $\text{Gamma}\left( \frac{1}{2}, \frac{\beta k_0}{\Delta k} \right)$ with shape parameter $1/2$ (a scaled $\chi_1^2$ distribution).
+
+\noindent\textbf{Part (c): Verification of the Jarzynski Equality}\quad
+We compute the expectation $\langle e^{-\beta W} \rangle$ by integrating against $P(W)$:
+\begin{align}
+\left\langle e^{-\beta W} \right\rangle &= \int_0^\infty e^{-\beta W} P(W) dW = \sqrt{\frac{\beta k_0}{\pi \Delta k}} \int_0^\infty W^{-1/2} \exp\left( -\left( \beta + \frac{\beta k_0}{\Delta k} \right) W \right) dW.
+\end{align}
+Let the combined rate parameter be:
+\begin{equation}
+\lambda \triangleq \beta + \frac{\beta k_0}{\Delta k} = \beta \left( 1 + \frac{k_0}{k_1 - k_0} \right) = \beta \left( \frac{k_1}{k_1 - k_0} \right) = \frac{\beta k_1}{\Delta k}.
+\end{equation}
+Recall the standard Gamma integral $\int_0^\infty W^{-1/2} e^{-\lambda W} dW = \frac{\Gamma(1/2)}{\sqrt{\lambda}} = \sqrt{\frac{\pi}{\lambda}}$.
+Substituting this integral:
+\begin{align}
+\left\langle e^{-\beta W} \right\rangle &= \sqrt{\frac{\beta k_0}{\pi \Delta k}} \sqrt{\frac{\pi}{\frac{\beta k_1}{\Delta k}}} = \sqrt{\frac{\beta k_0}{\Delta k} \frac{\Delta k}{\beta k_1}} = \sqrt{\frac{k_0}{k_1}} = \left( \frac{k_1}{k_0} \right)^{-1/2}.
+\end{align}
+Now compare with $e^{-\beta \Delta F}$ from \eqref{eq:delta_f_harmonic_solved}:
+\begin{equation}
+e^{-\beta \Delta F} = \exp\left( -\beta \left( \frac{1}{2\beta}\ln\frac{k_1}{k_0} \right) \right) = \exp\left( -\frac{1}{2}\ln\frac{k_1}{k_0} \right) = \left( \frac{k_1}{k_0} \right)^{-1/2}.
+\end{equation}
+Therefore:
+\begin{equation}
+\left\langle e^{-\beta W} \right\rangle = e^{-\beta \Delta F}.
+\end{equation}
+The Jarzynski equality holds exactly, despite the fact that the driving protocol was maximally fast ($\tau \to 0$, infinitely far from equilibrium)!
+
+\noindent\textbf{Part (d): Dissipated Work and Proof of Positivity}\quad
+The mean work performed is:
+\begin{equation}
+\langle W \rangle = \frac{1}{2}\Delta k \langle x_0^2 \rangle = \frac{1}{2}(k_1 - k_0) \left( \frac{1}{\beta k_0} \right) = \frac{k_1 - k_0}{2\beta k_0}.
+\end{equation}
+The average dissipated work is:
+\begin{equation}
+\langle W_{\text{diss}} \rangle = \langle W \rangle - \Delta F = \frac{1}{2\beta} \left[ \frac{k_1 - k_0}{k_0} - \ln\left(\frac{k_1}{k_0}\right) \right] = \frac{1}{2\beta} \left[ \frac{k_1}{k_0} - 1 - \ln\left(\frac{k_1}{k_0}\right) \right].
+\end{equation}
+Let $u \triangleq \frac{k_1}{k_0} > 0$.
+The bracketed term is $g(u) = u - 1 - \ln u$.
+The derivative is $g'(u) = 1 - \frac{1}{u}$.
+For $u > 1$, $g'(u) > 0$; for $u < 1$, $g'(u) < 0$.
+The unique global minimum occurs at $u = 1$, where $g(1) = 0$.
+For all $u \neq 1$, $u - 1 - \ln u > 0$.
+Therefore:
+\begin{equation}
+\langle W_{\text{diss}} \rangle \ge 0,
+\end{equation}
+with equality if and only if $k_1 = k_0$, proving the strict dissipation of non-equilibrium driving.
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{problem}[Analytical Variance Comparison: Score Function vs. Pathwise Reparameterization]
+\end{problem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Analytical Gradient}\quad
+Let $z \sim \mathcal{N}(\mu, \sigma^2)$.
+The moment-generating function is:
+\begin{equation}
+M_z(\alpha) \triangleq \mathbb{E}\left[ e^{\alpha z} \right] = \exp\left( \alpha \mu + \frac{1}{2}\alpha^2 \sigma^2 \right).
+\end{equation}
+Differentiating with respect to $\mu$:
+\begin{equation}
+\label{eq:true_grad_exp_solved}
+g = \nabla_\mu \mathbb{E}[e^{\alpha z}] = \frac{\partial}{\partial \mu} \exp\left( \alpha \mu + \frac{1}{2}\alpha^2 \sigma^2 \right) = \alpha \exp\left( \alpha \mu + \frac{1}{2}\alpha^2 \sigma^2 \right).
+\end{equation}
+
+\noindent\textbf{Part (b): Score Function Estimator Variance}\quad
+The score is $\nabla_\mu \ln q(z) = \frac{z - \mu}{\sigma^2}$.
+The score function estimator is:
+\begin{equation}
+\hat{g}_{\text{score}} = e^{\alpha z} \left( \frac{z - \mu}{\sigma^2} \right).
+\end{equation}
+To compute $\operatorname{Var}(\hat{g}_{\text{score}}) = \mathbb{E}[\hat{g}_{\text{score}}^2] - g^2$, we express $z = \mu + \sigma \epsilon$ with $\epsilon \sim \mathcal{N}(0, 1)$:
+\begin{equation}
+\hat{g}_{\text{score}} = e^{\alpha(\mu + \sigma \epsilon)} \left( \frac{\sigma \epsilon}{\sigma^2} \right) = \frac{e^{\alpha \mu}}{\sigma} \epsilon e^{\alpha \sigma \epsilon}.
+\end{equation}
+Squaring this expression:
+\begin{equation}
+\hat{g}_{\text{score}}^2 = \frac{e^{2\alpha \mu}}{\sigma^2} \epsilon^2 e^{2\alpha \sigma \epsilon}.
+\end{equation}
+We need the expectation $\mathbb{E}_{\epsilon \sim \mathcal{N}(0, 1)}[\epsilon^2 e^{k \epsilon}]$ with $k \triangleq 2\alpha \sigma$.
+Recall that for $\epsilon \sim \mathcal{N}(0, 1)$, $\mathbb{E}[e^{k \epsilon}] = e^{k^2/2}$.
+Differentiating twice with respect to $k$:
+\begin{align}
+\frac{d}{dk} \mathbb{E}[e^{k \epsilon}] &= \mathbb{E}[\epsilon e^{k \epsilon}] = k e^{k^2/2}, \\
+\frac{d^2}{dk^2} \mathbb{E}[e^{k \epsilon}] &= \mathbb{E}[\epsilon^2 e^{k \epsilon}] = \frac{d}{dk}(k e^{k^2/2}) = (1 + k^2) e^{k^2/2}.
+\end{align}
+Substituting $k = 2\alpha \sigma$:
+\begin{equation}
+\mathbb{E}\left[ \epsilon^2 e^{2\alpha \sigma \epsilon} \right] = \left( 1 + 4\alpha^2 \sigma^2 \right) e^{2\alpha^2 \sigma^2}.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbb{E}\left[ \hat{g}_{\text{score}}^2 \right] = \frac{e^{2\alpha \mu}}{\sigma^2} \left( 1 + 4\alpha^2 \sigma^2 \right) e^{2\alpha^2 \sigma^2} = \frac{1 + 4\alpha^2 \sigma^2}{\sigma^2} \exp\left( 2\alpha \mu + 2\alpha^2 \sigma^2 \right).
+\end{equation}
+Subtracting $g^2 = \alpha^2 \exp(2\alpha\mu + \alpha^2 \sigma^2)$:
+\begin{align}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) &= \exp\left( 2\alpha \mu + \alpha^2 \sigma^2 \right) \left[ \left( \frac{1 + 4\alpha^2 \sigma^2}{\sigma^2} \right) e^{\alpha^2 \sigma^2} - \alpha^2 \right].
+\label{eq:var_score_final_exp}
+\end{align}
+
+\noindent\textbf{Part (c): Pathwise Reparameterization Estimator Variance}\quad
+Under reparameterization $z = \mu + \sigma \epsilon$, the pathwise estimator is:
+\begin{equation}
+\hat{g}_{\text{path}} = f'(z) \frac{\partial z}{\partial \mu} = (\alpha e^{\alpha z}) \cdot 1 = \alpha e^{\alpha(\mu + \sigma \epsilon)}.
+\end{equation}
+The expected value is $\mathbb{E}[\hat{g}_{\text{path}}] = \alpha e^{\alpha \mu} \mathbb{E}[e^{\alpha \sigma \epsilon}] = \alpha e^{\alpha \mu + \frac{1}{2}\alpha^2 \sigma^2} = g$ (unbiased).
+Now compute $\mathbb{E}[\hat{g}_{\text{path}}^2]$:
+\begin{equation}
+\mathbb{E}\left[ \hat{g}_{\text{path}}^2 \right] = \alpha^2 e^{2\alpha \mu} \mathbb{E}\left[ e^{2\alpha \sigma \epsilon} \right] = \alpha^2 e^{2\alpha \mu} e^{2\alpha^2 \sigma^2} = \alpha^2 \exp\left( 2\alpha \mu + 2\alpha^2 \sigma^2 \right).
+\end{equation}
+Subtracting $g^2$:
+\begin{align}
+\operatorname{Var}\left( \hat{g}_{\text{path}} \right) &= \alpha^2 \exp\left( 2\alpha \mu + 2\alpha^2 \sigma^2 \right) - \alpha^2 \exp\left( 2\alpha \mu + \alpha^2 \sigma^2 \right) \nonumber \\
+&= \alpha^2 \exp\left( 2\alpha \mu + \alpha^2 \sigma^2 \right) \left( e^{\alpha^2 \sigma^2} - 1 \right).
+\label{eq:var_path_final_exp}
+\end{align}
+
+\noindent\textbf{Part (d): Asymptotic Ratio Analysis}\quad
+For small $\sigma$ or linear approximation where $e^{\alpha^2 \sigma^2} \approx 1 + \alpha^2 \sigma^2$:
+The pathwise variance is:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{path}} \right) \approx \alpha^2 e^{2\alpha\mu} (\alpha^2 \sigma^2) = \alpha^4 \sigma^2 e^{2\alpha \mu}.
+\end{equation}
+For the score function:
+\begin{align}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) &\approx e^{2\alpha\mu} \left[ \left(\frac{1}{\sigma^2} + 4\alpha^2\right)(1 + \alpha^2\sigma^2) - \alpha^2 \right] \nonumber \\
+&= e^{2\alpha\mu} \left[ \frac{1}{\sigma^2} + \alpha^2 + 4\alpha^2 + 4\alpha^4\sigma^2 - \alpha^2 \right] \nonumber \\
+&= e^{2\alpha\mu} \left[ \frac{1}{\sigma^2} + 4\alpha^2 + 4\alpha^4\sigma^2 \right] \approx \frac{e^{2\alpha\mu}}{\sigma^2}.
+\end{align}
+Taking the ratio as $\sigma \to 0$:
+\begin{equation}
+\frac{\operatorname{Var}\left( \hat{g}_{\text{score}} \right)}{\operatorname{Var}\left( \hat{g}_{\text{path}} \right)} \approx \frac{\frac{e^{2\alpha\mu}}{\sigma^2}}{\alpha^4 \sigma^2 e^{2\alpha\mu}} = \frac{1}{\alpha^4 \sigma^4} \to \infty!
+\end{equation}
+As $\sigma \to 0$, the pathwise variance shrinks to zero ($\operatorname{Var} \to 0$), whereas the score function variance explodes to infinity ($\operatorname{Var} \to \infty$)!
+This proves that the pathwise reparameterization trick is unconditionally and decisively superior.
+\end{proof}
+
+\end{document}

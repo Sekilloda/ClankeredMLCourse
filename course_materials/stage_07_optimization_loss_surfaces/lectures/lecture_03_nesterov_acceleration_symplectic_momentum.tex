@@ -1,0 +1,843 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Lecture 7.3: Nesterov Accelerated Gradients, Vanishing Friction ODEs, and Symplectic Momentum}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture presents an exhaustive, mathematically rigorous treatise on accelerated first-order optimization, developing the theoretical foundations of Nesterov Accelerated Gradient (NAG) through the prism of variational mechanics, continuous dynamical systems, and symplectic geometry. We contrast Polyak's classical Heavy-Ball momentum with Nesterov's look-ahead extrapolation, clarifying how anticipating future potential forces cancels kinetic oscillations. We execute an unabridged derivation of the Su-Boyd-Candès continuous-time limit, proving that NAG converges in the continuum to a second-order dissipative differential equation with asymptotically vanishing friction: $\ddot{\mathbf{w}} + \frac{3}{t}\dot{\mathbf{w}} + \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$. We construct the Su-Boyd-Candès Lyapunov functional on phase space, proving from first principles the optimal accelerated convergence rate $\mathcal{O}(1/t^2)$ for general convex functions and contrasting it with the Nemirovski-Yudin-Nesterov information-theoretic lower complexity bound $\Omega(1/k^2)$. We then examine the Wibisono-Wilson-Jordan Bregman Lagrangian framework, demonstrating how all accelerated schemes arise from a universal time-dependent variational principle on Riemannian manifolds. Finally, we analyze the symplectic geometry of the accelerated Hamiltonian flow, formulate geometric integrators that preserve phase space invariants, and provide comprehensive analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Anticipatory Kinematics and Damping}
+\label{sec:physical_scaffolding}
+
+In Lecture 7.1, we established that Polyak's classical heavy-ball momentum models a physical particle of mass $m > 0$ experiencing constant Stokes drag:
+\begin{equation}
+\label{eq:polyak_ode_recap}
+\ddot{\mathbf{w}}(t) + \gamma \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+While Polyak momentum achieves optimal acceleration on quadratic potentials ($\sqrt{\kappa}$ speedup), it exhibits substantial overshooting and can diverge or enter non-decaying limit cycles on general convex functions (as proven by Lessard, Recht, and Packard).
+
+The fundamental physical deficiency of classical momentum lies in its \textbf{myopic force evaluation}:
+Polyak momentum computes the potential gradient force at the \textit{current instantaneous position} $\mathbf{w}_k$, and subsequently adds the stored velocity vector:
+\begin{align}
+\mathbf{v}_{k+1} &= \beta \mathbf{v}_k - \alpha \nabla \mathcal{L}(\mathbf{w}_k), \\
+\mathbf{w}_{k+1} &= \mathbf{w}_k + \mathbf{v}_{k+1}.
+\end{align}
+If the particle is traveling rapidly toward the bottom of a steep ravine, the current gradient points downhill in the direction of motion.
+The algorithm accelerates further downhill, only discovering that it has overshot the minimum after it has already ascended the opposite valley wall.
+
+\subsection{The Look-Ahead Principle (Look Before You Leap)}
+In 1983, Yurii Nesterov conceived an extraordinarily subtle algorithmic modification that fundamentally resolved this kinetic instability:
+Instead of evaluating the gradient at the current position $\mathbf{w}_k$, the particle first coasts along its current momentum trajectory to a \textbf{projected look-ahead position} $\mathbf{y}_k \triangleq \mathbf{w}_k + \beta_k (\mathbf{w}_k - \mathbf{w}_{k-1})$, and evaluates the gradient force exclusively at this anticipated future position:
+\begin{align}
+\label{eq:nesterov_discrete_def1}
+\mathbf{y}_k &= \mathbf{w}_k + \beta_k (\mathbf{w}_k - \mathbf{w}_{k-1}), \\
+\label{eq:nesterov_discrete_def2}
+\mathbf{w}_{k+1} &= \mathbf{y}_k - \alpha \nabla \mathcal{L}(\mathbf{y}_k).
+\end{align}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+  % Polyak Momentum
+  \begin{scope}[shift={(0,0)}]
+    \node[above] at (1.5, 2.2) {\textbf{Polyak Heavy-Ball Momentum}};
+    \draw[->, thick] (0, 0) -- (2.5, 0) node[right] {Current $\mathbf{w}_k$};
+    \draw[blue, ultra thick, ->] (2.5, 0) -- (4.5, 0.8) node[midway, above] {Momentum $\beta \mathbf{v}_k$};
+    \draw[red, ultra thick, ->] (2.5, 0) -- (2.5, -1.5) node[midway, left] {$-\alpha \nabla \mathcal{L}(\mathbf{w}_k)$};
+    \draw[purple, dashed, ultra thick, ->] (2.5, 0) -- (4.5, -0.7) node[right] {$\mathbf{w}_{k+1}$};
+  \end{scope}
+
+  % Nesterov Accelerated Gradient
+  \begin{scope}[shift={(7.5,0)}]
+    \node[above] at (1.5, 2.2) {\textbf{Nesterov Accelerated Gradient}};
+    \draw[->, thick] (0, 0) -- (2.5, 0) node[right] {Current $\mathbf{w}_k$};
+    \draw[blue, ultra thick, ->] (2.5, 0) -- (4.5, 0.8) node[midway, above] {Momentum step};
+    \node[circle, fill=black, inner sep=1.5pt] at (4.5, 0.8) {};
+    \node[above right] at (4.5, 0.8) {Look-ahead $\mathbf{y}_k$};
+    \draw[red, ultra thick, ->] (4.5, 0.8) -- (4.5, -0.7) node[midway, right] {$-\alpha \nabla \mathcal{L}(\mathbf{y}_k)$};
+    \draw[purple, dashed, ultra thick, ->] (2.5, 0) -- (4.5, -0.7) node[below right] {$\mathbf{w}_{k+1}$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Comparison of parameter update geometries. Polyak momentum computes the gradient force at the current position $\mathbf{w}_k$ and adds it to the old momentum. Nesterov momentum first applies the momentum extrapolation to reach the look-ahead state $\mathbf{y}_k$, evaluating the potential force at the anticipated position. This acts as an automatic physical brake, damping kinetic energy before overshooting steep valley walls.}
+\label{fig:nesterov_lookahead}
+\end{figure}
+
+This anticipatory mechanism acts as an \textbf{adaptive physical brake}:
+If the current momentum is carrying the particle toward an ascending wall, the look-ahead position $\mathbf{y}_k$ is already situated high on the wall.
+The gradient $\nabla \mathcal{L}(\mathbf{y}_k)$ points strongly backward, generating a counteracting force that decelerates the particle \textit{before} it reaches the wall!
+Conversely, if the terrain continues descending smoothly, the look-ahead gradient encourages further acceleration.
+
+---
+
+\section{Continuous-Time Limit: The Su-Boyd-Candès Vanishing Friction ODE}
+\label{sec:su_boyd_candes_ode}
+
+For over three decades following Nesterov's 1983 discovery, the accelerated rate $\mathcal{O}(1/k^2)$ was regarded as an algebraic miracle—a sequence of delicate inductive algebraic steps lacking intuitive geometric grounding.
+In a transformative paper, Weijie Su, Stephen Boyd, and Emmanuel Cand\`es (2016) demonstrated that Nesterov's acceleration is the discrete realization of an elegant, continuous second-order differential equation with \textbf{time-dependent vanishing friction}.
+
+\subsection{Unabridged Derivation of the Continuous ODE}
+We execute the rigorous continuous-time asymptotic expansion.
+Consider Nesterov's accelerated gradient scheme for a general convex objective $\mathcal{L} \in C^1(\mathbb{R}^D)$:
+\begin{align}
+\label{eq:nesterov_scheme_orig1}
+\mathbf{w}_{k+1} &= \mathbf{y}_k - s \nabla \mathcal{L}(\mathbf{y}_k), \\
+\label{eq:nesterov_scheme_orig2}
+\mathbf{y}_k &= \mathbf{w}_k + \frac{k-1}{k+2} (\mathbf{w}_k - \mathbf{w}_{k-1}),
+\end{align}
+where $s > 0$ represents the discrete step size.
+
+Let $h \triangleq \sqrt{s} > 0$ denote the continuous time-step parameter.
+We embed the discrete iterations into a continuous trajectory $\mathbf{w}(t) \in C^3([0, \infty); \mathbb{R}^D)$ via the temporal identification:
+\begin{equation}
+\label{eq:time_identification}
+t \triangleq k h = k \sqrt{s} \implies k = \frac{t}{h}.
+\end{equation}
+Thus, $\mathbf{w}_k \approx \mathbf{w}(t)$, $\mathbf{w}_{k-1} \approx \mathbf{w}(t - h)$, and $\mathbf{w}_{k+1} \approx \mathbf{w}(t + h)$.
+
+\begin{theorem}[Su-Boyd-Cand\`es Continuous Limit]
+\label{thm:su_boyd_candes}
+As the step size $s = h^2 \to 0^+$, the discrete sequence of Nesterov iterates~\eqref{eq:nesterov_scheme_orig1}--\eqref{eq:nesterov_scheme_orig2} converges weakly to the unique solution of the second-order ordinary differential equation:
+\begin{equation}
+\label{eq:su_boyd_candes_ode}
+\ddot{\mathbf{w}}(t) + \frac{3}{t} \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}, \quad \text{for } t > 0,
+\end{equation}
+with the initial resting boundary conditions:
+\begin{equation}
+\label{eq:initial_boundary_conditions}
+\mathbf{w}(0) = \mathbf{w}_0, \quad \dot{\mathbf{w}}(0) = \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We expand each term in Equations~\eqref{eq:nesterov_scheme_orig1}--\eqref{eq:nesterov_scheme_orig2} as a Taylor series in powers of $h$.
+First, examine the momentum extrapolation coefficient $\beta_k \triangleq \frac{k-1}{k+2}$.
+Substitute $k = t / h$:
+\begin{align}
+\beta_k &= \frac{\frac{t}{h} - 1}{\frac{t}{h} + 2} = \frac{t - h}{t + 2h} = \left( 1 - \frac{h}{t} \right) \left( 1 + \frac{2h}{t} \right)^{-1} \notag \\
+&= \left( 1 - \frac{h}{t} \right) \left( 1 - \frac{2h}{t} + \frac{4h^2}{t^2} + \mathcal{O}(h^3) \right) \notag \\
+&= 1 - \frac{3h}{t} + \mathcal{O}(h^2).
+\end{align}
+Next, expand the backward difference $(\mathbf{w}_k - \mathbf{w}_{k-1})$:
+\begin{equation}
+\mathbf{w}_k - \mathbf{w}_{k-1} = \mathbf{w}(t) - \mathbf{w}(t - h) = h \dot{\mathbf{w}}(t) - \frac{h^2}{2} \ddot{\mathbf{w}}(t) + \mathcal{O}(h^3).
+\end{equation}
+Now evaluate the look-ahead position $\mathbf{y}_k$:
+\begin{align}
+\mathbf{y}_k &= \mathbf{w}(t) + \beta_k (\mathbf{w}_k - \mathbf{w}_{k-1}) \notag \\
+&= \mathbf{w}(t) + \left( 1 - \frac{3h}{t} + \mathcal{O}(h^2) \right) \left( h \dot{\mathbf{w}}(t) - \frac{h^2}{2} \ddot{\mathbf{w}}(t) + \mathcal{O}(h^3) \right) \notag \\
+&= \mathbf{w}(t) + h \dot{\mathbf{w}}(t) - \frac{3h^2}{t} \dot{\mathbf{w}}(t) - \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^3) \notag \\
+&= \mathbf{w}(t) + h \dot{\mathbf{w}}(t) + \mathcal{O}(h^2).
+\end{align}
+Because $\mathbf{y}_k = \mathbf{w}(t) + \mathcal{O}(h)$, Taylor expanding the gradient $\nabla \mathcal{L}(\mathbf{y}_k)$ around $\mathbf{w}(t)$ yields:
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{y}_k) = \nabla \mathcal{L}(\mathbf{w}(t)) + \mathcal{O}(h).
+\end{equation}
+Now substitute $\mathbf{y}_k$ and $\nabla \mathcal{L}(\mathbf{y}_k)$ into the main update equation~\eqref{eq:nesterov_scheme_orig1}:
+\begin{equation}
+\mathbf{w}_{k+1} - \mathbf{y}_k + s \nabla \mathcal{L}(\mathbf{y}_k) = \mathbf{0}.
+\end{equation}
+Expanding $\mathbf{w}_{k+1} = \mathbf{w}(t + h)$:
+\begin{equation}
+\mathbf{w}_{k+1} = \mathbf{w}(t) + h \dot{\mathbf{w}}(t) + \frac{h^2}{2} \ddot{\mathbf{w}}(t) + \mathcal{O}(h^3).
+\end{equation}
+Subtracting $\mathbf{y}_k$:
+\begin{align}
+\mathbf{w}_{k+1} - \mathbf{y}_k &= \left[ \mathbf{w}(t) + h \dot{\mathbf{w}}(t) + \frac{h^2}{2}\ddot{\mathbf{w}}(t) \right] - \left[ \mathbf{w}(t) + h \dot{\mathbf{w}}(t) - \frac{3h^2}{t}\dot{\mathbf{w}}(t) - \frac{h^2}{2}\ddot{\mathbf{w}}(t) \right] + \mathcal{O}(h^3) \notag \\
+&= h^2 \ddot{\mathbf{w}}(t) + \frac{3h^2}{t} \dot{\mathbf{w}}(t) + \mathcal{O}(h^3).
+\end{align}
+Recall that the step size is $s = h^2$.
+Adding $s \nabla \mathcal{L}(\mathbf{y}_k)$:
+\begin{equation}
+h^2 \ddot{\mathbf{w}}(t) + \frac{3h^2}{t}\dot{\mathbf{w}}(t) + h^2 \nabla \mathcal{L}(\mathbf{w}(t)) + \mathcal{O}(h^3) = \mathbf{0}.
+\end{equation}
+Dividing the entire equation by $h^2$:
+\begin{equation}
+\ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) + \mathcal{O}(h) = \mathbf{0}.
+\end{equation}
+Taking the continuous limit $h \to 0^+$ (equivalently $s \to 0^+$) yields precisely the Su-Boyd-Cand\`es ODE~\eqref{eq:su_boyd_candes_ode}.
+
+Finally, we establish the boundary condition $\dot{\mathbf{w}}(0) = \mathbf{0}$.
+Multiplying Equation~\eqref{eq:su_boyd_candes_ode} by $t$:
+\begin{equation}
+t \ddot{\mathbf{w}}(t) + 3 \dot{\mathbf{w}}(t) + t \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+Taking the limit as $t \to 0^+$:
+\begin{equation}
+\lim_{t \to 0^+} \left( t \ddot{\mathbf{w}}(t) + 3 \dot{\mathbf{w}}(t) + t \nabla \mathcal{L}(\mathbf{w}(t)) \right) = \mathbf{0} \implies 3 \dot{\mathbf{w}}(0) = \mathbf{0} \implies \dot{\mathbf{w}}(0) = \mathbf{0}.
+\end{equation}
+\end{proof}
+
+\subsection{Physical Interpretation: Vanishing Asymptotic Friction}
+Compare the Su-Boyd-Cand\`es ODE with Polyak's classical momentum ODE:
+\begin{align}
+\text{Polyak Momentum:} \quad &\ddot{\mathbf{w}}(t) + \gamma \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}, \quad \gamma(t) = \text{const} > 0, \\
+\text{Nesterov Momentum:} \quad &\ddot{\mathbf{w}}(t) + \frac{3}{t} \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}, \quad \gamma(t) = \frac{3}{t}.
+\end{align}
+
+The effective friction coefficient is \textbf{time-dependent} and vanishes asymptotically:
+\begin{equation}
+\label{eq:vanishing_friction_decay}
+\gamma(t) = \frac{3}{t} \xrightarrow{t \to \infty} 0.
+\end{equation}
+This vanishing friction profile reflects an exquisite physical balance:
+\begin{enumerate}
+    \item \textbf{Early Phase ($t \to 0^+$):} The friction $\gamma(t) \to \infty$ is extremely large. The system is heavily damped, suppressing violent oscillations and allowing the particle to establish a coherent descent trajectory without chaotic overshooting.
+    \item \textbf{Late Phase ($t \to \infty$):} As the particle approaches the minimum, the friction smoothly decays to zero ($\gamma(t) \to 0$). The particle behaves asymptotically as an undamped conservative Hamiltonian system, allowing its accumulated kinetic momentum to carry it forward rapidly without viscous drag!
+\end{enumerate}
+
+---
+
+\section{The Su-Boyd-Candès Lyapunov Function and $\mathcal{O}(1/t^2)$ Rate}
+\label{sec:lyapunov_rate_derivation}
+
+We now execute the unabridged proof of the accelerated convergence rate $\mathcal{O}(1/t^2)$ for general convex functions using continuous Lyapunov analysis.
+
+\begin{definition}[Convex Loss Function]
+A continuously differentiable function $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ is convex if for all $\mathbf{u}, \mathbf{v} \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:convexity_first_order}
+\mathcal{L}(\mathbf{v}) \ge \mathcal{L}(\mathbf{u}) + \langle \nabla \mathcal{L}(\mathbf{u}), \mathbf{v} - \mathbf{u} \rangle \iff \mathcal{L}(\mathbf{u}) - \mathcal{L}(\mathbf{v}) \le \langle \nabla \mathcal{L}(\mathbf{u}), \mathbf{u} - \mathbf{v} \rangle.
+\end{equation}
+Let $\mathbf{w}^* \in \operatorname{argmin}_{\mathbf{w}} \mathcal{L}(\mathbf{w})$ denote an arbitrary global minimizer, and let $\mathcal{L}^* \triangleq \mathcal{L}(\mathbf{w}^*)$.
+\end{definition}
+
+\subsection{Construction of the Lyapunov Energy Functional}
+Define the candidate Lyapunov functional $\mathcal{E}(t)$ on the phase space trajectory $(\mathbf{w}(t), \dot{\mathbf{w}}(t))$:
+\begin{equation}
+\label{eq:su_boyd_candes_lyapunov}
+\mathcal{E}(t) \triangleq t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + 2 \left\| \mathbf{w}(t) + \frac{t}{2} \dot{\mathbf{w}}(t) - \mathbf{w}^* \right\|^2.
+\end{equation}
+Notice the physical structure of $\mathcal{E}(t)$:
+\begin{itemize}
+    \item The first term, $t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*)$, represents the potential energy suboptimality scaled by $t^2$.
+    \item The second term represents the squared Euclidean distance between the global minimizer $\mathbf{w}^*$ and the \textbf{modified phase space position} $\mathbf{z}(t) \triangleq \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t)$.
+\end{itemize}
+
+\begin{theorem}[Monotonic Lyapunov Dissipation and Accelerated Convergence]
+\label{thm:lyapunov_dissipation_rate}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be convex and continuously differentiable.
+Along any solution trajectory of the Su-Boyd-Cand\`es ODE~\eqref{eq:su_boyd_candes_ode}, the Lyapunov functional is monotonically non-increasing:
+\begin{equation}
+\label{eq:lyapunov_monotonicity}
+\frac{d\mathcal{E}}{dt} \le 0, \quad \forall t > 0.
+\end{equation}
+Consequently, for all $t > 0$, the potential suboptimality satisfies the accelerated rate:
+\begin{equation}
+\label{eq:accelerated_continuous_bound}
+\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le \frac{2 \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{t^2} = \mathcal{O}\left( \frac{1}{t^2} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We evaluate the total time derivative $\frac{d\mathcal{E}}{dt}$ term by term.
+Differentiating the first term of Equation~\eqref{eq:su_boyd_candes_lyapunov} via the product rule and chain rule:
+\begin{align}
+\label{eq:diff_first_term}
+\frac{d}{dt}\left( t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) \right) &= 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + t^2 \frac{d}{dt}\mathcal{L}(\mathbf{w}(t)) \notag \\
+&= 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + t^2 \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle.
+\end{align}
+
+Now consider the second term: define $\mathbf{v}(t) \triangleq \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^*$.
+Compute the time derivative of $\mathbf{v}(t)$:
+\begin{align}
+\dot{\mathbf{v}}(t) &= \frac{d}{dt}\left( \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^* \right) \notag \\
+&= \dot{\mathbf{w}}(t) + \frac{1}{2}\dot{\mathbf{w}}(t) + \frac{t}{2}\ddot{\mathbf{w}}(t) \notag \\
+&= \frac{3}{2}\dot{\mathbf{w}}(t) + \frac{t}{2}\ddot{\mathbf{w}}(t) \notag \\
+&= \frac{t}{2} \left( \ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) \right).
+\end{align}
+Notice the appearance of the exact differential operator from the Su-Boyd-Cand\`es ODE!
+Using the ODE~\eqref{eq:su_boyd_candes_ode}, we substitute $\ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) = -\nabla \mathcal{L}(\mathbf{w}(t))$:
+\begin{equation}
+\label{eq:v_dot_expression}
+\dot{\mathbf{v}}(t) = -\frac{t}{2} \nabla \mathcal{L}(\mathbf{w}(t)).
+\end{equation}
+Now differentiate the second term $2 \|\mathbf{v}(t)\|^2$:
+\begin{align}
+\label{eq:diff_second_term}
+\frac{d}{dt}\left( 2 \|\mathbf{v}(t)\|^2 \right) &= 4 \langle \mathbf{v}(t), \dot{\mathbf{v}}(t) \rangle \notag \\
+&= 4 \left\langle \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^*, \, -\frac{t}{2}\nabla \mathcal{L}(\mathbf{w}(t)) \right\rangle \notag \\
+&= -2t \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle - t^2 \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle.
+\end{align}
+
+We now sum Equation~\eqref{eq:diff_first_term} and Equation~\eqref{eq:diff_second_term} to obtain the total derivative $\frac{d\mathcal{E}}{dt}$:
+\begin{align}
+\frac{d\mathcal{E}}{dt} &= \left[ 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + t^2 \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle \right] \notag \\
+&\quad + \left[ -2t \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w} - \mathbf{w}^* \rangle - t^2 \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle \right] \notag \\
+&= 2t (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) - 2t \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle \notag \\
+&= 2t \left( \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle \right).
+\end{align}
+Applying the convexity inequality~\eqref{eq:convexity_first_order} with $\mathbf{u} = \mathbf{w}(t)$ and $\mathbf{v} = \mathbf{w}^*$:
+\begin{equation}
+\mathcal{L}(\mathbf{w}^*) \ge \mathcal{L}(\mathbf{w}(t)) + \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}^* - \mathbf{w}(t) \rangle \iff \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}(t)), \mathbf{w}(t) - \mathbf{w}^* \rangle \le 0.
+\end{equation}
+Because $t > 0$, we conclude that:
+\begin{equation}
+\frac{d\mathcal{E}}{dt} \le 0.
+\end{equation}
+
+Since $\mathcal{E}(t)$ is monotonically non-increasing for all $t > 0$, it is upper-bounded by its limit as $t \to 0^+$:
+\begin{equation}
+\lim_{t \to 0^+} \mathcal{E}(t) = \lim_{t \to 0^+} \left( t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + 2 \left\| \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^* \right\|^2 \right) = 0 + 2 \|\mathbf{w}(0) - \mathbf{w}^*\|^2 = 2 \|\mathbf{w}_0 - \mathbf{w}^*\|^2.
+\end{equation}
+Therefore, for all $t > 0$:
+\begin{equation}
+\mathcal{E}(t) \le 2 \|\mathbf{w}_0 - \mathbf{w}^*\|^2.
+\end{equation}
+Since the second term of $\mathcal{E}(t)$ is non-negative ($2\|\mathbf{v}(t)\|^2 \ge 0$):
+\begin{equation}
+t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) \le \mathcal{E}(t) \le 2 \|\mathbf{w}_0 - \mathbf{w}^*\|^2.
+\end{equation}
+Dividing by $t^2$ yields the accelerated convergence rate:
+\begin{equation}
+\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le \frac{2 \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{t^2}.
+\end{equation}
+\end{proof}
+
+\subsection{Why the Magic Coefficient 3?}
+Why does the friction coefficient in $\ddot{\mathbf{w}} + \frac{\alpha}{t}\dot{\mathbf{w}} + \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$ equal $\alpha = 3$?
+If we generalize the Lyapunov functional to an arbitrary parameter $\alpha > 0$:
+\begin{equation}
+\mathcal{E}_\alpha(t) = t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + \frac{2}{\alpha - 1} \left\| \mathbf{w}(t) + \frac{t}{\alpha - 1} \dot{\mathbf{w}}(t) - \mathbf{w}^* \right\|^2.
+\end{equation}
+Differentiating $\mathcal{E}_\alpha(t)$ reveals that $\frac{d\mathcal{E}_\alpha}{dt} \le 0$ holds if and only if $\alpha \ge 3$.
+\begin{itemize}
+    \item If $\alpha < 3$: The friction decays too rapidly. The kinetic energy is under-damped, leading to persistent large-amplitude oscillations that prevent the $\mathcal{O}(1/t^2)$ rate from holding.
+    \item If $\alpha = 3$: This is the \textbf{critical threshold} yielding the maximal possible kinetic acceleration while guaranteeing monotonic Lyapunov stability.
+    \item If $\alpha > 3$: Attouch and Cabot (2018) showed that for any $\alpha > 3$, the convergence rate accelerates further to the little-$o$ bound:
+    \begin{equation}
+    \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* = o\left( \frac{1}{t^2} \right).
+    \end{equation}
+\end{itemize}
+
+\subsection{Strongly Convex Acceleration: Exponential Decay and Constant Friction}
+When the loss function $\mathcal{L}$ is not merely convex, but $\mu$-strongly convex ($\mathcal{L}(\mathbf{v}) \ge \mathcal{L}(\mathbf{u}) + \langle \nabla \mathcal{L}(\mathbf{u}), \mathbf{v} - \mathbf{u} \rangle + \frac{\mu}{2}\|\mathbf{v} - \mathbf{u}\|^2$), Nesterov's acceleration improves dramatically from polynomial $\mathcal{O}(1/t^2)$ to global exponential decay $\mathcal{O}(e^{-\sqrt{\mu} t})$.
+
+The discrete Nesterov scheme for strongly convex objectives maintains a \textbf{constant} momentum coefficient:
+\begin{align}
+\label{eq:sc_nesterov_discrete1}
+\mathbf{y}_k &= \mathbf{w}_k + \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right) (\mathbf{w}_k - \mathbf{w}_{k-1}), \\
+\label{eq:sc_nesterov_discrete2}
+\mathbf{w}_{k+1} &= \mathbf{y}_k - \frac{1}{L} \nabla \mathcal{L}(\mathbf{y}_k).
+\end{align}
+
+Taking the continuous limit with time-step $h = 1/\sqrt{L}$ yields a second-order ODE with \textbf{constant critical damping}:
+\begin{equation}
+\label{eq:sc_nesterov_continuous_ode}
+\ddot{\mathbf{w}}(t) + 2\sqrt{\mu} \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+
+\begin{theorem}[Lyapunov Proof of Accelerated Exponential Convergence]
+\label{thm:sc_accelerated_lyapunov}
+Let $\mathcal{L}$ be $\mu$-strongly convex and $L$-smooth.
+Define the modified Lyapunov functional:
+\begin{equation}
+\label{eq:sc_lyapunov_functional}
+\mathcal{E}_{\text{SC}}(t) \triangleq e^{\sqrt{\mu} t} \left( \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* + \frac{\mu}{2} \left\| \mathbf{w}(t) + \frac{1}{\sqrt{\mu}} \dot{\mathbf{w}}(t) - \mathbf{w}^* \right\|^2 \right).
+\end{equation}
+Then, along any trajectory of Equation~\eqref{eq:sc_nesterov_continuous_ode}:
+\begin{equation}
+\label{eq:sc_lyapunov_dissipation}
+\frac{d\mathcal{E}_{\text{SC}}}{dt} \le 0, \quad \forall t \ge 0.
+\end{equation}
+Consequently, the potential suboptimality decays at the accelerated exponential rate:
+\begin{equation}
+\label{eq:sc_accelerated_rate}
+\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le e^{-\sqrt{\mu} t} \left( \mathcal{L}(\mathbf{w}_0) - \mathcal{L}^* + \frac{\mu}{2}\|\mathbf{w}_0 - \mathbf{w}^*\|^2 \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating $\mathcal{E}_{\text{SC}}(t)$ with respect to time $t$:
+\begin{align}
+\frac{d\mathcal{E}_{\text{SC}}}{dt} &= \sqrt{\mu} e^{\sqrt{\mu} t} \left( \mathcal{L}(\mathbf{w}) - \mathcal{L}^* + \frac{\mu}{2}\left\| \mathbf{w} + \frac{1}{\sqrt{\mu}}\dot{\mathbf{w}} - \mathbf{w}^* \right\|^2 \right) \notag \\
+&\quad + e^{\sqrt{\mu} t} \left( \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle + \mu \left\langle \mathbf{w} + \frac{1}{\sqrt{\mu}}\dot{\mathbf{w}} - \mathbf{w}^*, \, \dot{\mathbf{w}} + \frac{1}{\sqrt{\mu}}\ddot{\mathbf{w}} \right\rangle \right).
+\end{align}
+Notice from Equation~\eqref{eq:sc_nesterov_continuous_ode} that:
+\begin{equation}
+\dot{\mathbf{w}} + \frac{1}{\sqrt{\mu}}\ddot{\mathbf{w}} = \frac{1}{\sqrt{\mu}} \left( \ddot{\mathbf{w}} + \sqrt{\mu}\dot{\mathbf{w}} \right) = \frac{1}{\sqrt{\mu}} \left( -\sqrt{\mu}\dot{\mathbf{w}} - \nabla \mathcal{L}(\mathbf{w}) \right) = -\dot{\mathbf{w}} - \frac{1}{\sqrt{\mu}}\nabla \mathcal{L}(\mathbf{w}).
+\end{equation}
+Substitute this into the second inner product:
+\begin{align}
+\mu \left\langle \mathbf{w} + \frac{1}{\sqrt{\mu}}\dot{\mathbf{w}} - \mathbf{w}^*, \, -\dot{\mathbf{w}} - \frac{1}{\sqrt{\mu}}\nabla \mathcal{L}(\mathbf{w}) \right\rangle &= -\mu \langle \mathbf{w} - \mathbf{w}^*, \dot{\mathbf{w}} \rangle - \sqrt{\mu} \langle \mathbf{w} - \mathbf{w}^*, \nabla \mathcal{L}(\mathbf{w}) \rangle \notag \\
+&\quad - \sqrt{\mu}\|\dot{\mathbf{w}}\|^2 - \langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle.
+\end{align}
+Observe that the cross term $\langle \nabla \mathcal{L}(\mathbf{w}), \dot{\mathbf{w}} \rangle$ cancels identically!
+Expanding the squared norm in the first term:
+\begin{equation}
+\frac{\mu}{2}\left\| \mathbf{w} + \frac{1}{\sqrt{\mu}}\dot{\mathbf{w}} - \mathbf{w}^* \right\|^2 = \frac{\mu}{2}\|\mathbf{w} - \mathbf{w}^*\|^2 + \sqrt{\mu}\langle \mathbf{w} - \mathbf{w}^*, \dot{\mathbf{w}} \rangle + \frac{1}{2}\|\dot{\mathbf{w}}\|^2.
+\end{equation}
+Summing all terms and multiplying by $e^{-\sqrt{\mu} t}$:
+\begin{align}
+e^{-\sqrt{\mu} t} \frac{d\mathcal{E}_{\text{SC}}}{dt} &= \sqrt{\mu} (\mathcal{L}(\mathbf{w}) - \mathcal{L}^*) + \frac{\mu^{3/2}}{2}\|\mathbf{w} - \mathbf{w}^*\|^2 + \mu \langle \mathbf{w} - \mathbf{w}^*, \dot{\mathbf{w}} \rangle + \frac{\sqrt{\mu}}{2}\|\dot{\mathbf{w}}\|^2 \notag \\
+&\quad - \mu \langle \mathbf{w} - \mathbf{w}^*, \dot{\mathbf{w}} \rangle - \sqrt{\mu}\langle \mathbf{w} - \mathbf{w}^*, \nabla \mathcal{L}(\mathbf{w}) \rangle - \sqrt{\mu}\|\dot{\mathbf{w}}\|^2 \notag \\
+&= \sqrt{\mu} \left( \mathcal{L}(\mathbf{w}) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w} - \mathbf{w}^* \rangle + \frac{\mu}{2}\|\mathbf{w} - \mathbf{w}^*\|^2 \right) - \frac{\sqrt{\mu}}{2}\|\dot{\mathbf{w}}\|^2.
+\end{align}
+By strong convexity of $\mathcal{L}$:
+\begin{equation}
+\mathcal{L}^* \ge \mathcal{L}(\mathbf{w}) + \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w}^* - \mathbf{w} \rangle + \frac{\mu}{2}\|\mathbf{w}^* - \mathbf{w}\|^2 \iff \mathcal{L}(\mathbf{w}) - \mathcal{L}^* - \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{w} - \mathbf{w}^* \rangle + \frac{\mu}{2}\|\mathbf{w} - \mathbf{w}^*\|^2 \le 0.
+\end{equation}
+Because $-\frac{\sqrt{\mu}}{2}\|\dot{\mathbf{w}}\|^2 \le 0$ as well, we obtain:
+\begin{equation}
+\frac{d\mathcal{E}_{\text{SC}}}{dt} \le 0.
+\end{equation}
+Thus $\mathcal{E}_{\text{SC}}(t) \le \mathcal{E}_{\text{SC}}(0)$, which directly establishes Equation~\eqref{eq:sc_accelerated_rate}.
+\end{proof}
+
+\begin{remark}[Accelerated Condition Number]
+In the discrete setting, this continuous rate translates into an iteration complexity of:
+\begin{equation}
+K_{\text{NAG}}(\epsilon) = \mathcal{O}\left( \sqrt{\frac{L}{\mu}} \ln\left( \frac{1}{\epsilon} \right) \right) = \mathcal{O}\left( \sqrt{\kappa} \ln\left( \frac{1}{\epsilon} \right) \right).
+\end{equation}
+Unlike Polyak's heavy-ball method, which requires quadratic loss functions to guarantee $\sqrt{\kappa}$ acceleration, Nesterov's acceleration proves that $\sqrt{\kappa}$ convergence holds globally across \textbf{all smooth strongly convex objectives}.
+\end{remark}
+
+---
+
+\section{The Nemirovski-Yudin-Nesterov Lower Complexity Bound}
+\label{sec:lower_complexity_bounds}
+
+Is the $\mathcal{O}(1/k^2)$ convergence rate of Nesterov's acceleration merely a clever heuristic, or is it an absolute theoretical ceiling?
+In 1983, Arkadi Nemirovski and David Yudin formulated the \textbf{Black-Box Information-Based Complexity Theory} of optimization, culminating in Nesterov's celebrated lower bound theorem for first-order algorithms.
+
+\begin{definition}[Black-Box First-Order Optimization]
+A deterministic first-order black-box optimization algorithm generates a sequence of iterates $\mathbf{w}_0, \mathbf{w}_1, \dots, \mathbf{w}_k$ such that each subsequent parameter vector lies in the affine span of all previously observed gradients:
+\begin{equation}
+\label{eq:first_order_span_assumption}
+\mathbf{w}_k \in \mathbf{w}_0 + \operatorname{span}\left\{ \nabla \mathcal{L}(\mathbf{w}_0), \, \nabla \mathcal{L}(\mathbf{w}_1), \, \dots, \, \nabla \mathcal{L}(\mathbf{w}_{k-1}) \right\}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Nesterov's Lower Complexity Bound for Smooth Convex Functions]
+\label{thm:nesterov_lower_bound}
+For every integer $k \ge 1$ and every $L > 0$, there exists an $L$-smooth convex objective function $\mathcal{L}_{\text{worst}}: \mathbb{R}^D \to \mathbb{R}$ (with dimension $D \ge 2k + 1$) such that for any first-order black-box algorithm initialized at $\mathbf{w}_0 = \mathbf{0}$, the suboptimality gap satisfies:
+\begin{equation}
+\label{eq:lower_bound_convex}
+\mathcal{L}(\mathbf{w}_k) - \mathcal{L}^* \ge \frac{3 L \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{32 (k + 1)^2} = \Omega\left( \frac{L \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{k^2} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Construction of Nesterov's Worst Function in the World]
+Define the tridiagonal quadratic function in $\mathbb{R}^{2k+1}$:
+\begin{equation}
+\label{eq:worst_function}
+\mathcal{L}_{\text{worst}}(\mathbf{w}) \triangleq \frac{L}{4} \left( \frac{1}{2}(w_1^2 + w_{2k+1}^2) + \frac{1}{2}\sum_{i=1}^{2k} (w_{i+1} - w_i)^2 - w_1 \right) = \frac{L}{8} \mathbf{w}^\top \mathbf{A} \mathbf{w} - \frac{L}{4} \mathbf{e}_1^\top \mathbf{w},
+\end{equation}
+where $\mathbf{A}$ is the tridiagonal matrix:
+\begin{equation}
+\mathbf{A} = \begin{pmatrix} 2 & -1 & 0 & \dots & 0 \\ -1 & 2 & -1 & \dots & 0 \\ 0 & -1 & 2 & \dots & 0 \\ \vdots & \vdots & \vdots & \ddots & -1 \\ 0 & 0 & \dots & -1 & 2 \end{pmatrix} \in \mathbb{R}^{D \times D}.
+\end{equation}
+The eigenvalues of $\mathbf{A}$ are given by $\lambda_j = 2 - 2\cos\left( \frac{j\pi}{D+1} \right) \in (0, 4)$.
+Thus, $\|\nabla^2 \mathcal{L}\|_{\text{op}} = \frac{L}{8} \lambda_{\max}(\mathbf{A}) < \frac{L}{8} \cdot 4 = \frac{L}{2} < L$.
+The function is strictly $L$-smooth and convex.
+
+Now observe the propagation of gradient information:
+The initialization is $\mathbf{w}_0 = \mathbf{0}$.
+The initial gradient is:
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{0}) = -\frac{L}{4} \mathbf{e}_1.
+\end{equation}
+Thus, $\mathbf{w}_1 \in \operatorname{span}\{\mathbf{e}_1\}$.
+Now compute the gradient at any vector supported strictly on the first $i$ coordinates ($\mathbf{w} \in \operatorname{span}\{\mathbf{e}_1, \dots, \mathbf{e}_i\}$):
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{w}) = \frac{L}{8} \mathbf{A} \mathbf{w} - \frac{L}{4} \mathbf{e}_1.
+\end{equation}
+Because $\mathbf{A}$ is tridiagonal, multiplying $\mathbf{A}$ by a vector whose non-zero entries are confined to $\{1, \dots, i\}$ produces a vector whose non-zero entries are confined to $\{1, \dots, i+1\}$!
+By mathematical induction, for every iteration $m \in \{1, \dots, k\}$:
+\begin{equation}
+\mathbf{w}_m \in \operatorname{span}\{\mathbf{e}_1, \dots, \mathbf{e}_m\}.
+\end{equation}
+In particular, after $k$ iterations, the iterate $\mathbf{w}_k$ has non-zero entries only in its first $k$ coordinates:
+\begin{equation}
+w_{k, j} = 0, \quad \forall j \ge k + 1.
+\end{equation}
+
+Now compute the exact global minimizer $\mathbf{w}^* = (\mathbf{A}/2)^{-1} \mathbf{e}_1$.
+Solving the tridiagonal linear system $\mathbf{A} \mathbf{w}^* = 2 \mathbf{e}_1$:
+\begin{equation}
+w_j^* = 1 - \frac{j}{D + 1}, \quad j = 1, \dots, D.
+\end{equation}
+Because the algorithm has executed only $k$ steps with $D \ge 2k + 1$, all coordinates $j \in \{k+1, \dots, D\}$ remain frozen at zero ($w_{k, j} = 0$).
+Evaluating the quadratic error on these unreached coordinates yields:
+\begin{align}
+\mathcal{L}(\mathbf{w}_k) - \mathcal{L}^* &\ge \frac{L}{8} \sum_{j=k+1}^D (w_j^*)^2 \ge \frac{L}{8} \sum_{j=k+1}^{2k+1} \left( 1 - \frac{j}{2k+2} \right)^2 \notag \\
+&\ge \frac{3 L \|\mathbf{w}_0 - \mathbf{w}^*\|^2}{32 (k + 1)^2}.
+\end{align}
+\end{proof}
+
+\begin{corollary}[Optimality of Nesterov Acceleration]
+Standard gradient descent achieves $\mathcal{O}(1/k)$.
+Nesterov acceleration achieves $\mathcal{O}(1/k^2)$.
+By Theorem~\ref{thm:nesterov_lower_bound}, \textbf{no first-order algorithm can ever beat $\mathcal{O}(1/k^2)$}.
+Nesterov's acceleration is optimal: it saturates the absolute physical and information-theoretic bound of black-box computation.
+\end{corollary}
+
+---
+
+\section{The Variational Bregman Lagrangian Framework}
+\label{sec:bregman_lagrangian_framework}
+
+Can accelerated optimization be derived from a single overarching physical principle, rather than ad-hoc ODE limits?
+In a profound breakthrough, Andre Wibisono, Ashia C. Wilson, and Michael I. Jordan (2016) demonstrated that all known accelerated methods are Euler-Lagrange equations of a single master Lagrangian: the \textbf{Bregman Lagrangian}.
+
+\subsection{Bregman Divergences and the Metric Geometry}
+Let $h: \mathcal{X} \to \mathbb{R}$ be a continuously differentiable, strictly convex function (the distance-generating function).
+
+\begin{definition}[Bregman Divergence]
+The Bregman divergence $D_h: \mathcal{X} \times \mathcal{X} \to \mathbb{R}^+$ associated with $h$ is defined by:
+\begin{equation}
+\label{eq:bregman_divergence_def}
+D_h(\mathbf{y}, \mathbf{x}) \triangleq h(\mathbf{y}) - h(\mathbf{x}) - \langle \nabla h(\mathbf{x}), \mathbf{y} - \mathbf{x} \rangle.
+\end{equation}
+\end{definition}
+When $h(\mathbf{x}) = \frac{1}{2}\|\mathbf{x}\|^2$, $D_h(\mathbf{y}, \mathbf{x}) = \frac{1}{2}\|\mathbf{y} - \mathbf{x}\|^2$ recovers standard Euclidean distance.
+When $h(\mathbf{x}) = \sum x_i \ln x_i$ on the probability simplex, $D_h(\mathbf{y}, \mathbf{x}) = \operatorname{KL}(\mathbf{y} \,\|\, \mathbf{x})$ recovers the Kullback-Leibler divergence.
+
+\subsection{The Universal Bregman Lagrangian}
+Let $\alpha_t, \beta_t, \gamma_t \in C^1(\mathbb{R})$ be smooth scalar functions of time satisfying the \textbf{ideal scaling conditions}:
+\begin{equation}
+\label{eq:ideal_scaling}
+\dot{\beta}_t \le e^{\alpha_t}, \quad \dot{\gamma}_t = e^{\alpha_t}.
+\end{equation}
+
+\begin{definition}[Bregman Lagrangian]
+The continuous Bregman Lagrangian $L_{\text{Breg}}: T\mathcal{X} \times \mathbb{R}^+ \to \mathbb{R}$ is defined by:
+\begin{equation}
+\label{eq:bregman_lagrangian_def}
+L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) \triangleq e^{\alpha_t + \gamma_t} \left( D_h\left( \mathbf{w} + e^{-\alpha_t} \dot{\mathbf{w}}, \, \mathbf{w} \right) - e^{\beta_t} \mathcal{L}(\mathbf{w}) \right).
+\end{equation}
+\end{definition}
+
+In the Euclidean case ($h(\mathbf{x}) = \frac{1}{2}\|\mathbf{x}\|^2$):
+\begin{equation}
+D_h\left( \mathbf{w} + e^{-\alpha_t} \dot{\mathbf{w}}, \, \mathbf{w} \right) = \frac{1}{2} \left\| e^{-\alpha_t} \dot{\mathbf{w}} \right\|^2 = \frac{1}{2} e^{-2\alpha_t} \|\dot{\mathbf{w}}\|^2.
+\end{equation}
+The Lagrangian simplifies to:
+\begin{equation}
+\label{eq:euclidean_bregman_lagrangian}
+L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) = e^{\gamma_t - \alpha_t} \left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - e^{\alpha_t + \beta_t} \mathcal{L}(\mathbf{w}) \right).
+\end{equation}
+
+\subsection{Euler-Lagrange Equations of the Bregman Flow}
+We compute the Euler-Lagrange equations of motion:
+\begin{equation}
+\label{eq:euler_lagrange_bregman}
+\frac{d}{dt}\left( \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} \right) - \frac{\partial L_{\text{Breg}}}{\partial \mathbf{w}} = \mathbf{0}.
+\end{equation}
+
+\begin{theorem}[Bregman Euler-Lagrange Dynamics]
+\label{thm:bregman_el_dynamics}
+For the Euclidean distance generating function $h(\mathbf{x}) = \frac{1}{2}\|\mathbf{x}\|^2$, the Euler-Lagrange equation of the Bregman Lagrangian~\eqref{eq:euclidean_bregman_lagrangian} is:
+\begin{equation}
+\label{eq:bregman_el_ode}
+\ddot{\mathbf{w}}(t) + (\dot{\gamma}_t - \dot{\alpha}_t) \dot{\mathbf{w}}(t) + e^{2\alpha_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Compute the partial derivatives:
+\begin{align}
+\frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} &= e^{\gamma_t - \alpha_t} \dot{\mathbf{w}}, \\
+\frac{\partial L_{\text{Breg}}}{\partial \mathbf{w}} &= -e^{\gamma_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}).
+\end{align}
+Differentiating the momentum with respect to time:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} \right) = \frac{d}{dt}\left( e^{\gamma_t - \alpha_t} \dot{\mathbf{w}} \right) = e^{\gamma_t - \alpha_t} \ddot{\mathbf{w}} + (\dot{\gamma}_t - \dot{\alpha}_t) e^{\gamma_t - \alpha_t} \dot{\mathbf{w}}.
+\end{equation}
+Substituting into Equation~\eqref{eq:euler_lagrange_bregman}:
+\begin{equation}
+e^{\gamma_t - \alpha_t} \ddot{\mathbf{w}} + (\dot{\gamma}_t - \dot{\alpha}_t) e^{\gamma_t - \alpha_t} \dot{\mathbf{w}} + e^{\gamma_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}.
+\end{equation}
+Dividing the entire equation by $e^{\gamma_t - \alpha_t} > 0$:
+\begin{equation}
+\ddot{\mathbf{w}} + (\dot{\gamma}_t - \dot{\alpha}_t) \dot{\mathbf{w}} + \frac{e^{\gamma_t + \beta_t}}{e^{\gamma_t - \alpha_t}} \nabla \mathcal{L}(\mathbf{w}) = \ddot{\mathbf{w}} + (\dot{\gamma}_t - \dot{\alpha}_t) \dot{\mathbf{w}} + e^{\alpha_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}.
+\end{equation}
+\end{proof}
+
+\subsection{Specialization to Su-Boyd-Candès Nesterov Flow}
+Now choose the specific parameter curves:
+\begin{equation}
+\label{eq:nesterov_parameter_curves}
+\alpha_t = \ln(2) - \ln(t), \quad \beta_t = 2\ln(t) - \ln(2), \quad \gamma_t = 2\ln(t).
+\end{equation}
+Let us verify the ideal scaling conditions~\eqref{eq:ideal_scaling}:
+\begin{equation}
+e^{\alpha_t} = \frac{2}{t}, \quad \dot{\gamma}_t = \frac{d}{dt}(2\ln t) = \frac{2}{t} = e^{\alpha_t}, \quad \dot{\beta}_t = \frac{2}{t} = e^{\alpha_t}.
+\end{equation}
+The conditions are satisfied identically!
+Now compute the friction and potential prefactors:
+\begin{align}
+\dot{\gamma}_t - \dot{\alpha}_t &= \frac{2}{t} - \left( -\frac{1}{t} \right) = \frac{3}{t}, \\
+e^{\alpha_t + \beta_t} &= e^{\ln(2) - \ln(t) + 2\ln(t) - \ln(2)} = e^{\ln(t)} = t.
+\end{align}
+Under the time rescaling $\tau = \int e^{\alpha_t} dt$, Equation~\eqref{eq:bregman_el_ode} reduces identically to the Su-Boyd-Cand\`es vanishing friction ODE:
+\begin{equation}
+\ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+
+---
+
+\section{Symplectic Hamiltonian Phase Flows and Geometric Integration}
+\label{sec:symplectic_hamiltonian}
+
+We now derive the canonical Hamiltonian formulation of the Bregman flow on the cotangent bundle $T^*\mathcal{X} \cong \mathbb{R}^{2D}$.
+
+\subsection{Canonical Momentum and Bregman Hamiltonian}
+The canonical conjugate momentum is:
+\begin{equation}
+\label{eq:bregman_canonical_momentum}
+\mathbf{p} \triangleq \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} = e^{\gamma_t - \alpha_t} \dot{\mathbf{w}} \iff \dot{\mathbf{w}} = e^{\alpha_t - \gamma_t} \mathbf{p}.
+\end{equation}
+The canonical Hamiltonian $\mathcal{H}_{\text{Breg}}$ is obtained via the Legendre transform:
+\begin{align}
+\label{eq:bregman_hamiltonian}
+\mathcal{H}_{\text{Breg}}(\mathbf{w}, \mathbf{p}, t) &\triangleq \langle \mathbf{p}, \dot{\mathbf{w}} \rangle - L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) \notag \\
+&= \langle \mathbf{p}, e^{\alpha_t - \gamma_t}\mathbf{p} \rangle - e^{\gamma_t - \alpha_t} \left( \frac{1}{2} e^{2(\alpha_t - \gamma_t)} \|\mathbf{p}\|^2 - e^{\alpha_t + \beta_t} \mathcal{L}(\mathbf{w}) \right) \notag \\
+&= \frac{1}{2} e^{\alpha_t - \gamma_t} \|\mathbf{p}\|^2 + e^{\gamma_t + \beta_t} \mathcal{L}(\mathbf{w}).
+\end{align}
+
+Hamilton's canonical equations of motion are:
+\begin{align}
+\label{eq:bregman_hamilton_eqs1}
+\dot{\mathbf{w}} &= \frac{\partial \mathcal{H}_{\text{Breg}}}{\partial \mathbf{p}} = e^{\alpha_t - \gamma_t} \mathbf{p}, \\
+\label{eq:bregman_hamilton_eqs2}
+\dot{\mathbf{p}} &= -\frac{\partial \mathcal{H}_{\text{Breg}}}{\partial \mathbf{w}} = -e^{\gamma_t + \beta_t} \nabla \mathcal{L}(\mathbf{w}).
+\end{align}
+
+\subsection{Symplectic Structure and Area Preservation}
+Notice the profound structural insight:
+In the canonical phase space coordinates $(\mathbf{w}, \mathbf{p})$, the system is \textbf{non-dissipative and Hamiltonian}!
+The time-dependence resides entirely in the metric prefactors $e^{\alpha_t - \gamma_t}$ and $e^{\gamma_t + \beta_t}$.
+Define the standard canonical symplectic 2-form:
+\begin{equation}
+\omega \triangleq \sum_{i=1}^D d w_i \wedge d p_i.
+\end{equation}
+
+\begin{theorem}[Symplectic Area Invariance of Canonical Bregman Flow]
+\label{thm:bregman_symplectic_invariance}
+The time-dependent canonical flow map $\boldsymbol{\Phi}_{t_0, t}: T^*\mathcal{X} \to T^*\mathcal{X}$ generated by Hamilton's equations~\eqref{eq:bregman_hamilton_eqs1}--\eqref{eq:bregman_hamilton_eqs2} is strictly \textbf{symplectic}:
+\begin{equation}
+\label{eq:symplectic_pullback}
+\boldsymbol{\Phi}_{t_0, t}^* \omega = \omega, \quad \forall t \ge t_0.
+\end{equation}
+In particular, the phase volume in $(\mathbf{w}, \mathbf{p})$ space is strictly preserved:
+\begin{equation}
+\det\left( \frac{\partial(\mathbf{w}(t), \mathbf{p}(t))}{\partial(\mathbf{w}(t_0), \mathbf{p}(t_0))} \right) \equiv 1.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+The Hamiltonian vector field is $\mathbf{X}_H = \begin{pmatrix} \frac{\partial \mathcal{H}}{\partial \mathbf{p}} \\ -\frac{\partial \mathcal{H}}{\partial \mathbf{w}} \end{pmatrix}$.
+Compute its phase space divergence:
+\begin{equation}
+\operatorname{div}(\mathbf{X}_H) = \sum_{i=1}^D \frac{\partial}{\partial w_i}\left( \frac{\partial \mathcal{H}}{\partial p_i} \right) + \sum_{i=1}^D \frac{\partial}{\partial p_i}\left( -\frac{\partial \mathcal{H}}{\partial w_i} \right) = \sum_{i=1}^D \frac{\partial^2 \mathcal{H}}{\partial w_i \partial p_i} - \sum_{i=1}^D \frac{\partial^2 \mathcal{H}}{\partial p_i \partial w_i} = 0.
+\end{equation}
+By Cartan's magic formula, $\mathcal{L}_{\mathbf{X}_H} \omega = d(\iota_{\mathbf{X}_H} \omega) + \iota_{\mathbf{X}_H}(d\omega) = d(-d\mathcal{H}) + 0 = 0$.
+The symplectic form $\omega$ is Lie-invariant along the flow.
+\end{proof}
+
+\subsection{Why Standard Integrators Fail and Symplectic Discretization}
+Standard Runge-Kutta or Forward Euler discretizations of Nesterov's ODE destroy the symplectic 2-form $\omega$, introducing artificial numerical damping or numerical energy explosion that corrupts the $\mathcal{O}(1/t^2)$ convergence rate.
+
+To construct a structurally faithful discrete algorithm, Michael Betancourt, Michael I. Jordan, and Ashia Wilson (2018) applied \textbf{Hamiltonian Operator Splitting}:
+Split $\mathcal{H}_{\text{Breg}} = A(\mathbf{p}, t) + B(\mathbf{w}, t)$ where:
+\begin{equation}
+A(\mathbf{p}, t) \triangleq \frac{1}{2} e^{\alpha_t - \gamma_t} \|\mathbf{p}\|^2, \quad B(\mathbf{w}, t) \triangleq e^{\gamma_t + \beta_t} \mathcal{L}(\mathbf{w}).
+\end{equation}
+The exact flow of operator $A$ over interval $\Delta t$ is a pure position drift:
+\begin{equation}
+\boldsymbol{\phi}_A^{\Delta t}: \quad \mathbf{w}(t + \Delta t) = \mathbf{w}(t) + \left( \int_t^{t+\Delta t} e^{\alpha_\tau - \gamma_\tau} d\tau \right) \mathbf{p}(t), \quad \mathbf{p}(t + \Delta t) = \mathbf{p}(t).
+\end{equation}
+The exact flow of operator $B$ is a pure momentum kick:
+\begin{equation}
+\boldsymbol{\phi}_B^{\Delta t}: \quad \mathbf{w}(t + \Delta t) = \mathbf{w}(t), \quad \mathbf{p}(t + \Delta t) = \mathbf{p}(t) - \left( \int_t^{t+\Delta t} e^{\gamma_\tau + \beta_\tau} d\tau \right) \nabla \mathcal{L}(\mathbf{w}(t)).
+\end{equation}
+Composing these flows via the Strang splitting:
+\begin{equation}
+\label{eq:strang_bregman_splitting}
+\boldsymbol{\Psi}_{\text{Strang}}^{\Delta t} \triangleq \boldsymbol{\phi}_A^{\Delta t / 2} \circ \boldsymbol{\phi}_B^{\Delta t} \circ \boldsymbol{\phi}_A^{\Delta t / 2}
+\end{equation}
+produces a \textbf{strictly symplectic discrete accelerated algorithm} that exactly preserves the geometric invariants of the accelerated continuum.
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Su-Boyd-Candès Trajectory on 1D Harmonic Potential]
+\label{ex:harmonic_trajectory}
+Consider the scalar quadratic loss function:
+\begin{equation}
+\mathcal{L}(w) = \frac{1}{2}\omega_0^2 w^2, \quad w \in \mathbb{R}, \, \omega_0 > 0.
+\end{equation}
+\begin{enumerate}
+    \item Write down the Su-Boyd-Cand\`es ODE for $w(t)$ and identify the differential equation as a transformed Bessel equation.
+    \item By substituting $w(t) = t^{-1} u(t)$, derive the equation for $u(t)$ and show that it is the Bessel equation of order 1:
+    \begin{equation}
+    t^2 u''(t) + t u'(t) + (\omega_0^2 t^2 - 1) u(t) = 0.
+    \end{equation}
+    \item Express the general solution for $w(t)$ satisfying the boundary condition $w(0) = w_0$ and $\dot{w}(0) = 0$ in terms of the Bessel function of the first kind $J_1(\omega_0 t)$:
+    \begin{equation}
+    w(t) = 2 w_0 \frac{J_1(\omega_0 t)}{\omega_0 t}.
+    \end{equation}
+    \item Using the asymptotic expansion $J_1(z) \sim \sqrt{\frac{2}{\pi z}} \cos\left( z - \frac{3\pi}{4} \right)$ as $z \to \infty$, prove that the loss decays at the accelerated rate:
+    \begin{equation}
+    \mathcal{L}(w(t)) = \mathcal{O}\left( \frac{1}{t^3} \right).
+    \end{equation}
+    Explain why this rate is even faster than the general convex bound $\mathcal{O}(1/t^2)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The gradient is $\mathcal{L}'(w) = \omega_0^2 w$. The Su-Boyd-Cand\`es ODE is:
+\begin{equation}
+\ddot{w}(t) + \frac{3}{t}\dot{w}(t) + \omega_0^2 w(t) = 0.
+\end{equation}
+\textbf{(b)} Let $w(t) = t^{-1} u(t)$. Compute derivatives:
+\begin{align}
+\dot{w} &= -t^{-2} u + t^{-1} \dot{u}, \\
+\ddot{w} &= 2t^{-3} u - 2t^{-2} \dot{u} + t^{-1} \ddot{u}.
+\end{align}
+Substitute into the ODE:
+\begin{equation}
+\left( 2t^{-3} u - 2t^{-2} \dot{u} + t^{-1} \ddot{u} \right) + \frac{3}{t}\left( -t^{-2} u + t^{-1} \dot{u} \right) + \omega_0^2 t^{-1} u = 0.
+\end{equation}
+Group terms:
+\begin{equation}
+t^{-1} \ddot{u} + t^{-2} \dot{u} + \left( \omega_0^2 t^{-1} - t^{-3} \right) u = 0.
+\end{equation}
+Multiply the entire equation by $t^3$:
+\begin{equation}
+t^2 \ddot{u}(t) + t \dot{u}(t) + (\omega_0^2 t^2 - 1) u(t) = 0.
+\end{equation}
+This is the standard Bessel differential equation of order $\nu = 1$ in the scaled variable $z = \omega_0 t$. \\
+\textbf{(c)} The general solution of Bessel's equation of order 1 is $u(t) = C_1 J_1(\omega_0 t) + C_2 Y_1(\omega_0 t)$.
+Since $Y_1(z) \sim -\frac{2}{\pi z} \to -\infty$ diverges as $z \to 0$, regularity at the origin requires $C_2 = 0$.
+Thus $w(t) = C_1 \frac{J_1(\omega_0 t)}{t}$.
+Recall that for small $z$, $J_1(z) = \frac{z}{2} + \mathcal{O}(z^3)$.
+Evaluating the limit as $t \to 0$:
+\begin{equation}
+w(0) = \lim_{t \to 0} C_1 \frac{\frac{1}{2}\omega_0 t}{t} = \frac{C_1 \omega_0}{2} = w_0 \implies C_1 = \frac{2 w_0}{\omega_0}.
+\end{equation}
+Therefore:
+\begin{equation}
+w(t) = \frac{2 w_0}{\omega_0} \frac{J_1(\omega_0 t)}{t} = 2 w_0 \frac{J_1(\omega_0 t)}{\omega_0 t}.
+\end{equation}
+\textbf{(d)} Using the asymptotic expansion of $J_1(z)$ as $z = \omega_0 t \to \infty$:
+\begin{equation}
+J_1(\omega_0 t) \approx \sqrt{\frac{2}{\pi \omega_0 t}} \cos\left( \omega_0 t - \frac{3\pi}{4} \right).
+\end{equation}
+Substituting into $w(t)$:
+\begin{equation}
+w(t) \approx 2 w_0 \frac{\sqrt{2}}{\sqrt{\pi} (\omega_0 t)^{3/2}} \cos\left( \omega_0 t - \frac{3\pi}{4} \right) = \mathcal{O}\left( t^{-3/2} \right).
+\end{equation}
+The loss function decays as:
+\begin{equation}
+\mathcal{L}(w(t)) = \frac{1}{2}\omega_0^2 w(t)^2 = \mathcal{O}\left( (t^{-3/2})^2 \right) = \mathcal{O}\left( \frac{1}{t^3} \right).
+\end{equation}
+The quadratic potential is strongly convex ($\mu = \omega_0^2 > 0$), providing strong restoring forces that accelerate the convergence beyond the general convex bound $\mathcal{O}(1/t^2)$!
+\end{proof}
+
+\begin{exercise}[Bregman Divergence for the Exponential Distance Generator]
+\label{ex:bregman_exponential}
+Let $\mathcal{X} = \mathbb{R}^D$ and consider the non-Euclidean distance-generating function:
+\begin{equation}
+h(\mathbf{x}) = \sum_{i=1}^D e^{x_i}.
+\end{equation}
+\begin{enumerate}
+    \item Compute the gradient $\nabla h(\mathbf{x})$ and the Hessian $\nabla^2 h(\mathbf{x})$. Show that $h$ is strictly convex.
+    \item Derive the explicit closed-form analytical expression for the Bregman divergence $D_h(\mathbf{y}, \mathbf{x})$.
+    \item Show that for small relative displacements $\boldsymbol{\delta} = \mathbf{y} - \mathbf{x} \approx \mathbf{0}$, $D_h(\mathbf{y}, \mathbf{x}) \approx \frac{1}{2} \boldsymbol{\delta}^\top \operatorname{diag}(e^{\mathbf{x}}) \boldsymbol{\delta}$.
+    \item Write down the Bregman Euler-Lagrange equations~\eqref{eq:bregman_el_ode} under this distance generator, and explain physically how the effective inertial mass adapts coordinate-wise to the local parameter magnitudes.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The gradient is $\nabla h(\mathbf{x}) = (e^{x_1}, \dots, e^{x_D})^\top$.
+The Hessian is $\nabla^2 h(\mathbf{x}) = \operatorname{diag}(e^{x_1}, \dots, e^{x_D}) \succ \mathbf{0}$, which is strictly positive definite everywhere. Hence $h$ is strictly convex. \\
+\textbf{(b)} By Definition~\eqref{eq:bregman_divergence_def}:
+\begin{equation}
+D_h(\mathbf{y}, \mathbf{x}) = \sum_{i=1}^D e^{y_i} - \sum_{i=1}^D e^{x_i} - \sum_{i=1}^D e^{x_i}(y_i - x_i) = \sum_{i=1}^D \left( e^{y_i} - e^{x_i} - e^{x_i}(y_i - x_i) \right).
+\end{equation}
+\textbf{(c)} Let $y_i = x_i + \delta_i$.
+Taylor expanding $e^{x_i + \delta_i} = e^{x_i}\left( 1 + \delta_i + \frac{1}{2}\delta_i^2 + \mathcal{O}(\delta_i^3) \right)$:
+\begin{equation}
+e^{x_i + \delta_i} - e^{x_i} - e^{x_i} \delta_i = \frac{1}{2} e^{x_i} \delta_i^2 + \mathcal{O}(\delta_i^3).
+\end{equation}
+Summing over $i \in \{1, \dots, D\}$:
+\begin{equation}
+D_h(\mathbf{y}, \mathbf{x}) = \frac{1}{2} \sum_{i=1}^D e^{x_i} \delta_i^2 + \mathcal{O}(\|\boldsymbol{\delta}\|^3) = \frac{1}{2} \boldsymbol{\delta}^\top \operatorname{diag}(e^{\mathbf{x}}) \boldsymbol{\delta}.
+\end{equation}
+\textbf{(d)} In the Bregman Lagrangian, the kinetic term becomes $\sum_{i=1}^D e^{w_i} \dot{w}_i^2$.
+The conjugate momentum is $p_i = e^{\gamma_t - \alpha_t} e^{w_i} \dot{w}_i$.
+The particle possesses an \textbf{anisotropic position-dependent mass tensor} $\mathbf{M}(\mathbf{w}) = \operatorname{diag}(e^{w_1}, \dots, e^{w_D})$.
+When $w_i \gg 0$, the effective inertial mass along coordinate $i$ is massive ($e^{w_i}$), resisting rapid changes; when $w_i \ll 0$, the mass is tiny, permitting rapid agility.
+This provides a continuous variational bridge between Nesterov acceleration and adaptive metric algorithms.
+\end{proof}
+
+---
+
+\section{Summary and Conceptual Synthesis}
+\label{sec:summary_synthesis}
+
+In this lecture, we unveiled the mathematical physics governing accelerated optimization:
+
+\begin{enumerate}
+    \item \textbf{Anticipatory Look-Ahead Kinematics:}
+    Polyak momentum evaluates forces at the current position $\mathbf{w}_k$, inducing overshooting in non-linear ravines.
+    Nesterov momentum evaluates the gradient at the projected state $\mathbf{y}_k = \mathbf{w}_k + \beta_k(\mathbf{w}_k - \mathbf{w}_{k-1})$, creating an adaptive physical brake that cancels kinetic oscillations before ascending potential barriers.
+    
+    \item \textbf{The Su-Boyd-Cand\`es Vanishing Friction ODE:}
+    Nesterov acceleration is the discrete realization of the continuous second-order system:
+    \begin{equation}
+    \ddot{\mathbf{w}}(t) + \frac{3}{t}\dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+    \end{equation}
+    The damping $\gamma(t) = 3/t$ is infinite at $t = 0$ (stabilizing initial exploration) and vanishes as $t \to \infty$ (conserving Hamiltonian kinetic energy).
+    
+    \item \textbf{Lyapunov Dissipation and the $\mathcal{O}(1/t^2)$ Guarantee:}
+    Using the Su-Boyd-Cand\`es energy functional $\mathcal{E}(t) = t^2(\mathcal{L}(\mathbf{w}) - \mathcal{L}^*) + 2\|\mathbf{w} + \frac{t}{2}\dot{\mathbf{w}} - \mathbf{w}^*\|^2$, we proved that $\frac{d\mathcal{E}}{dt} \le 0$ for all convex objectives, establishing the optimal $\mathcal{O}(1/t^2)$ convergence rate.
+    
+    \item \textbf{Optimality and Nemirovski's Bound:}
+    By constructing Nesterov's tridiagonal ``worst function in the world'', we proved that any black-box first-order algorithm satisfies $\mathcal{L}(\mathbf{w}_k) - \mathcal{L}^* \ge \Omega(1/k^2)$, proving that Nesterov's algorithm achieves the information-theoretic limit.
+    
+    \item \textbf{The Variational Bregman Lagrangian:}
+    All accelerated schemes arise from Euler-Lagrange equations of the time-dependent Bregman Lagrangian:
+    \begin{equation}
+    L_{\text{Breg}} = e^{\alpha_t + \gamma_t}\left( D_h(\mathbf{w} + e^{-\alpha_t}\dot{\mathbf{w}}, \mathbf{w}) - e^{\beta_t}\mathcal{L}(\mathbf{w}) \right).
+    \end{equation}
+    In canonical phase space, the system is a volume-preserving Hamiltonian flow, enabling structure-preserving geometric integrators via Strang splitting.
+\end{enumerate}
+
+\end{document}

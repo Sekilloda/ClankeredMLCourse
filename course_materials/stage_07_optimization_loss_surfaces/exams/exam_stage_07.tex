@@ -1,0 +1,113 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{question}{Examination Question}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Comprehensive Qualifying Examination: Optimization Theory \& Physics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This qualifying examination tests rigorous theoretical mastery of high-dimensional optimization dynamics, loss landscape topology, accelerated Hamiltonian flows, and stochastic diffusion processes in machine learning. Candidates must demonstrate deep mathematical precision, executing complete derivations without heuristic approximations or hand-waving.
+\textbf{Instructions:} Time allowed: 3 hours. Complete all four questions. Show all intermediate algebraic steps. Total: 100 points (25 points per question).
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{question}[Continuous-Time Gradient Flows and Polyak Momentum Mechanics]
+\label{q:gradient_flows_momentum}
+\leavevmode
+\begin{enumerate}
+    \item \textbf{[6 points]} Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be $L$-smooth and satisfy the Polyak-Łojasiewicz (PL) inequality with parameter $\mu > 0$: $\frac{1}{2}\|\nabla \mathcal{L}(\mathbf{w})\|^2 \ge \mu (\mathcal{L}(\mathbf{w}) - \mathcal{L}^*)$.
+    Prove that along any trajectory of the continuous gradient flow $\dot{\mathbf{w}}(t) = -\nabla \mathcal{L}(\mathbf{w}(t))$, the loss gap decays exponentially:
+    \begin{equation}
+    \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le e^{-2\mu t} (\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*),
+    \end{equation}
+    and prove that the trajectory has finite total arc length: $\int_0^\infty \|\dot{\mathbf{w}}(t)\| dt \le \sqrt{\frac{2(\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*)}{\mu}} < \infty$.
+
+    \item \textbf{[7 points]} Consider the strongly convex quadratic objective $\mathcal{L}(\mathbf{w}) = \frac{1}{2}\mathbf{w}^\top \mathbf{A} \mathbf{w}$ with spectrum $\operatorname{spec}(\mathbf{A}) \subset [\mu, L]$.
+    Prove that the optimal discrete gradient descent step size $\eta^* = \frac{2}{L + \mu}$ achieves an iteration complexity of $\mathcal{O}\left( \kappa \ln\left( \frac{1}{\epsilon} \right) \right)$, where $\kappa = L / \mu$.
+
+    \item \textbf{[7 points]} Formulate the discrete Polyak Heavy-Ball method as a $2 \times 2$ transfer matrix $\mathbf{T}_\lambda$ on phase space for each modal eigenvalue $\lambda \in [\mu, L]$.
+    Prove that setting the discriminant to zero at both extreme boundaries $\lambda = \mu$ and $\lambda = L$ yields the unique minimax optimal hyperparameters $\beta^* = \left( \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \right)^2$ and $\alpha^* = \frac{4}{(\sqrt{L}+\sqrt{\mu})^2}$, establishing the accelerated rate $\rho^* = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \approx 1 - \frac{2}{\sqrt{\kappa}}$.
+
+    \item \textbf{[5 points]} At the boundary $\lambda = \mu$, prove that the transfer matrix $\mathbf{T}_\mu$ is non-diagonalizable (defective), find its Jordan canonical form, and explain the physical origin of the resulting secular prefactor $(1 + k)(\sqrt{\beta^*})^k$ in terms of continuous critical damping.
+\end{enumerate}
+\end{question}
+
+\vspace{1.5em}
+
+\begin{question}[Loss Surface Geometry, Random Matrices, and Cubic Regularization]
+\label{q:saddles_cubic}
+\leavevmode
+\begin{enumerate}
+    \item \textbf{[6 points]} In a $D$-dimensional non-convex Gaussian landscape, state the Kac-Rice integral for the expected number of critical points of index $k$.
+    Explain the Bray-Moore theorem: why do critical points proliferate exponentially ($\mathcal{N} \sim e^{\alpha D}$), and why are high-loss critical points almost exclusively saddle points with Morse index $k \approx D/2$?
+
+    \item \textbf{[6 points]} State the Wigner Semicircle Law and the Marchenko-Pastur distribution.
+    Explain the Baik-Ben Arous-P\'ech\'e (BBP) phase transition: under what condition does an isolated signal eigenvalue $\theta$ detach from the Marchenko-Pastur bulk to form an outlier spectral spike in empirical neural network Hessians?
+
+    \item \textbf{[7 points]} Consider Perturbed Gradient Descent (PGD) escaping a strict saddle point with negative eigenvalue $\lambda_{\min} = -\gamma < 0$.
+    Prove that the projection of the parameter onto the unstable eigenspace grows as $x_t = (1 + \eta \gamma)^t x_0$, and prove that the required escape time scales logarithmically with dimension: $\mathcal{T}_{\text{escape}} = \mathcal{O}\left( \frac{1}{\eta \gamma} \ln D \right)$.
+
+    \item \textbf{[6 points]} Formulate the Nesterov-Polyak Cubic Regularization surrogate model $m_M(\mathbf{s}) = \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{s} \rangle + \frac{1}{2}\mathbf{s}^\top \nabla^2 \mathcal{L}(\mathbf{w})\mathbf{s} + \frac{M}{6}\|\mathbf{s}\|^3$.
+    Prove that at a saddle point with $\nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$ and $\lambda_{\min}(\nabla^2 \mathcal{L}(\mathbf{w})) = -\gamma < 0$, the global minimizer of the cubic surrogate is non-zero, aligns with the negative curvature eigenvector $\mathbf{u}_1$, and guarantees a loss decrease of at least $\Delta \mathcal{L} \le -\frac{2\gamma^3}{3M^2}$.
+\end{enumerate}
+\end{question}
+
+\vspace{1.5em}
+
+\begin{question}[Nesterov Acceleration as a Vanishing-Friction Symplectic Flow]
+\label{q:nesterov_symplectic}
+\leavevmode
+\begin{enumerate}
+    \item \textbf{[7 points]} Execute the unabridged asymptotic Taylor expansion of Nesterov's accelerated gradient algorithm $\mathbf{w}_{k+1} = \mathbf{y}_k - s \nabla \mathcal{L}(\mathbf{y}_k)$ with look-ahead extrapolation $\mathbf{y}_k = \mathbf{w}_k + \frac{k-1}{k+2}(\mathbf{w}_k - \mathbf{w}_{k-1})$ as step size $s = h^2 \to 0$, deriving the Su-Boyd-Cand\`es ODE:
+    \begin{equation}
+    \ddot{\mathbf{w}}(t) + \frac{3}{t} \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+    \end{equation}
+
+    \item \textbf{[7 points]} Define the Su-Boyd-Cand\`es Lyapunov functional:
+    \begin{equation}
+    \mathcal{E}(t) \triangleq t^2 (\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^*) + 2 \left\| \mathbf{w}(t) + \frac{t}{2}\dot{\mathbf{w}}(t) - \mathbf{w}^* \right\|^2.
+    \end{equation}
+    Prove from first principles that for any continuously differentiable convex function $\mathcal{L}$, $\frac{d\mathcal{E}}{dt} \le 0$ for all $t > 0$, and deduce the accelerated rate $\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le \frac{2\|\mathbf{w}_0 - \mathbf{w}^*\|^2}{t^2}$.
+
+    \item \textbf{[6 points]} Outline Nesterov's tridiagonal ``worst function in the world'' and prove the Nemirovski-Yudin-Nesterov information-theoretic lower complexity bound $\Omega(1/k^2)$ for black-box first-order optimization.
+
+    \item \textbf{[5 points]} Formulate the Euclidean Bregman Lagrangian $L_{\text{Breg}} = e^{\gamma_t - \alpha_t}\left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - e^{\alpha_t + \beta_t}\mathcal{L}(\mathbf{w}) \right)$.
+    Derive its canonical Hamiltonian $\mathcal{H}_{\text{Breg}}(\mathbf{w}, \mathbf{p}, t)$ and prove that the continuous flow strictly preserves phase space volume: $\operatorname{div}(\mathbf{X}_H) = 0$.
+\end{enumerate}
+\end{question}
+
+\vspace{1.5em}
+
+\begin{question}[Langevin Thermodynamics of SGD and Flat Minima Selection]
+\label{q:langevin_thermodynamics}
+\leavevmode
+\begin{enumerate}
+    \item \textbf{[6 points]} Using the Central Limit Theorem on mini-batch sampling, derive the Overdamped Langevin SDE $d\mathbf{w}_t = -\nabla \mathcal{L}(\mathbf{w}_t)dt + \sqrt{2\mathbf{D}}d\mathbf{W}_t$ and prove that the effective physical temperature is $T_{\text{eff}} = \frac{\eta \sigma^2}{2B}$.
+
+    \item \textbf{[6 points]} Formulate the Fokker-Planck equation for the probability distribution $p(\mathbf{w}, t)$ and prove that the unique stationary solution under detailed balance is the canonical Gibbs-Boltzmann distribution $p_\infty(\mathbf{w}) \propto \exp(-\mathcal{L}(\mathbf{w})/T_{\text{eff}})$.
+
+    \item \textbf{[7 points]} Derive Kramers' reaction-rate formula $\Gamma = \frac{\omega_a \omega_b}{2\pi}\exp(-\Delta V / T_{\text{eff}})$ for escape from a 1D potential well of curvature $\omega_a$ across a barrier of height $\Delta V$ and curvature $\omega_b$.
+    Explain why escape times scale exponentially with batch size $B$, creating an asymmetric thermodynamic ratchet.
+
+    \item \textbf{[6 points]} Under a local Gaussian approximation around a local minimum $\mathbf{w}^*$, compute the basin partition function $\mathcal{Z}_{\text{basin}}$ and derive the Helmholtz Free Energy $F = \mathcal{L}^* + \frac{T_{\text{eff}}}{2}\ln \det \mathbf{H} - \frac{D T_{\text{eff}}}{2}\ln(2\pi T_{\text{eff}})$.
+    Prove that the relative probability ratio of two basins with equal training loss is $\sqrt{\frac{\det \mathbf{H}_{\text{sharp}}}{\det \mathbf{H}_{\text{flat}}}}$, and explain why this entropic volume effect guarantees that small-batch SGD selects flat, generalizing minima in high dimensions ($D \sim 10^7$).
+\end{enumerate}
+\end{question}
+
+\end{document}

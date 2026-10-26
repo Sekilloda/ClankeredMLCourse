@@ -1,0 +1,609 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+
+\title{\textbf{Stage 3 Comprehensive Qualifying Examination: Official Solution Manual \& Grading Rubric} \\ 
+\large \textbf{Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling: Mercer Spectra, RKHS Geometry, Wolfe Duality, Resolvent Operators, and Gaussian Processes}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Examination Duration: 3 Hours \quad \textbar \quad Maximum Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document contains the official, comprehensive solutions, complete proofs, and point-by-point grading rubrics for the Stage 3 Qualifying Examination. All derivations are provided from first principles with unabridged intermediate algebraic and functional-analytic steps.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 1 Solutions
+% =========================================================================
+\section*{Problem 1: Mercer Integral Operators, Trace-Class Properties, and Schoenberg's Characterization [20 Points Total]}
+
+\subsection*{Part (a) [5 Points]: Kernel Cauchy-Schwarz Inequality}
+
+\paragraph{Derivation and Proof:}
+Let $\mathbf{x}, \mathbf{x}' \in \mathcal{X}$. By definition of a positive semi-definite kernel, for any $N \in \mathbb{N}$, the Gram matrix formed by any collection of points is positive semi-definite.
+Consider the $2 \times 2$ Gram matrix formed by the two points $\{\mathbf{x}, \mathbf{x}'\}$:
+\begin{equation}
+\mathbf{K} = \begin{bmatrix}
+k(\mathbf{x}, \mathbf{x}) & k(\mathbf{x}, \mathbf{x}') \\
+k(\mathbf{x}', \mathbf{x}) & k(\mathbf{x}', \mathbf{x}')
+\end{bmatrix}.
+\end{equation}
+Because $k$ is symmetric, $k(\mathbf{x}', \mathbf{x}) = k(\mathbf{x}, \mathbf{x}')$.
+A $2 \times 2$ symmetric matrix is positive semi-definite ($\mathbf{K} \succeq \mathbf{0}$) if and only if:
+\begin{enumerate}
+    \item Its diagonal entries are non-negative: $k(\mathbf{x}, \mathbf{x}) \ge 0$ and $k(\mathbf{x}', \mathbf{x}') \ge 0$.
+    \item Its determinant is non-negative: $\det(\mathbf{K}) \ge 0$.
+\end{enumerate}
+Evaluating the determinant:
+\begin{equation}
+\det(\mathbf{K}) = k(\mathbf{x}, \mathbf{x}) \cdot k(\mathbf{x}', \mathbf{x}') - (k(\mathbf{x}, \mathbf{x}'))^2 \ge 0.
+\end{equation}
+Rearranging terms immediately yields:
+\begin{equation}
+|k(\mathbf{x}, \mathbf{x}')|^2 \le k(\mathbf{x}, \mathbf{x}) \cdot k(\mathbf{x}', \mathbf{x}').
+\end{equation}
+Taking the square root on both sides: $|k(\mathbf{x}, \mathbf{x}')| \le \sqrt{k(\mathbf{x}, \mathbf{x})} \sqrt{k(\mathbf{x}', \mathbf{x}')}$. \qed
+
+\paragraph{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{2 Points}: Correct formulation of the $2 \times 2$ Gram matrix on $\{\mathbf{x}, \mathbf{x}'\}$.
+    \item \textbf{2 Points}: Correct computation and non-negativity condition for the determinant $\det(\mathbf{K}) \ge 0$.
+    \item \textbf{1 Point}: Rigorous algebraic conclusion $|k(\mathbf{x}, \mathbf{x}')|^2 \le k(\mathbf{x}, \mathbf{x}) k(\mathbf{x}', \mathbf{x}')$.
+\end{itemize}
+
+\subsection*{Part (b) [7 Points]: Compactness, Self-Adjointness, and Mercer Trace Identity}
+
+\paragraph{Derivation and Proof:}
+\textbf{1. Self-Adjointness}: For any $f, g \in L^2(\mathcal{X})$:
+\begin{align}
+\langle T_k f, g \rangle_{L^2} &= \int_\mathcal{X} \left( \int_\mathcal{X} k(\mathbf{x}, \mathbf{x}') f(\mathbf{x}') d\mu(\mathbf{x}') \right) g(\mathbf{x}) d\mu(\mathbf{x}) \nonumber \\
+&= \int_\mathcal{X} f(\mathbf{x}') \left( \int_\mathcal{X} k(\mathbf{x}', \mathbf{x}) g(\mathbf{x}) d\mu(\mathbf{x}) \right) d\mu(\mathbf{x}') = \langle f, T_k g \rangle_{L^2},
+\end{align}
+using Fubini's theorem (valid since $k$ is bounded on compact $\mathcal{X}$) and symmetry $k(\mathbf{x}, \mathbf{x}') = k(\mathbf{x}', \mathbf{x})$.
+
+\textbf{2. Hilbert-Schmidt and Compactness}:
+The Hilbert-Schmidt norm of $T_k$ is:
+\begin{equation}
+\|T_k\|_{\mathrm{HS}}^2 = \int_\mathcal{X} \int_\mathcal{X} |k(\mathbf{x}, \mathbf{x}')|^2 d\mu(\mathbf{x}) d\mu(\mathbf{x}').
+\end{equation}
+By Part (a), $|k(\mathbf{x}, \mathbf{x}')|^2 \le k(\mathbf{x}, \mathbf{x}) k(\mathbf{x}', \mathbf{x}')$.
+Since $\mathcal{X}$ is compact and $k$ is continuous, $M \triangleq \sup_{\mathbf{x} \in \mathcal{X}} k(\mathbf{x}, \mathbf{x}) < \infty$.
+Thus $\|T_k\|_{\mathrm{HS}}^2 \le M^2 \mu(\mathcal{X})^2 < \infty$.
+Every Hilbert-Schmidt operator on a Hilbert space is compact.
+
+\textbf{3. Mercer's Theorem and Trace Identity}:
+By the Spectral Theorem for compact self-adjoint operators, there exists an orthonormal basis $\{\psi_n\}_{n=1}^\infty$ of $L^2(\mathcal{X})$ and non-negative eigenvalues $\lambda_1 \ge \lambda_2 \ge \dots \ge 0$ such that $T_k \psi_n = \lambda_n \psi_n$.
+By Mercer's Theorem, the kernel admits the series expansion:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}') = \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x}) \psi_n(\mathbf{x}'),
+\end{equation}
+converging absolutely and uniformly on $\mathcal{X} \times \mathcal{X}$.
+Setting $\mathbf{x}' = \mathbf{x}$:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}) = \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x})^2.
+\end{equation}
+Integrating both sides over $\mathcal{X}$ with respect to $\mu$:
+\begin{equation}
+\int_\mathcal{X} k(\mathbf{x}, \mathbf{x}) \, d\mu(\mathbf{x}) = \int_\mathcal{X} \left( \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x})^2 \right) d\mu(\mathbf{x}).
+\end{equation}
+By uniform convergence (Dini's theorem), the summation and integral commute:
+\begin{equation}
+\int_\mathcal{X} k(\mathbf{x}, \mathbf{x}) \, d\mu(\mathbf{x}) = \sum_{n=1}^\infty \lambda_n \underbrace{\int_\mathcal{X} \psi_n(\mathbf{x})^2 \, d\mu(\mathbf{x})}_{= 1} = \sum_{n=1}^\infty \lambda_n = \operatorname{Tr}(T_k).
+\end{equation}
+Since $k$ is continuous and $\mathcal{X}$ is compact, $\int_\mathcal{X} k(\mathbf{x}, \mathbf{x}) d\mu \le M \mu(\mathcal{X}) < \infty$, proving that $T_k$ is trace-class. \qed
+
+\paragraph{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{2 Points}: Proof of self-adjointness via Fubini and symmetry.
+    \item \textbf{2 Points}: Proof of Hilbert-Schmidt boundedness and compactness.
+    \item \textbf{3 Points}: Uniform convergence of diagonal Mercer series and interchange of sum/integral to prove $\operatorname{Tr}(T_k) = \int k(\mathbf{x}, \mathbf{x}) d\mu$.
+\end{itemize}
+
+\subsection*{Part (c) [8 Points]: Schoenberg's Characterization Theorem}
+
+\paragraph{Derivation and Proof:}
+\textbf{1. Statement of Schoenberg's Theorem (Schoenberg, 1942)}:
+A continuous function $\phi: [-1, 1] \to \mathbb{R}$ defines a positive definite kernel $k(\mathbf{x}, \mathbf{x}') = \phi(\langle \mathbf{x}, \mathbf{x}' \rangle)$ on the unit sphere $\mathbb{S}^{d-1}$ for all dimensions $d \ge 1$ if and only if $\phi(t)$ admits a power series expansion with non-negative Taylor coefficients:
+\begin{equation}
+\phi(t) = \sum_{n=0}^\infty a_n t^n, \quad \text{with } a_n \ge 0 \quad \forall n \in \mathbb{N} \cup \{0\}, \quad \text{and } \sum_{n=0}^\infty a_n < \infty.
+\end{equation}
+
+\textbf{2. Proof of Positive Definiteness}:
+Let $\mathbf{x}_1, \dots, \mathbf{x}_m \in \mathbb{R}^d$ and $\mathbf{c} \in \mathbb{R}^m$.
+Consider the $n$-th monomial kernel $k_n(\mathbf{x}, \mathbf{x}') \triangleq (\mathbf{x}^\top \mathbf{x}')^n$.
+The quadratic form is:
+\begin{equation}
+\sum_{i=1}^m \sum_{j=1}^m c_i c_j (\mathbf{x}_i^\top \mathbf{x}_j)^n.
+\end{equation}
+Expanding the dot product in terms of coordinates:
+\begin{equation}
+(\mathbf{x}_i^\top \mathbf{x}_j)^n = \left( \sum_{p=1}^d x_{ip} x_{jp} \right)^n = \sum_{p_1=1}^d \dots \sum_{p_n=1}^d \left( x_{i, p_1} \dots x_{i, p_n} \right) \left( x_{j, p_1} \dots x_{j, p_n} \right).
+\end{equation}
+Substituting this expansion:
+\begin{align}
+\sum_{i,j=1}^m c_i c_j k_n(\mathbf{x}_i, \mathbf{x}_j) &= \sum_{p_1, \dots, p_n=1}^d \sum_{i=1}^m \sum_{j=1}^m c_i c_j \left( x_{i, p_1} \dots x_{i, p_n} \right) \left( x_{j, p_1} \dots x_{j, p_n} \right) \nonumber \\
+&= \sum_{p_1, \dots, p_n=1}^d \left( \sum_{i=1}^m c_i x_{i, p_1} \dots x_{i, p_n} \right)^2 \ge 0.
+\end{align}
+Since each term in the sum is a perfect square, $k_n$ is positive semi-definite for every $n \in \mathbb{N}$.
+By closure of positive semi-definite kernels under non-negative linear combinations and uniform limits:
+\begin{equation}
+\sum_{i,j=1}^m c_i c_j k(\mathbf{x}_i, \mathbf{x}_j) = \sum_{n=0}^\infty a_n \underbrace{\left[ \sum_{i,j=1}^m c_i c_j (\mathbf{x}_i^\top \mathbf{x}_j)^n \right]}_{\ge 0} \ge 0.
+\end{equation}
+Since $a_n \ge 0$ for all $n$, every term is non-negative, proving that $k$ is positive semi-definite on $\mathbb{R}^d$ for all $d$. \qed
+
+\paragraph{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{3 Points}: Clear statement of Schoenberg's theorem and non-negativity condition $a_n \ge 0$.
+    \item \textbf{3 Points}: Tensor power expansion proving that $(\mathbf{x}^\top \mathbf{x}')^n$ is a sum of squares.
+    \item \textbf{2 Points}: Limit argument proving positive semi-definiteness for the infinite series.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 2 Solutions
+% =========================================================================
+\section*{Problem 2: The Moore-Aronszajn Construction, Infimal Convolutions, and Kernel Mean Embeddings [20 Points Total]}
+
+\subsection*{Part (a) [6 Points]: Constructive Proof of the Moore-Aronszajn Theorem}
+
+\paragraph{Derivation and Proof:}
+\begin{enumerate}
+    \item \textbf{Step 1: Construction of Pre-Hilbert Space $\mathcal{H}_0$}:
+    Define the space of finite linear combinations of kernel sections:
+    \begin{equation}
+    \mathcal{H}_0 \triangleq \left\{ f(\cdot) = \sum_{i=1}^n a_i k(\cdot, \mathbf{x}_i) : n \in \mathbb{N}, \; a_i \in \mathbb{R}, \; \mathbf{x}_i \in \mathcal{X} \right\}.
+    \end{equation}
+    Define the inner product between $f = \sum_{i=1}^n a_i k(\cdot, \mathbf{x}_i)$ and $g = \sum_{j=1}^m b_j k(\cdot, \mathbf{y}_j)$ as:
+    \begin{equation}
+    \langle f, g \rangle_{\mathcal{H}_0} \triangleq \sum_{i=1}^n \sum_{j=1}^m a_i b_j k(\mathbf{x}_i, \mathbf{y}_j).
+    \end{equation}
+    This is well-defined because $\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0} = \sum_{i=1}^n a_i k(\mathbf{x}_i, \mathbf{x}) = f(\mathbf{x})$.
+    
+    \item \textbf{Step 2: Non-degeneracy (Separation)}:
+    Compute $\|f\|_{\mathcal{H}_0}^2 = \sum_{i,j=1}^n a_i a_j k(\mathbf{x}_i, \mathbf{x}_j) \ge 0$ by positive semi-definiteness.
+    If $\|f\|_{\mathcal{H}_0} = 0$, then for any $\mathbf{x} \in \mathcal{X}$:
+    \begin{equation}
+    |f(\mathbf{x})| = |\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0}| \le \|f\|_{\mathcal{H}_0} \|k(\cdot, \mathbf{x})\|_{\mathcal{H}_0} = 0 \implies f(\mathbf{x}) = 0 \quad \forall \mathbf{x}.
+    \end{equation}
+    Thus $f$ is identically the zero function. Hence $\langle \cdot, \cdot \rangle_{\mathcal{H}_0}$ is a strictly positive definite inner product.
+    
+    \item \textbf{Step 3: Cauchy Completion and Pointwise Convergence}:
+    Let $\{f_n\}$ be a Cauchy sequence in $\mathcal{H}_0$.
+    For any $\mathbf{x} \in \mathcal{X}$:
+    \begin{equation}
+    |f_n(\mathbf{x}) - f_m(\mathbf{x})| = |\langle f_n - f_m, k(\cdot, \mathbf{x}) \rangle| \le \|f_n - f_m\|_{\mathcal{H}_0} \sqrt{k(\mathbf{x}, \mathbf{x})}.
+    \end{equation}
+    As $n, m \to \infty$, $\|f_n - f_m\| \to 0$, so $\{f_n(\mathbf{x})\}$ is a Cauchy sequence in $\mathbb{R}$.
+    By completeness of $\mathbb{R}$, $f(\mathbf{x}) \triangleq \lim_{n \to \infty} f_n(\mathbf{x})$ exists for every $\mathbf{x}$.
+    The completion $\mathcal{H}_K$ is formed by these pointwise limit functions.
+    The reproducing property is preserved:
+    \begin{equation}
+    \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K} = \lim_{n \to \infty} \langle f_n, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0} = \lim_{n \to \infty} f_n(\mathbf{x}) = f(\mathbf{x}).
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{2 Points}: Definition of $\mathcal{H}_0$ and verifying reproducing property on basis sections.
+    \item \textbf{2 Points}: Proof of non-degeneracy $\|f\| = 0 \implies f \equiv 0$ via Cauchy-Schwarz.
+    \item \textbf{2 Points}: Cauchy sequence pointwise convergence and preservation of reproducing property in completion.
+\end{itemize}
+
+\subsection*{Part (b) [7 Points]: Infimal Convolution and Variational Optimality}
+
+\paragraph{Derivation and Proof:}
+Let $\mathcal{W} \triangleq \mathcal{H}_1 \oplus \mathcal{H}_2$ with inner product $\langle (f_1, f_2), (g_1, g_2) \rangle_{\mathcal{W}} = \langle f_1, g_1 \rangle_{\mathcal{H}_1} + \langle f_2, g_2 \rangle_{\mathcal{H}_2}$.
+The summation operator $S: \mathcal{W} \to \mathcal{H}$ defined by $S(f_1, f_2) = f_1 + f_2$ is surjective with null space:
+\begin{equation}
+\mathcal{N} = \{ (h, -h) : h \in \mathcal{H}_1 \cap \mathcal{H}_2 \}.
+\end{equation}
+By the projection theorem on quotient Hilbert spaces, $\mathcal{H} \cong \mathcal{N}^\perp$.
+The norm of $f \in \mathcal{H}$ is the minimum norm of representatives in the fiber $S^{-1}(f)$:
+\begin{equation}
+\|f\|_{\mathcal{H}}^2 = \min_{\substack{f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2 \\ f = f_1 + f_2}} \left( \|f_1\|_{\mathcal{H}_1}^2 + \|f_2\|_{\mathcal{H}_2}^2 \right).
+\end{equation}
+The unique minimizer $(f_1^*, f_2^*)$ lies in $\mathcal{N}^\perp$.
+Therefore, for every $(h, -h) \in \mathcal{N}$:
+\begin{equation}
+\langle (f_1^*, f_2^*), (h, -h) \rangle_{\mathcal{W}} = \langle f_1^*, h \rangle_{\mathcal{H}_1} - \langle f_2^*, h \rangle_{\mathcal{H}_2} = 0.
+\end{equation}
+Thus $\langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2}$ for all $h \in \mathcal{H}_1 \cap \mathcal{H}_2$. \qed
+
+\paragraph{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{3 Points}: Construction of external direct sum $\mathcal{W}$ and null space $\mathcal{N}$.
+    \item \textbf{2 Points}: Derivation of infimal convolution norm from the projection theorem.
+    \item \textbf{2 Points}: Orthogonality $(f_1^*, f_2^*) \perp \mathcal{N}$ yielding the variational condition.
+\end{itemize}
+
+\subsection*{Part (c) [7 Points]: Maximum Mean Discrepancy (MMD)}
+
+\paragraph{Derivation and Proof:}
+\textbf{1. Mean Embedding}: The kernel mean embedding of distribution $\mathcal{P}$ is $\mu_{\mathcal{P}} \triangleq \mathbb{E}_{X \sim \mathcal{P}}[k(\cdot, X)]$.
+By the reproducing property, for any $f \in \mathcal{H}_K$:
+\begin{equation}
+\langle f, \mu_{\mathcal{P}} \rangle_{\mathcal{H}_K} = \langle f, \mathbb{E}_X[k(\cdot, X)] \rangle_{\mathcal{H}_K} = \mathbb{E}_{X \sim \mathcal{P}}[\langle f, k(\cdot, X) \rangle_{\mathcal{H}_K}] = \mathbb{E}_{X \sim \mathcal{P}}[f(X)].
+\end{equation}
+
+\textbf{2. Expanding MMD}:
+\begin{align}
+\operatorname{MMD}^2(\mathcal{P}, \mathcal{Q}) &= \|\mu_{\mathcal{P}} - \mu_{\mathcal{Q}}\|_{\mathcal{H}_K}^2 = \langle \mu_{\mathcal{P}} - \mu_{\mathcal{Q}}, \mu_{\mathcal{P}} - \mu_{\mathcal{Q}} \rangle_{\mathcal{H}_K} \nonumber \\
+&= \langle \mu_{\mathcal{P}}, \mu_{\mathcal{P}} \rangle - 2 \langle \mu_{\mathcal{P}}, \mu_{\mathcal{Q}} \rangle + \langle \mu_{\mathcal{Q}}, \mu_{\mathcal{Q}} \rangle.
+\end{align}
+Evaluating the first inner product using Fubini's theorem:
+\begin{equation}
+\langle \mu_{\mathcal{P}}, \mu_{\mathcal{P}} \rangle = \left\langle \mathbb{E}_{X}[k(\cdot, X)], \mathbb{E}_{X'}[k(\cdot, X')] \right\rangle = \mathbb{E}_{X, X' \sim \mathcal{P}}[\langle k(\cdot, X), k(\cdot, X') \rangle] = \mathbb{E}_{X, X' \sim \mathcal{P}}[k(X, X')].
+\end{equation}
+Similarly:
+\begin{equation}
+\langle \mu_{\mathcal{P}}, \mu_{\mathcal{Q}} \rangle = \mathbb{E}_{X \sim \mathcal{P}, Y \sim \mathcal{Q}}[k(X, Y)], \qquad \langle \mu_{\mathcal{Q}}, \mu_{\mathcal{Q}} \rangle = \mathbb{E}_{Y, Y' \sim \mathcal{Q}}[k(Y, Y')].
+\end{equation}
+Substituting yields the formula:
+\begin{equation}
+\operatorname{MMD}^2(\mathcal{P}, \mathcal{Q}) = \mathbb{E}_{X, X'}[k(X, X')] - 2 \mathbb{E}_{X, Y}[k(X, Y)] + \mathbb{E}_{Y, Y'}[k(Y, Y')].
+\end{equation}
+
+\textbf{3. Characteristic Kernels}:
+The metric condition $\operatorname{MMD}(\mathcal{P}, \mathcal{Q}) = 0 \iff \mathcal{P} = \mathcal{Q}$ holds if and only if the kernel $k$ is \textbf{characteristic} (Sriperumbudur et al., 2010), meaning the map $\mathcal{P} \mapsto \mu_{\mathcal{P}}$ is strictly injective.
+For stationary kernels on $\mathbb{R}^d$, $k$ is characteristic if and only if the support of its Bochner spectral measure $\Lambda$ is all of $\mathbb{R}^d$ (e.g., Gaussian RBF and Matérn kernels).
+
+\paragraph{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{2 Points}: Definition of kernel mean embedding and expectation reproducing property.
+    \item \textbf{3 Points}: Complete step-by-step algebraic expansion of $\|\mu_{\mathcal{P}} - \mu_{\mathcal{Q}}\|^2$.
+    \item \textbf{2 Points}: Exact definition and condition of characteristic kernels (Bochner spectral support).
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 3 Solutions
+% =========================================================================
+\section*{Problem 3: Convex Duality, KKT Complementary Slackness, and the SMO Algorithm [20 Points Total]}
+
+\subsection*{Part (a) [6 Points]: Wolfe Dual Derivation for Soft-Margin SVM}
+
+\paragraph{Derivation and Proof:}
+The Lagrangian with multipliers $\alpha_i \ge 0, \mu_i \ge 0$ is:
+\begin{equation}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\alpha}, \boldsymbol{\mu}) = \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^m \xi_i - \sum_{i=1}^m \alpha_i \left[ y_i (\mathbf{w}^\top \Phi(\mathbf{x}_i) + b) - 1 + \xi_i \right] - \sum_{i=1}^m \mu_i \xi_i.
+\end{equation}
+Stationarity conditions:
+\begin{align}
+\nabla_{\mathbf{w}} \mathcal{L} &= \mathbf{w} - \sum_{i=1}^m \alpha_i y_i \Phi(\mathbf{x}_i) = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^m \alpha_i y_i \Phi(\mathbf{x}_i), \\
+\frac{\partial \mathcal{L}}{\partial b} &= -\sum_{i=1}^m \alpha_i y_i = 0 \implies \sum_{i=1}^m \alpha_i y_i = 0, \\
+\frac{\partial \mathcal{L}}{\partial \xi_i} &= C - \alpha_i - \mu_i = 0 \implies \alpha_i = C - \mu_i.
+\end{align}
+Since $\mu_i \ge 0$, $\alpha_i \le C$. Combined with $\alpha_i \ge 0$, this yields the box constraints $0 \le \alpha_i \le C$.
+Substituting back into $\mathcal{L}$:
+\begin{align}
+\frac{1}{2}\|\mathbf{w}\|_2^2 - \mathbf{w}^\top \sum_{i=1}^m \alpha_i y_i \Phi(\mathbf{x}_i) &= -\frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j y_i y_j k(\mathbf{x}_i, \mathbf{x}_j), \\
+-b \sum_{i=1}^m \alpha_i y_i &= 0, \\
+\sum_{i=1}^m (C - \alpha_i - \mu_i) \xi_i &= 0.
+\end{align}
+Leaving:
+\begin{equation}
+W(\boldsymbol{\alpha}) = \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i,j=1}^m \alpha_i \alpha_j y_i y_j k(\mathbf{x}_i, \mathbf{x}_j).
+\end{equation}
+Maximizing over $0 \le \alpha_i \le C$ and $\sum_{i=1}^m \alpha_i y_i = 0$ yields the Wolfe dual. \qed
+
+\paragraph{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{2 Points}: Correct formulation of the Lagrangian with two sets of multipliers.
+    \item \textbf{2 Points}: Stationarity derivations with respect to $\mathbf{w}, b, \xi_i$ and obtaining box constraints $0 \le \alpha_i \le C$.
+    \item \textbf{2 Points}: Algebraic substitution into $\mathcal{L}$ yielding the dual objective.
+\end{itemize}
+
+\subsection*{Part (b) [6 Points]: KKT Regimes and Recovery of the Bias $b^*$}
+
+\paragraph{Derivation and Proof:}
+Complementary slackness conditions:
+\begin{align}
+\alpha_i \left[ y_i f(\mathbf{x}_i) - 1 + \xi_i \right] &= 0, \\
+\mu_i \xi_i = (C - \alpha_i) \xi_i &= 0.
+\end{align}
+\begin{enumerate}
+    \item \textbf{Interior Points ($\alpha_i = 0$)}:
+    Then $\mu_i = C > 0 \implies \xi_i = 0$. Thus $y_i f(\mathbf{x}_i) > 1$. Point is outside margin.
+    \item \textbf{Free Support Vectors ($0 < \alpha_i < C$)}:
+    Then $\mu_i = C - \alpha_i > 0 \implies \xi_i = 0$.
+    Since $\alpha_i > 0$, $y_i f(\mathbf{x}_i) - 1 + \xi_i = 0 \implies y_i f(\mathbf{x}_i) = 1$.
+    The point lies exactly on the margin boundary with zero slack!
+    \item \textbf{Bounded Support Vectors ($\alpha_i = C$)}:
+    Then $\mu_i = 0$, so $\xi_i \ge 0$ is unrestricted.
+    $y_i f(\mathbf{x}_i) = 1 - \xi_i \le 1$. The point violates the margin or is misclassified.
+\end{enumerate}
+\textbf{Why bounded SVs cannot be used to find $b^*$}:
+For bounded support vectors ($\alpha_i = C$), the slack $\xi_i$ is non-zero and unknown prior to determining $b^*$.
+Hence, $y_i - \mathbf{w}^\top \Phi(\mathbf{x}_i) = b^* - y_i \xi_i \neq b^*$.
+Only for free support vectors $\mathcal{F} \triangleq \{i : 0 < \alpha_i < C\}$ is $\xi_i = 0$ strictly, guaranteeing $b^* = y_i - \sum_{j \in \operatorname{SV}} \alpha_j y_j k(\mathbf{x}_j, \mathbf{x}_i)$.
+Averaging over $\mathcal{F}$ gives the stable bias:
+\begin{equation}
+b^* = \frac{1}{|\mathcal{F}|} \sum_{i \in \mathcal{F}} \left( y_i - \sum_{j \in \operatorname{SV}} \alpha_j^* y_j k(\mathbf{x}_j, \mathbf{x}_i) \right).
+\end{equation}
+
+\paragraph{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{2 Points}: Correct classification of the three KKT regimes.
+    \item \textbf{2 Points}: Clear explanation of why $\xi_i > 0$ prevents bounded SVs from recovering $b^*$.
+    \item \textbf{2 Points}: Exact mathematical formula for $b^*$ averaged over free support vectors.
+\end{itemize}
+
+\subsection*{Part (c) [8 Points]: SMO Two-Multiplier Analytic Updates and Clipping Bounds}
+
+\paragraph{Derivation and Proof:}
+\textbf{1. Analytic Unclipped Update}:
+With $\alpha_1 y_1 + \alpha_2 y_2 = \zeta$, $\alpha_1 = \gamma - s \alpha_2$ where $s = y_1 y_2$.
+The dual objective restricted to $\alpha_2$ is a univariate quadratic $\psi(\alpha_2)$.
+Differentiating with respect to $\alpha_2$:
+\begin{equation}
+\frac{d^2\psi}{d\alpha_2^2} = -(K_{11} + K_{22} - 2 K_{12}) = \eta.
+\end{equation}
+Setting the first derivative to zero:
+\begin{equation}
+\frac{d\psi}{d\alpha_2} = y_2 (E_1 - E_2) - \eta (\alpha_2 - \alpha_2^{\text{old}}) = 0 \implies \alpha_2^{\text{new, unclipped}} = \alpha_2^{\text{old}} + \frac{y_2 (E_1 - E_2)}{\eta}.
+\end{equation}
+
+\textbf{2. Derivation of Clipping Bounds $[L, H]$}:
+Both multipliers must satisfy $0 \le \alpha_1, \alpha_2 \le C$.
+\begin{itemize}
+    \item \textbf{Case 1 ($y_1 \neq y_2$, so $s = -1$)}:
+    Then $\alpha_1 - \alpha_2 = \zeta = \alpha_1^{\text{old}} - \alpha_2^{\text{old}}$.
+    Since $\alpha_1 = \alpha_2 + (\alpha_1^{\text{old}} - \alpha_2^{\text{old}}) \in [0, C]$:
+    \begin{align}
+    \alpha_2 &\ge \alpha_2^{\text{old}} - \alpha_1^{\text{old}}, \\
+    \alpha_2 &\le C + \alpha_2^{\text{old}} - \alpha_1^{\text{old}}.
+    \end{align}
+    Intersecting with $\alpha_2 \in [0, C]$:
+    \begin{equation}
+    L = \max(0, \alpha_2^{\text{old}} - \alpha_1^{\text{old}}), \qquad H = \min(C, C + \alpha_2^{\text{old}} - \alpha_1^{\text{old}}).
+    \end{equation}
+    
+    \item \textbf{Case 2 ($y_1 = y_2$, so $s = +1$)}:
+    Then $\alpha_1 + \alpha_2 = \zeta = \alpha_1^{\text{old}} + \alpha_2^{\text{old}}$.
+    Since $\alpha_1 = (\alpha_1^{\text{old}} + \alpha_2^{\text{old}}) - \alpha_2 \in [0, C]$:
+    \begin{align}
+    \alpha_2 &\le \alpha_1^{\text{old}} + \alpha_2^{\text{old}}, \\
+    \alpha_2 &\ge \alpha_1^{\text{old}} + \alpha_2^{\text{old}} - C.
+    \end{align}
+    Intersecting with $\alpha_2 \in [0, C]$:
+    \begin{equation}
+    L = \max(0, \alpha_1^{\text{old}} + \alpha_2^{\text{old}} - C), \qquad H = \min(C, \alpha_1^{\text{old}} + \alpha_2^{\text{old}}).
+    \end{equation}
+\end{itemize}
+
+\paragraph{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{4 Points}: Complete algebraic derivation of the unclipped update $\alpha_2^{\text{new, unclipped}}$.
+    \item \textbf{2 Points}: Derivation of clipping bounds for $y_1 \neq y_2$.
+    \item \textbf{2 Points}: Derivation of clipping bounds for $y_1 = y_2$.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 4 Solutions
+% =========================================================================
+\section*{Problem 4: The Generalized Representer Theorem, Spectral Filtering, and Kernel PCA [20 Points Total]}
+
+\subsection*{Part (a) [7 Points]: Proof of the Generalized Representer Theorem}
+
+\paragraph{Derivation and Proof:}
+Let $\mathcal{H}_0 \triangleq \operatorname{span}\{k(\cdot, \mathbf{x}_1), \dots, k(\cdot, \mathbf{x}_m)\} \subset \mathcal{H}_K$.
+$\mathcal{H}_0$ is a finite-dimensional, hence closed, subspace.
+Decompose any $f \in \mathcal{H}_K$ uniquely as $f = f_\parallel + f_\perp$, where $f_\parallel \in \mathcal{H}_0$ and $f_\perp \in \mathcal{H}_0^\perp$.
+By the reproducing property:
+\begin{equation}
+f(\mathbf{x}_i) = \langle f, k(\cdot, \mathbf{x}_i) \rangle = \langle f_\parallel + f_\perp, k(\cdot, \mathbf{x}_i) \rangle = \langle f_\parallel, k(\cdot, \mathbf{x}_i) \rangle + \underbrace{\langle f_\perp, k(\cdot, \mathbf{x}_i) \rangle}_{= 0 \text{ since } k(\cdot, \mathbf{x}_i) \in \mathcal{H}_0} = f_\parallel(\mathbf{x}_i).
+\end{equation}
+Therefore, $f(\mathbf{x}_i) = f_\parallel(\mathbf{x}_i)$ for all $i \in \{1, \dots, m\}$.
+The empirical loss depends only on point evaluations, so:
+\begin{equation}
+\mathcal{E}(f(\mathbf{x}_1), \dots, f(\mathbf{x}_m)) = \mathcal{E}(f_\parallel(\mathbf{x}_1), \dots, f_\parallel(\mathbf{x}_m)).
+\end{equation}
+Meanwhile, by the Pythagorean theorem in Hilbert space:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 = \|f_\parallel + f_\perp\|_{\mathcal{H}_K}^2 = \|f_\parallel\|_{\mathcal{H}_K}^2 + \|f_\perp\|_{\mathcal{H}_K}^2 \ge \|f_\parallel\|_{\mathcal{H}_K}^2,
+\end{equation}
+with strict inequality unless $f_\perp = 0$.
+Since $\Omega: [0, \infty) \to \mathbb{R}$ is strictly increasing:
+\begin{equation}
+\Omega(\|f\|_{\mathcal{H}_K}^2) \ge \Omega(\|f_\parallel\|_{\mathcal{H}_K}^2),
+\end{equation}
+with strict inequality whenever $f_\perp \neq 0$.
+Adding the empirical loss and regularizer:
+\begin{equation}
+\mathcal{J}(f) \ge \mathcal{J}(f_\parallel),
+\end{equation}
+with strict inequality whenever $f_\perp \neq 0$.
+Thus, any minimizer $f^*$ must satisfy $f_\perp = 0$, proving $f^* = f_\parallel \in \operatorname{span}\{k(\cdot, \mathbf{x}_i)\}_{i=1}^m$. \qed
+
+\paragraph{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{2 Points}: Subspace definition and orthogonal decomposition $f = f_\parallel + f_\perp$.
+    \item \textbf{2 Points}: Vanishing of $f_\perp(\mathbf{x}_i) = 0$ via reproducing property and orthogonality.
+    \item \textbf{3 Points}: Pythagorean norm decomposition and strict monotonicity of $\Omega$ proving $f_\perp = 0$.
+\end{itemize}
+
+\subsection*{Part (b) [6 Points]: KRR Resolvent and Spectral Low-Pass Filtering}
+
+\paragraph{Derivation and Proof:}
+Substituting $f = \sum_{j=1}^m \alpha_j k(\cdot, \mathbf{x}_j)$ into the KRR objective:
+\begin{equation}
+J(\boldsymbol{\alpha}) = \frac{1}{2} \|\mathbf{K}\boldsymbol{\alpha} - \mathbf{y}\|_2^2 + \frac{\lambda}{2} \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha}.
+\end{equation}
+Differentiating:
+\begin{equation}
+\nabla_{\boldsymbol{\alpha}} J = \mathbf{K} (\mathbf{K}\boldsymbol{\alpha} - \mathbf{y}) + \lambda \mathbf{K}\boldsymbol{\alpha} = \mathbf{K} \left[ (\mathbf{K} + \lambda \mathbf{I})\boldsymbol{\alpha} - \mathbf{y} \right] = \mathbf{0} \implies \boldsymbol{\alpha}^* = (\mathbf{K} + \lambda \mathbf{I})^{-1}\mathbf{y}.
+\end{equation}
+The in-sample predictions are $\hat{\mathbf{y}} = \mathbf{K}\boldsymbol{\alpha}^* = \mathbf{K}(\mathbf{K} + \lambda \mathbf{I})^{-1}\mathbf{y}$.
+Let $\mathbf{K} = \mathbf{U} \boldsymbol{\Lambda} \mathbf{U}^\top$ be the spectral decomposition.
+Then:
+\begin{equation}
+\mathbf{K}(\mathbf{K} + \lambda \mathbf{I})^{-1} = \mathbf{U} \boldsymbol{\Lambda} (\boldsymbol{\Lambda} + \lambda \mathbf{I})^{-1} \mathbf{U}^\top = \mathbf{U} \operatorname{diag}\left( \frac{\mu_k}{\mu_k + \lambda} \right) \mathbf{U}^\top.
+\end{equation}
+Along each eigenmode $\mathbf{u}_k$, the projection $(\mathbf{u}_k^\top \mathbf{y})$ is scaled by $g_\lambda(\mu_k) = \frac{\mu_k}{\mu_k + \lambda}$.
+For large eigenvalues ($\mu_k \gg \lambda$), $g_\lambda \approx 1$ (passband).
+For small eigenvalues ($\mu_k \ll \lambda$), $g_\lambda \approx \mu_k / \lambda \ll 1$ (stopband).
+Thus KRR acts as a spectral low-pass filter. \qed
+
+\paragraph{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{2 Points}: Correct derivation of closed-form $\boldsymbol{\alpha}^* = (\mathbf{K} + \lambda \mathbf{I})^{-1}\mathbf{y}$.
+    \item \textbf{2 Points}: Spectral representation using $\mathbf{K} = \mathbf{U}\boldsymbol{\Lambda}\mathbf{U}^\top$.
+    \item \textbf{2 Points}: Analysis of filter gain $g_\lambda(\mu)$ in high- and low-eigenvalue regimes.
+\end{itemize}
+
+\subsection*{Part (c) [7 Points]: Kernel PCA Centering and Test Projection}
+
+\paragraph{Derivation and Proof:}
+Let $\tilde{\Phi}(\mathbf{x}) = \Phi(\mathbf{x}) - \frac{1}{m}\sum_{j=1}^m \Phi(\mathbf{x}_j)$.
+The centered Gram entries are:
+\begin{equation}
+\tilde{K}_{ij} = \langle \tilde{\Phi}(\mathbf{x}_i), \tilde{\Phi}(\mathbf{x}_j) \rangle = K_{ij} - \frac{1}{m}\sum_s K_{is} - \frac{1}{m}\sum_r K_{rj} + \frac{1}{m^2}\sum_{r,s} K_{rs}.
+\end{equation}
+Let $\mathbf{H} = \mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top$. Then:
+\begin{equation}
+\mathbf{H} \mathbf{K} \mathbf{H} = \left(\mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top\right) \mathbf{K} \left(\mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top\right) = \mathbf{K} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top \mathbf{K} - \frac{1}{m}\mathbf{K}\mathbf{1}\mathbf{1}^\top + \frac{1}{m^2}\mathbf{1}(\mathbf{1}^\top \mathbf{K}\mathbf{1})\mathbf{1}^\top = \tilde{\mathbf{K}}.
+\end{equation}
+To project a novel test point $\mathbf{x}$ onto the $k$-th eigenvector $v_k = \sum_{i=1}^m \alpha_{k,i} \tilde{\Phi}(\mathbf{x}_i)$:
+\begin{align}
+p_k(\mathbf{x}) &= \langle v_k, \tilde{\Phi}(\mathbf{x}) \rangle = \sum_{i=1}^m \alpha_{k,i} \langle \tilde{\Phi}(\mathbf{x}_i), \tilde{\Phi}(\mathbf{x}) \rangle \nonumber \\
+&= \sum_{i=1}^m \alpha_{k,i} \left( k(\mathbf{x}_i, \mathbf{x}) - \frac{1}{m}\sum_{j=1}^m k(\mathbf{x}_j, \mathbf{x}) - \frac{1}{m}\sum_{r=1}^m k(\mathbf{x}_i, \mathbf{x}_r) + \frac{1}{m^2}\sum_{r,s=1}^m k(\mathbf{x}_r, \mathbf{x}_s) \right).
+\end{align}
+
+\paragraph{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{3 Points}: Proof that $\tilde{\mathbf{K}} = \mathbf{H} \mathbf{K} \mathbf{H}$.
+    \item \textbf{2 Points}: Correct normalization of dual eigenvectors $\|\boldsymbol{\alpha}_k\|_2 = 1/\sqrt{\lambda_k}$.
+    \item \textbf{2 Points}: Explicit algebraic projection formula for novel query point $\mathbf{x}$.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 5 Solutions
+% =========================================================================
+\section*{Problem 5: Gaussian Processes: Conditioning, Marginal Likelihood, and the Cameron-Martin Paradox [20 Points Total]}
+
+\subsection*{Part (a) [7 Points]: Posterior Predictive Distribution via Schur Complements}
+
+\paragraph{Derivation and Proof:}
+The joint prior distribution is:
+\begin{equation}
+\begin{bmatrix} \mathbf{y} \\ \mathbf{f}_* \end{bmatrix} \sim \mathcal{N}\left( \begin{bmatrix} \mathbf{0} \\ \mathbf{0} \end{bmatrix}, \; \begin{bmatrix} \mathbf{K}_y & \mathbf{K}_{y*} \\ \mathbf{K}_{*y} & \mathbf{K}_{**} \end{bmatrix} \right), \quad \text{where } \mathbf{K}_y = \mathbf{K} + \sigma_n^2 \mathbf{I}_m.
+\end{equation}
+Define $\mathbf{w} \triangleq \mathbf{f}_* - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{y}$.
+The cross-covariance between $\mathbf{w}$ and $\mathbf{y}$ vanishes identically:
+\begin{equation}
+\operatorname{cov}(\mathbf{w}, \mathbf{y}) = \mathbf{K}_{*y} - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_y = \mathbf{K}_{*y} - \mathbf{K}_{*y} = \mathbf{0}.
+\end{equation}
+Since joint Gaussians with zero covariance are independent, $\mathbf{w}$ is independent of $\mathbf{y}$.
+Hence $p(\mathbf{w} \mid \mathbf{y}) = p(\mathbf{w})$.
+Computing the mean and covariance of $\mathbf{w}$:
+\begin{align}
+\mathbb{E}[\mathbf{w}] &= \mathbf{0}, \\
+\operatorname{cov}(\mathbf{w}) &= \mathbf{K}_{**} - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_{y*} - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_{y*} + \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_y \mathbf{K}_y^{-1} \mathbf{K}_{y*} \nonumber \\
+&= \mathbf{K}_{**} - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_{y*}.
+\end{align}
+Since $\mathbf{f}_* = \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{y} + \mathbf{w}$:
+\begin{align}
+\bar{\mathbf{f}}_* &= \mathbb{E}[\mathbf{f}_* \mid \mathbf{y}] = \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{y} = \mathbf{K}(\mathbf{X}_*, \mathbf{X}) [\mathbf{K} + \sigma_n^2 \mathbf{I}_m]^{-1} \mathbf{y}, \\
+\operatorname{cov}(\mathbf{f}_*) &= \operatorname{cov}(\mathbf{w}) = \mathbf{K}_{**} - \mathbf{K}_{*y} \mathbf{K}_y^{-1} \mathbf{K}_{y*}.
+\end{align}
+This proves the posterior predictive equations. \qed
+
+\paragraph{Grading Rubric for Part (a):}
+\begin{itemize}
+    \item \textbf{2 Points}: Partitioned block Gaussian prior specification.
+    \item \textbf{3 Points}: Decoupling via $\mathbf{w} = \mathbf{f}_* - \mathbf{K}_{*y}\mathbf{K}_y^{-1}\mathbf{y}$ and proving independence $\operatorname{cov}(\mathbf{w}, \mathbf{y}) = \mathbf{0}$.
+    \item \textbf{2 Points}: Evaluating conditional mean and covariance (Schur complement).
+\end{itemize}
+
+\subsection*{Part (b) [7 Points]: Log Marginal Likelihood Gradient}
+
+\paragraph{Derivation and Proof:}
+The log marginal likelihood is:
+\begin{equation}
+\ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta}) = -\frac{1}{2} \mathbf{y}^\top \mathbf{K}_y^{-1} \mathbf{y} - \frac{1}{2}\ln|\mathbf{K}_y| - \frac{m}{2}\ln(2\pi).
+\end{equation}
+Differentiating the quadratic term:
+\begin{equation}
+\frac{\partial}{\partial \theta_j}\left( -\frac{1}{2}\mathbf{y}^\top \mathbf{K}_y^{-1}\mathbf{y} \right) = -\frac{1}{2}\mathbf{y}^\top \left( -\mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \mathbf{K}_y^{-1} \right) \mathbf{y} = \frac{1}{2} \boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \boldsymbol{\alpha} = \frac{1}{2}\operatorname{Tr}\left( \boldsymbol{\alpha}\boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right),
+\end{equation}
+where $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}\mathbf{y}$.
+Differentiating the log determinant via Jacobi's formula:
+\begin{equation}
+\frac{\partial}{\partial \theta_j}\left( -\frac{1}{2}\ln|\mathbf{K}_y| \right) = -\frac{1}{2} \operatorname{Tr}\left( \mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+Combining both terms:
+\begin{equation}
+\frac{\partial \ln p}{\partial \theta_j} = \frac{1}{2}\operatorname{Tr}\left( \left( \boldsymbol{\alpha}\boldsymbol{\alpha}^\top - \mathbf{K}_y^{-1} \right) \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+\textbf{Trade-off explanation}:
+$\boldsymbol{\alpha}\boldsymbol{\alpha}^\top$ encourages hyperparameters that fit the training observations $\mathbf{y}$, while $\mathbf{K}_y^{-1}$ penalizes model volume/complexity.
+The gradient vanishes at the optimal compromise between data fidelity and Occam's razor. \qed
+
+\paragraph{Grading Rubric for Part (b):}
+\begin{itemize}
+    \item \textbf{3 Points}: Derivation of the data-fit derivative using $\frac{\partial \mathbf{K}_y^{-1}}{\partial \theta_j}$.
+    \item \textbf{2 Points}: Derivation of the complexity derivative using Jacobi's formula.
+    \item \textbf{2 Points}: Clear physical explanation of the Occam's razor trade-off.
+\end{itemize}
+
+\subsection*{Part (c) [6 Points]: The Cameron-Martin / Kallianpur Zero-One Law}
+
+\paragraph{Derivation and Proof:}
+By Mercer's theorem, $k(\mathbf{x}, \mathbf{x}') = \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x}) \psi_n(\mathbf{x}')$.
+By the Karhunen-Loève expansion, any sample path $f \sim \mathcal{GP}(0, k)$ can be written as:
+\begin{equation}
+f(\mathbf{x}) = \sum_{n=1}^\infty \sqrt{\lambda_n} \xi_n \psi_n(\mathbf{x}), \quad \text{where } \xi_n \overset{\text{iid}}{\sim} \mathcal{N}(0, 1).
+\end{equation}
+The squared RKHS norm of $f$ is:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \frac{(\sqrt{\lambda_n} \xi_n)^2}{\lambda_n} = \sum_{n=1}^\infty \frac{\lambda_n \xi_n^2}{\lambda_n} = \sum_{n=1}^\infty \xi_n^2.
+\end{equation}
+Notice that the eigenvalues $\lambda_n$ cancel completely!
+The sequence $\{\xi_n^2\}_{n=1}^\infty$ is an infinite sequence of independent, identically distributed $\chi_1^2$ random variables with mean $\mathbb{E}[\xi_n^2] = 1$.
+By Kolmogorov's Strong Law of Large Numbers:
+\begin{equation}
+\lim_{N \to \infty} \frac{1}{N} \sum_{n=1}^N \xi_n^2 = 1 \quad \text{almost surely}.
+\end{equation}
+Thus the partial sums diverge to infinity: $\sum_{n=1}^N \xi_n^2 \to \infty$ as $N \to \infty$.
+Therefore:
+\begin{equation}
+\mathbb{P}\left( \|f\|_{\mathcal{H}_K} < \infty \right) = \mathbb{P}\left( \sum_{n=1}^\infty \xi_n^2 < \infty \right) = 0.
+\end{equation}
+\textbf{Functional Relationship}:
+The Gaussian measure is supported on a larger space $C(\mathcal{X})$.
+The RKHS $\mathcal{H}_K$ is the \textbf{Cameron-Martin space} of the Gaussian measure—the space of deterministic shifts $h$ under which the Gaussian measure remains quasi-invariant (absolutely continuous). \qed
+
+\paragraph{Grading Rubric for Part (c):}
+\begin{itemize}
+    \item \textbf{2 Points}: Karhunen-Loève expansion with independent standard normals $\xi_n$.
+    \item \textbf{2 Points}: Derivation showing cancellation of $\lambda_n$ and $\|f\|_{\mathcal{H}_K}^2 = \sum \xi_n^2$.
+    \item \textbf{2 Points}: Application of Strong Law of Large Numbers to prove $\mathbb{P}(f \in \mathcal{H}_K) = 0$, and explanation of Cameron-Martin space.
+\end{itemize}
+
+\end{document}

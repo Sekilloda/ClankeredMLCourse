@@ -1,0 +1,843 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 1: Statistical Foundations \& Decision Geometry} \\ 
+\large \textbf{Lecture 1.3: Ordinary Least Squares, Singular Value Geometry, and the Gauss-Markov Theorem}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous geometric, spectral, and distributional foundations of linear models. We begin with a physical motivation: Ordinary Least Squares (OLS) as the static equilibrium of a Hookean linear spring network, where normal equations represent mechanical force balance and residuals represent constraint reaction forces. We formulate the orthogonal subspace decomposition of $\mathbb{R}^N = \mathcal{R}(\mathbf{X}) \oplus \mathcal{N}(\mathbf{X}^\top)$ and examine the algebraic and projection properties of the idempotent hat operator $\mathbf{H}$. Utilizing the Singular Value Decomposition (SVD), we analyze the spectral anatomy of the estimator, diagnose multicollinearity and condition-number explosion, and interpret Ridge (Tikhonov) regularization as a spectral low-pass filter. We provide a complete proof of the Hoerl-Kennard theorem, showing that a strictly positive shrinkage parameter $\lambda > 0$ always improves upon OLS in mean squared error. Next, we prove the Gauss-Markov Theorem in the Loewner partial order, showing that OLS is the Best Linear Unbiased Estimator (BLUE), and generalize to Aitken's Generalized Least Squares (GLS). Finally, under Gaussian disturbances, we deploy Cochran's Theorem to establish the exact finite-sample joint distributions of $\hat{\mathbf{w}}$ and $s^2$, leading to exact Student-$t$ and Fisher-$F$ inference.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Hookean Elastic Equilibrium and Projection Geometry}
+
+In classical mechanics, the equilibrium state of an interconnected network of linear elastic elements is determined by the \textbf{Principle of Minimum Potential Energy}: a static mechanical system adjusts its coordinates to minimize total stored potential energy.
+
+\subsection{The Linear Spring Network}
+
+Consider a mechanical assembly consisting of $N$ point particles located in an $N$-dimensional configuration space.
+Suppose the true physical target vector is $\mathbf{y} = (y_1, y_2, \dots, y_N)^\top \in \mathbb{R}^N$.
+We wish to model this response using a linear combination of $p$ kinematic basis vectors (the columns of a design matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$):
+\begin{equation}
+\hat{\mathbf{y}} = \mathbf{X} \mathbf{w} = \sum_{j=1}^p w_j \mathbf{x}_{(j)}, \quad \text{where } \mathbf{w} = (w_1, \dots, w_p)^\top \in \mathbb{R}^p.
+\end{equation}
+
+Imagine attaching an ideal, massless Hookean spring between each observed point $y_i$ and the corresponding predicted position $\hat{y}_i = \mathbf{x}_i^\top \mathbf{w}$.
+Let $k_i > 0$ denote the spring constant (stiffness) of the $i$-th spring. By Hooke's Law, the scalar restoring force exerted by the $i$-th spring is:
+\begin{equation}
+F_i = - k_i (y_i - \mathbf{x}_i^\top \mathbf{w}).
+\end{equation}
+The elastic potential energy stored in the $i$-th spring is:
+\begin{equation}
+U_i(\mathbf{w}) = \frac{1}{2} k_i (y_i - \mathbf{x}_i^\top \mathbf{w})^2.
+\end{equation}
+The total potential energy stored in the entire spring network is:
+\begin{equation}
+\label{eq:spring_energy}
+U(\mathbf{w}) = \sum_{i=1}^N U_i(\mathbf{w}) = \frac{1}{2} (\mathbf{y} - \mathbf{X}\mathbf{w})^\top \mathbf{W}_{\mathrm{spring}} (\mathbf{y} - \mathbf{X}\mathbf{w}),
+\end{equation}
+where $\mathbf{W}_{\mathrm{spring}} = \operatorname{diag}(k_1, k_2, \dots, k_N)$ is the diagonal matrix of spring constants.
+When all spring constants are identical ($k_i = 1$), $\mathbf{W}_{\mathrm{spring}} = \mathbf{I}_N$, and the mechanical energy reduces to the classical \textbf{Residual Sum of Squares (RSS)}:
+\begin{equation}
+U(\mathbf{w}) = \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2.
+\end{equation}
+
+\subsection{Equilibrium and the Normal Equations}
+
+At mechanical equilibrium, the generalized forces acting along each coordinate of the parameter vector $\mathbf{w}$ must sum to zero:
+\begin{equation}
+\mathbf{F}_{\mathrm{net}} = - \nabla_\mathbf{w} U(\mathbf{w}) = \mathbf{0}.
+\end{equation}
+Evaluating the gradient:
+\begin{align}
+\nabla_\mathbf{w} U(\mathbf{w}) &= \nabla_\mathbf{w} \left( \frac{1}{2} \mathbf{y}^\top \mathbf{y} - \mathbf{w}^\top \mathbf{X}^\top \mathbf{y} + \frac{1}{2} \mathbf{w}^\top \mathbf{X}^\top \mathbf{X} \mathbf{w} \right) \nonumber \\
+&= - \mathbf{X}^\top \mathbf{y} + \mathbf{X}^\top \mathbf{X} \mathbf{w}.
+\end{align}
+Setting $\nabla_\mathbf{w} U(\mathbf{w}) = \mathbf{0}$ yields the celebrated \textbf{Normal Equations} of Gauss and Legendre:
+\begin{equation}
+\label{eq:normal_equations}
+\mathbf{X}^\top \mathbf{X} \mathbf{w} = \mathbf{X}^\top \mathbf{y} \iff \mathbf{X}^\top (\mathbf{y} - \mathbf{X}\mathbf{w}) = \mathbf{0}.
+\end{equation}
+
+\paragraph{Mechanical Interpretation of Residuals as Constraint Forces.}
+Let $\mathbf{e} \triangleq \mathbf{y} - \mathbf{X}\mathbf{w}$ denote the residual vector.
+The equilibrium condition Equation~\eqref{eq:normal_equations} states that:
+\begin{equation}
+\mathbf{X}^\top \mathbf{e} = \mathbf{0} \implies \mathbf{x}_{(j)}^\top \mathbf{e} = 0 \quad \text{for all } j = 1, \dots, p.
+\end{equation}
+In the language of D'Alembert's principle of virtual work, the parameters $\mathbf{w}$ constrain the prediction $\hat{\mathbf{y}}$ to lie on the linear subspace $\mathcal{R}(\mathbf{X})$.
+The residual vector $\mathbf{e}$ is the \textbf{generalized force of constraint}: it acts purely perpendicular to the subspace of allowed kinematically virtual displacements $\delta \hat{\mathbf{y}} \in \mathcal{R}(\mathbf{X})$. The virtual work done by the constraint forces vanishes identically:
+\begin{equation}
+\delta W = \mathbf{e}^\top \delta \hat{\mathbf{y}} = \mathbf{e}^\top (\mathbf{X} \delta \mathbf{w}) = (\mathbf{X}^\top \mathbf{e})^\top \delta \mathbf{w} = 0.
+\end{equation}
+
+---
+
+\section{Geometric Subspace Decomposition and the Hat Matrix}
+
+We now examine the geometry of Ordinary Least Squares from the perspective of linear operators on the Euclidean space $\mathbb{R}^N$.
+
+\subsection{The Fundamental Subspaces}
+
+The design matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$ (with $N > p$ and $\operatorname{rank}(\mathbf{X}) = p$) induces an orthogonal decomposition of $\mathbb{R}^N$:
+\begin{equation}
+\label{eq:subspace_decomp}
+\mathbb{R}^N = \mathcal{R}(\mathbf{X}) \oplus \mathcal{N}(\mathbf{X}^\top),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathcal{R}(\mathbf{X}) = \{\mathbf{X}\mathbf{w} : \mathbf{w} \in \mathbb{R}^p\}$ is the $p$-dimensional column space (range) of $\mathbf{X}$.
+    \item $\mathcal{N}(\mathbf{X}^\top) = \{\mathbf{z} \in \mathbb{R}^N : \mathbf{X}^\top \mathbf{z} = \mathbf{0}\} = \mathcal{R}(\mathbf{X})^\perp$ is the $(N - p)$-dimensional left null space of $\mathbf{X}$.
+\end{itemize}
+
+Every target vector $\mathbf{y} \in \mathbb{R}^N$ can be decomposed uniquely into:
+\begin{equation}
+\mathbf{y} = \hat{\mathbf{y}} + \mathbf{e}, \quad \text{where } \hat{\mathbf{y}} \in \mathcal{R}(\mathbf{X}) \quad \text{and} \quad \mathbf{e} \in \mathcal{R}(\mathbf{X})^\perp.
+\end{equation}
+
+\subsection{The Hat Matrix Operator}
+
+Assuming full column rank ($\operatorname{rank}(\mathbf{X}) = p$), the Gram matrix $\mathbf{X}^\top \mathbf{X} \in \mathbb{R}^{p \times p}$ is strictly positive definite and invertible. The unique least squares coefficient vector is:
+\begin{equation}
+\label{eq:ols_weights}
+\hat{\mathbf{w}} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}.
+\end{equation}
+The fitted values vector $\hat{\mathbf{y}}$ is given by:
+\begin{equation}
+\label{eq:hat_operator}
+\hat{\mathbf{y}} = \mathbf{X} \hat{\mathbf{w}} = \underbrace{\mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top}_{\mathbf{H}} \mathbf{y}.
+\end{equation}
+
+\begin{definition}[The Hat Matrix]
+The operator $\mathbf{H} \triangleq \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \in \mathbb{R}^{N \times N}$ is called the \textbf{hat matrix} because it ``puts the hat on $\mathbf{y}$'' ($\hat{\mathbf{y}} = \mathbf{H}\mathbf{y}$).
+\end{definition}
+
+\begin{theorem}[Properties of the Orthogonal Projector $\mathbf{H}$]
+\label{thm:hat_properties}
+The hat matrix $\mathbf{H}$ satisfies:
+\begin{enumerate}
+    \item \textbf{Symmetry:} $\mathbf{H}^\top = \left( \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \right)^\top = \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top = \mathbf{H}$.
+    \item \textbf{Idempotency:}
+    \begin{equation}
+    \mathbf{H}^2 = \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top = \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top = \mathbf{H}.
+    \end{equation}
+    \item \textbf{Spectrum:} Since $\mathbf{H}^2 = \mathbf{H}$, its eigenvalues $\lambda_i$ satisfy $\lambda_i^2 = \lambda_i$, meaning $\lambda_i \in \{0, 1\}$.
+    \item \textbf{Rank and Trace:}
+    \begin{equation}
+    \operatorname{tr}(\mathbf{H}) = \operatorname{tr}\left( \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \right) = \operatorname{tr}\left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} \right) = \operatorname{tr}(\mathbf{I}_p) = p.
+    \end{equation}
+    Since $\mathbf{H}$ is symmetric, $\operatorname{rank}(\mathbf{H}) = \operatorname{tr}(\mathbf{H}) = p$. Thus, $\mathbf{H}$ has exactly $p$ eigenvalues equal to $1$ and $(N - p)$ eigenvalues equal to $0$.
+    \item \textbf{Range:} $\mathcal{R}(\mathbf{H}) = \mathcal{R}(\mathbf{X})$.
+\end{enumerate}
+\end{theorem}
+
+\begin{definition}[The Annihilator / Residual Maker Matrix $\mathbf{M}$]
+The operator mapping the observations $\mathbf{y}$ to the residuals $\mathbf{e}$ is:
+\begin{equation}
+\label{eq:annihilator}
+\mathbf{e} = \mathbf{y} - \hat{\mathbf{y}} = (\mathbf{I}_N - \mathbf{H}) \mathbf{y} \triangleq \mathbf{M} \mathbf{y}.
+\end{equation}
+The matrix $\mathbf{M} = \mathbf{I}_N - \mathbf{H}$ is also symmetric and idempotent:
+\begin{equation}
+\mathbf{M}^\top = \mathbf{M}, \qquad \mathbf{M}^2 = (\mathbf{I} - \mathbf{H})(\mathbf{I} - \mathbf{H}) = \mathbf{I} - 2\mathbf{H} + \mathbf{H}^2 = \mathbf{I} - \mathbf{H} = \mathbf{M}.
+\end{equation}
+Furthermore, $\mathbf{M} \mathbf{X} = (\mathbf{I}_N - \mathbf{X}(\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top)\mathbf{X} = \mathbf{X} - \mathbf{X} = \mathbf{0}$.
+Hence $\mathbf{M}$ completely \textbf{annihilates} any vector in $\mathcal{R}(\mathbf{X})$.
+Its rank is $\operatorname{tr}(\mathbf{M}) = \operatorname{tr}(\mathbf{I}_N) - \operatorname{tr}(\mathbf{H}) = N - p$.
+\end{definition}
+
+\subsection{Pythagorean Variance Decomposition (ANOVA)}
+
+Because $\mathbf{H}$ and $\mathbf{M}$ project onto mutually orthogonal complementary subspaces:
+\begin{equation}
+\mathbf{H} \mathbf{M} = \mathbf{H} (\mathbf{I}_N - \mathbf{H}) = \mathbf{H} - \mathbf{H}^2 = \mathbf{0}.
+\end{equation}
+The vectors $\hat{\mathbf{y}}$ and $\mathbf{e}$ are strictly orthogonal:
+\begin{equation}
+\hat{\mathbf{y}}^\top \mathbf{e} = (\mathbf{H}\mathbf{y})^\top (\mathbf{M}\mathbf{y}) = \mathbf{y}^\top \mathbf{H} \mathbf{M} \mathbf{y} = 0.
+\end{equation}
+
+By the Pythagorean theorem in $\mathbb{R}^N$:
+\begin{equation}
+\label{eq:pythagoras_anova}
+\|\mathbf{y}\|_2^2 = \|\hat{\mathbf{y}} + \mathbf{e}\|_2^2 = \|\hat{\mathbf{y}}\|_2^2 + \|\mathbf{e}\|_2^2.
+\end{equation}
+When the model includes an intercept (so the all-ones vector $\mathbf{1} \in \mathcal{R}(\mathbf{X})$), centering $\mathbf{y}$ around its sample mean $\bar{y} \mathbf{1}$ yields the classical Analysis of Variance (ANOVA) identity:
+\begin{equation}
+\underbrace{\sum_{i=1}^N (y_i - \bar{y})^2}_{\mathrm{TSS} \text{ (Total Sum of Squares)}} = \underbrace{\sum_{i=1}^N (\hat{y}_i - \bar{y})^2}_{\mathrm{ESS} \text{ (Explained Sum of Squares)}} + \underbrace{\sum_{i=1}^N (y_i - \hat{y}_i)^2}_{\mathrm{RSS} \text{ (Residual Sum of Squares)}}.
+\end{equation}
+The coefficient of determination $R^2$ is the squared cosine of the geometric angle $\theta$ between the centered observation vector and the subspace $\mathcal{R}(\mathbf{X})$:
+\begin{equation}
+R^2 \triangleq \frac{\mathrm{ESS}}{\mathrm{TSS}} = 1 - \frac{\mathrm{RSS}}{\mathrm{TSS}} = \cos^2 \theta \in [0, 1].
+\end{equation}
+
+---
+
+\section{The Frisch-Waugh-Lovell (FWL) Theorem and Partitioned Regression}
+
+In complex physical models, one often wants to isolate the effect of a specific set of variables of interest (e.g., a fundamental coupling constant) while controlling for background nuisance signals (e.g., instrumental drift, thermal background, detector bias).
+The \textbf{Frisch-Waugh-Lovell (FWL) Theorem} (Frisch \& Waugh, 1933; Lovell, 1963) provides the exact mathematical mechanism for doing so.
+
+\subsection{Partitioned Normal Equations}
+
+Partition the $N \times p$ design matrix into two blocks:
+\begin{equation}
+\label{eq:partitioned_x}
+\mathbf{X} = \begin{bmatrix} \mathbf{X}_1 & \mathbf{X}_2 \end{bmatrix}, \quad \text{where } \mathbf{X}_1 \in \mathbb{R}^{N \times p_1}, \; \mathbf{X}_2 \in \mathbb{R}^{N \times p_2}, \; p_1 + p_2 = p.
+\end{equation}
+The linear regression model is:
+\begin{equation}
+\mathbf{y} = \mathbf{X}_1 \mathbf{w}_1 + \mathbf{X}_2 \mathbf{w}_2 + \boldsymbol{\epsilon}.
+\end{equation}
+The joint normal equations $\mathbf{X}^\top \mathbf{X} \hat{\mathbf{w}} = \mathbf{X}^\top \mathbf{y}$ can be written in block form:
+\begin{equation}
+\label{eq:block_normal_eq}
+\begin{bmatrix} \mathbf{X}_1^\top \mathbf{X}_1 & \mathbf{X}_1^\top \mathbf{X}_2 \\ \mathbf{X}_2^\top \mathbf{X}_1 & \mathbf{X}_2^\top \mathbf{X}_2 \end{bmatrix} \begin{bmatrix} \hat{\mathbf{w}}_1 \\ \hat{\mathbf{w}}_2 \end{bmatrix} = \begin{bmatrix} \mathbf{X}_1^\top \mathbf{y} \\ \mathbf{X}_2^\top \mathbf{y} \end{bmatrix}.
+\end{equation}
+
+\begin{definition}[Residualizing Operators]
+Let $\mathbf{H}_1 \triangleq \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top$ denote the orthogonal projector onto $\mathcal{R}(\mathbf{X}_1)$.
+The \textbf{annihilator of $\mathbf{X}_1$} is:
+\begin{equation}
+\mathbf{M}_1 \triangleq \mathbf{I}_N - \mathbf{H}_1 = \mathbf{I}_N - \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top.
+\end{equation}
+The matrix $\mathbf{M}_1$ projects any vector onto the orthogonal complement $\mathcal{R}(\mathbf{X}_1)^\perp$, completely purging any linear component attributable to $\mathbf{X}_1$:
+\begin{equation}
+\mathbf{M}_1 \mathbf{X}_1 = \mathbf{0}_{N \times p_1}.
+\end{equation}
+\end{definition}
+
+\subsection{Statement and Proof of the FWL Theorem}
+
+\begin{theorem}[Frisch-Waugh-Lovell Theorem]
+\label{thm:fwl}
+In the partitioned linear model $\mathbf{y} = \mathbf{X}_1 \mathbf{w}_1 + \mathbf{X}_2 \mathbf{w}_2 + \boldsymbol{\epsilon}$:
+\begin{enumerate}
+    \item The multiple regression OLS estimator $\hat{\mathbf{w}}_2$ from Equation~\eqref{eq:block_normal_eq} is \textbf{algebraically identical} to the OLS estimator obtained by regressing the residualized target $\tilde{\mathbf{y}} \triangleq \mathbf{M}_1 \mathbf{y}$ on the residualized features $\tilde{\mathbf{X}}_2 \triangleq \mathbf{M}_1 \mathbf{X}_2$:
+    \begin{equation}
+    \label{eq:fwl_formula}
+    \hat{\mathbf{w}}_2 = \left( \mathbf{X}_2^\top \mathbf{M}_1 \mathbf{X}_2 \right)^{-1} \mathbf{X}_2^\top \mathbf{M}_1 \mathbf{y} = \left( \tilde{\mathbf{X}}_2^\top \tilde{\mathbf{X}}_2 \right)^{-1} \tilde{\mathbf{X}}_2^\top \tilde{\mathbf{y}}.
+    \end{equation}
+    \item The residuals $\mathbf{e}$ from the full multiple regression are identical to the residuals from the residualized regression:
+    \begin{equation}
+    \mathbf{e} = \mathbf{y} - \mathbf{X}_1 \hat{\mathbf{w}}_1 - \mathbf{X}_2 \hat{\mathbf{w}}_2 = \tilde{\mathbf{y}} - \tilde{\mathbf{X}}_2 \hat{\mathbf{w}}_2.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Expand the block normal equations~\eqref{eq:block_normal_eq} into two coupled matrix equations:
+\begin{align}
+\mathbf{X}_1^\top \mathbf{X}_1 \hat{\mathbf{w}}_1 + \mathbf{X}_1^\top \mathbf{X}_2 \hat{\mathbf{w}}_2 &= \mathbf{X}_1^\top \mathbf{y}, \label{eq:fwl_row1} \\
+\mathbf{X}_2^\top \mathbf{X}_1 \hat{\mathbf{w}}_1 + \mathbf{X}_2^\top \mathbf{X}_2 \hat{\mathbf{w}}_2 &= \mathbf{X}_2^\top \mathbf{y}. \label{eq:fwl_row2}
+\end{align}
+Since $\mathbf{X}$ has full column rank, $\mathbf{X}_1^\top \mathbf{X}_1$ is invertible. Solve Equation~\eqref{eq:fwl_row1} for $\hat{\mathbf{w}}_1$:
+\begin{align}
+\hat{\mathbf{w}}_1 &= (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \left( \mathbf{X}_1^\top \mathbf{y} - \mathbf{X}_1^\top \mathbf{X}_2 \hat{\mathbf{w}}_2 \right) \nonumber \\
+&= (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{y} - (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{X}_2 \hat{\mathbf{w}}_2.
+\end{align}
+Substitute this expression for $\hat{\mathbf{w}}_1$ into Equation~\eqref{eq:fwl_row2}:
+\begin{equation}
+\mathbf{X}_2^\top \mathbf{X}_1 \left( (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{y} - (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{X}_2 \hat{\mathbf{w}}_2 \right) + \mathbf{X}_2^\top \mathbf{X}_2 \hat{\mathbf{w}}_2 = \mathbf{X}_2^\top \mathbf{y}.
+\end{equation}
+Rearrange terms by grouping $\hat{\mathbf{w}}_2$ on the left-hand side:
+\begin{equation}
+\left( \mathbf{X}_2^\top \mathbf{X}_2 - \mathbf{X}_2^\top \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{X}_2 \right) \hat{\mathbf{w}}_2 = \mathbf{X}_2^\top \mathbf{y} - \mathbf{X}_2^\top \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \mathbf{y}.
+\end{equation}
+Factor out $\mathbf{X}_2^\top$ on the left and right:
+\begin{equation}
+\mathbf{X}_2^\top \left( \mathbf{I}_N - \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \right) \mathbf{X}_2 \hat{\mathbf{w}}_2 = \mathbf{X}_2^\top \left( \mathbf{I}_N - \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top \right) \mathbf{y}.
+\end{equation}
+Recognizing the annihilator $\mathbf{M}_1 = \mathbf{I}_N - \mathbf{X}_1 (\mathbf{X}_1^\top \mathbf{X}_1)^{-1} \mathbf{X}_1^\top$:
+\begin{equation}
+\left( \mathbf{X}_2^\top \mathbf{M}_1 \mathbf{X}_2 \right) \hat{\mathbf{w}}_2 = \mathbf{X}_2^\top \mathbf{M}_1 \mathbf{y}.
+\end{equation}
+Since $\mathbf{M}_1$ is symmetric and idempotent ($\mathbf{M}_1 = \mathbf{M}_1^\top \mathbf{M}_1$):
+\begin{align}
+\mathbf{X}_2^\top \mathbf{M}_1 \mathbf{X}_2 &= (\mathbf{M}_1 \mathbf{X}_2)^\top (\mathbf{M}_1 \mathbf{X}_2) = \tilde{\mathbf{X}}_2^\top \tilde{\mathbf{X}}_2, \\
+\mathbf{X}_2^\top \mathbf{M}_1 \mathbf{y} &= (\mathbf{M}_1 \mathbf{X}_2)^\top (\mathbf{M}_1 \mathbf{y}) = \tilde{\mathbf{X}}_2^\top \tilde{\mathbf{y}}.
+\end{align}
+Inverting the matrix $(\mathbf{X}_2^\top \mathbf{M}_1 \mathbf{X}_2)$ yields Equation~\eqref{eq:fwl_formula}.
+\end{proof}
+
+\paragraph{Physical Meaning: Purging Confounders.}
+The FWL theorem shows that each coefficient $\hat{w}_j$ in multiple linear regression measures the partial derivative of $\mathbf{y}$ with respect to $\mathbf{x}_j$ \textbf{after all other features have been orthogonally projected out}.
+If an experimental signal $\mathbf{x}_2$ correlates with an environmental temperature drift $\mathbf{x}_1$, the FWL procedure removes the component of $\mathbf{x}_2$ that can be predicted by temperature, preventing spurious attribution of temperature effects to physical signal.
+
+---
+
+\section{Singular Value Decomposition and Spectral Analysis of OLS}
+
+To analyze the stability, variance, and numerical conditioning of OLS, we decompose the design matrix using the \textbf{Singular Value Decomposition (SVD)}.
+
+Let $\mathbf{X} \in \mathbb{R}^{N \times p}$ (with $N \ge p$) have singular value decomposition:
+\begin{equation}
+\label{eq:svd_x}
+\mathbf{X} = \mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top = \sum_{j=1}^p \sigma_j \mathbf{u}_j \mathbf{v}_j^\top,
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{U} \in \mathbb{R}^{N \times p}$ has orthonormal columns $\mathbf{u}_1, \dots, \mathbf{u}_p$ spanning $\mathcal{R}(\mathbf{X})$ ($\mathbf{U}^\top \mathbf{U} = \mathbf{I}_p$).
+    \item $\boldsymbol{\Sigma} = \operatorname{diag}(\sigma_1, \sigma_2, \dots, \sigma_p) \in \mathbb{R}^{p \times p}$ is diagonal with positive singular values ordered:
+    \begin{equation}
+    \sigma_1 \ge \sigma_2 \ge \dots \ge \sigma_p > 0.
+    \end{equation}
+    \item $\mathbf{V} \in \mathbb{R}^{p \times p}$ is an orthogonal matrix whose columns $\mathbf{v}_1, \dots, \mathbf{v}_p$ form an orthonormal eigenbasis of $\mathbb{R}^p$ ($\mathbf{V}^\top \mathbf{V} = \mathbf{V} \mathbf{V}^\top = \mathbf{I}_p$).
+\end{itemize}
+
+\subsection{Spectral Representation of the OLS Weights}
+
+Substitute the SVD into the Gram matrix:
+\begin{equation}
+\mathbf{X}^\top \mathbf{X} = (\mathbf{V} \boldsymbol{\Sigma} \mathbf{U}^\top)(\mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top) = \mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top.
+\end{equation}
+Because $\mathbf{V}$ is orthogonal, its inverse is its transpose:
+\begin{equation}
+(\mathbf{X}^\top \mathbf{X})^{-1} = \mathbf{V} \boldsymbol{\Sigma}^{-2} \mathbf{V}^\top = \sum_{j=1}^p \frac{1}{\sigma_j^2} \mathbf{v}_j \mathbf{v}_j^\top.
+\end{equation}
+Now evaluate the full OLS estimator:
+\begin{align}
+\hat{\mathbf{w}} &= (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y} \nonumber \\
+&= (\mathbf{V} \boldsymbol{\Sigma}^{-2} \mathbf{V}^\top)(\mathbf{V} \boldsymbol{\Sigma} \mathbf{U}^\top) \mathbf{y} \nonumber \\
+&= \mathbf{V} \boldsymbol{\Sigma}^{-1} \mathbf{U}^\top \mathbf{y}.
+\end{align}
+Expanding in outer products:
+\begin{equation}
+\label{eq:ols_svd_expansion}
+\hat{\mathbf{w}} = \sum_{j=1}^p \left( \frac{\mathbf{u}_j^\top \mathbf{y}}{\sigma_j} \right) \mathbf{v}_j.
+\end{equation}
+
+\paragraph{Spectral Anatomy of Predictions.}
+The fitted prediction vector $\hat{\mathbf{y}}$ is:
+\begin{equation}
+\hat{\mathbf{y}} = \mathbf{X} \hat{\mathbf{w}} = (\mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top)(\mathbf{V} \boldsymbol{\Sigma}^{-1} \mathbf{U}^\top \mathbf{y}) = \mathbf{U} \mathbf{U}^\top \mathbf{y} = \sum_{j=1}^p (\mathbf{u}_j^\top \mathbf{y}) \mathbf{u}_j.
+\end{equation}
+Notice that the singular values $\sigma_j$ cancel completely in the prediction vector $\hat{\mathbf{y}}$! The fitted values are simply the projection of $\mathbf{y}$ onto the orthonormal basis vectors $\mathbf{u}_j$.
+However, the singular values do \textbf{not} cancel in the parameter vector $\hat{\mathbf{w}}$: each component along the right singular vector $\mathbf{v}_j$ is scaled inversely by $\sigma_j$.
+
+\subsection{Multicollinearity and Variance Explosion}
+
+Assuming $\operatorname{Cov}(\mathbf{y}) = \sigma^2 \mathbf{I}_N$, the parameter covariance matrix is:
+\begin{align}
+\operatorname{Cov}(\hat{\mathbf{w}}) &= (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \operatorname{Cov}(\mathbf{y}) \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \nonumber \\
+&= \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} \nonumber \\
+&= \sigma^2 \mathbf{V} \boldsymbol{\Sigma}^{-2} \mathbf{V}^\top = \sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^2} \mathbf{v}_j \mathbf{v}_j^\top.
+\end{align}
+The variance of the estimated parameter vector along the direction of eigenvector $\mathbf{v}_j$ is:
+\begin{equation}
+\label{eq:var_along_vj}
+\operatorname{Var}(\mathbf{v}_j^\top \hat{\mathbf{w}}) = \mathbf{v}_j^\top \operatorname{Cov}(\hat{\mathbf{w}}) \mathbf{v}_j = \frac{\sigma^2}{\sigma_j^2}.
+\end{equation}
+The total variance (trace of the covariance matrix) is:
+\begin{equation}
+\mathbb{E}[\|\hat{\mathbf{w}} - \mathbf{w}^*\|_2^2] = \operatorname{tr}(\operatorname{Cov}(\hat{\mathbf{w}})) = \sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^2}.
+\end{equation}
+
+\begin{definition}[Condition Number]
+The condition number $\kappa(\mathbf{X})$ of the design matrix is the ratio of its largest to smallest singular value:
+\begin{equation}
+\kappa(\mathbf{X}) \triangleq \frac{\sigma_1}{\sigma_p} = \sqrt{\frac{\lambda_{\max}(\mathbf{X}^\top \mathbf{X})}{\lambda_{\min}(\mathbf{X}^\top \mathbf{X})}}.
+\end{equation}
+\end{definition}
+
+\paragraph{Physical Consequence of Multicollinearity.}
+When two or more explanatory features are nearly collinear, the columns of $\mathbf{X}$ are nearly linearly dependent. The matrix $\mathbf{X}^\top \mathbf{X}$ becomes nearly singular, and its smallest singular value collapses ($\sigma_p \to 0$).
+Consequently:
+\begin{equation}
+\lim_{\sigma_p \to 0} \operatorname{Var}(\mathbf{v}_p^\top \hat{\mathbf{w}}) = \lim_{\sigma_p \to 0} \frac{\sigma^2}{\sigma_p^2} = \infty.
+\end{equation}
+Infinitesimal observational noise $\boldsymbol{\epsilon}$ in the target vector $\mathbf{y}$ aligned with the left singular vector $\mathbf{u}_p$ is amplified by a factor of $1/\sigma_p \gg 1$.
+The parameter confidence ellipsoid stretches into a needle-thin hyper-ellipse: the parameters become wildly unstable, oscillating with massive positive and negative values that cancel out in predictions but make the individual coefficients physically meaningless.
+
+---
+
+\section{Ridge Regularization as Spectral Low-Pass Filtering}
+
+To stabilize the ill-conditioned inversion of $\mathbf{X}^\top \mathbf{X}$, Andrey Tikhonov (1943) and later Hoerl and Kennard (1970) introduced an isotropic $L_2$ penalty on parameter magnitude:
+\begin{equation}
+\label{eq:ridge_objective}
+\hat{\mathbf{w}}_\lambda \triangleq \arg\min_{\mathbf{w} \in \mathbb{R}^p} \left\{ \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \frac{\lambda}{2} \|\mathbf{w}\|_2^2 \right\}, \quad \lambda > 0.
+\end{equation}
+
+Setting the gradient to zero:
+\begin{equation}
+-\mathbf{X}^\top (\mathbf{y} - \mathbf{X}\mathbf{w}) + \lambda \mathbf{w} = \mathbf{0} \implies (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p) \mathbf{w} = \mathbf{X}^\top \mathbf{y}.
+\end{equation}
+Since $\mathbf{X}^\top \mathbf{X} \succeq \mathbf{0}$ and $\lambda > 0$, the matrix $(\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)$ is strictly positive definite and invertible even if $\mathbf{X}^\top \mathbf{X}$ is singular:
+\begin{equation}
+\label{eq:ridge_solution}
+\hat{\mathbf{w}}_\lambda = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{y}.
+\end{equation}
+
+\subsection{Spectral Representation and the Filtering Factor}
+
+Substitute the SVD $\mathbf{X} = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$ into the Ridge equation:
+\begin{align}
+\hat{\mathbf{w}}_\lambda &= \left( \mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top + \lambda \mathbf{V} \mathbf{I}_p \mathbf{V}^\top \right)^{-1} \mathbf{V} \boldsymbol{\Sigma} \mathbf{U}^\top \mathbf{y} \nonumber \\
+&= \left( \mathbf{V} (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I}_p) \mathbf{V}^\top \right)^{-1} \mathbf{V} \boldsymbol{\Sigma} \mathbf{U}^\top \mathbf{y} \nonumber \\
+&= \mathbf{V} (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I}_p)^{-1} \boldsymbol{\Sigma} \mathbf{U}^\top \mathbf{y}.
+\end{align}
+Writing this in outer product notation:
+\begin{equation}
+\label{eq:ridge_spectral_expansion}
+\hat{\mathbf{w}}_\lambda = \sum_{j=1}^p \left( \frac{\sigma_j}{\sigma_j^2 + \lambda} \right) (\mathbf{u}_j^\top \mathbf{y}) \mathbf{v}_j.
+\end{equation}
+Compare this with the unregularized OLS estimator $\hat{\mathbf{w}}_{\mathrm{OLS}} = \sum_{j=1}^p \left( \frac{\mathbf{u}_j^\top \mathbf{y}}{\sigma_j} \right) \mathbf{v}_j$:
+\begin{equation}
+\label{eq:ridge_filter_factor}
+\hat{\mathbf{w}}_\lambda = \sum_{j=1}^p \underbrace{\left( \frac{\sigma_j^2}{\sigma_j^2 + \lambda} \right)}_{\triangleq f_j(\lambda)} \cdot \left[ \frac{\mathbf{u}_j^\top \mathbf{y}}{\sigma_j} \mathbf{v}_j \right].
+\end{equation}
+
+\begin{definition}[Spectral Shrinkage Factor]
+The scalar function $f_j(\lambda) \triangleq \frac{\sigma_j^2}{\sigma_j^2 + \lambda} \in (0, 1)$ is the \textbf{spectral filter factor} of Ridge regression.
+\end{definition}
+
+\paragraph{Physical Interpretation: Low-Pass Wiener Filtering.}
+The shrinkage factors $f_j(\lambda)$ act as a continuous \textbf{spectral low-pass filter} on the data manifold:
+\begin{itemize}
+    \item \textbf{High-Variance Signal Modes ($\sigma_j^2 \gg \lambda$):}
+    For directions where the data variance is massive compared to the regularization parameter, $f_j(\lambda) \approx 1$. The signal passes through essentially unattenuated: the model preserves full predictive fidelity along directions with strong empirical evidence.
+    \item \textbf{Low-Variance Noise Modes ($\sigma_j^2 \ll \lambda$):}
+    For directions where the data variance is tiny (near-collinear directions), $f_j(\lambda) \approx \frac{\sigma_j^2}{\lambda} \to 0$. The wild amplification factor $1/\sigma_j$ is extinguished and replaced by $\frac{\sigma_j}{\lambda} \to 0$. Noise-dominated directions are strongly suppressed.
+\end{itemize}
+
+\subsection{The Hoerl-Kennard Theorem}
+
+Does the reduction in variance obtained by Ridge regression compensate for the bias introduced by shrinking $\mathbf{w}$ toward zero? In 1970, Arthur Hoerl and Robert Kennard proved that the answer is always yes.
+
+\begin{theorem}[Hoerl-Kennard Theorem (1970)]
+\label{thm:hoerl_kennard}
+Let $\mathbf{y} = \mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon}$ with $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$ and $\operatorname{Cov}(\boldsymbol{\epsilon}) = \sigma^2 \mathbf{I}_N$.
+Let $\hat{\mathbf{w}}_\lambda = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1}\mathbf{X}^\top \mathbf{y}$ be the Ridge estimator.
+Then there \textbf{always exists} a strictly positive regularization parameter $\lambda^* > 0$ such that the Total Mean Squared Error of the Ridge estimator is strictly smaller than that of the OLS estimator:
+\begin{equation}
+\operatorname{MSE}(\hat{\mathbf{w}}_{\lambda^*}) < \operatorname{MSE}(\hat{\mathbf{w}}_{\mathrm{OLS}}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Compute the bias and variance of $\hat{\mathbf{w}}_\lambda$ as explicit functions of $\lambda$.
+Let $\mathbf{A}_\lambda \triangleq (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{X}$.
+The expected value of $\hat{\mathbf{w}}_\lambda$ is:
+\begin{equation}
+\mathbb{E}[\hat{\mathbf{w}}_\lambda] = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{X} \mathbf{w}^* = \mathbf{A}_\lambda \mathbf{w}^*.
+\end{equation}
+Using the SVD $\mathbf{X}^\top \mathbf{X} = \mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top$, the matrix $\mathbf{A}_\lambda$ is diagonalized by $\mathbf{V}$:
+\begin{equation}
+\mathbf{A}_\lambda = \mathbf{V} \operatorname{diag}\left( \frac{\sigma_1^2}{\sigma_1^2 + \lambda}, \dots, \frac{\sigma_p^2}{\sigma_p^2 + \lambda} \right) \mathbf{V}^\top.
+\end{equation}
+Let $\boldsymbol{\alpha} \triangleq \mathbf{V}^\top \mathbf{w}^*$ be the true parameter vector expressed in the eigenbasis of $\mathbf{X}^\top \mathbf{X}$.
+The bias vector is:
+\begin{equation}
+\operatorname{Bias}(\hat{\mathbf{w}}_\lambda) = \mathbb{E}[\hat{\mathbf{w}}_\lambda] - \mathbf{w}^* = (\mathbf{A}_\lambda - \mathbf{I}_p)\mathbf{w}^* = \mathbf{V} \operatorname{diag}\left( \frac{-\lambda}{\sigma_j^2 + \lambda} \right) \boldsymbol{\alpha}.
+\end{equation}
+The squared bias is:
+\begin{equation}
+\label{eq:ridge_bias_sq}
+\|\operatorname{Bias}(\hat{\mathbf{w}}_\lambda)\|_2^2 = \sum_{j=1}^p \frac{\lambda^2 \alpha_j^2}{(\sigma_j^2 + \lambda)^2}.
+\end{equation}
+
+Now compute the covariance matrix:
+\begin{align}
+\operatorname{Cov}(\hat{\mathbf{w}}_\lambda) &= (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} \mathbf{X}^\top (\sigma^2 \mathbf{I}) \mathbf{X} (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} \nonumber \\
+&= \sigma^2 \mathbf{V} \operatorname{diag}\left( \frac{\sigma_j^2}{(\sigma_j^2 + \lambda)^2} \right) \mathbf{V}^\top.
+\end{align}
+The total variance is the trace of the covariance matrix:
+\begin{equation}
+\label{eq:ridge_var_total}
+\operatorname{Var}_{\mathrm{tot}}(\lambda) \triangleq \operatorname{tr}(\operatorname{Cov}(\hat{\mathbf{w}}_\lambda)) = \sigma^2 \sum_{j=1}^p \frac{\sigma_j^2}{(\sigma_j^2 + \lambda)^2}.
+\end{equation}
+
+The Total Mean Squared Error is the sum of squared bias and total variance:
+\begin{equation}
+\operatorname{MSE}(\lambda) = \|\operatorname{Bias}(\hat{\mathbf{w}}_\lambda)\|_2^2 + \operatorname{Var}_{\mathrm{tot}}(\lambda) = \sum_{j=1}^p \frac{\lambda^2 \alpha_j^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2}.
+\end{equation}
+Notice that at $\lambda = 0$, $\operatorname{MSE}(0) = \sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^2} = \operatorname{MSE}(\hat{\mathbf{w}}_{\mathrm{OLS}})$.
+Differentiate $\operatorname{MSE}(\lambda)$ with respect to $\lambda$:
+\begin{align}
+\frac{d}{d\lambda} \operatorname{MSE}(\lambda) &= \sum_{j=1}^p \frac{d}{d\lambda} \left[ \frac{\lambda^2 \alpha_j^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2} \right] \nonumber \\
+&= \sum_{j=1}^p \frac{2 \lambda \alpha_j^2 (\sigma_j^2 + \lambda)^2 - 2(\sigma_j^2 + \lambda)(\lambda^2 \alpha_j^2 + \sigma^2 \sigma_j^2)}{(\sigma_j^2 + \lambda)^4} \nonumber \\
+&= \sum_{j=1}^p \frac{2 \lambda \alpha_j^2 (\sigma_j^2 + \lambda) - 2(\lambda^2 \alpha_j^2 + \sigma^2 \sigma_j^2)}{(\sigma_j^2 + \lambda)^3} \nonumber \\
+&= \sum_{j=1}^p \frac{2 \lambda \sigma_j^2 \alpha_j^2 + 2 \lambda^2 \alpha_j^2 - 2 \lambda^2 \alpha_j^2 - 2 \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^3} \nonumber \\
+&= 2 \sum_{j=1}^p \frac{\lambda \alpha_j^2 \sigma_j^2 - \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^3}.
+\end{align}
+Now, evaluate this derivative at $\lambda = 0$:
+\begin{equation}
+\label{eq:hoerl_kennard_derivative}
+\left. \frac{d}{d\lambda} \operatorname{MSE}(\lambda) \right|_{\lambda = 0} = 2 \sum_{j=1}^p \frac{-\sigma^2 \sigma_j^2}{\sigma_j^6} = -2 \sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^4} < 0.
+\end{equation}
+Since the derivative at $\lambda = 0$ is \textbf{strictly negative}, and $\operatorname{MSE}(\lambda)$ is a continuous differentiable function, there must exist an interval $\lambda \in (0, \lambda_0)$ on which $\operatorname{MSE}(\lambda) < \operatorname{MSE}(0)$.
+Therefore, Ridge regression strictly improves upon Ordinary Least Squares.
+\end{proof}
+
+---
+
+\section{The Gauss-Markov Theorem in the Loewner Partial Order}
+
+The Hoerl-Kennard theorem showed that Ridge regression beats OLS by introducing bias.
+What if we restrict our attention to the class of \textbf{unbiased} linear estimators? In this class, Ordinary Least Squares cannot be beaten. This is the celebrated \textbf{Gauss-Markov Theorem}.
+
+\subsection{The Loewner Partial Order}
+
+In multi-dimensional estimation, comparing estimators requires comparing their covariance matrices.
+
+\begin{definition}[Loewner Partial Order]
+Let $\mathbb{S}^p$ denote the space of real symmetric $p \times p$ matrices. For two matrices $\mathbf{A}, \mathbf{B} \in \mathbb{S}^p$, we write:
+\begin{equation}
+\label{eq:loewner_def}
+\mathbf{A} \succeq \mathbf{B} \iff \mathbf{A} - \mathbf{B} \text{ is positive semi-definite},
+\end{equation}
+meaning that for every arbitrary vector $\mathbf{c} \in \mathbb{R}^p$:
+\begin{equation}
+\mathbf{c}^\top (\mathbf{A} - \mathbf{B}) \mathbf{c} \ge 0 \iff \mathbf{c}^\top \mathbf{A} \mathbf{c} \ge \mathbf{c}^\top \mathbf{B} \mathbf{c}.
+\end{equation}
+\end{definition}
+
+If $\operatorname{Cov}(\tilde{\mathbf{w}}) \succeq \operatorname{Cov}(\hat{\mathbf{w}})$, then for \textbf{any} linear scalar contrast $\theta = \mathbf{c}^\top \mathbf{w}^*$, the variance of $\mathbf{c}^\top \tilde{\mathbf{w}}$ is at least as large as the variance of $\mathbf{c}^\top \hat{\mathbf{w}}$:
+\begin{equation}
+\operatorname{Var}(\mathbf{c}^\top \tilde{\mathbf{w}}) = \mathbf{c}^\top \operatorname{Cov}(\tilde{\mathbf{w}}) \mathbf{c} \ge \mathbf{c}^\top \operatorname{Cov}(\hat{\mathbf{w}}) \mathbf{c} = \operatorname{Var}(\mathbf{c}^\top \hat{\mathbf{w}}).
+\end{equation}
+
+\subsection{Complete Proof of the Gauss-Markov Theorem}
+
+\begin{theorem}[Gauss-Markov Theorem]
+\label{thm:gauss_markov}
+Assume the linear model $\mathbf{y} = \mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon}$ with:
+\begin{enumerate}
+    \item $\mathbb{E}[\boldsymbol{\epsilon} \mid \mathbf{X}] = \mathbf{0}$,
+    \item $\operatorname{Cov}(\boldsymbol{\epsilon} \mid \mathbf{X}) = \sigma^2 \mathbf{I}_N$,
+    \item $\operatorname{rank}(\mathbf{X}) = p \le N$.
+\end{enumerate}
+Let $\hat{\mathbf{w}} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}$ be the OLS estimator.
+Let $\tilde{\mathbf{w}} = \mathbf{C} \mathbf{y}$ be any linear estimator (where $\mathbf{C} \in \mathbb{R}^{p \times N}$ depends only on $\mathbf{X}$) that is conditionally unbiased for all $\mathbf{w}^* \in \mathbb{R}^p$:
+\begin{equation}
+\mathbb{E}[\tilde{\mathbf{w}} \mid \mathbf{X}] = \mathbf{w}^*, \quad \forall \mathbf{w}^* \in \mathbb{R}^p.
+\end{equation}
+Then:
+\begin{equation}
+\label{eq:gauss_markov_loewner}
+\operatorname{Cov}(\tilde{\mathbf{w}} \mid \mathbf{X}) \succeq \operatorname{Cov}(\hat{\mathbf{w}} \mid \mathbf{X}).
+\end{equation}
+That is, OLS is the \textbf{Best Linear Unbiased Estimator (BLUE)}.
+\end{theorem}
+
+\begin{proof}
+Let $\mathbf{C} \in \mathbb{R}^{p \times N}$ be the linear operator defining $\tilde{\mathbf{w}} = \mathbf{C}\mathbf{y}$.
+Write $\mathbf{C}$ as the sum of the OLS operator $\mathbf{C}_{\mathrm{OLS}} \triangleq (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top$ and a perturbation matrix $\mathbf{D} \in \mathbb{R}^{p \times N}$:
+\begin{equation}
+\label{eq:c_decomp}
+\mathbf{C} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top + \mathbf{D}.
+\end{equation}
+
+\paragraph{Step 1: Constraint Imposed by Unbiasedness.}
+Evaluate the expected value of $\tilde{\mathbf{w}}$:
+\begin{align}
+\mathbb{E}[\tilde{\mathbf{w}}] &= \mathbb{E}[\mathbf{C}\mathbf{y}] = \mathbf{C} \mathbb{E}[\mathbf{y}] = \mathbf{C} \mathbf{X} \mathbf{w}^* \nonumber \\
+&= \left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top + \mathbf{D} \right) \mathbf{X} \mathbf{w}^* \nonumber \\
+&= \left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} + \mathbf{D}\mathbf{X} \right) \mathbf{w}^* \nonumber \\
+&= (\mathbf{I}_p + \mathbf{D}\mathbf{X}) \mathbf{w}^*.
+\end{align}
+For $\tilde{\mathbf{w}}$ to be unbiased for \textbf{every possible} vector $\mathbf{w}^* \in \mathbb{R}^p$, we must have:
+\begin{equation}
+(\mathbf{I}_p + \mathbf{D}\mathbf{X})\mathbf{w}^* = \mathbf{w}^* \quad \forall \mathbf{w}^* \iff \mathbf{D} \mathbf{X} \mathbf{w}^* = \mathbf{0} \quad \forall \mathbf{w}^*.
+\end{equation}
+This forces the matrix constraint:
+\begin{equation}
+\label{eq:dx_zero}
+\mathbf{D} \mathbf{X} = \mathbf{0}_{p \times p} \implies \mathbf{X}^\top \mathbf{D}^\top = \mathbf{0}_{p \times p}.
+\end{equation}
+That is, every row of $\mathbf{D}$ must be orthogonal to every column of $\mathbf{X}$!
+
+\paragraph{Step 2: Covariance Matrix Computation.}
+Now compute the covariance matrix of $\tilde{\mathbf{w}} = \mathbf{C}\mathbf{y}$:
+\begin{equation}
+\operatorname{Cov}(\tilde{\mathbf{w}}) = \mathbf{C} \operatorname{Cov}(\mathbf{y}) \mathbf{C}^\top = \mathbf{C} (\sigma^2 \mathbf{I}_N) \mathbf{C}^\top = \sigma^2 \mathbf{C} \mathbf{C}^\top.
+\end{equation}
+Substitute Equation~\eqref{eq:c_decomp}:
+\begin{align}
+\mathbf{C} \mathbf{C}^\top &= \left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top + \mathbf{D} \right) \left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top + \mathbf{D} \right)^\top \nonumber \\
+&= (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} + (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{D}^\top + \mathbf{D} \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} + \mathbf{D} \mathbf{D}^\top.
+\end{align}
+Apply the unbiasedness constraint Equation~\eqref{eq:dx_zero}:
+\begin{equation}
+\mathbf{D}\mathbf{X} = \mathbf{0} \implies \mathbf{D}\mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} = \mathbf{0},
+\end{equation}
+and taking the transpose:
+\begin{equation}
+(\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{D}^\top = (\mathbf{D} \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1})^\top = \mathbf{0}.
+\end{equation}
+The two cross-terms vanish identically! We are left with:
+\begin{align}
+\operatorname{Cov}(\tilde{\mathbf{w}}) &= \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} + \sigma^2 \mathbf{D} \mathbf{D}^\top \nonumber \\
+&= \operatorname{Cov}(\hat{\mathbf{w}}) + \sigma^2 \mathbf{D} \mathbf{D}^\top.
+\end{align}
+
+\paragraph{Step 3: Verification of the Loewner Order.}
+For any arbitrary non-zero contrast vector $\mathbf{c} \in \mathbb{R}^p$:
+\begin{equation}
+\mathbf{c}^\top \left( \operatorname{Cov}(\tilde{\mathbf{w}}) - \operatorname{Cov}(\hat{\mathbf{w}}) \right) \mathbf{c} = \sigma^2 \mathbf{c}^\top (\mathbf{D} \mathbf{D}^\top) \mathbf{c} = \sigma^2 \|\mathbf{D}^\top \mathbf{c}\|_2^2 \ge 0.
+\end{equation}
+Since $\|\mathbf{D}^\top \mathbf{c}\|_2^2 \ge 0$ for all $\mathbf{c}$, the matrix $\sigma^2 \mathbf{D}\mathbf{D}^\top$ is strictly positive semi-definite:
+\begin{equation}
+\operatorname{Cov}(\tilde{\mathbf{w}}) - \operatorname{Cov}(\hat{\mathbf{w}}) \succeq \mathbf{0} \iff \operatorname{Cov}(\tilde{\mathbf{w}}) \succeq \operatorname{Cov}(\hat{\mathbf{w}}).
+\end{equation}
+Furthermore, the variance difference is strictly zero if and only if:
+\begin{equation}
+\|\mathbf{D}^\top \mathbf{c}\|_2^2 = 0 \quad \forall \mathbf{c} \iff \mathbf{D}^\top = \mathbf{0} \iff \mathbf{D} = \mathbf{0}.
+\end{equation}
+Thus, $\hat{\mathbf{w}}$ is the unique linear unbiased estimator achieving minimum variance.
+\end{proof}
+
+\subsection{Generalization to Aitken's Theorem (GLS)}
+
+What if errors are heteroscedastic or autocorrelated, so $\operatorname{Cov}(\boldsymbol{\epsilon}) = \boldsymbol{\Omega} \neq \sigma^2 \mathbf{I}_N$, where $\boldsymbol{\Omega}$ is a known symmetric positive definite matrix?
+
+\begin{theorem}[Aitken's Theorem / Generalized Least Squares (Aitken, 1935)]
+\label{thm:aitken}
+Under the model $\mathbf{y} = \mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon}$ with $\mathbb{E}[\boldsymbol{\epsilon}] = \mathbf{0}$ and $\operatorname{Cov}(\boldsymbol{\epsilon}) = \boldsymbol{\Omega}$:
+The Best Linear Unbiased Estimator is the \textbf{Generalized Least Squares (GLS)} estimator:
+\begin{equation}
+\label{eq:gls_solution}
+\hat{\mathbf{w}}_{\mathrm{GLS}} = (\mathbf{X}^\top \boldsymbol{\Omega}^{-1} \mathbf{X})^{-1} \mathbf{X}^\top \boldsymbol{\Omega}^{-1} \mathbf{y},
+\end{equation}
+with covariance matrix:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{w}}_{\mathrm{GLS}}) = (\mathbf{X}^\top \boldsymbol{\Omega}^{-1} \mathbf{X})^{-1}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Since $\boldsymbol{\Omega}$ is symmetric positive definite, it possesses a unique Cholesky factorization $\boldsymbol{\Omega} = \mathbf{L}\mathbf{L}^\top$, where $\mathbf{L}$ is lower triangular and invertible.
+Define the whitening operator $\mathbf{P} \triangleq \boldsymbol{\Omega}^{-1/2} = \mathbf{L}^{-\top}$.
+Multiply the original linear model by $\mathbf{P}$:
+\begin{equation}
+\mathbf{P}\mathbf{y} = \mathbf{P}\mathbf{X}\mathbf{w}^* + \mathbf{P}\boldsymbol{\epsilon} \iff \mathbf{y}^* = \mathbf{X}^* \mathbf{w}^* + \boldsymbol{\epsilon}^*,
+\end{equation}
+where $\mathbf{y}^* \triangleq \mathbf{P}\mathbf{y}$, $\mathbf{X}^* \triangleq \mathbf{P}\mathbf{X}$, and $\boldsymbol{\epsilon}^* \triangleq \mathbf{P}\boldsymbol{\epsilon}$.
+Compute the covariance of the transformed errors:
+\begin{equation}
+\operatorname{Cov}(\boldsymbol{\epsilon}^*) = \mathbf{P} \operatorname{Cov}(\boldsymbol{\epsilon}) \mathbf{P}^\top = \boldsymbol{\Omega}^{-1/2} \boldsymbol{\Omega} \boldsymbol{\Omega}^{-1/2} = \mathbf{I}_N.
+\end{equation}
+The transformed model satisfies the classical Gauss-Markov assumptions identically!
+By Theorem~\eqref{thm:gauss_markov}, the BLUE for the transformed model is Ordinary Least Squares applied to $(\mathbf{X}^*, \mathbf{y}^*)$:
+\begin{align}
+\hat{\mathbf{w}}_{\mathrm{GLS}} &= ((\mathbf{X}^*)^\top \mathbf{X}^*)^{-1} (\mathbf{X}^*)^\top \mathbf{y}^* \nonumber \\
+&= ((\mathbf{P}\mathbf{X})^\top (\mathbf{P}\mathbf{X}))^{-1} (\mathbf{P}\mathbf{X})^\top (\mathbf{P}\mathbf{y}) \nonumber \\
+&= (\mathbf{X}^\top \mathbf{P}^\top \mathbf{P} \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{P}^\top \mathbf{P} \mathbf{y} \nonumber \\
+&= (\mathbf{X}^\top \boldsymbol{\Omega}^{-1} \mathbf{X})^{-1} \mathbf{X}^\top \boldsymbol{\Omega}^{-1} \mathbf{y}. \quad \qedsymbol
+\end{align}
+\end{proof}
+
+---
+
+\section{Exact Distributional Theory and Cochran's Theorem}
+
+If we assume the disturbances are normally distributed:
+\begin{equation}
+\label{eq:gaussian_disturbances}
+\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N) \implies \mathbf{y} \sim \mathcal{N}(\mathbf{X}\mathbf{w}^*, \sigma^2 \mathbf{I}_N),
+\end{equation}
+then OLS is identically the \textbf{Maximum Likelihood Estimator (MLE)}, and we can derive the exact finite-sample distributions of all test statistics.
+
+\subsection{Cochran's Theorem and Orthogonal Quadratic Forms}
+
+\begin{theorem}[Cochran's Theorem for Projection Matrices]
+\label{thm:cochran}
+Let $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_N)$.
+Suppose $\mathbf{I}_N = \sum_{k=1}^K \mathbf{P}_k$, where each $\mathbf{P}_k$ is a symmetric projection matrix with rank $r_k$, and $\sum_{k=1}^K r_k = N$.
+Then:
+\begin{enumerate}
+    \item Each quadratic form $Q_k = \mathbf{z}^\top \mathbf{P}_k \mathbf{z}$ is independently distributed as a central chi-squared variable:
+    \begin{equation}
+    Q_k \sim \chi^2(r_k).
+    \end{equation}
+    \item The quadratic forms $Q_1, Q_2, \dots, Q_K$ are \textbf{mutually statistically independent}.
+\end{enumerate}
+\end{theorem}
+
+\subsection{Joint Distribution of Estimator and Residual Variance}
+
+Recall that the target vector can be decomposed via the hat matrix $\mathbf{H}$ and annihilator $\mathbf{M} = \mathbf{I}_N - \mathbf{H}$:
+\begin{equation}
+\mathbf{I}_N = \mathbf{H} + \mathbf{M}, \quad \text{with } \operatorname{rank}(\mathbf{H}) = p \quad \text{and} \quad \operatorname{rank}(\mathbf{M}) = N - p.
+\end{equation}
+
+\begin{theorem}[Exact Distributions under Normality]
+Under Gaussian disturbances $\mathbf{y} \sim \mathcal{N}(\mathbf{X}\mathbf{w}^*, \sigma^2 \mathbf{I}_N)$:
+\begin{enumerate}
+    \item The OLS estimator $\hat{\mathbf{w}}$ is normally distributed:
+    \begin{equation}
+    \label{eq:dist_w_hat}
+    \hat{\mathbf{w}} \sim \mathcal{N}\left( \mathbf{w}^*, \; \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} \right).
+    \end{equation}
+    \item The Residual Sum of Squares $\mathrm{RSS} = \|\mathbf{e}\|_2^2$ obeys a scaled chi-squared distribution:
+    \begin{equation}
+    \label{eq:dist_rss}
+    \frac{\mathrm{RSS}}{\sigma^2} = \frac{\|\mathbf{y} - \mathbf{X}\hat{\mathbf{w}}\|_2^2}{\sigma^2} \sim \chi^2(N - p).
+    \end{equation}
+    Consequently, the unbiased estimator of the noise variance:
+    \begin{equation}
+    s^2 \triangleq \frac{\mathrm{RSS}}{N - p}
+    \end{equation}
+    satisfies $\mathbb{E}[s^2] = \sigma^2$.
+    \item The parameter estimator $\hat{\mathbf{w}}$ and the sample variance $s^2$ are \textbf{strictly statistically independent}:
+    \begin{equation}
+    \hat{\mathbf{w}} \perp s^2.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Since $\hat{\mathbf{w}} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}$ is a linear transformation of the Gaussian vector $\mathbf{y}$, it is strictly Gaussian.
+Its mean is $\mathbb{E}[\hat{\mathbf{w}}] = \mathbf{w}^*$ and covariance is $\operatorname{Cov}(\hat{\mathbf{w}}) = \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1}$, establishing Equation~\eqref{eq:dist_w_hat}.
+
+To prove independence, compute the cross-covariance between $\hat{\mathbf{w}}$ and the residual vector $\mathbf{e} = \mathbf{M}\mathbf{y}$:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{w}}, \mathbf{e}) = \operatorname{Cov}\left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}, \; \mathbf{M} \mathbf{y} \right) = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top (\sigma^2 \mathbf{I}_N) \mathbf{M}^\top.
+\end{equation}
+Recall that $\mathbf{M} \mathbf{X} = \mathbf{0}$, so $\mathbf{X}^\top \mathbf{M}^\top = (\mathbf{M}\mathbf{X})^\top = \mathbf{0}$.
+Therefore:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{w}}, \mathbf{e}) = \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{0} = \mathbf{0}_{p \times N}.
+\end{equation}
+Because $\hat{\mathbf{w}}$ and $\mathbf{e}$ are jointly Gaussian, \textbf{zero covariance implies strict statistical independence}!
+Since $s^2 = \frac{1}{N-p} \|\mathbf{e}\|_2^2$ is a deterministic function of $\mathbf{e}$, it follows immediately that $\hat{\mathbf{w}}$ and $s^2$ are independent.
+
+Finally, write the residual sum of squares:
+\begin{equation}
+\mathrm{RSS} = \mathbf{e}^\top \mathbf{e} = \mathbf{y}^\top \mathbf{M} \mathbf{y} = (\mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon})^\top \mathbf{M} (\mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon}).
+\end{equation}
+Since $\mathbf{M}\mathbf{X}\mathbf{w}^* = \mathbf{0}$, this simplifies to:
+\begin{equation}
+\mathrm{RSS} = \boldsymbol{\epsilon}^\top \mathbf{M} \boldsymbol{\epsilon} = \sigma^2 \left( \frac{\boldsymbol{\epsilon}}{\sigma} \right)^\top \mathbf{M} \left( \frac{\boldsymbol{\epsilon}}{\sigma} \right).
+\end{equation}
+Since $\mathbf{z} = \boldsymbol{\epsilon}/\sigma \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_N)$ and $\mathbf{M}$ is a projection matrix with $\operatorname{rank}(\mathbf{M}) = N - p$, Cochran's Theorem yields $\mathbf{z}^\top \mathbf{M} \mathbf{z} \sim \chi^2(N - p)$.
+\end{proof}
+
+\subsection{Exact Student-$t$ and Fisher-$F$ Tests}
+
+Because $\hat{\mathbf{w}}$ is normal, $s^2 \sim \frac{\sigma^2}{N-p}\chi^2(N-p)$, and they are mutually independent, the ratio of a standard normal deviate to the square root of an independent chi-squared variable divided by its degrees of freedom forms a \textbf{Student-$t$ distribution}.
+
+\begin{corollary}[Individual Hypothesis Testing: The $t$-Statistic]
+For any single coordinate $j \in \{1, \dots, p\}$, under the null hypothesis $H_0: w_j^* = 0$:
+\begin{equation}
+\label{eq:t_stat}
+t_j \triangleq \frac{\hat{w}_j}{\widehat{\operatorname{SE}}(\hat{w}_j)} = \frac{\hat{w}_j}{s \sqrt{[(\mathbf{X}^\top \mathbf{X})^{-1}]_{jj}}} \sim t(N - p).
+\end{equation}
+\end{corollary}
+
+\begin{corollary}[General Linear Hypotheses: The $F$-Statistic]
+To test the joint linear hypothesis:
+\begin{equation}
+H_0: \mathbf{R} \mathbf{w}^* = \mathbf{r},
+\end{equation}
+where $\mathbf{R} \in \mathbb{R}^{q \times p}$ has full row rank $q \le p$:
+Under $H_0$, the statistic:
+\begin{equation}
+\label{eq:f_stat}
+F \triangleq \frac{(\mathbf{R}\hat{\mathbf{w}} - \mathbf{r})^\top \left[ \mathbf{R} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{R}^\top \right]^{-1} (\mathbf{R}\hat{\mathbf{w}} - \mathbf{r}) / q}{s^2} \sim F(q, \; N - p).
+\end{equation}
+\end{corollary}
+
+---
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[Cochran's Factorization and Independence of Quadratic Forms]
+Let $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_N)$.
+\begin{enumerate}
+    \item Let $\mathbf{A} \in \mathbb{R}^{N \times N}$ be a symmetric matrix. Prove that $\mathbf{z}^\top \mathbf{A} \mathbf{z} \sim \chi^2(r)$ if and only if $\mathbf{A}^2 = \mathbf{A}$ and $\operatorname{rank}(\mathbf{A}) = r$.
+    \item Let $\mathbf{A}$ and $\mathbf{B}$ be two symmetric projection matrices. Prove that the quadratic forms $\mathbf{z}^\top \mathbf{A} \mathbf{z}$ and $\mathbf{z}^\top \mathbf{B} \mathbf{z}$ are statistically independent if and only if:
+    \begin{equation}
+    \mathbf{A} \mathbf{B} = \mathbf{0}.
+    \end{equation}
+    \item Apply this result to the ANOVA decomposition $\mathbf{I}_N = \mathbf{H} + \mathbf{M}$ to confirm that $\|\hat{\mathbf{y}}\|_2^2$ and $\|\mathbf{e}\|_2^2$ are independent under $H_0: \mathbf{w}^* = \mathbf{0}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Optimal Ridge Parameter under an Isotropic Gaussian Prior]
+Assume the Bayesian formulation of Ridge regression, where $\mathbf{y} \mid \mathbf{w} \sim \mathcal{N}(\mathbf{X}\mathbf{w}, \sigma^2 \mathbf{I}_N)$ and the true weights are drawn from an isotropic Gaussian prior:
+\begin{equation}
+\mathbf{w} \sim \mathcal{N}\left( \mathbf{0}, \; \tau^2 \mathbf{I}_p \right).
+\end{equation}
+\begin{enumerate}
+    \item Show that the Maximum A Posteriori (MAP) estimator corresponds exactly to the Ridge estimator $\hat{\mathbf{w}}_\lambda$ with regularization parameter:
+    \begin{equation}
+    \lambda^* = \frac{\sigma^2}{\tau^2}.
+    \end{equation}
+    \item Compute the expected Total Mean Squared Error $\mathbb{E}_\mathbf{w}[\operatorname{MSE}(\lambda)]$, where the expectation is taken over the prior distribution of $\mathbf{w}$.
+    \item Differentiate $\mathbb{E}_\mathbf{w}[\operatorname{MSE}(\lambda)]$ with respect to $\lambda$ and show that $\lambda^* = \sigma^2/\tau^2$ is the \textbf{exact global minimizer} of the Bayes risk!
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Recursive Least Squares (RLS) and the Kalman Filter]
+In streaming physics experiments, data points $(\mathbf{x}_t, y_t)$ arrive sequentially.
+Let $\hat{\mathbf{w}}_t$ denote the OLS solution computed on the first $t$ observations, with Gram matrix inverse $\mathbf{P}_t \triangleq (\mathbf{X}_t^\top \mathbf{X}_t)^{-1}$.
+When a new measurement $(\mathbf{x}_{t+1}, y_{t+1})$ arrives:
+\begin{enumerate}
+    \item Show that $\mathbf{X}_{t+1}^\top \mathbf{X}_{t+1} = \mathbf{X}_t^\top \mathbf{X}_t + \mathbf{x}_{t+1} \mathbf{x}_{t+1}^\top$.
+    \item Apply the Sherman-Morrison rank-1 update formula to express $\mathbf{P}_{t+1}$ directly in terms of $\mathbf{P}_t$ without inverting any matrices:
+    \begin{equation}
+    \mathbf{P}_{t+1} = \mathbf{P}_t - \frac{\mathbf{P}_t \mathbf{x}_{t+1} \mathbf{x}_{t+1}^\top \mathbf{P}_t}{1 + \mathbf{x}_{t+1}^\top \mathbf{P}_t \mathbf{x}_{t+1}}.
+    \end{equation}
+    \item Define the Kalman gain vector $\mathbf{k}_{t+1} \triangleq \mathbf{P}_{t+1} \mathbf{x}_{t+1}$ and show that the parameter update is:
+    \begin{equation}
+    \hat{\mathbf{w}}_{t+1} = \hat{\mathbf{w}}_t + \mathbf{k}_{t+1} (y_{t+1} - \mathbf{x}_{t+1}^\top \hat{\mathbf{w}}_t).
+    \end{equation}
+    Notice that the update is driven purely by the \textbf{innovation error} $(y_{t+1} - \mathbf{x}_{t+1}^\top \hat{\mathbf{w}}_t)$!
+\end{enumerate}
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 3.1 (\textit{Linear Basis Function Models and Maximum Likelihood}), pp. 138–147 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0138}). Derivation of the normal equations and geometric projection.
+        \item Chapter 3.1.4 (\textit{Regularized Least Squares}), pp. 144–147.
+    \end{itemize}
+    \item \textbf{Hastie, Trevor; Tibshirani, Robert; Friedman, Jerome} (\textit{The Elements of Statistical Learning}), 2nd ed., Springer 2009:
+    \begin{itemize}
+        \item Chapter 3.2 (\textit{Linear Regression Models and Least Squares}), pp. 43–51 (\texttt{trevor\_hastie\_robert\_tibshirani\_jerome\_friedman\_th\_p0043}). Full proof of the Gauss-Markov theorem in Loewner order.
+        \item Chapter 3.4.1 (\textit{Ridge Regression and SVD Geometry}), pp. 59–68.
+    \end{itemize}
+    \item \textbf{Hoerl, Arthur E.; Kennard, Robert W.} (\textit{Ridge Regression: Biased Estimation for Nonorthogonal Problems}), Technometrics 12(1), 1970:
+    \begin{itemize}
+        \item Original formulation of the Hoerl-Kennard theorem and trace MSE derivative.
+    \end{itemize}
+    \item \textbf{Aitken, Alexander C.} (\textit{On Least Squares and Linear Combination of Observations}), Proceedings of the Royal Society of Edinburgh, 1935:
+    \begin{itemize}
+        \item Seminal derivation of Generalized Least Squares under general covariance matrices.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

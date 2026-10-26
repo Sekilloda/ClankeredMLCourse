@@ -1,0 +1,814 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Lecture 8.3: Geometric Deep Learning, Lie Group Symmetries, and Gauge Equivariance}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise establishes an exhaustive, mathematically rigorous foundation for Geometric Deep Learning, unifying symmetry principles from theoretical physics with modern representation learning. We begin by examining the physical scaffolding of Emmy Noether's theorem, demonstrating how continuous symmetries of physical action functionals imply exact conservation laws in quantum mechanics and general relativity. We formalize the algebraic substrate of Lie groups ($SO(2), SO(3), SE(3)$) and discrete groups (the permutation group $S_N$), developing linear representation theory, irreducible representations (irreps), Schur's lemma, and group equivariance. We prove that spatial convolution is the unique linear translation-equivariant continuous operator on square-integrable functions $L^2(\mathbb{R}^D)$. We formulate Steerable Convolutional Networks on the rotation group $SO(3)$, expanding geometric tensor fields in bases of spherical harmonics $Y_l^m(\theta, \phi)$ and deriving the Clebsch-Gordan tensor product decomposition for molecular Hamiltonian modeling. We then analyze graph symmetries under the permutation group $S_N$, deriving Message Passing Neural Networks (MPNNs) and proving their fundamental expressivity upper bound via the 1-Weisfeiler-Lehman (1-WL) graph isomorphism test. Finally, we formulate Gauge-Equivariant Convolutional Networks on curved Riemannian manifolds, demonstrating how local tangent bundle frame ambiguities in $SO(D)$ necessitate parallel transport connections, concluding with advanced analytical exercises and complete solutions.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Noether's Theorem and Gauge Symmetries}
+\label{sec:physical_scaffolding}
+
+In classical and quantum theoretical physics, symmetry is the foundational architectural principle governing the fundamental laws of nature.
+In 1918, Emmy Noether published her celebrated theorem establishing the intimate, inexorable equivalence between continuous symmetries of physical systems and physical conservation laws.
+
+\begin{theorem}[Noether's First Theorem, 1918]
+\label{thm:noether}
+Let $\mathcal{S}[\phi] = \int_{\Omega} \mathcal{L}(\phi, \partial_\mu \phi, x^\mu) d^4x$ be a classical field action functional.
+If the action is invariant under an infinitesimal global continuous Lie group transformation:
+\begin{equation}
+\label{eq:infinitesimal_transform}
+\phi^a(x) \to \phi^a(x) + \epsilon^A \Delta^a_A(\phi), \quad x^\mu \to x^\mu + \epsilon^A \xi^\mu_A(x),
+\end{equation}
+parameterized by $r$ continuous parameters $\epsilon^A$ ($A = 1, \dots, r$), then there exist $r$ associated conserved Noether currents $J^\mu_A(x)$ satisfying the continuity equation:
+\begin{equation}
+\label{eq:noether_continuity}
+\partial_\mu J^\mu_A(x) = 0.
+\end{equation}
+Consequently, the spatial integrals of the temporal components define time-invariant conserved charges:
+\begin{equation}
+\label{eq:conserved_charge}
+Q_A \triangleq \int_{\mathbb{R}^3} J^0_A(t, \mathbf{x}) d^3\mathbf{x}, \quad \frac{d Q_A}{dt} = 0.
+\end{equation}
+\end{theorem}
+
+The physical manifestations are universal:
+\begin{enumerate}
+    \item \textbf{Spatial Translation Invariance} $\mathbf{x} \to \mathbf{x} + \mathbf{a}$ implies the conservation of \textbf{linear momentum} $\mathbf{P} \in \mathbb{R}^3$.
+    \item \textbf{Rotational Invariance} $\mathbf{x} \to \mathbf{R} \mathbf{x}$ ($\mathbf{R} \in SO(3)$) implies the conservation of \textbf{angular momentum} $\mathbf{L} \in \mathbb{R}^3$.
+    \item \textbf{Temporal Translation Invariance} $t \to t + \tau$ implies the conservation of \textbf{energy} $E \in \mathbb{R}$.
+    \item \textbf{Local Gauge Invariance} $\psi(x) \to e^{i q \alpha(x)} \psi(x)$ ($U(1)$ phase rotation) requires the existence of a dynamical gauge field (the electromagnetic vector potential $A_\mu$) and implies the conservation of \textbf{electric charge}.
+\end{enumerate}
+
+\subsection{The Inductive Bias Dilemma in Machine Learning}
+In classical machine learning, a standard unconstrained multi-layer perceptron (MLP) treating inputs as flat vectors $\mathbf{x} \in \mathbb{R}^D$ is \textbf{completely blind to geometric symmetries}.
+If an image of a physical particle configuration or molecule is translated by a vector $\mathbf{a}$ or rotated by an orthogonal matrix $\mathbf{R} \in SO(3)$, its vectorized coordinates transform as an arbitrary permutation or linear mixing of features.
+To learn that physical forces are invariant to rigid rotations, an unconstrained MLP must be trained on every rotated orientation independently via brute-force data augmentation.
+For an input space of dimension $D = 1000$ and rotation group $SO(3)$, data augmentation suffers an exponential sample complexity penalty.
+
+\textbf{Geometric Deep Learning} (Bronstein et al., 2021) solves this fundamental defect by embedding the physical symmetry group $G$ directly into the algebraic structure of the neural network hypothesis class $\mathcal{F}$.
+By restricting layers to be \textbf{equivariant operators} that commute with the group action:
+\begin{equation}
+\label{eq:equivariance_core}
+f(g \cdot \mathbf{x}) = g \cdot f(\mathbf{x}), \quad \forall g \in G,
+\end{equation}
+the physical conservation laws and geometric invariants are satisfied \textbf{identically and automatically}, reducing sample complexity by orders of magnitude.
+
+---
+
+\section{Group Representation Theory and Equivariance}
+\label{sec:group_theory}
+
+To formulate geometric deep learning algebraically, we define the mathematical substrate of group theory, linear representations, and intertwining maps.
+
+\begin{definition}[Group]
+A group $(G, \cdot)$ is a set $G$ equipped with an associative binary operation $\cdot: G \times G \to G$ satisfying:
+\begin{enumerate}
+    \item \textbf{Associativity:} $(g_1 \cdot g_2) \cdot g_3 = g_1 \cdot (g_2 \cdot g_3)$ for all $g_1, g_2, g_3 \in G$.
+    \item \textbf{Identity Element:} There exists an element $e \in G$ such that $e \cdot g = g \cdot e = g$ for all $g \in G$.
+    \item \textbf{Inverse Element:} For each $g \in G$, there exists an inverse $g^{-1} \in G$ such that $g \cdot g^{-1} = g^{-1} \cdot g = e$.
+\end{enumerate}
+If $G$ is also a smooth differentiable manifold and the group operations $(g, h) \mapsto g \cdot h$ and $g \mapsto g^{-1}$ are smooth maps, $G$ is called a \textbf{Lie group}.
+\end{definition}
+
+The fundamental symmetry groups of physics and machine learning are:
+\begin{itemize}
+    \item The \textbf{Translation Group} $(\mathbb{R}^D, +)$: Continuous spatial translations $\mathbf{x} \mapsto \mathbf{x} + \mathbf{t}$.
+    \item The \textbf{Special Orthogonal Group} $SO(D) \triangleq \{ \mathbf{R} \in \mathbb{R}^{D \times D} \mid \mathbf{R}^\top \mathbf{R} = \mathbf{I}, \, \det \mathbf{R} = +1 \}$: Continuous rigid spatial rotations.
+    \item The \textbf{Special Euclidean Group} $SE(D) \triangleq \mathbb{R}^D \rtimes SO(D)$: Rigid body motions comprising translations and rotations.
+    \item The \textbf{Symmetric Group} $S_N$: The discrete group of all $N!$ permutations of $N$ objects.
+\end{itemize}
+
+\subsection{Linear Group Representations and G-Spaces}
+A group $G$ acts on a vector space $V$ (such as activation spaces or coordinate vectors) via linear operators.
+
+\begin{definition}[Linear Representation]
+\label{def:representation}
+Let $G$ be a group and $V$ a vector space over $\mathbb{R}$ or $\mathbb{C}$.
+A \textbf{linear representation} of $G$ on $V$ is a group homomorphism:
+\begin{equation}
+\label{eq:rep_def}
+\rho: G \to GL(V),
+\end{equation}
+where $GL(V)$ denotes the group of invertible linear transformations on $V$.
+That is, $\rho$ preserves the group multiplication structure:
+\begin{equation}
+\label{eq:rep_homomorphism}
+\rho(g_1 g_2) = \rho(g_1) \rho(g_2), \quad \rho(e) = \mathbf{I}_V, \quad \rho(g^{-1}) = \rho(g)^{-1}, \quad \forall g_1, g_2, g \in G.
+\end{equation}
+\end{definition}
+
+\begin{example}[Representations of $SO(3)$ in Physics]
+The rotation group $SO(3)$ acts differently on different physical observables:
+\begin{enumerate}
+    \item \textbf{Scalar Field (Trivial Representation $\rho_0$):} Temperature, electrostatic potential, or total energy $E(\mathbf{x})$:
+    \begin{equation}
+    \rho_0(g) = 1 \in \mathbb{R}^{1 \times 1}, \quad \rho_0(g) E = E.
+    \end{equation}
+    \item \textbf{Vector Field (Fundamental Representation $\rho_1$):} Position $\mathbf{x}$, velocity $\mathbf{v}$, or electric field $\mathbf{E} \in \mathbb{R}^3$:
+    \begin{equation}
+    \rho_1(g) = \mathbf{R}(g) \in \mathbb{R}^{3 \times 3}, \quad \rho_1(g) \mathbf{v} = \mathbf{R} \mathbf{v}.
+    \end{equation}
+    \item \textbf{Rank-2 Tensor Field (Tensor Product Representation $\rho_1 \otimes \rho_1$):} Stress tensor, quadrupole moment, or inertia tensor $\mathbf{T} \in \mathbb{R}^{3 \times 3}$:
+    \begin{equation}
+    \mathbf{T} \mapsto \mathbf{R} \mathbf{T} \mathbf{R}^\top.
+    \end{equation}
+\end{enumerate}
+\end{example}
+
+\subsection{Equivariance, Invariance, and Intertwining Maps}
+We now define the central mathematical concepts of Geometric Deep Learning.
+
+\begin{definition}[Group Equivariance and Invariance]
+\label{def:equivariance}
+Let $\mathcal{X}$ and $\mathcal{Y}$ be vector spaces carrying representations $\rho_{\mathcal{X}}$ and $\rho_{\mathcal{Y}}$ of a group $G$, respectively.
+A map $f: \mathcal{X} \to \mathcal{Y}$ is called:
+\begin{enumerate}
+    \item \textbf{$G$-Equivariant} (or an \textbf{Intertwining Map}) if it commutes with the group action:
+    \begin{equation}
+    \label{eq:equivariance_def}
+    f\left( \rho_{\mathcal{X}}(g) \mathbf{x} \right) = \rho_{\mathcal{Y}}(g) f(\mathbf{x}), \quad \forall g \in G, \, \forall \mathbf{x} \in \mathcal{X}.
+    \end{equation}
+    \item \textbf{$G$-Invariant} if the output is completely unchanged by the group action:
+    \begin{equation}
+    \label{eq:invariance_def}
+    f\left( \rho_{\mathcal{X}}(g) \mathbf{x} \right) = f(\mathbf{x}), \quad \forall g \in G, \, \forall \mathbf{x} \in \mathcal{X}.
+    \end{equation}
+    (Invariance is a special case of equivariance where $\rho_{\mathcal{Y}}(g) = \mathbf{I}_{\mathcal{Y}}$ is the trivial representation).
+\end{enumerate}
+\end{definition}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=2.5cm and 3.5cm,
+    box/.style={rectangle, draw=blue!80, fill=blue!5, thick, minimum size=1.0cm, align=center},
+    arrow/.style={-Latex, thick}
+]
+    \node[box] (X1) {$\mathbf{x} \in \mathcal{X}$};
+    \node[box, right=of X1] (Y1) {$f(\mathbf{x}) \in \mathcal{Y}$};
+    \node[box, below=of X1] (X2) {$\rho_{\mathcal{X}}(g) \mathbf{x} \in \mathcal{X}$};
+    \node[box, below=of Y1] (Y2) {$\rho_{\mathcal{Y}}(g) f(\mathbf{x}) \in \mathcal{Y}$};
+    
+    \draw[arrow] (X1) -- node[above] {$f$ (Neural Layer)} (Y1);
+    \draw[arrow] (X1) -- node[left] {$\rho_{\mathcal{X}}(g)$ (Group Action)} (X2);
+    \draw[arrow] (Y1) -- node[right] {$\rho_{\mathcal{Y}}(g)$ (Group Action)} (Y2);
+    \draw[arrow] (X2) -- node[below] {$f$ (Neural Layer)} (Y2);
+    
+    \node at (2.5, -1.25) {\large $\circlearrowright$};
+    \node at (2.5, -1.75) {\textbf{Commutative Diagram}};
+\end{tikzpicture}
+\caption{\textbf{The Commutative Diagram of Group Equivariance.} Transforming the input by $g$ and then applying layer $f$ produces the exact same result as applying layer $f$ and then transforming the output by $g$.}
+\label{fig:commutative_diagram}
+\end{figure}
+
+\begin{proposition}[Closure of Equivariant Layers under Composition]
+\label{prop:composition_equivariance}
+Let $f_1: \mathcal{X} \to \mathcal{Y}$ be $G$-equivariant with respect to $(\rho_{\mathcal{X}}, \rho_{\mathcal{Y}})$, and let $f_2: \mathcal{Y} \to \mathcal{Z}$ be $G$-equivariant with respect to $(\rho_{\mathcal{Y}}, \rho_{\mathcal{Z}})$.
+Then the composite function $f_{\text{deep}} \triangleq f_2 \circ f_1: \mathcal{X} \to \mathcal{Z}$ is strictly $G$-equivariant with respect to $(\rho_{\mathcal{X}}, \rho_{\mathcal{Z}})$:
+\begin{equation}
+(f_2 \circ f_1)(\rho_{\mathcal{X}}(g) \mathbf{x}) = f_2(f_1(\rho_{\mathcal{X}}(g) \mathbf{x})) = f_2(\rho_{\mathcal{Y}}(g) f_1(\mathbf{x})) = \rho_{\mathcal{Z}}(g) (f_2 \circ f_1)(\mathbf{x}).
+\end{equation}
+\end{proposition}
+Proposition~\ref{prop:composition_equivariance} is the cornerstone of deep geometric architectures: \textbf{stacking equivariant neural layers guarantees end-to-end equivariance of the deep network!}
+
+\subsection{Schur's Lemma and Irreducible Representations}
+A central theorem of representation theory governs linear equivariant maps.
+
+\begin{definition}[Irreducible Representation (Irrep)]
+A representation $\rho: G \to GL(V)$ is called \textbf{irreducible} if the only linear subspaces $W \subseteq V$ that are stable under the group action ($\rho(g) W \subseteq W$ for all $g \in G$) are the trivial subspaces $W = \{\mathbf{0}\}$ and $W = V$.
+\end{definition}
+
+\begin{theorem}[Schur's Lemma]
+\label{thm:schurs_lemma}
+Let $\rho_1: G \to GL(V_1)$ and $\rho_2: G \to GL(V_2)$ be two irreducible representations of a group $G$ over the complex numbers $\mathbb{C}$.
+Let $T: V_1 \to V_2$ be a linear intertwining ($G$-equivariant) map:
+\begin{equation}
+T \rho_1(g) = \rho_2(g) T, \quad \forall g \in G.
+\end{equation}
+Then:
+\begin{enumerate}
+    \item If $\rho_1$ and $\rho_2$ are not isomorphic ($\rho_1 \not\cong \rho_2$), then $T$ is the zero operator: $T \equiv \mathbf{0}$.
+    \item If $\rho_1 = \rho_2$, then $T$ is a scalar multiple of the identity operator: $T = \lambda \mathbf{I}_{V_1}$ for some $\lambda \in \mathbb{C}$.
+\end{enumerate}
+\end{theorem}
+Schur's Lemma implies that in equivariant networks, linear layers can only map features between identical irreducible representations!
+
+---
+
+\section{Translation Equivariance: Convolutions as Unique Linear Intertwining Operators}
+\label{sec:translation_equivariance}
+
+Consider the continuous translation group $G = (\mathbb{R}^D, +)$.
+Its action on the Hilbert space of square-integrable physical fields $f \in L^2(\mathbb{R}^D)$ is given by the translation operator $T_{\mathbf{t}}$:
+\begin{equation}
+\label{eq:translation_operator}
+(T_{\mathbf{t}} f)(\mathbf{x}) \triangleq f(\mathbf{x} - \mathbf{t}), \quad \mathbf{t} \in \mathbb{R}^D.
+\end{equation}
+
+We ask a fundamental question: \textbf{What is the most general continuous linear operator $\mathcal{K}: L^2(\mathbb{R}^D) \to L^2(\mathbb{R}^D)$ that commutes with all spatial translations?}
+
+\begin{theorem}[Uniqueness of Convolutions under Translation Equivariance]
+\label{thm:conv_uniqueness}
+Let $\mathcal{K}: L^2(\mathbb{R}^D) \to L^2(\mathbb{R}^D)$ be a bounded linear operator.
+The operator $\mathcal{K}$ is translation-equivariant:
+\begin{equation}
+\label{eq:trans_commute}
+\mathcal{K} \circ T_{\mathbf{t}} = T_{\mathbf{t}} \circ \mathcal{K}, \quad \forall \mathbf{t} \in \mathbb{R}^D,
+\end{equation}
+if and only if $\mathcal{K}$ is a \textbf{convolution operator}: there exists a unique tempered distribution or integral kernel $k \in \mathcal{S}'(\mathbb{R}^D)$ such that:
+\begin{equation}
+\label{eq:conv_representation}
+(\mathcal{K} f)(\mathbf{x}) = (k * f)(\mathbf{x}) \triangleq \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y}) d\mathbf{y}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We prove both directions:
+
+\textbf{1. Sufficiency:} \\
+Suppose $(\mathcal{K} f)(\mathbf{x}) = \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y}) d\mathbf{y}$.
+Apply $\mathcal{K}$ to the translated function $T_{\mathbf{t}} f$:
+\begin{align}
+(\mathcal{K}(T_{\mathbf{t}} f))(\mathbf{x}) &= \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) (T_{\mathbf{t}} f)(\mathbf{y}) d\mathbf{y} = \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y} - \mathbf{t}) d\mathbf{y}.
+\end{align}
+Perform the change of integration variable $\mathbf{u} = \mathbf{y} - \mathbf{t} \implies \mathbf{y} = \mathbf{u} + \mathbf{t}, d\mathbf{y} = d\mathbf{u}$:
+\begin{align}
+(\mathcal{K}(T_{\mathbf{t}} f))(\mathbf{x}) &= \int_{\mathbb{R}^D} k(\mathbf{x} - (\mathbf{u} + \mathbf{t})) f(\mathbf{u}) d\mathbf{u} = \int_{\mathbb{R}^D} k((\mathbf{x} - \mathbf{t}) - \mathbf{u}) f(\mathbf{u}) d\mathbf{u} \nonumber \\
+&= (\mathcal{K} f)(\mathbf{x} - \mathbf{t}) = (T_{\mathbf{t}}(\mathcal{K} f))(\mathbf{x}).
+\end{align}
+Thus, $\mathcal{K} \circ T_{\mathbf{t}} = T_{\mathbf{t}} \circ \mathcal{K}$.
+
+\textbf{2. Necessity:} \\
+By the Schwartz Kernel Theorem, every bounded linear operator $\mathcal{K}: L^2(\mathbb{R}^D) \to L^2(\mathbb{R}^D)$ can be represented as an integral operator with a bivariate distribution kernel $K(\mathbf{x}, \mathbf{y})$:
+\begin{equation}
+(\mathcal{K} f)(\mathbf{x}) = \int_{\mathbb{R}^D} K(\mathbf{x}, \mathbf{y}) f(\mathbf{y}) d\mathbf{y}.
+\end{equation}
+Applying translation equivariance $\mathcal{K}(T_{\mathbf{t}} f) = T_{\mathbf{t}}(\mathcal{K} f)$ yields:
+\begin{equation}
+\int_{\mathbb{R}^D} K(\mathbf{x}, \mathbf{y}) f(\mathbf{y} - \mathbf{t}) d\mathbf{y} = \int_{\mathbb{R}^D} K(\mathbf{x} - \mathbf{t}, \mathbf{u}) f(\mathbf{u}) d\mathbf{u}.
+\end{equation}
+Setting $\mathbf{u} = \mathbf{y} - \mathbf{t}$ on the left side:
+\begin{equation}
+\int_{\mathbb{R}^D} K(\mathbf{x}, \mathbf{u} + \mathbf{t}) f(\mathbf{u}) d\mathbf{u} = \int_{\mathbb{R}^D} K(\mathbf{x} - \mathbf{t}, \mathbf{u}) f(\mathbf{u}) d\mathbf{u}.
+\end{equation}
+Because this equality holds for all test functions $f \in \mathcal{S}(\mathbb{R}^D)$, the kernel distributions must coincide pointwise:
+\begin{equation}
+\label{eq:kernel_shift}
+K(\mathbf{x}, \mathbf{u} + \mathbf{t}) = K(\mathbf{x} - \mathbf{t}, \mathbf{u}), \quad \forall \mathbf{x}, \mathbf{u}, \mathbf{t} \in \mathbb{R}^D.
+\end{equation}
+Now, choose the translation vector $\mathbf{t} = -\mathbf{u}$:
+\begin{equation}
+K(\mathbf{x}, \mathbf{0}) = K(\mathbf{x} + \mathbf{u}, \mathbf{u}) \iff K(\mathbf{x}', \mathbf{y}') = K(\mathbf{x}' - \mathbf{y}', \mathbf{0}).
+\end{equation}
+Defining the univariate kernel $k(\mathbf{z}) \triangleq K(\mathbf{z}, \mathbf{0})$:
+\begin{equation}
+K(\mathbf{x}, \mathbf{y}) = k(\mathbf{x} - \mathbf{y}).
+\end{equation}
+Therefore, $(\mathcal{K} f)(\mathbf{x}) = \int_{\mathbb{R}^D} k(\mathbf{x} - \mathbf{y}) f(\mathbf{y}) d\mathbf{y} = (k * f)(\mathbf{x})$.
+\end{proof}
+
+Theorem~\ref{thm:conv_uniqueness} provides the fundamental mathematical justification for \textbf{Convolutional Neural Networks (CNNs)}:
+Convolution is not an arbitrary engineering heuristic—\textbf{it is the unique mathematical form that any linear translation-equivariant layer must take!}
+
+---
+
+\section{Rotational Equivariance: Steerable CNNs and Spherical Harmonics on $SO(3)$}
+\label{sec:so3_equivariance}
+
+In molecular dynamics, materials science, and quantum chemistry (e.g. predicting the potential energy surfaces of molecules $\mathcal{M} = \{(\mathbf{r}_i, Z_i)\}_{i=1}^N$), the physical energy $E$ is strictly invariant to rigid 3D rotations, while physical forces $\mathbf{F}_i = -\nabla_{\mathbf{r}_i} E$ and dipole moments $\boldsymbol{\mu} \in \mathbb{R}^3$ are strictly \textbf{$SO(3)$-equivariant}.
+
+\subsection{Spherical Harmonics $Y_l^m$ as Irreps of $SO(3)$}
+In classical quantum mechanics, the angular momentum operators $\hat{\mathbf{L}} = -i\hbar (\mathbf{r} \times \nabla)$ generate the Lie algebra $\mathfrak{so}(3)$.
+The irreducible representations of the 3D rotation group $SO(3)$ are indexed by the angular momentum quantum number $l \in \{0, 1, 2, \dots\}$.
+
+\begin{definition}[Spherical Harmonics]
+The spherical harmonics $Y_l^m(\theta, \phi)$ for $l \ge 0$ and $m \in \{-l, -l+1, \dots, +l\}$ form a complete orthonormal basis for $L^2(S^2)$ on the unit sphere $S^2 \subset \mathbb{R}^3$:
+\begin{equation}
+\label{eq:spherical_harmonics}
+Y_l^m(\theta, \phi) \triangleq \sqrt{\frac{(2l+1)}{4\pi} \frac{(l-m)!}{(l+m)!}} P_l^m(\cos \theta) e^{i m \phi},
+\end{equation}
+where $P_l^m(x)$ denotes the associated Legendre polynomials.
+\end{definition}
+
+For each integer $l$, the $(2l+1)$ functions $\{Y_l^m\}_{m=-l}^l$ span an invariant vector space $V_l \cong \mathbb{C}^{2l+1}$.
+Under a spatial rotation $g = \mathbf{R} \in SO(3)$, the basis functions transform linearly according to the \textbf{Wigner D-matrices}:
+\begin{equation}
+\label{eq:wigner_d_transform}
+Y_l^m(\mathbf{R}^{-1} \hat{\mathbf{r}}) = \sum_{m'=-l}^l D_{m', m}^l(\mathbf{R}) Y_l^{m'}(\hat{\mathbf{r}}),
+\end{equation}
+where $\mathbf{D}^l(\mathbf{R}) \in \mathbb{C}^{(2l+1) \times (2l+1)}$ is the $(2l+1)$-dimensional irreducible representation matrix of $SO(3)$.
+
+The physical interpretations of the irreps are:
+\begin{itemize}
+    \item $l = 0$ ($2 \times 0 + 1 = 1$ component): \textbf{Scalars} (mass, energy, temperature, scalar potential).
+    \item $l = 1$ ($2 \times 1 + 1 = 3$ components): \textbf{Vectors} (displacement $\mathbf{r}$, force $\mathbf{F}$, velocity $\mathbf{v}$, electric field $\mathbf{E}$).
+    \item $l = 2$ ($2 \times 2 + 1 = 5$ components): \textbf{Traceless Symmetric Rank-2 Tensors} (quadrupole tensor, electric field gradient, strain tensor).
+\end{itemize}
+
+\subsection{The Clebsch-Gordan Tensor Product Coupling}
+In physical neural networks (such as Tensor Field Networks, e3nn, and Cormorant), layers must combine geometric features of different angular types.
+Given two feature representations transforming as irreps $V_{l_1}$ and $V_{l_2}$, their outer tensor product space $V_{l_1} \otimes V_{l_2}$ has dimension $(2l_1 + 1)(2l_2 + 1)$.
+This tensor product is \textbf{not} an irrep; by the Peter-Weyl theorem and angular momentum coupling, it decomposes into a direct sum of irreps:
+\begin{equation}
+\label{eq:clebsch_gordan_sum}
+V_{l_1} \otimes V_{l_2} = \bigoplus_{L = |l_1 - l_2|}^{l_1 + l_2} V_L.
+\end{equation}
+
+\begin{theorem}[Clebsch-Gordan Tensor Product Coupling Formula]
+\label{thm:clebsch_gordan}
+Let $\mathbf{u} \in V_{l_1}$ and $\mathbf{v} \in V_{l_2}$ be equivariant geometric feature vectors.
+An equivariant bilinear layer producing an irrep output $\mathbf{w} \in V_L$ of type $L \in \{|l_1 - l_2|, \dots, l_1 + l_2\}$ is given by:
+\begin{equation}
+\label{eq:tensor_product_cg}
+w_M = \sum_{m_1 = -l_1}^{l_1} \sum_{m_2 = -l_2}^{l_2} C_{(l_1, m_1), (l_2, m_2)}^{(L, M)} u_{m_1} v_{m_2},
+\end{equation}
+where $C_{(l_1, m_1), (l_2, m_2)}^{(L, M)} \in \mathbb{R}$ are the universal \textbf{Clebsch-Gordan coefficients} of $SO(3)$.
+\end{theorem}
+By restricting non-linear interactions exclusively to Clebsch-Gordan tensor products, networks such as e3nn strictly conserve angular momentum and frame indifference by construction!
+
+---
+
+
+\subsection{Harmonic Analysis on Compact Lie Groups and the Peter-Weyl Theorem}
+To understand why spherical harmonics and Wigner D-matrices emerge naturally in $SO(3)$-equivariant networks, we invoke the foundational theorem of non-commutative harmonic analysis: the \textbf{Peter-Weyl Theorem}.
+
+Let $G$ be a compact Lie group (such as $SO(3)$ or $SU(2)$).
+There exists a unique (up to scaling) positive, translation-invariant Radon measure on $G$, known as the \textbf{Haar Measure} $\mu_G$, satisfying:
+\begin{equation}
+\label{eq:haar_measure}
+\int_G f(g h) d\mu_G(g) = \int_G f(h g) d\mu_G(g) = \int_G f(g) d\mu_G(g), \quad \forall h \in G,
+\end{equation}
+normalized such that $\int_G d\mu_G(g) = 1$.
+For the rotation group $SO(3)$ parameterized by Euler angles $(\alpha, \beta, \gamma) \in [0, 2\pi) \times [0, \pi] \times [0, 2\pi)$, the normalized Haar measure is:
+\begin{equation}
+\label{eq:so3_haar}
+d\mu_{SO(3)}(\alpha, \beta, \gamma) = \frac{1}{8\pi^2} \sin \beta \, d\alpha \, d\beta \, d\gamma.
+\end{equation}
+
+\begin{theorem}[Peter-Weyl Theorem for Compact Lie Groups]
+\label{thm:peter_weyl}
+Let $G$ be a compact topological group, and let $\hat{G}$ denote the set of all equivalence classes of irreducible unitary representations of $G$.
+For each irrep class $\lambda \in \hat{G}$, choose a representative unitary matrix representation $\mathbf{D}^\lambda: G \to U(d_\lambda)$, where $d_\lambda \triangleq \dim V_\lambda$.
+Then:
+\begin{enumerate}
+    \item The matrix elements $\left\{ \sqrt{d_\lambda} D_{m n}^\lambda(g) \mid \lambda \in \hat{G}, \, 1 \le m, n \le d_\lambda \right\}$ form an \textbf{orthonormal basis} for the Hilbert space $L^2(G, \mu_G)$:
+    \begin{equation}
+    \label{eq:peter_weyl_ortho}
+    \int_G D_{m n}^\lambda(g) \overline{D_{m' n'}^{\lambda'}(g)} d\mu_G(g) = \frac{1}{d_\lambda} \delta_{\lambda \lambda'} \delta_{m m'} \delta_{n n'}.
+    \end{equation}
+    \item The space $L^2(G)$ decomposes into an orthogonal direct sum of two-sided invariant representation spaces:
+    \begin{equation}
+    \label{eq:peter_weyl_decomposition}
+    L^2(G) \cong \bigoplus_{\lambda \in \hat{G}} \left( V_\lambda \otimes V_\lambda^* \right).
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+Theorem~\ref{thm:peter_weyl} generalizes classical Fourier analysis to arbitrary non-abelian compact groups:
+Any square-integrable function $f \in L^2(SO(3))$ can be expanded into generalized Fourier series:
+\begin{equation}
+\label{eq:generalized_fourier_so3}
+f(g) = \sum_{l=0}^\infty (2l + 1) \sum_{m=-l}^l \sum_{n=-l}^l \hat{f}_{m n}^l D_{m n}^l(g),
+\end{equation}
+where the generalized Fourier transform matrices are given by:
+\begin{equation}
+\label{eq:fourier_matrix_coeffs}
+\hat{\mathbf{f}}^l \triangleq \int_{SO(3)} f(g) \mathbf{D}^l(g)^\dagger d\mu_{SO(3)}(g) \in \mathbb{C}^{(2l+1) \times (2l+1)}.
+\end{equation}
+
+\subsection{$SE(3)$-Equivariant Graph Neural Networks and Exact Physical Force Conservation}
+In atomistic simulations and molecular machine learning (such as AlphaFold, NequIP, and Allegro), physical particles reside in the continuous Euclidean space $\mathbb{R}^3$.
+The system must be equivariant under the \textbf{Special Euclidean Group} $SE(3) = \mathbb{R}^3 \rtimes SO(3)$, which combines rigid 3D spatial translations and rotations:
+\begin{equation}
+\label{eq:se3_action}
+g \cdot \mathbf{x} = \mathbf{R} \mathbf{x} + \mathbf{t}, \quad \mathbf{R} \in SO(3), \, \mathbf{t} \in \mathbb{R}^3.
+\end{equation}
+
+Satorras, Hoogeboom, and Welling (2021) introduced the \textbf{$E(n)$-Equivariant Graph Neural Network (EGNN)}, which bypasses expensive Clebsch-Gordan spherical harmonic expansions by updating coordinate vectors via scalar-distance weighting.
+
+\begin{definition}[EGNN Update Architecture]
+\label{def:egnn}
+Let a molecular configuration consist of atom features $\mathbf{h}_i \in \mathbb{R}^F$ and spatial coordinates $\mathbf{x}_i \in \mathbb{R}^3$ for $i = 1, \dots, N$.
+An EGNN layer executes the coupled recurrence:
+\begin{align}
+\label{eq:egnn_distance}
+d_{ij}^2 &\triangleq \|\mathbf{x}_i^{(l)} - \mathbf{x}_j^{(l)}\|_2^2, \\
+\label{eq:egnn_message}
+\mathbf{m}_{ij} &= \phi_m\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, d_{ij}^2, a_{ij} \right), \\
+\label{eq:egnn_coord_update}
+\mathbf{x}_i^{(l+1)} &= \mathbf{x}_i^{(l)} + \sum_{j \neq i} (\mathbf{x}_i^{(l)} - \mathbf{x}_j^{(l)}) \phi_x\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, d_{ij}^2 \right), \\
+\label{eq:egnn_feature_update}
+\mathbf{h}_i^{(l+1)} &= \phi_h\left( \mathbf{h}_i^{(l)}, \sum_{j \neq i} \mathbf{m}_{ij} \right),
+\end{align}
+where $\phi_m, \phi_x, \phi_h$ are standard Multi-Layer Perceptrons, and $a_{ij}$ are optional edge attributes (such as chemical bond types).
+\end{definition}
+
+\begin{theorem}[$E(3)$ Equivariance of EGNN Coordinate Updates]
+\label{thm:egnn_equivariance}
+The coordinate update~\eqref{eq:egnn_coord_update} is strictly equivariant under all translations $\mathbf{t} \in \mathbb{R}^3$ and orthogonal rotations $\mathbf{R} \in O(3)$:
+\begin{equation}
+\label{eq:egnn_equiv_claim}
+\mathbf{x}_i \mapsto \mathbf{R} \mathbf{x}_i + \mathbf{t} \implies \mathbf{x}_i^{(l+1)} \mapsto \mathbf{R} \mathbf{x}_i^{(l+1)} + \mathbf{t}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\tilde{\mathbf{x}}_i = \mathbf{R} \mathbf{x}_i + \mathbf{t}$.
+The squared pairwise distance between any pair of atoms $(i, j)$ satisfies:
+\begin{equation}
+\tilde{d}_{ij}^2 = \|\tilde{\mathbf{x}}_i - \tilde{\mathbf{x}}_j\|^2 = \|(\mathbf{R} \mathbf{x}_i + \mathbf{t}) - (\mathbf{R} \mathbf{x}_j + \mathbf{t})\|^2 = \|\mathbf{R} (\mathbf{x}_i - \mathbf{x}_j)\|^2.
+\end{equation}
+Because $\mathbf{R}$ is an orthogonal matrix ($\mathbf{R}^\top \mathbf{R} = \mathbf{I}$), it preserves Euclidean norms:
+\begin{equation}
+\|\mathbf{R} (\mathbf{x}_i - \mathbf{x}_j)\|^2 = (\mathbf{x}_i - \mathbf{x}_j)^\top \mathbf{R}^\top \mathbf{R} (\mathbf{x}_i - \mathbf{x}_j) = \|\mathbf{x}_i - \mathbf{x}_j\|^2 = d_{ij}^2.
+\end{equation}
+Thus, the pairwise distance is strictly $E(3)$-invariant: $\tilde{d}_{ij}^2 = d_{ij}^2$.
+Consequently, the scalar outputs $\mathbf{m}_{ij}$ and $\phi_x(\mathbf{h}_i, \mathbf{h}_j, \tilde{d}_{ij}^2)$ are invariant.
+Now, evaluate the updated coordinate $\tilde{\mathbf{x}}_i^{(l+1)}$:
+\begin{align}
+\tilde{\mathbf{x}}_i^{(l+1)} &= \tilde{\mathbf{x}}_i^{(l)} + \sum_{j \neq i} (\tilde{\mathbf{x}}_i^{(l)} - \tilde{\mathbf{x}}_j^{(l)}) \phi_x\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, \tilde{d}_{ij}^2 \right) \nonumber \\
+&= (\mathbf{R} \mathbf{x}_i^{(l)} + \mathbf{t}) + \sum_{j \neq i} \left( (\mathbf{R} \mathbf{x}_i^{(l)} + \mathbf{t}) - (\mathbf{R} \mathbf{x}_j^{(l)} + \mathbf{t}) \right) \phi_x\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, d_{ij}^2 \right) \nonumber \\
+&= \mathbf{R} \mathbf{x}_i^{(l)} + \mathbf{t} + \mathbf{R} \sum_{j \neq i} (\mathbf{x}_i^{(l)} - \mathbf{x}_j^{(l)}) \phi_x\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, d_{ij}^2 \right) \nonumber \\
+&= \mathbf{R} \left[ \mathbf{x}_i^{(l)} + \sum_{j \neq i} (\mathbf{x}_i^{(l)} - \mathbf{x}_j^{(l)}) \phi_x\left( \mathbf{h}_i^{(l)}, \mathbf{h}_j^{(l)}, d_{ij}^2 \right) \right] + \mathbf{t} \nonumber \\
+&= \mathbf{R} \mathbf{x}_i^{(l+1)} + \mathbf{t}.
+\end{align}
+This proves strict $E(3)$ equivariance.
+\end{proof}
+
+\section{Permutation Equivariance on Graphs: GNNs and the 1-WL Expressivity Limit}
+\label{sec:gnn_wl}
+
+Let $G = (\mathcal{V}, \mathcal{E})$ be a graph with $N = |\mathcal{V}|$ nodes.
+The graph is represented by its node feature matrix $\mathbf{H} \in \mathbb{R}^{N \times F}$ and its binary adjacency matrix $\mathbf{A} \in \{0, 1\}^{N \times N}$, where $A_{ij} = 1$ if $(i, j) \in \mathcal{E}$.
+
+Because node orderings are arbitrary, graph neural networks must be equivariant under the \textbf{Symmetric Group} $S_N$.
+A permutation of nodes is represented by a permutation matrix $\mathbf{P} \in \{0, 1\}^{N \times N}$ ($\mathbf{P}\mathbf{P}^\top = \mathbf{I}_N$).
+Under this permutation:
+\begin{equation}
+\label{eq:graph_permutation_action}
+\mathbf{H} \mapsto \mathbf{P} \mathbf{H}, \quad \mathbf{A} \mapsto \mathbf{P} \mathbf{A} \mathbf{P}^\top.
+\end{equation}
+
+\begin{definition}[Permutation Equivariant Graph Layer]
+A layer $f: \mathbb{R}^{N \times F} \times \{0, 1\}^{N \times N} \to \mathbb{R}^{N \times F'}$ is \textbf{permutation-equivariant} if:
+\begin{equation}
+\label{eq:gnn_equivariance}
+f(\mathbf{P} \mathbf{H}, \mathbf{P} \mathbf{A} \mathbf{P}^\top) = \mathbf{P} f(\mathbf{H}, \mathbf{A}), \quad \forall \mathbf{P} \in S_N.
+\end{equation}
+A graph-level readout function $\Phi: \mathbb{R}^{N \times F} \times \{0, 1\}^{N \times N} \to \mathbb{R}^C$ is \textbf{permutation-invariant} if:
+\begin{equation}
+\label{eq:gnn_invariance}
+\Phi(\mathbf{P} \mathbf{H}, \mathbf{P} \mathbf{A} \mathbf{P}^\top) = \Phi(\mathbf{H}, \mathbf{A}), \quad \forall \mathbf{P} \in S_N.
+\end{equation}
+\end{definition}
+
+\subsection{Message Passing Neural Networks (MPNNs)}
+Gilmer et al. (2017) formalized the general message-passing framework (MPNN):
+At layer $k+1$, each node $i \in \mathcal{V}$ updates its state $\mathbf{h}_i^{(k+1)}$ by aggregating messages from its immediate neighbors $\mathcal{N}(i) = \{j \mid A_{ij} = 1\}$:
+\begin{align}
+\label{eq:message_function}
+\mathbf{m}_{ij}^{(k)} &= \mathcal{M}_k\left( \mathbf{h}_i^{(k)}, \mathbf{h}_j^{(k)}, \mathbf{e}_{ij} \right), \\
+\label{eq:aggregation_step}
+\mathbf{m}_i^{(k)} &= \bigoplus_{j \in \mathcal{N}(i)} \mathbf{m}_{ij}^{(k)}, \\
+\label{eq:node_update}
+\mathbf{h}_i^{(k+1)} &= \mathcal{U}_k\left( \mathbf{h}_i^{(k)}, \mathbf{m}_i^{(k)} \right),
+\end{align}
+where $\mathcal{M}_k$ is a message neural network, $\bigoplus$ is a permutation-invariant aggregation operator (sum, mean, or max), and $\mathcal{U}_k$ is a node update network.
+
+\subsection{The 1-Weisfeiler-Lehman (1-WL) Graph Isomorphism Test}
+To understand the fundamental expressivity limits of MPNNs, Boris Weisfeiler and Andrei Lehman (1968) introduced the \textbf{1-WL color refinement algorithm} for testing graph isomorphism.
+
+\begin{definition}[1-WL Color Refinement Algorithm]
+Let $G = (\mathcal{V}, \mathcal{E})$.
+\begin{enumerate}
+    \item Initialize node colors uniformly: $c_i^{(0)} = c_0$ for all $i \in \mathcal{V}$.
+    \item At iteration $t+1$, compute the new color of node $i$ by hashing its current color and the multiset of neighbor colors:
+    \begin{equation}
+    \label{eq:1wl_hash}
+    c_i^{(t+1)} = \operatorname{HASH}\left( c_i^{(t)}, \{\!\!\{ c_j^{(t)} \mid j \in \mathcal{N}(i) \}\!\!\} \right).
+    \end{equation}
+    \item Terminate when the partition of vertices into color classes stabilizes: $|\{c_i^{(t)}\}| = |\{c_i^{(t-1)}\}|$.
+\end{enumerate}
+Two graphs $G_1$ and $G_2$ are deemed non-isomorphic by 1-WL if their histogram of stabilized colors differs.
+\end{definition}
+
+\begin{theorem}[Morris et al., 2019; Xu et al., 2019: Expressivity Bound of MPNNs]
+\label{thm:gin_wl_limit}
+The representational capacity of any standard message-passing neural network (MPNN) is strictly upper-bounded by the 1-Weisfeiler-Lehman graph isomorphism test:
+\begin{enumerate}
+    \item If the 1-WL test fails to distinguish two non-isomorphic graphs $G_1$ and $G_2$ (i.e. produces identical stabilized color histograms), then \textbf{no MPNN} can distinguish them, regardless of layer depth, width, or activation functions!
+    \item The Graph Isomorphism Network (GIN, Xu et al., 2019) with sum-aggregation:
+    \begin{equation}
+    \label{eq:gin_update}
+    \mathbf{h}_i^{(k+1)} = \operatorname{MLP}\left( (1 + \epsilon^{(k)}) \mathbf{h}_i^{(k)} + \sum_{j \in \mathcal{N}(i)} \mathbf{h}_j^{(k)} \right)
+    \end{equation}
+    achieves the maximal theoretical expressivity of the 1-WL test.
+\end{enumerate}
+\end{theorem}
+
+\begin{example}[Pathological Failure Modes of 1-WL and MPNNs]
+Because 1-WL only counts multisets of tree-like computation neighborhoods, standard MPNNs suffer from fundamental topological blindness:
+\begin{itemize}
+    \item They cannot count \textbf{triangles, cliques, or cycles}: an MPNN cannot distinguish a 6-cycle (a hexagon) from two disjoint 3-cycles (two triangles)!
+    \item They cannot distinguish strongly regular graphs with identical degree and neighborhood spectra (such as the Decagon graph vs. two Pentagons).
+\end{itemize}
+Overcoming this bound requires higher-order $k$-WL networks ($k \ge 3$) or Subgraph GNNs.
+\end{example}
+
+---
+
+
+\subsection{Higher-Order Weisfeiler-Lehman Hierarchies ($k$-WL) and Subgraph GNNs}
+To overcome the 1-WL expressivity bottleneck of standard MPNNs, higher-order combinatorial algorithms operate on $k$-tuples of vertices:
+\begin{equation}
+\mathbf{v} = (v_1, v_2, \dots, v_k) \in \mathcal{V}^k.
+\end{equation}
+
+\begin{definition}[$k$-Weisfeiler-Lehman ($k$-WL) Algorithm]
+For an integer $k \ge 2$, the $k$-WL algorithm colors $k$-tuples of vertices:
+\begin{enumerate}
+    \item Initialize colors based on the isomorphism type of the induced subgraph on $(v_1, \dots, v_k)$.
+    \item Define the $j$-th neighborhood of a $k$-tuple $\mathbf{v}$ by substituting node $v_j$ with any $w \in \mathcal{V}$:
+    \begin{equation}
+    \label{eq:kwl_neighbor}
+    \mathcal{N}_j(\mathbf{v}) \triangleq \left\{ (v_1, \dots, v_{j-1}, w, v_{j+1}, \dots, v_k) \mid w \in \mathcal{V} \right\}.
+    \end{equation}
+    \item Update the color of $\mathbf{v}$ at iteration $t+1$ via the multiset of colored neighborhoods:
+    \begin{equation}
+    \label{eq:kwl_hash}
+    c^{(t+1)}(\mathbf{v}) = \operatorname{HASH}\left( c^{(t)}(\mathbf{v}), \left( \{\!\!\{ c^{(t)}(\mathbf{u}) \mid \mathbf{u} \in \mathcal{N}_j(\mathbf{v}) \}\!\!\} \right)_{j=1}^k \right).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+The mathematical hierarchy of $k$-WL algorithms satisfies:
+\begin{equation}
+\label{eq:wl_hierarchy}
+1\text{-WL} \equiv 2\text{-WL} < 3\text{-WL} < 4\text{-WL} < \dots < N\text{-WL}.
+\end{equation}
+While 2-WL has the exact same distinguishing power as 1-WL, \textbf{3-WL is strictly more expressive than 1-WL}:
+\begin{itemize}
+    \item 3-WL can count triangles, 4-cycles, and cliques.
+    \item 3-WL easily distinguishes the 6-cycle from two disjoint 3-cycles.
+\end{itemize}
+However, the computational complexity of $k$-WL scales as $\mathcal{O}(N^k)$, which requires $\mathcal{O}(N^3)$ memory and operations for 3-WL.
+Modern \textbf{Subgraph GNNs} (Bevilacqua et al., 2022) achieve 3-WL expressivity in practice with $\mathcal{O}(N \cdot \operatorname{Cost}(\text{MPNN}))$ complexity by decomposing the graph into vertex-deleted or ego-network subgraphs.
+
+\section{Gauge Equivariance on Riemannian Manifolds}
+\label{sec:gauge_equivariance}
+
+When machine learning models are deployed on curved geometric surfaces (such as the Earth's atmosphere in climate modeling, cortical brain surfaces, or relativistic manifolds), Euclidean translation and rotation groups no longer act globally.
+Instead, we must formulate \textbf{Gauge Equivariant Convolutions} (Cohen et al., 2019).
+
+\subsection{Tangent Bundles and Local Gauge Ambiguities}
+Let $\mathcal{M}$ be a smooth $D$-dimensional Riemannian manifold equipped with metric tensor $\mathbf{g}$.
+At each point $p \in \mathcal{M}$, the tangent space $T_p\mathcal{M}$ is a $D$-dimensional Euclidean vector space.
+To represent feature vectors $\mathbf{v} \in T_p\mathcal{M}$ numerically, an observer must choose an orthonormal basis (a \textbf{frame} or \textbf{gauge}):
+\begin{equation}
+\label{eq:frame_def}
+e_p = \{ \mathbf{e}_1(p), \mathbf{e}_2(p), \dots, \mathbf{e}_D(p) \} \subset T_p\mathcal{M}, \quad \text{such that} \quad g_p(\mathbf{e}_a, \mathbf{e}_b) = \delta_{ab}.
+\end{equation}
+However, on curved manifolds with non-zero curvature (such as the 2-sphere $S^2$, by the Hairy Ball Theorem), \textbf{there is no smooth global choice of frame}.
+Every local coordinate chart requires an arbitrary local frame rotation:
+\begin{equation}
+\label{eq:gauge_transform}
+e_p \to e_p \cdot g_p, \quad g_p \in SO(D).
+\end{equation}
+A change of local frame is called a \textbf{Gauge Transformation}.
+
+\subsection{Parallel Transport and Gauge-Equivariant Kernels}
+When transmitting feature vectors $\mathbf{h}_q \in T_q\mathcal{M}$ from point $q$ to point $p$ along a geodesic $\gamma_{q \to p}$, the Levi-Civita connection induces a \textbf{parallel transport map}:
+\begin{equation}
+\label{eq:parallel_transport}
+P_{q \to p}: T_q\mathcal{M} \to T_p\mathcal{M}.
+\end{equation}
+In local frames $e_p$ and $e_q$, parallel transport is represented by an orthogonal matrix $g_{q \to p} \in SO(D)$.
+
+\begin{definition}[Gauge-Equivariant Convolution]
+Let $\mathbf{f}: \mathcal{M} \to V$ be a feature field on $\mathcal{M}$ transforming under gauge rotations as $\mathbf{f}(p) \mapsto \rho_{\text{in}}(g_p) \mathbf{f}(p)$.
+A gauge-equivariant convolution with kernel $k: T_p\mathcal{M} \to \mathbb{R}^{F_{\text{out}} \times F_{\text{in}}}$ is defined as:
+\begin{equation}
+\label{eq:gauge_conv}
+(\mathcal{K} \mathbf{f})(p) \triangleq \int_{\mathcal{M}} k\left( \log_p(q) \right) \rho_{\text{in}}(g_{q \to p}) \mathbf{f}(q) \, d\operatorname{vol}(q),
+\end{equation}
+where $\log_p(q) \in T_p\mathcal{M}$ is the Riemannian logarithm map (pointing along the initial velocity of the geodesic from $p$ to $q$).
+\end{definition}
+
+\begin{theorem}[Gauge Kernel Constraint]
+\label{thm:gauge_constraint}
+The convolution operator $\mathcal{K}$ in Equation~\eqref{eq:gauge_conv} is strictly gauge-equivariant under all local gauge transformations $g_p \in SO(D)$ if and only if the kernel satisfies the intertwining symmetry constraint:
+\begin{equation}
+\label{eq:gauge_kernel_intertwine}
+k(g \cdot \mathbf{v}) = \rho_{\text{out}}(g) \, k(\mathbf{v}) \, \rho_{\text{in}}(g)^{-1}, \quad \forall g \in SO(D), \, \forall \mathbf{v} \in T_p\mathcal{M}.
+\end{equation}
+\end{theorem}
+Theorem~\ref{thm:gauge_constraint} establishes that deep learning on curved Riemannian manifolds requires neural kernels to satisfy the exact same gauge invariance equations as connection fields in Yang-Mills gauge theories!
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:exercises}
+
+\begin{exercise}[Permutation Equivariance of the Graph Laplacian]
+Let $\mathbf{A} \in \{0, 1\}^{N \times N}$ be the adjacency matrix of an undirected graph, $\mathbf{D} = \operatorname{diag}(\mathbf{A}\mathbf{1})$ be its degree matrix, and $\mathbf{L} = \mathbf{D} - \mathbf{A}$ be the unnormalized graph Laplacian.
+Prove that the graph Laplacian operator $\mathbf{L}$ is strictly permutation equivariant under $S_N$:
+\begin{equation}
+\mathbf{L}(\mathbf{P}\mathbf{A}\mathbf{P}^\top) = \mathbf{P} \mathbf{L}(\mathbf{A}) \mathbf{P}^\top, \quad \forall \mathbf{P} \in S_N.
+\end{equation}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+Let $\mathbf{A}' = \mathbf{P} \mathbf{A} \mathbf{P}^\top$.
+First, examine the transformed degree matrix:
+\begin{equation}
+\mathbf{d}' = \mathbf{A}' \mathbf{1} = \mathbf{P} \mathbf{A} \mathbf{P}^\top \mathbf{1}.
+\end{equation}
+Because $\mathbf{P} \in S_N$ is a permutation matrix, each row and column contains exactly one 1, so $\mathbf{P}^\top \mathbf{1} = \mathbf{1}$.
+Thus:
+\begin{equation}
+\mathbf{d}' = \mathbf{P} \mathbf{A} \mathbf{1} = \mathbf{P} \mathbf{d}.
+\end{equation}
+The diagonal matrix formed by $\mathbf{d}'$ satisfies:
+\begin{equation}
+\mathbf{D}' = \operatorname{diag}(\mathbf{P} \mathbf{d}) = \mathbf{P} \operatorname{diag}(\mathbf{d}) \mathbf{P}^\top = \mathbf{P} \mathbf{D} \mathbf{P}^\top.
+\end{equation}
+Now, compute $\mathbf{L}'$:
+\begin{align}
+\mathbf{L}' &= \mathbf{D}' - \mathbf{A}' = \mathbf{P} \mathbf{D} \mathbf{P}^\top - \mathbf{P} \mathbf{A} \mathbf{P}^\top = \mathbf{P} (\mathbf{D} - \mathbf{A}) \mathbf{P}^\top = \mathbf{P} \mathbf{L} \mathbf{P}^\top.
+\end{align}
+When applied to node features $\mathbf{H} \in \mathbb{R}^{N \times F}$:
+\begin{equation}
+\mathbf{L}' (\mathbf{P} \mathbf{H}) = (\mathbf{P} \mathbf{L} \mathbf{P}^\top) (\mathbf{P} \mathbf{H}) = \mathbf{P} \mathbf{L} (\mathbf{P}^\top \mathbf{P}) \mathbf{H} = \mathbf{P} (\mathbf{L} \mathbf{H}).
+\end{equation}
+Thus, the graph Laplacian filtering operation $\mathbf{H} \mapsto \mathbf{L}\mathbf{H}$ is strictly permutation equivariant.
+\end{proof}
+
+\begin{exercise}[Clebsch-Gordan Coupling of Two Vector Fields]
+Let $\mathbf{u}, \mathbf{v} \in \mathbb{R}^3$ be two 3D vector fields transforming under the fundamental representation $l = 1$ of $SO(3)$.
+Using the tensor product decomposition $V_1 \otimes V_1 = V_0 \oplus V_1 \oplus V_2$, explicitly identify the physical operations corresponding to the $L = 0, L = 1,$ and $L = 2$ output irreps.
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+The tensor product of two 3D vectors is the $3 \times 3$ outer product matrix $\mathbf{M} = \mathbf{u} \mathbf{v}^\top \in \mathbb{R}^{3 \times 3}$ (9 components total).
+We decompose $\mathbf{M}$ into its irreducible invariant components under $SO(3)$:
+\begin{enumerate}
+    \item \textbf{Scalar ($L = 0$, $2 \times 0 + 1 = 1$ dimension):}
+    The trace of the outer product:
+    \begin{equation}
+    w^{(0)} = \frac{1}{\sqrt{3}} \operatorname{tr}(\mathbf{u} \mathbf{v}^\top) = \frac{1}{\sqrt{3}} (\mathbf{u} \cdot \mathbf{v}).
+    \end{equation}
+    This is the standard \textbf{dot product}, strictly invariant to $SO(3)$ rotations.
+    \item \textbf{Vector ($L = 1$, $2 \times 1 + 1 = 3$ dimensions):}
+    The anti-symmetric part of the outer product $\frac{1}{2}(\mathbf{M} - \mathbf{M}^\top)$:
+    \begin{equation}
+    \mathbf{w}^{(1)} = \frac{1}{\sqrt{2}} (\mathbf{u} \times \mathbf{v}).
+    \end{equation}
+    This is the standard \textbf{cross product} (pseudovector), transforming as a 3D vector under $SO(3)$.
+    \item \textbf{Traceless Symmetric Tensor ($L = 2$, $2 \times 2 + 1 = 5$ dimensions):}
+    The symmetric traceless part:
+    \begin{equation}
+    \mathbf{W}^{(2)} = \frac{1}{2}(\mathbf{u} \mathbf{v}^\top + \mathbf{v} \mathbf{u}^\top) - \frac{1}{3}(\mathbf{u} \cdot \mathbf{v}) \mathbf{I}_3.
+    \end{equation}
+    Because $\mathbf{W}^{(2)}$ is symmetric ($3 \times 3$ has 6 independent components) and has zero trace ($6 - 1 = 5$ components), it spans an irrep of dimension 5, matching the $l=2$ spherical harmonic quadrupole!
+\end{enumerate}
+Total components: $1 + 3 + 5 = 9 = 3 \times 3$.
+The Clebsch-Gordan coupling decomposes the outer product into a scalar dot product, a vector cross product, and a quadrupole shear tensor!
+\end{proof}
+
+\begin{exercise}[1-WL Failure on Circular Skip Graphs]
+Consider two regular graphs on 6 vertices:
+Graph $G_1$ is the 6-cycle $C_6$ (a regular hexagon).
+Graph $G_2$ is the disjoint union of two triangles $2 C_3$.
+Prove that the 1-WL color refinement algorithm fails to distinguish $G_1$ and $G_2$, and show that a standard MPNN cannot tell them apart.
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+In both graphs, every vertex has degree $d = 2$.
+At iteration $t = 0$: all 6 vertices in $G_1$ and all 6 vertices in $G_2$ have initial color $c_0$.
+At iteration $t = 1$: for every vertex $i$, the multiset of neighbor colors is $\{\!\{ c_0, c_0 \}\!\}$.
+The updated color is:
+\begin{equation}
+c^{(1)} = \operatorname{HASH}\left( c_0, \{\!\{ c_0, c_0 \}\!\} \right).
+\end{equation}
+Because every vertex in both $G_1$ and $G_2$ has identical degree 2 and identical neighbor colors, all vertices receive the identical color $c^{(1)}$.
+At iteration $t = 2$: the neighbor multiset is $\{\!\{ c^{(1)}, c^{(1)} \}\!\}$, so all vertices receive color $c^{(2)}$.
+By mathematical induction, for all $t \ge 0$, every node in both graphs receives the identical color.
+The color histogram is $6 \times c^{(t)}$ in both graphs.
+The algorithm stabilizes at $t = 1$ with identical histograms, so 1-WL asserts that $G_1$ and $G_2$ are indistinguishable.
+By Theorem~\ref{thm:gin_wl_limit}, any MPNN computing messages over local neighbors will compute identical node representations and identical sum-pooled graph embeddings for the connected hexagon and the disconnected triangles!
+\end{proof}
+
+---
+
+
+\begin{exercise}[Conservation of Linear and Angular Momentum from Invariant Potentials]
+Let $E(\mathbf{x}_1, \dots, \mathbf{x}_N)$ be a scalar potential energy function of $N$ particles with coordinates $\mathbf{x}_i \in \mathbb{R}^3$, predicted by an $SE(3)$-invariant neural network:
+\begin{equation}
+E(\mathbf{R}\mathbf{x}_1 + \mathbf{t}, \dots, \mathbf{R}\mathbf{x}_N + \mathbf{t}) = E(\mathbf{x}_1, \dots, \mathbf{x}_N), \quad \forall \mathbf{R} \in SO(3), \, \forall \mathbf{t} \in \mathbb{R}^3.
+\end{equation}
+Define the conservative physical force acting on particle $i$ via the negative gradient:
+\begin{equation}
+\mathbf{F}_i \triangleq -\nabla_{\mathbf{x}_i} E(\mathbf{x}_1, \dots, \mathbf{x}_N).
+\end{equation}
+Prove from first principles:
+\begin{enumerate}
+    \item \textbf{Newton's Third Law / Conservation of Total Linear Momentum:} $\sum_{i=1}^N \mathbf{F}_i = \mathbf{0}$.
+    \item \textbf{Conservation of Total Angular Momentum:} $\sum_{i=1}^N \mathbf{x}_i \times \mathbf{F}_i = \mathbf{0}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Sketch]
+\textbf{1. Conservation of Linear Momentum:} \\
+Consider an infinitesimal pure translation $\mathbf{t} = \epsilon \mathbf{v}$, where $\mathbf{v} \in \mathbb{R}^3$ is an arbitrary constant vector and $\epsilon \ll 1$.
+Because $E$ is translation-invariant:
+\begin{equation}
+E(\mathbf{x}_1 + \epsilon \mathbf{v}, \dots, \mathbf{x}_N + \epsilon \mathbf{v}) = E(\mathbf{x}_1, \dots, \mathbf{x}_N).
+\end{equation}
+Differentiating with respect to $\epsilon$ and evaluating at $\epsilon = 0$:
+\begin{equation}
+\left. \frac{d}{d\epsilon} E(\mathbf{x}_1 + \epsilon \mathbf{v}, \dots, \mathbf{x}_N + \epsilon \mathbf{v}) \right|_{\epsilon = 0} = \sum_{i=1}^N \nabla_{\mathbf{x}_i} E^\top \mathbf{v} = -\left( \sum_{i=1}^N \mathbf{F}_i \right)^\top \mathbf{v} = 0.
+\end{equation}
+Because this holds for \textit{any} arbitrary vector $\mathbf{v} \in \mathbb{R}^3$, the vector sum must vanish identically:
+\begin{equation}
+\sum_{i=1}^N \mathbf{F}_i = \mathbf{0}.
+\end{equation}
+By Newton's second law $\frac{d\mathbf{P}}{dt} = \sum_i \mathbf{F}_i = \mathbf{0}$, total linear momentum is strictly conserved!
+
+\textbf{2. Conservation of Angular Momentum:} \\
+Now, consider an infinitesimal 3D rotation generated by an arbitrary angular velocity vector $\boldsymbol{\omega} \in \mathbb{R}^3$:
+\begin{equation}
+\mathbf{R}(\epsilon) = \mathbf{I}_3 + \epsilon [\boldsymbol{\omega}]_{\times} + \mathcal{O}(\epsilon^2),
+\end{equation}
+where $[\boldsymbol{\omega}]_{\times}$ is the skew-symmetric cross-product matrix ($[\boldsymbol{\omega}]_{\times} \mathbf{x} = \boldsymbol{\omega} \times \mathbf{x}$).
+Under this rotation, each particle coordinate transforms to $\mathbf{x}_i + \epsilon (\boldsymbol{\omega} \times \mathbf{x}_i)$.
+Because $E$ is rotationally invariant:
+\begin{equation}
+E(\mathbf{x}_1 + \epsilon (\boldsymbol{\omega} \times \mathbf{x}_1), \dots, \mathbf{x}_N + \epsilon (\boldsymbol{\omega} \times \mathbf{x}_N)) = E(\mathbf{x}_1, \dots, \mathbf{x}_N).
+\end{equation}
+Differentiating with respect to $\epsilon$ at $\epsilon = 0$:
+\begin{equation}
+\sum_{i=1}^N \nabla_{\mathbf{x}_i} E \cdot (\boldsymbol{\omega} \times \mathbf{x}_i) = -\sum_{i=1}^N \mathbf{F}_i \cdot (\boldsymbol{\omega} \times \mathbf{x}_i) = 0.
+\end{equation}
+Using the scalar triple product identity $\mathbf{A} \cdot (\mathbf{B} \times \mathbf{C}) = \mathbf{B} \cdot (\mathbf{C} \times \mathbf{A})$:
+\begin{equation}
+\sum_{i=1}^N \mathbf{F}_i \cdot (\boldsymbol{\omega} \times \mathbf{x}_i) = \sum_{i=1}^N \boldsymbol{\omega} \cdot (\mathbf{x}_i \times \mathbf{F}_i) = \boldsymbol{\omega} \cdot \left( \sum_{i=1}^N \mathbf{x}_i \times \mathbf{F}_i \right) = 0.
+\end{equation}
+Because this holds for all angular vectors $\boldsymbol{\omega} \in \mathbb{R}^3$, the total torque must vanish:
+\begin{equation}
+\boldsymbol{\tau}_{\text{total}} = \sum_{i=1}^N \mathbf{x}_i \times \mathbf{F}_i = \mathbf{0}.
+\end{equation}
+Since $\frac{d\mathbf{L}}{dt} = \boldsymbol{\tau}_{\text{total}} = \mathbf{0}$, total angular momentum is strictly conserved!
+Predicting forces via the negative gradient of an invariant neural potential automatically guarantees both Newton's third law and angular momentum conservation!
+\end{proof}
+
+\section{Historical Remarks and Corpus Grounding}
+\label{sec:corpus_grounding}
+
+The mathematical formulation of geometric deep learning and group equivariance synthesizes landmark developments in physics and mathematics:
+\begin{itemize}
+    \item \textbf{Emmy Noether (1918):} \textit{Invariante Variationsprobleme}, Nachrichten von der Gesellschaft der Wissenschaften zu Göttingen. Established the relationship between continuous symmetry Lie groups and conserved currents.
+    \item \textbf{Boris Weisfeiler \& Andrei Lehman (1968):} \textit{A Reduction of a Graph to a Canonical Form and an Algebra Arising During This Reduction}, Nauchno-Technicheskaya Informatsiya. Created the WL graph isomorphism test.
+    \item \textbf{Taco Cohen \& Max Welling (2016):} \textit{Group Equivariant Convolutional Networks}, ICML 2016. Introduced $p4$ and $p4m$ rototranslational steerable convolutions on pixel grids.
+    \item \textbf{Justin Gilmer et al. (2017):} \textit{Neural Message Passing for Quantum Chemistry}, ICML 2017. Formulated the unified MPNN message-passing framework for molecular physics.
+    \item \textbf{Keyulu Xu et al. (2019):} \textit{How Powerful are Graph Neural Networks?}, ICLR 2019. Proved the 1-WL expressivity upper bound and introduced GIN.
+    \item \textbf{Taco Cohen et al. (2019):} \textit{Gauge Equivariant Convolutional Networks and the Icosahedral CNN}, ICML 2019. Formulated gauge-equivariant convolutions on curved Riemannian manifolds.
+    \item \textbf{Michael Bronstein et al. (2021):} \textit{Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges}, arXiv:2104.13478. Unified deep representation learning via Klein's Erlangen Programme.
+    \item \textbf{Corpus Ingestion References:} Grounded in \texttt{machinlenin\_kb} via Akinori Tanaka et al. (\textit{Deep Learning and Physics}, Springer 2021), Chapter 3.2; and Simon Prince (\textit{Understanding Deep Learning}, MIT Press 2023), Chapter 13.
+\end{itemize}
+
+\end{document}

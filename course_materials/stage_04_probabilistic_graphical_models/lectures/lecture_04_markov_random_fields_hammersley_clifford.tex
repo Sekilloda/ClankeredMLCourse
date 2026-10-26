@@ -1,0 +1,794 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Lecture 4.4: Markov Random Fields, the Hammersley-Clifford Theorem, and Lattice Spin Models}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the mathematical theory of Undirected Graphical Models (Markov Random Fields) through the physical scaffold of equilibrium statistical mechanics, spin glasses, and lattice gauge field theories. We formulate the three canonical Markov properties (Pairwise, Local, Global) on undirected graphs and prove their equivalence under strict positivity (the Pearl-Paz theorem). We present an unabridged, rigorous proof of the celebrated Hammersley-Clifford Theorem (1971) via Möbius inversion, establishing that any strictly positive distribution satisfying the local Markov property is identically a Gibbs-Boltzmann distribution factorizing over maximal graph cliques. We analyze the Grimmett-Moussouris counterexamples to illustrate the catastrophic failure of clique factorization in the presence of deterministic constraints ($p(\mathbf{x}) = 0$). We derive the exact isomorphism between graph sparsity and the precision matrix in Gaussian Markov Random Fields (GMRFs), and contrast the intractable \#P-hard partition function of MRFs with the normalized local factors of Bayesian networks.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: The Ising Model, Spin Glasses, and Lattice Field Theories}
+\label{sec:physical_scaffolding}
+
+In Lecture 4.3, we explored Directed Acyclic Graphs, where edges represent causal temporal flows or asymmetric dependencies.
+However, in many physical and statistical systems, interactions are fundamentally symmetric and reciprocal.
+
+\subsection{Newton's Third Law and Spatial Symmetry}
+
+According to Newton's third law of classical mechanics, physical forces between interacting bodies occur in equal and opposite pairs:
+\begin{equation}
+\label{eq:newtons_third_law}
+\mathbf{F}_{ij} = -\mathbf{F}_{ji}.
+\end{equation}
+Similarly, in microscopic molecular systems, the electrostatic potential energy between two localized charge densities $\rho_i$ and $\rho_j$ separated by distance $r_{ij}$ is symmetric:
+\begin{equation}
+V_{ij} = \frac{1}{4\pi \epsilon_0} \frac{\rho_i \rho_j}{r_{ij}} = V_{ji}.
+\end{equation}
+Imposing directed causal arrows on such interactions is unnatural and mathematically misleading.
+Spatial correlations in solid-state materials, crystal lattices, and image pixels require \textbf{undirected graphical models}.
+
+\subsection{The 2D Ising Model of Ferromagnetism}
+
+The quintessential undirected physical system is the Lenz-Ising model of ferromagnetism (1925).
+Consider a $d$-dimensional hypercubic lattice containing $N$ microscopic magnetic dipoles (spins) $s_i \in \{-1, +1\}$ located at lattice sites $i \in \{1, \dots, N\}$.
+The Hamiltonian (total energy) of a spin configuration $\mathbf{s} = (s_1, \dots, s_N)^\top \in \{-1, +1\}^N$ is given by:
+\begin{equation}
+\label{eq:ising_hamiltonian}
+\mathcal{H}(\mathbf{s}) = -J \sum_{\langle i, j \rangle} s_i s_j - h \sum_{i=1}^N s_i,
+\end{equation}
+where:
+\begin{enumerate}
+    \item $\langle i, j \rangle$ denotes summation over all unordered pairs of nearest-neighbor lattice sites.
+    \item $J > 0$ is the exchange coupling constant favoring parallel spin alignment (ferromagnetism).
+    \item $h$ is an external magnetic field.
+\end{enumerate}
+
+According to the canonical Gibbs-Boltzmann distribution at inverse temperature $\beta = \frac{1}{k_B T}$, the equilibrium probability of configuration $\mathbf{s}$ is:
+\begin{equation}
+\label{eq:ising_gibbs_prob}
+p(\mathbf{s}) = \frac{1}{Z(\beta)} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right) = \frac{1}{Z(\beta)} \exp\left( \beta J \sum_{\langle i, j \rangle} s_i s_j + \beta h \sum_i s_i \right),
+\end{equation}
+where the normalizing denominator $Z(\beta)$ is the canonical partition function:
+\begin{equation}
+\label{eq:ising_partition_func}
+Z(\beta) \triangleq \sum_{\mathbf{s} \in \{-1, +1\}^N} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right).
+\end{equation}
+
+Notice the key structural feature of the Ising distribution:
+The total energy $\mathcal{H}(\mathbf{s})$ decomposes into a sum of local energy contributions from pairwise neighbor bonds $E_{ij}(s_i, s_j) = -J s_i s_j$ and individual site energies $E_i(s_i) = -h s_i$.
+As a direct consequence, the probability density factorizes into a product of local potential functions $\psi_{ij}(s_i, s_j) = \exp(\beta J s_i s_j)$ and $\psi_i(s_i) = \exp(\beta h s_i)$:
+\begin{equation}
+\label{eq:ising_factorization}
+p(\mathbf{s}) = \frac{1}{Z(\beta)} \left( \prod_{\langle i, j \rangle} \psi_{ij}(s_i, s_j) \right) \left( \prod_{i=1}^N \psi_i(s_i) \right).
+\end{equation}
+An undirected \textbf{Markov Random Field (MRF)} is the exact mathematical generalization of this lattice physics construction to arbitrary graph topologies.
+
+\section{Formal Definition of Markov Random Fields}
+\label{sec:mrf_definition}
+
+\subsection{Undirected Graphs and Neighborhoods}
+
+Let $G = (V, E)$ be an undirected graph, where $V = \{1, \dots, D\}$ denotes the set of vertices (random variables $\mathbf{x} = (x_1, \dots, x_D)$), and $E \subseteq \{\{i, j\} \mid i, j \in V, i \neq j\}$ is a set of unordered pairs of distinct vertices representing symmetric edges.
+If $\{i, j\} \in E$, vertices $i$ and $j$ are called \textbf{neighbors} (or adjacent).
+
+\begin{definition}[Neighbors and Boundaries]
+For any vertex $i \in V$:
+\begin{enumerate}
+    \item The \textbf{neighborhood} (or boundary) of $i$ is the set of all adjacent vertices:
+    \begin{equation}
+    \operatorname{ne}(i) \triangleq \{ j \in V \mid \{i, j\} \in E \}.
+    \end{equation}
+    \item For any subset of vertices $A \subseteq V$, the boundary of $A$ is:
+    \begin{equation}
+    \operatorname{bd}(A) \triangleq \left( \bigcup_{i \in A} \operatorname{ne}(i) \right) \setminus A.
+    \end{equation}
+    \item The closure of $A$ is $\operatorname{cl}(A) \triangleq A \cup \operatorname{bd}(A)$.
+\end{enumerate}
+\end{definition}
+
+\subsection{The Three Canonical Markov Properties}
+
+How do we define conditional independence on an undirected graph?
+Historically, three different definitions were proposed:
+
+\begin{definition}[The Three Undirected Markov Properties]
+Let $p(\mathbf{x})$ be a probability distribution over $\mathbf{x} = (x_1, \dots, x_D) \in \mathcal{X}^D$.
+\begin{enumerate}
+    \item \textbf{Pairwise Markov Property (P):}\\
+    For every pair of non-adjacent vertices $\{i, j\} \notin E$:
+    \begin{equation}
+    \label{eq:pairwise_markov}
+    x_i \perp x_j \mid \mathbf{x}_{V \setminus \{i, j\}}.
+    \end{equation}
+    Two nodes without a direct edge are conditionally independent given all other variables in the system.
+    \item \textbf{Local Markov Property (L):}\\
+    For every vertex $i \in V$:
+    \begin{equation}
+    \label{eq:local_markov}
+    x_i \perp \mathbf{x}_{V \setminus (\{i\} \cup \operatorname{ne}(i))} \mid \mathbf{x}_{\operatorname{ne}(i)}.
+    \end{equation}
+    Conditioned on its immediate neighbors, a node is independent of the rest of the universe.
+    In other words, the Markov blanket of node $i$ in an MRF is simply its neighborhood:
+    \begin{equation}
+    \operatorname{MB}(i) = \operatorname{ne}(i).
+    \end{equation}
+    \item \textbf{Global Markov Property (G):}\\
+    For any three disjoint subsets $A, B, S \subset V$, if $S$ \textbf{separates} $A$ and $B$ in $G$ (meaning every undirected path from any node in $A$ to any node in $B$ contains at least one node in $S$):
+    \begin{equation}
+    \label{eq:global_markov}
+    A \perp B \mid S.
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\subsection{Hierarchy and Equivalence under Positivity}
+
+What is the relationship between these three properties?
+
+\begin{proposition}[General Implication Hierarchy]
+\label{prop:markov_hierarchy}
+For any probability distribution $p(\mathbf{x})$:
+\begin{equation}
+\label{eq:implication_chain}
+\text{Global Markov (G)} \implies \text{Local Markov (L)} \implies \text{Pairwise Markov (P)}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+\noindent\textbf{Part 1: (G) $\implies$ (L).}\quad
+Let $i \in V$. Set $A = \{i\}$, $S = \operatorname{ne}(i)$, and $B = V \setminus (\{i\} \cup \operatorname{ne}(i))$.
+Any path from $i$ to any node in $B$ must traverse the first edge out of $i$, which connects to some node in $\operatorname{ne}(i) = S$.
+Therefore, $S$ separates $A$ and $B$.
+By (G), $A \perp B \mid S$, which is identically the Local Markov property (L).
+
+\vspace{0.5em}
+\noindent\textbf{Part 2: (L) $\implies$ (P).}\quad
+Let $\{i, j\} \notin E$.
+Then $j \notin \operatorname{ne}(i)$.
+By (L), $x_i \perp \mathbf{x}_{V \setminus (\{i\} \cup \operatorname{ne}(i))} \mid \mathbf{x}_{\operatorname{ne}(i)}$.
+Because $j \in V \setminus (\{i\} \cup \operatorname{ne}(i))$, applying the decomposition and weak union properties of conditional independence yields $x_i \perp x_j \mid \mathbf{x}_{V \setminus \{i, j\}}$.
+\end{proof}
+
+Does the reverse hold?
+Can a distribution satisfy Pairwise Markov without satisfying Global Markov?
+In general, \textbf{no}!
+Counterexamples exist when probabilities can be zero.
+However, under the condition of strict positivity ($p(\mathbf{x}) > 0$), all three properties become strictly equivalent!
+
+\begin{theorem}[Pearl-Paz Theorem on Markov Equivalence (1987)]
+\label{thm:pearl_paz}
+If $p(\mathbf{x}) > 0$ strictly for all $\mathbf{x} \in \mathcal{X}^D$, then:
+\begin{equation}
+\text{Pairwise Markov (P)} \iff \text{Local Markov (L)} \iff \text{Global Markov (G)}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We need only prove $(\text{P}) \implies (\text{G})$.
+The proof relies on the \textbf{intersection property} of conditional independence:
+For disjoint sets $X, Y, Z, W$:
+\begin{equation}
+(X \perp Y \mid Z \cup W) \quad \text{and} \quad (X \perp Z \mid Y \cup W) \implies X \perp (Y \cup Z) \mid W.
+\end{equation}
+The intersection property holds strictly if $p(\mathbf{x}) > 0$ everywhere (by expanding the definition of conditional probabilities and canceling common strictly positive denominators).
+Using the intersection property, one proceeds by backwards induction on the size of the conditioning set $S$ to establish that pairwise non-adjacency implies separation under any cut $S$.
+\end{proof}
+
+\section{Cliques, Potentials, and Gibbs Random Fields}
+\label{sec:cliques_and_potentials}
+
+To define a parameterized family of distributions on an undirected graph, we must specify how the joint density decomposes into local mathematical components.
+
+\subsection{Cliques and Maximal Cliques}
+
+\begin{definition}[Clique and Maximal Clique]
+Let $G = (V, E)$ be an undirected graph.
+\begin{enumerate}
+    \item A \textbf{clique} $C \subseteq V$ is a fully connected subset of vertices: every distinct pair of nodes $u, v \in C$ has an edge $\{u, v\} \in E$.
+    \item A \textbf{maximal clique} is a clique that is not a proper subset of any other clique:
+    \begin{equation}
+    C \in \mathcal{C}_{\max}(G) \iff \left( C \text{ is a clique and } \forall v \in V \setminus C, \; C \cup \{v\} \text{ is not a clique} \right).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+Single vertices $\{i\}$ are trivially cliques of size 1.
+Edges $\{i, j\} \in E$ are cliques of size 2.
+Triangles $\{i, j, k\}$ with edges between all three vertices are cliques of size 3.
+
+\subsection{Gibbs Distributions}
+
+\begin{definition}[Gibbs Distribution]
+\label{def:gibbs_distribution}
+A probability distribution $p(\mathbf{x})$ is a \textbf{Gibbs distribution} (or factorizes) with respect to an undirected graph $G = (V, E)$ if it can be written as a product of strictly positive \textbf{potential functions} (or compatibility factors) $\psi_C(\mathbf{x}_C) > 0$ over the cliques $\mathcal{C}$ of $G$:
+\begin{equation}
+\label{eq:gibbs_factorization}
+p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C),
+\end{equation}
+where $\mathbf{x}_C \triangleq \{ x_i \mid i \in C \}$, and $Z$ is the partition function:
+\begin{equation}
+\label{eq:mrf_partition_function}
+Z \triangleq \int_{\mathcal{X}^D} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C) \, d\nu(\mathbf{x}).
+\end{equation}
+\end{definition}
+
+Because every sub-clique of a maximal clique can be absorbed into the maximal clique potential:
+\begin{equation}
+\psi_{C_{\max}}(\mathbf{x}_{C_{\max}}) \leftarrow \prod_{C \subseteq C_{\max}} \psi_C(\mathbf{x}_C),
+\end{equation}
+it is sufficient to restrict the product~\eqref{eq:gibbs_factorization} to the set of \textbf{maximal cliques} $\mathcal{C}_{\max}$:
+\begin{equation}
+\label{eq:maximal_clique_factorization}
+p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}_{\max}} \psi_C(\mathbf{x}_C).
+\end{equation}
+
+\subsection{Energy Functions and the Boltzmann-Gibbs Connection}
+
+Because the potentials are strictly positive ($\psi_C(\mathbf{x}_C) > 0$), we can write them in exponential form by defining the \textbf{clique energy function}:
+\begin{equation}
+\label{eq:clique_energy_def}
+E_C(\mathbf{x}_C) \triangleq -\ln \psi_C(\mathbf{x}_C) \iff \psi_C(\mathbf{x}_C) = \exp\left( -E_C(\mathbf{x}_C) \right).
+\end{equation}
+The joint distribution becomes:
+\begin{equation}
+\label{eq:gibbs_energy_form}
+p(\mathbf{x}) = \frac{1}{Z} \exp\left( -\sum_{C \in \mathcal{C}} E_C(\mathbf{x}_C) \right) = \frac{1}{Z} \exp\left( -\mathcal{H}(\mathbf{x}) \right),
+\end{equation}
+where $\mathcal{H}(\mathbf{x}) \triangleq \sum_{C \in \mathcal{C}} E_C(\mathbf{x}_C)$ is the total Hamiltonian of the system.
+This demonstrates that \textbf{every Markov Random Field is a physical Boltzmann-Gibbs canonical ensemble}!
+
+\section{The Hammersley-Clifford Theorem}
+\label{sec:hammersley_clifford}
+
+We now arrive at the central theorem of undirected graphical models.
+Does every distribution satisfying the local Markov property admit a Gibbs clique factorization?
+
+In 1971, John Hammersley and Peter Clifford formulated their theorem, which remained an unpublished preprint for years because they sought a simpler proof without the positivity assumption (which was later proven impossible!).
+
+\begin{theorem}[Hammersley-Clifford Theorem (1971)]
+\label{thm:hammersley_clifford}
+Let $G = (V, E)$ be an undirected graph, and let $p(\mathbf{x}) > 0$ be a strictly positive probability distribution on a discrete state space $\mathcal{X}^V$.
+Then $p(\mathbf{x})$ satisfies the Local Markov Property with respect to $G$ \textbf{if and only if} $p(\mathbf{x})$ factorizes as a Gibbs distribution over the cliques of $G$:
+\begin{equation}
+p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}(G)} \psi_C(\mathbf{x}_C).
+\end{equation}
+\end{theorem}
+
+\subsection{Full First-Principles Proof via Möbius Inversion}
+
+We present an unabridged, rigorous proof based on Möbius inversion and log-odds potentials.
+
+\begin{proof}
+\noindent\textbf{Part 1 ($\impliedby$): Gibbs Factorization $\implies$ Local Markov Property.}\quad
+Assume $p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)$.
+Let $i \in V$.
+We compute the conditional distribution $p(x_i \mid \mathbf{x}_{-i})$:
+\begin{align}
+p(x_i \mid \mathbf{x}_{-i}) &= \frac{p(x_i, \mathbf{x}_{-i})}{\sum_{x_i'} p(x_i', \mathbf{x}_{-i})} \nonumber \\
+&= \frac{\frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)}{\sum_{x_i'} \frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(x_i', \mathbf{x}_{C \setminus \{i\}})}.
+\end{align}
+We partition the cliques $\mathcal{C}$ into two disjoint sets:
+\begin{enumerate}
+    \item $\mathcal{C}_i \triangleq \{ C \in \mathcal{C} \mid i \in C \}$: cliques that contain vertex $i$.
+    \item $\mathcal{C}_{\setminus i} \triangleq \{ C \in \mathcal{C} \mid i \notin C \}$: cliques that do not contain $i$.
+\end{enumerate}
+For all $C \in \mathcal{C}_{\setminus i}$, the potential $\psi_C(\mathbf{x}_C)$ does not involve $x_i$, so it factors out of both the numerator and the denominator summation, canceling identically:
+\begin{equation}
+p(x_i \mid \mathbf{x}_{-i}) = \frac{\prod_{C \in \mathcal{C}_i} \psi_C(\mathbf{x}_C)}{\sum_{x_i'} \prod_{C \in \mathcal{C}_i} \psi_C(x_i', \mathbf{x}_{C \setminus \{i\}})}.
+\end{equation}
+Now examine the vertices appearing in $\mathcal{C}_i$:
+Every clique $C \in \mathcal{C}_i$ is fully connected, so every other vertex $j \in C \setminus \{i\}$ must have an edge to $i$, which means $j \in \operatorname{ne}(i)$.
+Therefore:
+\begin{equation}
+\bigcup_{C \in \mathcal{C}_i} (C \setminus \{i\}) \subseteq \operatorname{ne}(i).
+\end{equation}
+The expression for $p(x_i \mid \mathbf{x}_{-i})$ depends strictly on $x_i$ and $\mathbf{x}_{\operatorname{ne}(i)}$.
+Thus, $p(x_i \mid \mathbf{x}_{-i}) = p(x_i \mid \mathbf{x}_{\operatorname{ne}(i)})$, proving the Local Markov Property.
+
+\vspace{1em}
+\noindent\textbf{Part 2 ($\implies$): Local Markov Property $\implies$ Gibbs Factorization.}\quad
+Assume $p(\mathbf{x}) > 0$ satisfies the Local Markov Property.
+Choose an arbitrary reference state $\mathbf{0} \in \mathcal{X}^V$.
+Define the \textbf{log-odds function}:
+\begin{equation}
+\label{eq:log_odds_Q}
+Q(\mathbf{x}) \triangleq \ln \left( \frac{p(\mathbf{x})}{p(\mathbf{0})} \right).
+\end{equation}
+Because $p(\mathbf{x}) > 0$, $Q(\mathbf{x})$ is well-defined and finite for all $\mathbf{x} \in \mathcal{X}^V$, with $Q(\mathbf{0}) = 0$.
+
+For any subset of vertices $S \subseteq V$ and configuration $\mathbf{x} \in \mathcal{X}^V$, let $\mathbf{x}^S \in \mathcal{X}^V$ denote the hybrid configuration where components in $S$ take values from $\mathbf{x}$, and components outside $S$ take values from the reference state $\mathbf{0}$:
+\begin{equation}
+(\mathbf{x}^S)_k \triangleq \begin{cases} x_k, & \text{if } k \in S, \\ 0, & \text{if } k \notin S. \end{cases}
+\end{equation}
+
+By the Möbius Inversion Formula (the fundamental theorem of inclusion-exclusion on Boolean lattices), any function $Q(\mathbf{x})$ on a product space can be decomposed uniquely as:
+\begin{equation}
+\label{eq:mobius_expansion}
+Q(\mathbf{x}) = \sum_{S \subseteq V} \Phi_S(\mathbf{x}_S),
+\end{equation}
+where each potential $\Phi_S(\mathbf{x}_S)$ depends only on the variables in $S$, and is defined recursively by:
+\begin{equation}
+\label{eq:mobius_inversion_formula}
+\Phi_S(\mathbf{x}_S) \triangleq \sum_{U \subseteq S} (-1)^{|S \setminus U|} Q(\mathbf{x}^U),
+\end{equation}
+satisfying the boundary condition $\Phi_S(\mathbf{x}_S) = 0$ whenever $x_k = 0$ for any $k \in S$.
+
+To prove that $p(\mathbf{x})$ factorizes over the cliques of $G$, we must show that:
+\begin{equation}
+\label{eq:clique_annihilation_goal}
+\Phi_S(\mathbf{x}_S) \equiv 0 \quad \text{whenever } S \text{ is NOT a clique of } G.
+\end{equation}
+
+Let $S \subseteq V$ be a subset that is \textbf{not} a clique.
+Because $S$ is not a clique, there exist at least two distinct vertices $u, v \in S$ that are \textbf{not adjacent}:
+\begin{equation}
+\{u, v\} \notin E.
+\end{equation}
+We rewrite the summation in~\eqref{eq:mobius_inversion_formula} by partitioning all subsets $U \subseteq S$ based on their containment of $u$ and $v$.
+Let $W \triangleq S \setminus \{u, v\}$.
+Every subset $U \subseteq S$ can be written uniquely as $U = T \cup R$, where $T \subseteq W$ and $R \subseteq \{u, v\}$ has four possible choices:
+$R \in \{ \emptyset, \{u\}, \{v\}, \{u, v\} \}$.
+
+We group the four terms corresponding to a fixed $T \subseteq W$:
+\begin{align}
+\label{eq:four_terms_grouping}
+(-1)^{|S \setminus T|} \Big[ & Q(\mathbf{x}^T) - Q(\mathbf{x}^{T \cup \{u\}}) - Q(\mathbf{x}^{T \cup \{v\}}) + Q(\mathbf{x}^{T \cup \{u, v\}}) \Big] \nonumber \\
+= (-1)^{|S \setminus T|} \Big[ & \left( Q(\mathbf{x}^{T \cup \{u, v\}}) - Q(\mathbf{x}^{T \cup \{u\}}) \right) - \left( Q(\mathbf{x}^{T \cup \{v\}}) - Q(\mathbf{x}^T) \right) \Big].
+\end{align}
+
+Now, substitute the definition of $Q(\mathbf{x}) = \ln p(\mathbf{x}) - \ln p(\mathbf{0})$:
+\begin{align}
+Q(\mathbf{x}^{T \cup \{u, v\}}) - Q(\mathbf{x}^{T \cup \{u\}}) &= \ln \left( \frac{p(\mathbf{x}^{T \cup \{u, v\}})}{p(\mathbf{x}^{T \cup \{u\}})} \right) \nonumber \\
+&= \ln \left( \frac{p(x_v \mid x_u, \mathbf{x}_T, \mathbf{0}_{V \setminus (T \cup \{u, v\})})}{p(x_v = 0 \mid x_u, \mathbf{x}_T, \mathbf{0}_{V \setminus (T \cup \{u, v\})})} \right).
+\end{align}
+Here is where the Local Markov Property enters with decisive force!
+Because $\{u, v\} \notin E$, vertex $u$ is \textbf{not} a neighbor of vertex $v$ ($u \notin \operatorname{ne}(v)$).
+By the Local Markov Property (and Pairwise Markov Property, Theorem~\ref{thm:pearl_paz}):
+\begin{equation}
+x_v \perp x_u \mid \mathbf{x}_{V \setminus \{u, v\}}.
+\end{equation}
+Therefore, conditioning on $x_u$ has zero effect on the conditional distribution of $x_v$!
+That is:
+\begin{equation}
+p(x_v \mid x_u, \mathbf{x}_T, \mathbf{0}) = p(x_v \mid x_u = 0, \mathbf{x}_T, \mathbf{0}).
+\end{equation}
+Consequently:
+\begin{equation}
+\ln \left( \frac{p(\mathbf{x}^{T \cup \{u, v\}})}{p(\mathbf{x}^{T \cup \{u\}})} \right) = \ln \left( \frac{p(\mathbf{x}^{T \cup \{v\}})}{p(\mathbf{x}^T)} \right) = Q(\mathbf{x}^{T \cup \{v\}}) - Q(\mathbf{x}^T).
+\end{equation}
+Subtracting these two equal terms in~\eqref{eq:four_terms_grouping}:
+\begin{equation}
+\left( Q(\mathbf{x}^{T \cup \{u, v\}}) - Q(\mathbf{x}^{T \cup \{u\}}) \right) - \left( Q(\mathbf{x}^{T \cup \{v\}}) - Q(\mathbf{x}^T) \right) = 0.
+\end{equation}
+This cancellation occurs identically for \textbf{every} subset $T \subseteq W$!
+Summing over all $T \subseteq W$:
+\begin{equation}
+\Phi_S(\mathbf{x}_S) = \sum_{T \subseteq W} 0 = 0.
+\end{equation}
+Thus, $\Phi_S(\mathbf{x}_S)$ vanishes identically whenever $S$ is not a clique!
+The Möbius sum~\eqref{eq:mobius_expansion} collapses strictly to cliques:
+\begin{equation}
+Q(\mathbf{x}) = \sum_{C \in \mathcal{C}(G)} \Phi_C(\mathbf{x}_C).
+\end{equation}
+Exponentiating both sides:
+\begin{equation}
+p(\mathbf{x}) = p(\mathbf{0}) \exp(Q(\mathbf{x})) = p(\mathbf{0}) \prod_{C \in \mathcal{C}(G)} \exp\left( \Phi_C(\mathbf{x}_C) \right).
+\end{equation}
+Setting $\psi_C(\mathbf{x}_C) \triangleq \exp(\Phi_C(\mathbf{x}_C))$ and $Z \triangleq \frac{1}{p(\mathbf{0})}$ yields the Gibbs factorization~\eqref{eq:gibbs_factorization}.
+\end{proof}
+
+\subsection{Why Positivity Matters: The Grimmett Counterexample}
+
+What happens if $p(\mathbf{x})$ is not strictly positive ($p(\mathbf{x}) = 0$ for some configurations)?
+In 1973, Geoffrey Grimmett constructed a famous 4-node counterexample showing that the Hammersley-Clifford theorem fails catastrophically without positivity.
+
+\begin{example}[Grimmett's Counterexample (1973)]
+Consider a 4-cycle graph $C_4$:
+\begin{equation}
+1 - 2 - 3 - 4 - 1.
+\end{equation}
+The edges are $E = \{\{1, 2\}, \{2, 3\}, \{3, 4\}, \{4, 1\}\}$.
+The maximal cliques are the 4 edges.
+Let each variable $x_i \in \{0, 1\}$.
+Suppose $p(\mathbf{x})$ assigns equal probability $1/8$ to the following 8 configurations, and 0 to all other 8 configurations:
+\begin{align}
+\mathbf{x} \in \Big\{ &(0, 0, 0, 0), \; (1, 0, 0, 0), \; (1, 1, 0, 0), \; (1, 1, 1, 0), \nonumber \\
+&(0, 0, 0, 1), \; (0, 0, 1, 1), \; (0, 1, 1, 1), \; (1, 1, 1, 1) \Big\}.
+\end{align}
+One can verify by direct enumeration that $p(\mathbf{x})$ satisfies the Pairwise Markov Property with respect to $C_4$.
+However, $p(\mathbf{x})$ \textbf{cannot} factorize over the edges of $C_4$!
+If it did factorize over edges:
+\begin{equation}
+p(\mathbf{x}) = \psi_{12}(x_1, x_2) \psi_{23}(x_2, x_3) \psi_{34}(x_3, x_4) \psi_{41}(x_4, x_1),
+\end{equation}
+then because $(1, 1, 0, 0)$ and $(0, 0, 1, 1)$ have non-zero probability, the configuration $(1, 1, 1, 1)$ would be forced to have non-zero probability (which it does), but $(1, 0, 1, 0)$ would ALSO be forced to have non-zero probability, whereas in reality $p(1, 0, 1, 0) = 0$!
+The presence of deterministic zeros breaks the intersection property and allows non-local constraints to bypass the graph topology.
+\end{example}
+
+\section{Continuous MRFs: Gaussian Markov Random Fields (GMRFs)}
+\label{sec:gmrf}
+
+When the random variables are continuous $\mathbf{x} \in \mathbb{R}^D$, the most important subclass of MRFs is the \textbf{Gaussian Markov Random Field}.
+
+\subsection{Precision Matrix and Graph Sparsity}
+
+Let $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$ be a multivariate Gaussian distribution with mean $\boldsymbol{\mu} \in \mathbb{R}^D$ and positive definite covariance matrix $\mathbf{\Sigma} \in \mathbb{R}^{D \times D}$.
+The probability density function is:
+\begin{equation}
+\label{eq:gaussian_density_cov}
+p(\mathbf{x}) = \frac{1}{(2\pi)^{D/2} |\mathbf{\Sigma}|^{1/2}} \exp\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}) \right).
+\end{equation}
+
+Define the \textbf{Precision Matrix} (or Information Matrix):
+\begin{equation}
+\label{eq:precision_matrix_def}
+\mathbf{\Lambda} \triangleq \mathbf{\Sigma}^{-1}.
+\end{equation}
+Expanding the quadratic form in the exponent:
+\begin{align}
+-\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \mathbf{\Lambda} (\mathbf{x} - \boldsymbol{\mu}) &= -\frac{1}{2} \sum_{i=1}^D \sum_{j=1}^D (x_i - \mu_i) \Lambda_{ij} (x_j - \mu_j) \nonumber \\
+&= -\frac{1}{2} \sum_{i=1}^D \Lambda_{ii} (x_i - \mu_i)^2 - \sum_{i < j} \Lambda_{ij} (x_i - \mu_i)(x_j - \mu_j).
+\end{align}
+Exponentiating, the density factors as:
+\begin{equation}
+\label{eq:gmrf_clique_factorization}
+p(\mathbf{x}) \propto \prod_{i=1}^D \exp\left( -\frac{1}{2} \Lambda_{ii} (x_i - \mu_i)^2 \right) \prod_{i < j} \exp\left( -\Lambda_{ij} (x_i - \mu_i)(x_j - \mu_j) \right).
+\end{equation}
+Notice that~\eqref{eq:gmrf_clique_factorization} is identically a Gibbs distribution over node cliques $\{i\}$ and edge cliques $\{i, j\}$!
+
+\begin{theorem}[GMRF Sparsity and Conditional Independence]
+\label{thm:gmrf_sparsity}
+Let $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$ with precision matrix $\mathbf{\Lambda} = \mathbf{\Sigma}^{-1}$.
+Then for any $i \neq j$:
+\begin{equation}
+\label{eq:gmrf_orthogonality}
+\Lambda_{ij} = 0 \iff x_i \perp x_j \mid \mathbf{x}_{V \setminus \{i, j\}}.
+\end{equation}
+In other words, the undirected graph $G = (V, E)$ of a Gaussian Markov Random Field is completely determined by the non-zero off-diagonal entries of the precision matrix:
+\begin{equation}
+\{i, j\} \in E \iff \Lambda_{ij} \neq 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the Pairwise Markov Property~\eqref{eq:pairwise_markov}, $x_i \perp x_j \mid \mathbf{x}_{V \setminus \{i, j\}}$ if and only if the conditional density $p(x_i, x_j \mid \mathbf{x}_{V \setminus \{i, j\}})$ factors into a function of $x_i$ and a function of $x_j$.
+In the exponent of~\eqref{eq:gmrf_clique_factorization}, the only cross-term containing both $x_i$ and $x_j$ is:
+\begin{equation}
+-\Lambda_{ij} x_i x_j.
+\end{equation}
+If $\Lambda_{ij} = 0$, there is no interaction term between $x_i$ and $x_j$, so the conditional density factors completely, implying conditional independence.
+Conversely, if $\Lambda_{ij} \neq 0$, $x_i$ and $x_j$ are coupled through $-\Lambda_{ij} x_i x_j$ and cannot be conditionally independent.
+\end{proof}
+
+\subsection{Marginal Correlation vs. Conditional Correlation}
+
+This establishes a fundamental contrast:
+\begin{enumerate}
+    \item \textbf{Covariance Matrix $\mathbf{\Sigma}$:} Encodes \textbf{marginal correlations}.
+    \begin{equation}
+    \Sigma_{ij} = 0 \iff x_i \perp x_j \quad (\text{marginally independent}).
+    \end{equation}
+    \item \textbf{Precision Matrix $\mathbf{\Lambda}$:} Encodes \textbf{conditional interactions} (MRF edges).
+    \begin{equation}
+    \Lambda_{ij} = 0 \iff x_i \perp x_j \mid \mathbf{x}_{-ij} \quad (\text{conditionally independent given all others}).
+    \end{equation}
+\end{enumerate}
+In general, $\mathbf{\Sigma}$ is dense even when $\mathbf{\Lambda}$ is extremely sparse!
+For example, in a 1D chain $x_1 - x_2 - \dots - x_D$, the precision matrix $\mathbf{\Lambda}$ is tridiagonal ($\mathcal{O}(D)$ non-zero entries), but the covariance matrix $\mathbf{\Sigma}$ is completely full ($\mathcal{O}(D^2)$ entries) with decaying correlations $\Sigma_{ij} \sim \rho^{|i - j|}$.
+
+\subsection{Partial Correlation}
+
+The strength of the conditional interaction between $x_i$ and $x_j$ given all other variables is quantified by the \textbf{partial correlation coefficient}:
+\begin{equation}
+\label{eq:partial_correlation}
+\rho_{ij \mid \text{rest}} \triangleq -\frac{\Lambda_{ij}}{\sqrt{\Lambda_{ii} \Lambda_{jj}}}.
+\end{equation}
+
+\section{Phase Transitions and Spontaneous Symmetry Breaking in Lattice MRFs}
+\label{sec:phase_transitions}
+
+A profound consequence of the global coupling in undirected graphical models is the emergence of \textbf{phase transitions}: non-analytic changes in macroscopic observable expectations as continuous microscopic parameters (such as coupling strength $J$ or temperature $T$) vary smoothly.
+In directed acyclic graphs with bounded in-degree, the joint distribution is an analytically smooth composition of local conditional distributions, precluding phase transitions in finite graphs.
+In undirected lattice MRFs, the non-local normalization induced by the partition function enables spontaneous macroscopic symmetry breaking.
+
+\subsection{Peierls' Contour Argument: Spontaneous Magnetization}
+
+Consider the 2D ferromagnetic Ising model on a square lattice $\Lambda \subset \mathbb{Z}^2$ with $N = L \times L$ sites, zero external field ($h = 0$), and fixed $+1$ boundary conditions on the perimeter $\partial \Lambda$:
+\begin{equation}
+p(\mathbf{s}) = \frac{1}{Z} \exp\left( \beta J \sum_{\langle i, j \rangle} s_i s_j \right), \quad s_b = +1 \; \forall b \in \partial \Lambda.
+\end{equation}
+Does the system retain macroscopic positive magnetization at the central site $s_0$ in the thermodynamic limit $L \to \infty$ at non-zero temperature?
+Rudolf Peierls (1936) answered this affirmatively using a topological contour argument.
+
+\begin{definition}[Domain Wall Contours]
+On the dual lattice $\Lambda^*$ (whose vertices are the centers of the square faces of $\Lambda$), a \textbf{boundary contour} $\gamma$ is a closed polygon of unit dual bonds separating $+1$ spins from $-1$ spins.
+Every dual bond of length 1 in $\gamma$ perpendicularly bisects an edge $\langle i, j \rangle$ on $\Lambda$ whose spins are misaligned: $s_i s_j = -1$.
+Let $|\gamma|$ denote the total perimeter length of contour $\gamma$.
+\end{definition}
+
+\begin{theorem}[Peierls' Bound on Spontaneous Magnetization]
+\label{thm:peierls_bound}
+For the 2D ferromagnetic Ising model on a square lattice with $+1$ boundary conditions, the probability that the central spin is negative satisfies:
+\begin{equation}
+\mathbb{P}(s_0 = -1) \le \sum_{k=4, 6, 8, \dots} C(k) \exp(-2\beta J k),
+\end{equation}
+where $C(k) \le 4 \cdot 3^{k-1}$ is the number of closed self-avoiding contours of length $k$ surrounding the origin.
+Consequently, for sufficiently low temperature (large $\beta J > \beta_c J$), $\mathbb{P}(s_0 = -1) < 1/2$, establishing non-zero spontaneous magnetization:
+\begin{equation}
+\langle s_0 \rangle = \mathbb{P}(s_0 = +1) - \mathbb{P}(s_0 = -1) > 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+If the central spin is negative ($s_0 = -1$), then because all boundary spins are $+1$, there must exist at least one closed dual contour $\gamma$ encircling the origin $0$ that separates the negative island containing $0$ from the positive boundary.
+Let $\Gamma_0$ denote the set of all closed contours surrounding the origin.
+By the union bound:
+\begin{equation}
+\label{eq:peierls_union_bound}
+\mathbb{P}(s_0 = -1) \le \sum_{\gamma \in \Gamma_0} \mathbb{P}(\gamma \text{ is present in configuration } \mathbf{s}).
+\end{equation}
+
+Now consider the probability that a specific contour $\gamma$ appears.
+Let $S_\gamma \subset \{-1, +1\}^N$ denote the set of all configurations containing contour $\gamma$.
+For each $\mathbf{s} \in S_\gamma$, construct a modified configuration $\tilde{\mathbf{s}}$ by flipping all spins located strictly inside $\gamma$:
+\begin{equation}
+\tilde{s}_i \triangleq \begin{cases} -s_i, & \text{if } i \text{ is inside } \gamma, \\ s_i, & \text{if } i \text{ is outside } \gamma. \end{cases}
+\end{equation}
+Under this flip:
+\begin{enumerate}
+    \item All bonds strictly inside $\gamma$ and all bonds strictly outside $\gamma$ have unchanged relative spin products: $\tilde{s}_i \tilde{s}_j = s_i s_j$.
+    \item Every one of the $|\gamma|$ bonds bisected by $\gamma$, which had misaligned spins $s_i s_j = -1$ in $\mathbf{s}$, becomes perfectly aligned $\tilde{s}_i \tilde{s}_j = +1$ in $\tilde{\mathbf{s}}$!
+\end{enumerate}
+The energy of the configuration changes by:
+\begin{equation}
+\mathcal{H}(\mathbf{s}) - \mathcal{H}(\tilde{\mathbf{s}}) = -J \sum_{b \in \gamma} (-1 - 1) = 2J |\gamma|.
+\end{equation}
+Therefore, the Boltzmann weight satisfies:
+\begin{equation}
+\exp(-\beta \mathcal{H}(\mathbf{s})) = \exp(-2\beta J |\gamma|) \exp(-\beta \mathcal{H}(\tilde{\mathbf{s}})).
+\end{equation}
+Summing over all $\mathbf{s} \in S_\gamma$:
+\begin{align}
+\mathbb{P}(\gamma \text{ is present}) &= \frac{\sum_{\mathbf{s} \in S_\gamma} e^{-\beta \mathcal{H}(\mathbf{s})}}{Z} \nonumber \\
+&= e^{-2\beta J |\gamma|} \frac{\sum_{\mathbf{s} \in S_\gamma} e^{-\beta \mathcal{H}(\tilde{\mathbf{s}})}}{Z} \le e^{-2\beta J |\gamma|},
+\end{align}
+since $\sum_{\mathbf{s} \in S_\gamma} e^{-\beta \mathcal{H}(\tilde{\mathbf{s}})} \le Z$.
+
+To evaluate the sum in~\eqref{eq:peierls_union_bound}, we bound the number of contours of length $k$ surrounding the origin.
+A contour surrounding the origin must intersect the positive $x$-axis at some distance $r \le k/2$.
+Starting from this intersection, a path of length $k$ on the dual lattice has at most 4 choices for the first step and at most 3 choices for each of the remaining $k-1$ steps:
+\begin{equation}
+C(k) \le \frac{k}{2} \cdot 4 \cdot 3^{k-1} = 2k \, 3^{k-1}.
+\end{equation}
+Substituting into~\eqref{eq:peierls_union_bound}:
+\begin{equation}
+\mathbb{P}(s_0 = -1) \le \sum_{k=4, 6, 8, \dots} 2k \, 3^{k-1} e^{-2\beta J k} = \frac{2}{3} \sum_{k=4, 6, \dots} k \left( 3 e^{-2\beta J} \right)^k.
+\end{equation}
+For inverse temperatures satisfying:
+\begin{equation}
+3 e^{-2\beta J} < 1 \iff \beta J > \frac{1}{2} \ln 3 \approx 0.549,
+\end{equation}
+the series converges.
+For large $\beta J$, the sum can be made strictly less than $1/2$.
+Thus, $\langle s_0 \rangle > 0$, proving that spontaneous ferromagnetism survives thermal fluctuations in two dimensions!
+\end{proof}
+
+\subsection{Kramers-Wannier Duality: Exact Critical Coupling}
+
+In 1941, Hendrik Kramers and Gregory Wannier established that the 2D Ising partition function at high temperature is mathematically dual to the partition function on the dual lattice at low temperature.
+
+\begin{theorem}[Kramers-Wannier Duality (1941)]
+The high-temperature expansion of the 2D Ising partition function with coupling $\beta J$ on a square lattice is isomorphic to the low-temperature domain-wall expansion with dual coupling $\beta^* J$ satisfying:
+\begin{equation}
+\label{eq:kramers_wannier_relation}
+\sinh(2\beta J) \sinh(2\beta^* J) = 1.
+\end{equation}
+Assuming a unique critical point (self-duality $\beta_c = \beta_c^*$):
+\begin{equation}
+\sinh(2\beta_c J) = 1 \implies 2\beta_c J = \ln(1 + \sqrt{2}) \implies \frac{k_B T_c}{J} = \frac{2}{\ln(1 + \sqrt{2})} \approx 2.269185.
+\end{equation}
+\end{theorem}
+This self-duality provides an exact analytic location for the phase transition long before Lars Onsager's monumental 1944 exact solution of the free energy.
+
+\section{Conditional Random Fields (CRFs) for Structured Prediction}
+\label{sec:crf_structured_prediction}
+
+In many practical machine learning tasks—such as natural language token tagging, biological sequence alignment, and image segmentation—the goal is to predict an entire structured label sequence $\mathbf{y} = (y_1, \dots, y_T)$ given an observed input sequence $\mathbf{x} = (x_1, \dots, x_T)$.
+
+\subsection{Generative vs. Discriminative Models: The Label Bias Problem}
+
+In a generative model (such as a Hidden Markov Model, HMM), we model the joint distribution $p(\mathbf{x}, \mathbf{y})$ via directed Bayes net factorization:
+\begin{equation}
+p(\mathbf{x}, \mathbf{y}) = \prod_{t=1}^T p(y_t \mid y_{t-1}) p(x_t \mid y_t).
+\end{equation}
+To evaluate $p(\mathbf{y} \mid \mathbf{x})$, we must compute $p(\mathbf{x}, \mathbf{y}) / p(\mathbf{x})$.
+This requires modeling the marginal distribution of the observations $p(\mathbf{x})$, forcing severe conditional independence assumptions between the features: observations $x_t$ cannot easily incorporate overlapping, non-local, or continuous context windows (e.g., words at $t-2, t-1, t+1$).
+
+Moreover, directed discriminative models (such as Maximum Entropy Markov Models, MEMMs) suffer from the severe \textbf{Label Bias Problem}: because transition distributions $p(y_t \mid y_{t-1}, \mathbf{x})$ are normalized locally at each state:
+\begin{equation}
+\sum_{y_t} p(y_t \mid y_{t-1}, \mathbf{x}) = 1,
+\end{equation}
+states with low-entropy transitions dominate the path selection regardless of future observational evidence.
+
+\subsection{Linear-Chain Conditional Random Fields}
+
+In 2001, John Lafferty, Andrew McCallum, and Fernando Pereira solved this dilemma by introducing \textbf{Conditional Random Fields (CRFs)}: globally normalized undirected graphical models conditioned on observation $\mathbf{x}$.
+
+\begin{definition}[Linear-Chain CRF]
+A \textbf{Linear-Chain Conditional Random Field} is an undirected graphical model over label sequence $\mathbf{y} \in \mathcal{Y}^T$ conditioned on an arbitrary observation sequence $\mathbf{x}$, whose conditional distribution is given by:
+\begin{equation}
+\label{eq:crf_def}
+p(\mathbf{y} \mid \mathbf{x}) = \frac{1}{Z(\mathbf{x})} \exp\left( \sum_{t=1}^T \sum_{k=1}^K \theta_k f_k(y_t, y_{t-1}, \mathbf{x}, t) \right),
+\end{equation}
+where $f_k$ are arbitrary feature functions (which may examine the entire input sequence $\mathbf{x}$ at every time step $t$), $\boldsymbol{\theta} \in \mathbb{R}^K$ are learnable weight parameters, and $Z(\mathbf{x})$ is the \textbf{observation-dependent partition function}:
+\begin{equation}
+\label{eq:crf_partition_function}
+Z(\mathbf{x}) \triangleq \sum_{\mathbf{y} \in \mathcal{Y}^T} \exp\left( \sum_{t=1}^T \sum_{k=1}^K \theta_k f_k(y_t, y_{t-1}, \mathbf{x}, t) \right).
+\end{equation}
+\end{definition}
+
+Because $Z(\mathbf{x})$ normalizes the entire sequence globally rather than locally at each time step, CRFs completely eliminate the label bias problem while allowing arbitrary overlapping features of $\mathbf{x}$.
+
+\subsection{Exact Dynamic Programming: Forward-Backward on CRFs}
+
+Although $\mathcal{Y}^T$ contains $|\mathcal{Y}|^T$ exponential paths, because the graph topology is a linear chain, the partition function $Z(\mathbf{x})$ and the marginal probabilities $p(y_t, y_{t-1} \mid \mathbf{x})$ can be computed exactly in $\mathcal{O}(T |\mathcal{Y}|^2)$ time using the \textbf{Forward-Backward dynamic programming algorithm}.
+
+Define the transition transition matrix at time $t$:
+\begin{equation}
+M_t(y_{t-1}, y_t) \triangleq \exp\left( \sum_{k=1}^K \theta_k f_k(y_t, y_{t-1}, \mathbf{x}, t) \right).
+\end{equation}
+The forward vectors $\boldsymbol{\alpha}_t \in \mathbb{R}^{|\mathcal{Y}|}$ and backward vectors $\boldsymbol{\beta}_t \in \mathbb{R}^{|\mathcal{Y}|}$ satisfy the recurrences:
+\begin{align}
+\alpha_t(y) &= \sum_{y'} \alpha_{t-1}(y') M_t(y', y), \quad \alpha_0(y) = \mathbb{I}(y = \text{start}), \\
+\beta_t(y) &= \sum_{y'} M_{t+1}(y, y') \beta_{t+1}(y'), \quad \beta_T(y) = 1.
+\end{align}
+The partition function is the total sum:
+\begin{equation}
+Z(\mathbf{x}) = \sum_{y} \alpha_T(y).
+\end{equation}
+The two-node marginal distribution is:
+\begin{equation}
+p(y_{t-1}, y_t \mid \mathbf{x}) = \frac{\alpha_{t-1}(y_{t-1}) M_t(y_{t-1}, y_t) \beta_t(y_t)}{Z(\mathbf{x})}.
+\end{equation}
+This allows exact gradient evaluation for training via maximum conditional likelihood:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln p(\mathbf{y} \mid \mathbf{x}) = \sum_{t=1}^T \mathbf{f}(y_t, y_{t-1}, \mathbf{x}, t) - \mathbb{E}_{p(\cdot \mid \mathbf{x})}\left[ \sum_{t=1}^T \mathbf{f}(Y_t, Y_{t-1}, \mathbf{x}, t) \right].
+\end{equation}
+
+\section{The Computational Burden: Partition Function Intractability}
+\label{sec:partition_function_burden}
+
+We conclude by highlighting the defining computational challenge that separates Markov Random Fields from Directed Graphical Models.
+
+\subsection{Directed vs. Undirected Normalization}
+
+In a Directed Acyclic Graph (Bayesian Network):
+\begin{equation}
+p(\mathbf{x}) = \prod_{i=1}^D p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}).
+\end{equation}
+Because each local conditional probability distribution (CPD) is locally normalized:
+\begin{equation}
+\sum_{x_i} p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) = 1,
+\end{equation}
+the global partition function is identically equal to 1:
+\begin{equation}
+Z_{\text{DAG}} = \sum_{\mathbf{x}} \prod_{i=1}^D p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}) = 1.
+\end{equation}
+Evaluating probabilities and computing ancestral samples requires zero global normalization.
+
+In an Undirected Graphical Model (MRF):
+\begin{equation}
+p(\mathbf{x}) = \frac{1}{Z(\boldsymbol{\theta})} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C; \boldsymbol{\theta}), \quad Z(\boldsymbol{\theta}) = \sum_{\mathbf{x} \in \mathcal{X}^D} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C; \boldsymbol{\theta}).
+\end{equation}
+The potentials $\psi_C$ are unnormalized compatibility functions.
+Computing $Z(\boldsymbol{\theta})$ requires summing over all $|\mathcal{X}|^D$ global states!
+For a discrete binary system with $D = 100$ variables, $|\mathcal{X}|^D = 2^{100} \approx 10^{30}$ states, rendering brute-force summation physically impossible.
+
+\subsection{Computational Complexity: \#P-Completeness}
+
+\begin{theorem}[Jerrum \& Sinclair, 1993]
+Computing the partition function $Z$ of a 2D ferromagnetic Ising model with an arbitrary external field $h$, or of a general non-planar Markov Random Field, is \textbf{\#P-complete}.
+\end{theorem}
+
+Moreover, when training an MRF via Maximum Likelihood Estimation with log-linear potentials $\psi_C(\mathbf{x}_C) = \exp(\boldsymbol{\theta}_C^\top \mathbf{u}_C(\mathbf{x}_C))$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \mathbf{u}(\mathbf{x}) - \nabla_{\boldsymbol{\theta}} \ln Z(\boldsymbol{\theta}) = \mathbf{u}(\mathbf{x}) - \mathbb{E}_{p_{\boldsymbol{\theta}}}\left[ \mathbf{u}(\mathbf{x}) \right].
+\end{equation}
+Every single gradient descent step requires evaluating the model expectation $\mathbb{E}_{p_{\boldsymbol{\theta}}}[\mathbf{u}]$, which itself requires computing or approximating the partition function!
+This monumental hurdle necessitates the exact inference algorithms (Sum-Product, Junction Tree) of Lecture 4.5 and the variational inference methods of Stage 5.
+
+\section{Analytical Exercises and Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Möbius Inversion on a Triangle Graph]
+Let $G = (V, E)$ be a 3-node graph with vertices $V = \{1, 2, 3\}$.
+Suppose edges are $\{1, 2\}$ and $\{2, 3\}$, but $\{1, 3\} \notin E$ (a 3-node chain).
+Let reference state be $\mathbf{0} = (0, 0, 0)$.
+\begin{enumerate}
+    \item Write out the full Möbius expansion for $Q(x_1, x_2, x_3)$ over all 8 subsets of $V$.
+    \item Use formula~\eqref{eq:mobius_inversion_formula} to express $\Phi_{\{1, 3\}}(x_1, x_3)$ in terms of $Q$.
+    \item Using the Pairwise Markov property $x_1 \perp x_3 \mid x_2$, prove explicitly that $\Phi_{\{1, 3\}}(x_1, x_3) = 0$ for all $x_1, x_3$.
+    \item Prove that $\Phi_{\{1, 2, 3\}}(x_1, x_2, x_3) = 0$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Inversion of Tridiagonal Precision in a 1D GMRF]
+Consider a 1D Gaussian Markov Random Field $\mathbf{x} = (x_1, \dots, x_D)^\top$ with zero mean and tridiagonal precision matrix $\mathbf{\Lambda}$:
+\begin{equation}
+\Lambda_{ii} = 1 + \alpha^2 \quad (1 < i < D), \quad \Lambda_{11} = \Lambda_{DD} = 1, \quad \Lambda_{i, i+1} = \Lambda_{i+1, i} = -\alpha,
+\end{equation}
+for $|\alpha| < 1$, and all other entries zero.
+\begin{enumerate}
+    \item Draw the undirected graph corresponding to $\mathbf{\Lambda}$.
+    \item Compute the full conditional distribution $p(x_i \mid \mathbf{x}_{-i})$ for an internal node $1 < i < D$.
+    \item Prove that the covariance matrix entries decay exponentially: $\Sigma_{ij} \propto \alpha^{|i - j|}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Equivalence of MRF and DAG on Trees]
+Let $T = (V, E)$ be a tree (an undirected connected graph with no cycles).
+\begin{enumerate}
+    \item Prove that any tree-structured MRF $p(\mathbf{x}) = \frac{1}{Z} \prod_{\{i, j\} \in E} \psi_{ij}(x_i, x_j)$ can be rewritten as a Directed Acyclic Graph by choosing an arbitrary root node $r \in V$ and directing all edges away from $r$.
+    \item Express the local CPDs $p(x_i \mid x_{\operatorname{pa}(i)})$ in terms of the marginal single-node and pairwise distributions of the MRF.
+    \item Show that for trees, the partition function $Z$ can be evaluated exactly in $\mathcal{O}(D)$ time.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 8.3 (\textit{Markov Random Fields}), pp. 383--393 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp}). In-depth coverage of clique potentials, energy functions, and the Ising model for image de-noising.
+    \end{itemize}
+    \item \textbf{Murphy, Kevin P.} (\textit{Machine Learning: A Probabilistic Perspective}), MIT Press 2012:
+    \begin{itemize}
+        \item Chapter 19 (\textit{Undirected Graphical Models}), pp. 661--685 (\texttt{adaptive\_computation\_and\_machine\_learning\_kevin\_p\_}).
+    \end{itemize}
+    \item \textbf{Tanaka, Akinori et al.} (\textit{Deep Learning and Physics}), Springer 2021:
+    \begin{itemize}
+        \item Chapter 8 (\textit{Detection of Phase Transitions by Machines: The Ising Model}), pp. 146--160 (\texttt{mathematical\_physics\_studies\_akinori\_tanaka\_akio\_t\_p0146\_000}).
+    \end{itemize}
+    \item \textbf{Lauritzen, Steffen L.} (\textit{Graphical Models}), Oxford University Press 1996:
+    \begin{itemize}
+        \item Chapter 3: Foundational proofs of the Hammersley-Clifford theorem, Möbius inversion, and GMRFs.
+    \end{itemize}
+    \item \textbf{Grimmett, Geoffrey R.} (\textit{A Theorem about Random Fields}), Bulletin of the London Mathematical Society 1973:
+    \begin{itemize}
+        \item The seminal paper presenting the counterexample to Hammersley-Clifford without positivity.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,821 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Lecture 4.1: Exponential Families, Cumulant Generating Functionals, and Legendre Duality}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Exponential Families grounded in equilibrium statistical thermodynamics, convex analysis, and information geometry. We establish the canonical formulation of exponential families through the physical scaffold of the canonical Gibbs-Boltzmann ensemble, demonstrating how the log-partition function $A(\boldsymbol{\theta})$ serves as the Massieu thermodynamic potential and cumulant generating functional. We derive the moment-generating identities via exterior differentiation, proving that the gradient yields the expectation parameters and the Hessian yields the covariance matrix of sufficient statistics, thereby establishing the strict convexity of $A(\boldsymbol{\theta})$. We prove the Legendre-Fenchel duality between natural and expectation parameters, showing that the convex conjugate $A^*(\boldsymbol{\mu})$ is identically the negative Shannon entropy. We formulate Jaynes' Maximum Entropy Principle from functional calculus, prove that Maximum Likelihood Estimation reduces to exact empirical moment matching, and derive the canonical conjugate prior update algebra.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Canonical Gibbs Ensembles and Thermodynamic Free Energy}
+\label{sec:physical_scaffolding}
+
+In classical statistical mechanics, the microscopic description of a complex physical system involves an uncountably large or discrete phase space of states $\mathbf{x} \in \mathcal{X}$ (positions and momenta of $10^{23}$ particles).
+Tracking individual microscopic trajectories is impossible.
+Instead, when the system is in weak thermal contact with a massive heat reservoir at absolute temperature $T$, equilibrium is characterized not by a single microstate, but by a probability distribution over all possible microstates.
+
+\subsection{The Boltzmann-Gibbs Canonical Ensemble}
+
+Let $\mathcal{H}(\mathbf{x})$ denote the Hamiltonian (energy function) of microstate $\mathbf{x}$.
+According to the fundamental postulate of statistical thermodynamics, the probability density $p(\mathbf{x})$ of occupying state $\mathbf{x}$ in the canonical ensemble is given by the \textbf{Boltzmann-Gibbs distribution}:
+\begin{equation}
+\label{eq:boltzmann_gibbs_dist}
+p(\mathbf{x}) = \frac{1}{Z(\beta)} \exp\left( -\beta \mathcal{H}(\mathbf{x}) \right),
+\end{equation}
+where $\beta \triangleq \frac{1}{k_B T}$ is the inverse temperature ($k_B$ being Boltzmann's constant), and $Z(\beta)$ is the \textbf{canonical partition function} (German: \textit{Zustandssumme}, sum over states):
+\begin{equation}
+\label{eq:partition_function_def}
+Z(\beta) \triangleq \int_{\mathcal{X}} \exp\left( -\beta \mathcal{H}(\mathbf{x}) \right) d\mathbf{x}.
+\end{equation}
+The partition function is the single most important mathematical object in equilibrium statistical physics.
+Although introduced merely as a normalization constant ensuring $\int p(\mathbf{x}) d\mathbf{x} = 1$, $Z(\beta)$ is in fact the \textbf{generating functional} for all macroscopic thermodynamic observables.
+
+\subsection{Free Energy and Fluctuation-Dissipation}
+
+In thermodynamics, the bridge between microscopic Hamiltonian dynamics and macroscopic state variables is the \textbf{Helmholtz free energy} $F(\beta)$:
+\begin{equation}
+\label{eq:helmholtz_free_energy}
+F(\beta) \triangleq -k_B T \ln Z(\beta) = -\frac{1}{\beta} \ln Z(\beta).
+\end{equation}
+In mathematical statistics, it is more natural to work directly with the dimensionless Massieu potential (or \textbf{log-partition function}):
+\begin{equation}
+\label{eq:massieu_potential}
+A(\beta) \triangleq \ln Z(\beta) = -\beta F(\beta).
+\end{equation}
+Let us differentiate $A(\beta) = \ln \int e^{-\beta \mathcal{H}(\mathbf{x})} d\mathbf{x}$ with respect to the intensive parameter $(-\beta)$:
+
+\paragraph{First Derivative (Internal Energy):}
+\begin{equation}
+\label{eq:first_derivative_physics}
+\frac{\partial A}{\partial (-\beta)} = \frac{\partial \ln Z}{\partial (-\beta)} = \frac{1}{Z} \frac{\partial Z}{\partial (-\beta)} = \frac{\int \mathcal{H}(\mathbf{x}) e^{-\beta \mathcal{H}(\mathbf{x})} d\mathbf{x}}{\int e^{-\beta \mathcal{H}(\mathbf{x})} d\mathbf{x}} = \int \mathcal{H}(\mathbf{x}) p(\mathbf{x}) d\mathbf{x} = \langle \mathcal{H} \rangle = U,
+\end{equation}
+where $U = \langle \mathcal{H} \rangle$ is the macroscopic \textbf{internal energy} of the thermodynamic system.
+
+\paragraph{Second Derivative (Heat Capacity and Energy Variance):}
+Differentiating a second time with respect to $(-\beta)$:
+\begin{align}
+\label{eq:second_derivative_physics}
+\frac{\partial^2 A}{\partial (-\beta)^2} &= \frac{\partial}{\partial (-\beta)} \left( \frac{\int \mathcal{H} e^{-\beta \mathcal{H}} d\mathbf{x}}{Z} \right) \nonumber \\
+&= \frac{\left( \int \mathcal{H}^2 e^{-\beta \mathcal{H}} d\mathbf{x} \right) Z - \left( \int \mathcal{H} e^{-\beta \mathcal{H}} d\mathbf{x} \right) \frac{\partial Z}{\partial (-\beta)}}{Z^2} \nonumber \\
+&= \frac{\int \mathcal{H}^2 e^{-\beta \mathcal{H}} d\mathbf{x}}{Z} - \left( \frac{\int \mathcal{H} e^{-\beta \mathcal{H}} d\mathbf{x}}{Z} \right)^2 \nonumber \\
+&= \langle \mathcal{H}^2 \rangle - \langle \mathcal{H} \rangle^2 = \operatorname{Var}[\mathcal{H}].
+\end{align}
+In physics, this variance is directly proportional to the \textbf{heat capacity at constant volume} $C_V \triangleq \frac{\partial U}{\partial T}$:
+\begin{equation}
+C_V = \frac{\partial U}{\partial T} = \frac{\partial U}{\partial \beta} \frac{d\beta}{dT} = \left( -\operatorname{Var}[\mathcal{H}] \right) \left( -\frac{1}{k_B T^2} \right) = \frac{\operatorname{Var}[\mathcal{H}]}{k_B T^2}.
+\end{equation}
+Rearranging:
+\begin{equation}
+\operatorname{Var}[\mathcal{H}] = k_B T^2 C_V > 0.
+\end{equation}
+This is the celebrated \textbf{Fluctuation-Dissipation Theorem} of equilibrium statistical mechanics: the microscopic fluctuation variance of energy $\operatorname{Var}[\mathcal{H}]$ is quantitatively equal to the macroscopic response coefficient (heat capacity $C_V$) that dissipates external thermal perturbations!
+Because physical heat capacities are strictly positive ($C_V > 0$), the second derivative $\frac{\partial^2 A}{\partial (-\beta)^2} > 0$ is strictly positive, proving that the log-partition function $A$ is a \textbf{strictly convex function}.
+
+\subsection{Generalization to Multiple Conserved Quantities: The Grand Canonical Ensemble}
+
+Now consider a physical system that can exchange both thermal energy and particles with a reservoir.
+The microstate $\mathbf{x}$ has energy $\mathcal{H}(\mathbf{x})$ and particle counts $N_1(\mathbf{x}), \dots, N_K(\mathbf{x})$ for $K$ chemical species.
+The grand canonical distribution is:
+\begin{equation}
+p(\mathbf{x}) = \frac{1}{\Xi} \exp\left( -\beta \mathcal{H}(\mathbf{x}) + \sum_{k=1}^K \beta \mu_k N_k(\mathbf{x}) \right),
+\end{equation}
+where $\mu_k$ is the chemical potential of species $k$, and $\Xi$ is the grand partition function.
+Notice the mathematical structure:
+The exponent is an inner product between a vector of \textbf{intensive thermodynamic forces} $\boldsymbol{\theta} = (-\beta, \beta \mu_1, \dots, \beta \mu_K)^\top$ and a vector of \textbf{extensive microscopic observables} $\mathbf{u}(\mathbf{x}) = (\mathcal{H}(\mathbf{x}), N_1(\mathbf{x}), \dots, N_K(\mathbf{x}))^\top$:
+\begin{equation}
+p(\mathbf{x} \mid \boldsymbol{\theta}) = \frac{1}{Z(\boldsymbol{\theta})} \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) \right).
+\end{equation}
+This is the general form of the \textbf{Exponential Family} in machine learning!
+The intensive parameters $\boldsymbol{\theta}$ are the \textit{natural parameters}, the extensive observables $\mathbf{u}(\mathbf{x})$ are the \textit{sufficient statistics}, and $\ln Z(\boldsymbol{\theta}) = A(\boldsymbol{\theta})$ is the \textit{log-partition function}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Heat bath
+    \draw[thick, fill=blue!5, rounded corners=10pt] (-0.5, -0.5) rectangle (8.5, 4.5);
+    \node[blue!80!black, font=\bfseries] at (4.0, 4.1) {Heat \& Particle Reservoir (Intensive Forces: $\boldsymbol{\theta} = (-\beta, \beta \mu_1, \dots)$)};
+    
+    % Physical Subsystem box
+    \draw[very thick, fill=white, rounded corners=8pt] (1.5, 0.5) rectangle (6.5, 3.5);
+    \node[font=\bfseries] at (4.0, 3.1) {Physical Subsystem};
+    \node[align=center] at (4.0, 2.2) {Microstate $\mathbf{x} \in \mathcal{X}$ \\ Extensive Observables $\mathbf{u}(\mathbf{x}) = (E, N_1, \dots)$};
+    \node[teal!80!black, font=\footnotesize] at (4.0, 1.2) {Probability $p(\mathbf{x} \mid \boldsymbol{\theta}) = h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta})}$};
+    
+    % Energy exchange arrows
+    \draw[<->, ultra thick, red!80!black] (0.5, 2.0) -- (1.5, 2.0) node[midway, above, font=\footnotesize] {Energy};
+    \draw[<->, ultra thick, purple] (6.5, 2.0) -- (7.5, 2.0) node[midway, above, font=\footnotesize] {Particles};
+\end{tikzpicture}
+\caption{The thermodynamic foundation of Exponential Families. A physical subsystem exchanges extensive quantities $\mathbf{u}(\mathbf{x})$ with a thermal reservoir governed by intensive thermodynamic parameters $\boldsymbol{\theta}$. The resulting probability distribution over states is the canonical exponential family.}
+\label{fig:exponential_family_thermodynamics}
+\end{figure}
+
+\section{Formal Definition of the Exponential Family}
+\label{sec:exponential_family_formal}
+
+We now formulate the mathematical definition of exponential families with complete measure-theoretic rigor.
+
+\subsection{Canonical Representation}
+
+Let $(\mathcal{X}, \mathcal{F}, \nu)$ be a measurable space equipped with a $\sigma$-finite reference measure $\nu$ (e.g., Lebesgue measure on $\mathbb{R}^d$ or counting measure on a discrete set).
+
+\begin{definition}[Exponential Family]
+\label{def:exponential_family}
+A parametric family of probability distributions $\mathcal{P} = \{ P_{\boldsymbol{\theta}} : \boldsymbol{\theta} \in \Theta \}$ on $\mathcal{X}$ is said to belong to the \textbf{Exponential Family} in canonical form if each distribution $P_{\boldsymbol{\theta}}$ is absolutely continuous with respect to $\nu$ with Radon-Nikodym derivative (probability density or mass function):
+\begin{equation}
+\label{eq:canonical_exponential_family_pdf}
+p(\mathbf{x} \mid \boldsymbol{\theta}) \triangleq \frac{d P_{\boldsymbol{\theta}}}{d\nu}(\mathbf{x}) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right),
+\end{equation}
+where:
+\begin{enumerate}
+    \item $\mathbf{x} \in \mathcal{X}$ is the random variable (observed state).
+    \item $\boldsymbol{\theta} = (\theta_1, \dots, \theta_D)^\top \in \mathbb{R}^D$ is the vector of \textbf{natural parameters} (or \textit{canonical parameters}).
+    \item $\mathbf{u}(\mathbf{x}) = (u_1(\mathbf{x}), \dots, u_D(\mathbf{x}))^\top \in \mathbb{R}^D$ is the measurable vector of \textbf{sufficient statistics}.
+    \item $h(\mathbf{x}) \ge 0$ is the non-negative \textbf{base measure} (or \textit{carrier measure}).
+    \item $A(\boldsymbol{\theta})$ is the \textbf{log-partition function} (or \textit{cumulant generating function}):
+    \begin{equation}
+    \label{eq:log_partition_definition}
+    A(\boldsymbol{\theta}) \triangleq \ln \int_{\mathcal{X}} h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) \right) d\nu(\mathbf{x}).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\subsection{The Natural Parameter Space \texorpdfstring{$\Theta$}{Theta}}
+
+The normalization requirement $\int_\mathcal{X} p(\mathbf{x} \mid \boldsymbol{\theta}) d\nu(\mathbf{x}) = 1$ forces the log-partition function to satisfy:
+\begin{equation}
+\exp(A(\boldsymbol{\theta})) = \int_\mathcal{X} h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) \right) d\nu(\mathbf{x}).
+\end{equation}
+For this integral to define a valid probability measure, $\exp(A(\boldsymbol{\theta}))$ must be strictly finite.
+
+\begin{definition}[Natural Parameter Space]
+The \textbf{natural parameter space} $\Theta \subseteq \mathbb{R}^D$ is the set of all natural parameter vectors for which the partition integral converges:
+\begin{equation}
+\label{eq:natural_parameter_space_def}
+\Theta \triangleq \left\{ \boldsymbol{\theta} \in \mathbb{R}^D : A(\boldsymbol{\theta}) < \infty \right\} = \left\{ \boldsymbol{\theta} \in \mathbb{R}^D : \int_\mathcal{X} h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) < \infty \right\}.
+\end{equation}
+An exponential family is called \textbf{regular} if $\Theta$ is an open set in $\mathbb{R}^D$.
+\end{definition}
+
+\begin{theorem}[Convexity of the Natural Parameter Space]
+\label{thm:theta_convex}
+The natural parameter space $\Theta$ is a convex subset of $\mathbb{R}^D$.
+\end{theorem}
+
+\begin{proof}
+Let $\boldsymbol{\theta}_1, \boldsymbol{\theta}_2 \in \Theta$, and let $\alpha \in (0, 1)$.
+We must prove that $\boldsymbol{\theta}_\alpha \triangleq \alpha \boldsymbol{\theta}_1 + (1 - \alpha) \boldsymbol{\theta}_2 \in \Theta$.
+Consider the integral:
+\begin{align}
+\exp(A(\boldsymbol{\theta}_\alpha)) &= \int_\mathcal{X} h(\mathbf{x}) \exp\left( (\alpha \boldsymbol{\theta}_1 + (1 - \alpha) \boldsymbol{\theta}_2)^\top \mathbf{u}(\mathbf{x}) \right) d\nu(\mathbf{x}) \nonumber \\
+&= \int_\mathcal{X} h(\mathbf{x}) \left[ \exp\left( \alpha \boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x}) \right) \cdot \exp\left( (1 - \alpha) \boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x}) \right) \right] d\nu(\mathbf{x}) \nonumber \\
+&= \int_\mathcal{X} \left[ h(\mathbf{x})^\alpha e^{\alpha \boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x})} \right] \cdot \left[ h(\mathbf{x})^{1-\alpha} e^{(1-\alpha) \boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x})} \right] d\nu(\mathbf{x}).
+\end{align}
+Apply Hölder's inequality with conjugate exponents $p = \frac{1}{\alpha} > 1$ and $q = \frac{1}{1 - \alpha} > 1$ (satisfying $\frac{1}{p} + \frac{1}{q} = \alpha + (1 - \alpha) = 1$):
+\begin{align}
+\exp(A(\boldsymbol{\theta}_\alpha)) &\le \left( \int_\mathcal{X} \left[ h(\mathbf{x})^\alpha e^{\alpha \boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x})} \right]^{1/\alpha} d\nu(\mathbf{x}) \right)^\alpha \left( \int_\mathcal{X} \left[ h(\mathbf{x})^{1-\alpha} e^{(1-\alpha) \boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x})} \right]^{1/(1-\alpha)} d\nu(\mathbf{x}) \right)^{1-\alpha} \nonumber \\
+&= \left( \int_\mathcal{X} h(\mathbf{x}) e^{\boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) \right)^\alpha \left( \int_\mathcal{X} h(\mathbf{x}) e^{\boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) \right)^{1-\alpha} \nonumber \\
+&= \left[ \exp(A(\boldsymbol{\theta}_1)) \right]^\alpha \cdot \left[ \exp(A(\boldsymbol{\theta}_2)) \right]^{1-\alpha} < \infty.
+\end{align}
+Since $\boldsymbol{\theta}_1, \boldsymbol{\theta}_2 \in \Theta$, both factors on the right-hand side are strictly finite.
+Hence $\exp(A(\boldsymbol{\theta}_\alpha)) < \infty \implies A(\boldsymbol{\theta}_\alpha) < \infty$, proving $\boldsymbol{\theta}_\alpha \in \Theta$.
+Therefore, $\Theta$ is a convex set.
+\end{proof}
+
+\subsection{Minimal vs. Overcomplete Representations}
+
+\begin{definition}[Minimal Representation]
+An exponential family representation is called \textbf{minimal} if:
+\begin{enumerate}
+    \item There is no non-zero vector $\mathbf{c} \in \mathbb{R}^D$ and scalar $c_0 \in \mathbb{R}$ such that:
+    \begin{equation}
+    \label{eq:affine_dependence_u}
+    \mathbf{c}^\top \mathbf{u}(\mathbf{x}) = c_0 \quad \nu\text{-almost everywhere}.
+    \end{equation}
+    (The sufficient statistics $u_1(\mathbf{x}), \dots, u_D(\mathbf{x})$ are affine independent).
+    \item The natural parameters are identifiable: $\boldsymbol{\theta}_1 \neq \boldsymbol{\theta}_2 \implies P_{\boldsymbol{\theta}_1} \neq P_{\boldsymbol{\theta}_2}$.
+\end{enumerate}
+If there exists a linear constraint among the sufficient statistics, the representation is called \textbf{overcomplete}.
+\end{definition}
+
+For example, the categorical distribution on $K$ classes with $u_k(\mathbf{x}) = \mathbb{I}(x = k)$ satisfies $\sum_{k=1}^K u_k(\mathbf{x}) = 1$.
+This representation has $K$ parameters but only $K-1$ degrees of freedom.
+It can be rendered minimal by dropping the $K$-th state and setting $\theta_K = 0$ (the softmax baseline).
+Throughout this lecture, unless stated otherwise, we assume the representation is minimal.
+
+\section{Cumulant Generating Properties of \texorpdfstring{$A(\boldsymbol{\theta})$}{A(theta)}}
+\label{sec:cumulant_generating_properties}
+
+We now prove that the log-partition function $A(\boldsymbol{\theta})$ is the exact cumulant generating functional of the sufficient statistics $\mathbf{u}(\mathbf{x})$.
+
+\subsection{Exterior Differentiation under the Integral Sign}
+
+By the Dominated Convergence Theorem and analyticity of Laplace transforms on open convex domains, we can differentiate under the integral sign arbitrarily many times inside the interior of $\Theta$.
+
+\begin{theorem}[First and Second Cumulants of the Exponential Family]
+\label{thm:cumulants_derivation}
+Let $\boldsymbol{\theta} \in \operatorname{int}(\Theta)$.
+Then:
+\begin{enumerate}
+    \item The gradient of $A(\boldsymbol{\theta})$ is the \textbf{mean vector} of the sufficient statistics:
+    \begin{equation}
+    \label{eq:first_cumulant_formula}
+    \nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}) = \mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \mathbf{u}(\mathbf{x}) \right] \triangleq \boldsymbol{\mu}(\boldsymbol{\theta}).
+    \end{equation}
+    \item The Hessian matrix of $A(\boldsymbol{\theta})$ is the \textbf{covariance matrix} of the sufficient statistics:
+    \begin{equation}
+    \label{eq:second_cumulant_formula}
+    \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = \operatorname{Cov}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \mathbf{u}(\mathbf{x}) \right] = \mathbb{E}\left[ (\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})(\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})^\top \right].
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\noindent\textbf{Part 1: Gradient Derivation.}\quad
+Recall that $A(\boldsymbol{\theta}) = \ln Z(\boldsymbol{\theta})$, where $Z(\boldsymbol{\theta}) = \int h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x})$.
+Differentiating with respect to the $k$-th parameter $\theta_k$:
+\begin{align}
+\frac{\partial A(\boldsymbol{\theta})}{\partial \theta_k} &= \frac{\partial}{\partial \theta_k} \ln Z(\boldsymbol{\theta}) = \frac{1}{Z(\boldsymbol{\theta})} \frac{\partial Z(\boldsymbol{\theta})}{\partial \theta_k} \nonumber \\
+&= \frac{1}{Z(\boldsymbol{\theta})} \frac{\partial}{\partial \theta_k} \int_\mathcal{X} h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) \nonumber \\
+&= \frac{1}{Z(\boldsymbol{\theta})} \int_\mathcal{X} h(\mathbf{x}) \left( \frac{\partial}{\partial \theta_k} e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} \right) d\nu(\mathbf{x}) \nonumber \\
+&= \frac{1}{Z(\boldsymbol{\theta})} \int_\mathcal{X} h(\mathbf{x}) u_k(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) \nonumber \\
+&= \int_\mathcal{X} u_k(\mathbf{x}) \left[ \frac{h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})}}{Z(\boldsymbol{\theta})} \right] d\nu(\mathbf{x}) \nonumber \\
+&= \int_\mathcal{X} u_k(\mathbf{x}) p(\mathbf{x} \mid \boldsymbol{\theta}) d\nu(\mathbf{x}) = \mathbb{E}\left[ u_k(\mathbf{x}) \right].
+\end{align}
+Stacking into vector form proves $\nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}) = \mathbb{E}[\mathbf{u}(\mathbf{x})] \triangleq \boldsymbol{\mu}$.
+
+\noindent\textbf{Part 2: Hessian Derivation.}\quad
+Differentiating $\frac{\partial A}{\partial \theta_k}$ with respect to $\theta_j$ using the quotient rule:
+\begin{align}
+\frac{\partial^2 A(\boldsymbol{\theta})}{\partial \theta_j \partial \theta_k} &= \frac{\partial}{\partial \theta_j} \left( \frac{1}{Z(\boldsymbol{\theta})} \int_\mathcal{X} h(\mathbf{x}) u_k(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) \right) \nonumber \\
+&= \frac{\left( \frac{\partial}{\partial \theta_j} \int h u_k e^{\boldsymbol{\theta}^\top \mathbf{u}} d\nu \right) Z(\boldsymbol{\theta}) - \left( \int h u_k e^{\boldsymbol{\theta}^\top \mathbf{u}} d\nu \right) \frac{\partial Z(\boldsymbol{\theta})}{\partial \theta_j}}{Z(\boldsymbol{\theta})^2} \nonumber \\
+&= \frac{\int h(\mathbf{x}) u_j(\mathbf{x}) u_k(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x})}{Z(\boldsymbol{\theta})} - \left( \frac{\int h u_k e^{\boldsymbol{\theta}^\top \mathbf{u}} d\nu}{Z(\boldsymbol{\theta})} \right) \left( \frac{\frac{\partial Z}{\partial \theta_j}}{Z(\boldsymbol{\theta})} \right) \nonumber \\
+&= \int_\mathcal{X} u_j(\mathbf{x}) u_k(\mathbf{x}) p(\mathbf{x} \mid \boldsymbol{\theta}) d\nu(\mathbf{x}) - \mathbb{E}[u_k(\mathbf{x})] \cdot \mathbb{E}[u_j(\mathbf{x})] \nonumber \\
+&= \mathbb{E}\left[ u_j(\mathbf{x}) u_k(\mathbf{x}) \right] - \mathbb{E}\left[ u_j(\mathbf{x}) \right] \mathbb{E}\left[ u_k(\mathbf{x}) \right] = \operatorname{Cov}\left( u_j(\mathbf{x}), u_k(\mathbf{x}) \right).
+\end{align}
+In matrix notation, $\nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = \operatorname{Cov}[\mathbf{u}(\mathbf{x})]$.
+\end{proof}
+
+\subsection{Strict Convexity of the Log-Partition Function}
+
+\begin{corollary}[Strict Convexity of $A(\boldsymbol{\theta})$]
+\label{cor:a_strictly_convex}
+For any minimal exponential family, the log-partition function $A(\boldsymbol{\theta})$ is \textbf{strictly convex} on $\operatorname{int}(\Theta)$.
+\end{corollary}
+
+\begin{proof}
+Let $\mathbf{v} \in \mathbb{R}^D \setminus \{\mathbf{0}\}$.
+The quadratic form evaluated with the Hessian is:
+\begin{align}
+\mathbf{v}^\top \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) \mathbf{v} &= \mathbf{v}^\top \operatorname{Cov}[\mathbf{u}(\mathbf{x})] \mathbf{v} = \mathbf{v}^\top \mathbb{E}\left[ (\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})(\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})^\top \right] \mathbf{v} \nonumber \\
+&= \mathbb{E}\left[ \mathbf{v}^\top (\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})(\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu})^\top \mathbf{v} \right] \nonumber \\
+&= \mathbb{E}\left[ \left( \mathbf{v}^\top (\mathbf{u}(\mathbf{x}) - \boldsymbol{\mu}) \right)^2 \right] = \operatorname{Var}\left( \mathbf{v}^\top \mathbf{u}(\mathbf{x}) \right) \ge 0.
+\end{align}
+Suppose $\operatorname{Var}(\mathbf{v}^\top \mathbf{u}(\mathbf{x})) = 0$.
+A random variable has zero variance if and only if it is constant almost everywhere:
+\begin{equation}
+\mathbf{v}^\top \mathbf{u}(\mathbf{x}) = c_0 \quad \nu\text{-almost everywhere}.
+\end{equation}
+However, by the definition of a minimal representation (Definition~\ref{def:exponential_family}), the sufficient statistics are affine independent, which strictly forbids $\mathbf{v}^\top \mathbf{u}(\mathbf{x}) = c_0$ for any non-zero $\mathbf{v}$.
+Therefore, $\operatorname{Var}(\mathbf{v}^\top \mathbf{u}(\mathbf{x})) > 0$ strictly for all $\mathbf{v} \neq \mathbf{0}$.
+Hence $\nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) \succ \mathbf{0}$ is strictly positive definite everywhere on $\operatorname{int}(\Theta)$, establishing that $A(\boldsymbol{\theta})$ is strictly convex.
+\end{proof}
+
+\section{Canonical Examples Derived from First Principles}
+\label{sec:canonical_examples}
+
+To build solid practical competence, we express standard probability distributions in their canonical exponential family coordinates.
+
+\subsection{Multivariate Gaussian Distribution \texorpdfstring{$\mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$}{N(mu, Sigma)}}
+
+Let $\mathbf{x} \in \mathbb{R}^d$. The standard density is:
+\begin{equation}
+p(\mathbf{x} \mid \boldsymbol{\mu}, \mathbf{\Sigma}) = \frac{1}{(2\pi)^{d/2} |\mathbf{\Sigma}|^{1/2}} \exp\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}) \right).
+\end{equation}
+Expanding the quadratic form in the exponent:
+\begin{equation}
+-\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}) = -\frac{1}{2} \mathbf{x}^\top \mathbf{\Sigma}^{-1} \mathbf{x} + \mathbf{x}^\top \mathbf{\Sigma}^{-1} \boldsymbol{\mu} - \frac{1}{2} \boldsymbol{\mu}^\top \mathbf{\Sigma}^{-1} \boldsymbol{\mu}.
+\end{equation}
+Using the trace identity $\mathbf{x}^\top \mathbf{\Sigma}^{-1} \mathbf{x} = \operatorname{Tr}(\mathbf{\Sigma}^{-1} \mathbf{x} \mathbf{x}^\top)$:
+\begin{equation}
+p(\mathbf{x}) = (2\pi)^{-d/2} \exp\left( \mathbf{x}^\top (\mathbf{\Sigma}^{-1} \boldsymbol{\mu}) - \frac{1}{2} \operatorname{Tr}(\mathbf{\Sigma}^{-1} \mathbf{x} \mathbf{x}^\top) - \frac{1}{2} \boldsymbol{\mu}^\top \mathbf{\Sigma}^{-1} \boldsymbol{\mu} - \frac{1}{2} \ln |\mathbf{\Sigma}| \right).
+\end{equation}
+Matching terms to the canonical form $h(\mathbf{x}) \exp(\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}))$:
+\begin{itemize}
+    \item \textbf{Base measure}: $h(\mathbf{x}) = (2\pi)^{-d/2}$.
+    \item \textbf{Sufficient statistics}: $\mathbf{u}(\mathbf{x}) = \begin{bmatrix} \mathbf{x} \\ \operatorname{vec}(\mathbf{x} \mathbf{x}^\top) \end{bmatrix}$.
+    \item \textbf{Natural parameters}:
+    \begin{equation}
+    \boldsymbol{\theta}_1 = \mathbf{\Sigma}^{-1} \boldsymbol{\mu} \in \mathbb{R}^d, \qquad \mathbf{\Theta}_2 = -\frac{1}{2} \mathbf{\Sigma}^{-1} \in \mathbb{R}^{d \times d} \quad (\mathbf{\Theta}_2 \prec \mathbf{0}).
+    \end{equation}
+    \item \textbf{Inverting for standard parameters}:
+    \begin{equation}
+    \mathbf{\Sigma} = -\frac{1}{2} \mathbf{\Theta}_2^{-1}, \qquad \boldsymbol{\mu} = -\frac{1}{2} \mathbf{\Theta}_2^{-1} \boldsymbol{\theta}_1.
+    \end{equation}
+    \item \textbf{Log-partition function}:
+    \begin{align}
+    A(\boldsymbol{\theta}_1, \mathbf{\Theta}_2) &= \frac{1}{2} \boldsymbol{\mu}^\top \mathbf{\Sigma}^{-1} \boldsymbol{\mu} + \frac{1}{2} \ln |\mathbf{\Sigma}| \nonumber \\
+    &= \frac{1}{2} \left(-\frac{1}{2} \mathbf{\Theta}_2^{-1} \boldsymbol{\theta}_1\right)^\top (-2 \mathbf{\Theta}_2) \left(-\frac{1}{2} \mathbf{\Theta}_2^{-1} \boldsymbol{\theta}_1\right) + \frac{1}{2} \ln |-2\mathbf{\Theta}_2|^{-1} \nonumber \\
+    &= -\frac{1}{4} \boldsymbol{\theta}_1^\top \mathbf{\Theta}_2^{-1} \boldsymbol{\theta}_1 - \frac{1}{2} \ln |-2\mathbf{\Theta}_2|.
+    \end{align}
+\end{itemize}
+
+\subsection{Bernoulli Distribution \texorpdfstring{$\operatorname{Bern}(\pi)$}{Bern(pi)}}
+
+Let $x \in \{0, 1\}$ with success probability $\pi \in (0, 1)$:
+\begin{equation}
+p(x \mid \pi) = \pi^x (1 - \pi)^{1 - x} = \exp\left( x \ln \pi + (1 - x) \ln(1 - \pi) \right) = \exp\left( x \ln\left( \frac{\pi}{1 - \pi} \right) + \ln(1 - \pi) \right).
+\end{equation}
+Matching to canonical form:
+\begin{itemize}
+    \item \textbf{Base measure}: $h(x) = 1$.
+    \item \textbf{Sufficient statistic}: $u(x) = x$.
+    \item \textbf{Natural parameter}: $\theta = \ln\left( \frac{\pi}{1 - \pi} \right) = \operatorname{logit}(\pi) \in \mathbb{R}$.
+    Inverting: $\pi = \sigma(\theta) = \frac{1}{1 + e^{-\theta}}$ (the logistic sigmoid function!).
+    \item \textbf{Log-partition function}:
+    \begin{equation}
+    A(\theta) = -\ln(1 - \pi) = -\ln\left( 1 - \frac{e^\theta}{1 + e^\theta} \right) = -\ln\left( \frac{1}{1 + e^\theta} \right) = \ln(1 + e^\theta).
+    \end{equation}
+    \item \textbf{Verifying cumulants}:
+    \begin{align}
+    \frac{dA}{d\theta} &= \frac{e^\theta}{1 + e^\theta} = \pi = \mathbb{E}[x], \\
+    \frac{d^2 A}{d\theta^2} &= \frac{e^\theta(1 + e^\theta) - e^\theta(e^\theta)}{(1 + e^\theta)^2} = \frac{e^\theta}{(1 + e^\theta)^2} = \pi (1 - \pi) = \operatorname{Var}[x].
+    \end{align}
+\end{itemize}
+
+\subsection{Summary of Canonical Exponential Families}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Distribution} & \textbf{Domain $\mathcal{X}$} & \textbf{Natural Parameter $\boldsymbol{\theta}$} & \textbf{Sufficient Statistic $\mathbf{u}(x)$} & \textbf{Log-Partition $A(\boldsymbol{\theta})$} \\
+\midrule
+$\operatorname{Bern}(\pi)$ & $\{0, 1\}$ & $\ln \frac{\pi}{1-\pi}$ & $x$ & $\ln(1 + e^\theta)$ \\
+$\operatorname{Pois}(\lambda)$ & $\mathbb{N}_0$ & $\ln \lambda$ & $x$ & $e^\theta$ \\
+$\operatorname{Exp}(\lambda)$ & $\mathbb{R}_+$ & $-\lambda$ & $x$ & $-\ln(-\theta)$ \\
+$\operatorname{Beta}(\alpha, \beta)$ & $(0, 1)$ & $(\alpha - 1, \beta - 1)^\top$ & $(\ln x, \ln(1-x))^\top$ & $\ln \Gamma(\theta_1+1) + \ln \Gamma(\theta_2+1) - \ln \Gamma(\theta_1+\theta_2+2)$ \\
+$\operatorname{Gamma}(\alpha, \beta)$ & $\mathbb{R}_+$ & $(\alpha - 1, -\beta)^\top$ & $(\ln x, x)^\top$ & $\ln \Gamma(\theta_1 + 1) - (\theta_1 + 1)\ln(-\theta_2)$ \\
+$\mathcal{N}(\mu, \sigma^2)$ & $\mathbb{R}$ & $(\frac{\mu}{\sigma^2}, -\frac{1}{2\sigma^2})^\top$ & $(x, x^2)^\top$ & $-\frac{\theta_1^2}{4\theta_2} - \frac{1}{2}\ln(-2\theta_2)$ \\
+\bottomrule
+\end{tabular}
+\caption{Canonical parametrization of standard statistical distributions.}
+\label{tab:exponential_families_table}
+\end{table}
+
+\section{Legendre-Fenchel Duality and Information Thermodynamics}
+\label{sec:legendre_duality}
+
+In thermodynamics, the Helmholtz free energy $F(T)$ and the internal energy $U(S)$ are related by a \textbf{Legendre transformation}: $F = U - TS$, exchanging temperature $T$ with entropy $S$.
+In exponential families, an identical mathematical duality exists between natural parameters $\boldsymbol{\theta}$ and expectation parameters $\boldsymbol{\mu}$.
+
+\subsection{The Expectation Parameter Space \texorpdfstring{$\mathcal{M}$}{M}}
+
+\begin{definition}[Expectation Parameter Space]
+The \textbf{expectation parameter space} (or \textit{mean parameter space}) $\mathcal{M}$ is the set of all realizable mean vectors of the sufficient statistics:
+\begin{equation}
+\label{eq:expectation_space_def}
+\mathcal{M} \triangleq \left\{ \boldsymbol{\mu} \in \mathbb{R}^D : \exists \boldsymbol{\theta} \in \Theta \text{ such that } \mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}[\mathbf{u}(\mathbf{x})] = \boldsymbol{\mu} \right\} = \nabla A(\Theta).
+\end{equation}
+$\mathcal{M}$ is the interior of the convex hull of the support of $\mathbf{u}(\mathbf{x})$: $\mathcal{M} = \operatorname{int}(\operatorname{conv}(\mathbf{u}(\mathcal{X})))$.
+\end{definition}
+
+Because $A(\boldsymbol{\theta})$ is strictly convex (Corollary~\ref{cor:a_strictly_convex}), the gradient mapping:
+\begin{equation}
+\label{eq:gradient_mapping}
+\nabla A: \Theta \to \mathcal{M}, \quad \boldsymbol{\theta} \mapsto \boldsymbol{\mu}(\boldsymbol{\theta}) = \nabla A(\boldsymbol{\theta})
+\end{equation}
+is a smooth bijection (diffeomorphism) between $\operatorname{int}(\Theta)$ and $\mathcal{M}$.
+Thus, every distribution in the family can be uniquely indexed either by its natural parameters $\boldsymbol{\theta}$ or by its expectation parameters $\boldsymbol{\mu}$.
+
+\subsection{The Fenchel Dual and Negative Entropy}
+
+\begin{definition}[Legendre-Fenchel Conjugate]
+The \textbf{Legendre-Fenchel conjugate} $A^*: \mathbb{R}^D \to \mathbb{R} \cup \{+\infty\}$ of the log-partition function $A$ is defined by:
+\begin{equation}
+\label{eq:fenchel_conjugate_def}
+A^*(\boldsymbol{\mu}) \triangleq \sup_{\boldsymbol{\theta} \in \Theta} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}) \right\}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Fenchel Conjugate is Negative Shannon Entropy]
+\label{thm:fenchel_negative_entropy}
+For any $\boldsymbol{\mu} \in \mathcal{M}$, the supremum in Equation~\eqref{eq:fenchel_conjugate_def} is achieved at the unique parameter $\boldsymbol{\theta}(\boldsymbol{\mu}) = (\nabla A)^{-1}(\boldsymbol{\mu})$, and the dual function $A^*(\boldsymbol{\mu})$ is identically the \textbf{negative Shannon entropy} (relative to base measure $h$):
+\begin{equation}
+\label{eq:fenchel_entropy_identity}
+A^*(\boldsymbol{\mu}) = -H\left[ P_{\boldsymbol{\theta}(\boldsymbol{\mu})} \right] = \int_{\mathcal{X}} p(\mathbf{x} \mid \boldsymbol{\theta}(\boldsymbol{\mu})) \ln \left( \frac{p(\mathbf{x} \mid \boldsymbol{\theta}(\boldsymbol{\mu}))}{h(\mathbf{x})} \right) d\nu(\mathbf{x}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Fix $\boldsymbol{\mu} \in \mathcal{M}$. Consider the concave maximization objective $g(\boldsymbol{\theta}) \triangleq \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta})$.
+Setting the gradient with respect to $\boldsymbol{\theta}$ to zero:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} g(\boldsymbol{\theta}) = \boldsymbol{\mu} - \nabla A(\boldsymbol{\theta}) = \mathbf{0} \implies \nabla A(\boldsymbol{\theta}^*) = \boldsymbol{\mu}.
+\end{equation}
+Because $A(\boldsymbol{\theta})$ is strictly convex, the maximizer $\boldsymbol{\theta}^* = \boldsymbol{\theta}(\boldsymbol{\mu})$ is strictly unique.
+Substituting $\boldsymbol{\theta}^*$ into the objective:
+\begin{equation}
+A^*(\boldsymbol{\mu}) = (\boldsymbol{\theta}^*)^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}^*).
+\end{equation}
+Now, recall the log density of the exponential family:
+\begin{equation}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}^*) = \ln h(\mathbf{x}) + (\boldsymbol{\theta}^*)^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}^*).
+\end{equation}
+Rearranging:
+\begin{equation}
+\ln\left( \frac{p(\mathbf{x} \mid \boldsymbol{\theta}^*)}{h(\mathbf{x})} \right) = (\boldsymbol{\theta}^*)^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}^*).
+\end{equation}
+Take the expectation of both sides under $X \sim p(\cdot \mid \boldsymbol{\theta}^*)$:
+\begin{align}
+\mathbb{E}_{p(\cdot \mid \boldsymbol{\theta}^*)}\left[ \ln\left( \frac{p(\mathbf{x} \mid \boldsymbol{\theta}^*)}{h(\mathbf{x})} \right) \right] &= (\boldsymbol{\theta}^*)^\top \mathbb{E}_{p(\cdot \mid \boldsymbol{\theta}^*)}[\mathbf{u}(\mathbf{x})] - A(\boldsymbol{\theta}^*) \nonumber \\
+&= (\boldsymbol{\theta}^*)^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}^*) = A^*(\boldsymbol{\mu}).
+\end{align}
+By definition, the left-hand side is the negative Shannon entropy (or Kullback-Leibler divergence from the base measure $h$):
+\begin{equation}
+-H[P_{\boldsymbol{\theta}^*}] = \int_\mathcal{X} p(\mathbf{x} \mid \boldsymbol{\theta}^*) \ln \left( \frac{p(\mathbf{x} \mid \boldsymbol{\theta}^*)}{h(\mathbf{x})} \right) d\nu(\mathbf{x}).
+\end{equation}
+Hence $A^*(\boldsymbol{\mu}) = -H[P_{\boldsymbol{\theta}(\boldsymbol{\mu})}]$.
+\end{proof}
+
+\subsection{The Duality Coordinate Relations}
+
+By standard properties of Legendre-Fenchel duality for strictly convex, differentiable functions:
+\begin{align}
+\label{eq:legendre_derivatives}
+\nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}) &= \boldsymbol{\mu}, \\
+\nabla_{\boldsymbol{\mu}} A^*(\boldsymbol{\mu}) &= \boldsymbol{\theta}.
+\end{align}
+Furthermore, their Hessian matrices are matrix inverses of one another:
+\begin{equation}
+\label{eq:hessian_inverses}
+\nabla_{\boldsymbol{\mu}}^2 A^*(\boldsymbol{\mu}) = \left( \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) \right)^{-1} = \left( \operatorname{Cov}[\mathbf{u}(\mathbf{x})] \right)^{-1}.
+\end{equation}
+This establishes the complete geometric duality between natural parameters $\boldsymbol{\theta}$ and expectation parameters $\boldsymbol{\mu}$.
+
+\subsection{Bregman Divergence and Kullback-Leibler Divergence}
+
+\begin{definition}[Bregman Divergence]
+Let $\psi: \Omega \to \mathbb{R}$ be a strictly convex, continuously differentiable function.
+The \textbf{Bregman divergence} generated by $\psi$ is defined for $\mathbf{x}, \mathbf{y} \in \Omega$ by:
+\begin{equation}
+\label{eq:bregman_divergence_def}
+D_\psi(\mathbf{x}, \mathbf{y}) \triangleq \psi(\mathbf{x}) - \psi(\mathbf{y}) - \langle \nabla \psi(\mathbf{y}), \mathbf{x} - \mathbf{y} \rangle.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[KL Divergence as Bregman Divergence of $A$ and $A^*$]
+\label{thm:kl_is_bregman}
+Let $p(\mathbf{x} \mid \boldsymbol{\theta}_1)$ and $p(\mathbf{x} \mid \boldsymbol{\theta}_2)$ be two distributions from the same exponential family.
+Then their Kullback-Leibler divergence is equal to:
+\begin{enumerate}
+    \item The Bregman divergence of the log-partition function $A$ on natural parameters (with reversed arguments):
+    \begin{equation}
+    \label{eq:kl_bregman_theta}
+    D_{\mathrm{KL}}\left( p(\cdot \mid \boldsymbol{\theta}_1) \,||\, p(\cdot \mid \boldsymbol{\theta}_2) \right) = D_A(\boldsymbol{\theta}_2, \boldsymbol{\theta}_1) = A(\boldsymbol{\theta}_2) - A(\boldsymbol{\theta}_1) - \langle \nabla A(\boldsymbol{\theta}_1), \boldsymbol{\theta}_2 - \boldsymbol{\theta}_1 \rangle.
+    \end{equation}
+    \item The Bregman divergence of the negative entropy $A^*$ on expectation parameters:
+    \begin{equation}
+    \label{eq:kl_bregman_mu}
+    D_{\mathrm{KL}}\left( p(\cdot \mid \boldsymbol{\theta}_1) \,||\, p(\cdot \mid \boldsymbol{\theta}_2) \right) = D_{A^*}(\boldsymbol{\mu}_1, \boldsymbol{\mu}_2) = A^*(\boldsymbol{\mu}_1) - A^*(\boldsymbol{\mu}_2) - \langle \nabla A^*(\boldsymbol{\mu}_2), \boldsymbol{\mu}_1 - \boldsymbol{\mu}_2 \rangle.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Compute the KL divergence directly from its definition:
+\begin{align}
+D_{\mathrm{KL}}(p_1 \,||\, p_2) &= \mathbb{E}_{p_1}\left[ \ln \frac{p(\mathbf{x} \mid \boldsymbol{\theta}_1)}{p(\mathbf{x} \mid \boldsymbol{\theta}_2)} \right] \nonumber \\
+&= \mathbb{E}_{p_1}\left[ \left( \boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}_1) + \ln h(\mathbf{x}) \right) - \left( \boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}_2) + \ln h(\mathbf{x}) \right) \right] \nonumber \\
+&= (\boldsymbol{\theta}_1 - \boldsymbol{\theta}_2)^\top \mathbb{E}_{p_1}[\mathbf{u}(\mathbf{x})] - A(\boldsymbol{\theta}_1) + A(\boldsymbol{\theta}_2) \nonumber \\
+&= A(\boldsymbol{\theta}_2) - A(\boldsymbol{\theta}_1) - (\boldsymbol{\theta}_2 - \boldsymbol{\theta}_1)^\top \boldsymbol{\mu}_1.
+\end{align}
+Since $\boldsymbol{\mu}_1 = \nabla A(\boldsymbol{\theta}_1)$, this is precisely $D_A(\boldsymbol{\theta}_2, \boldsymbol{\theta}_1)$.
+Using Fenchel identity $A(\boldsymbol{\theta}) + A^*(\boldsymbol{\mu}) = \boldsymbol{\theta}^\top \boldsymbol{\mu}$, substituting produces Equation~\eqref{eq:kl_bregman_mu}.
+\end{proof}
+
+\section{The Maximum Entropy Principle (Jaynes, 1957)}
+\label{sec:maxent_principle}
+
+Why are exponential families so ubiquitous throughout physics, biology, and machine learning?
+The answer is provided by E. T. Jaynes' \textbf{Maximum Entropy Principle}:
+When constructing a probability distribution given partial knowledge (macroscopic constraints), the only distribution that is maximally non-committal with respect to missing information is the one that maximizes Shannon entropy.
+
+\subsection{Variational Formulation of MaxEnt}
+
+Suppose we are given:
+\begin{enumerate}
+    \item A base measure $h(\mathbf{x}) d\nu(\mathbf{x})$ representing the prior default state (uniform measure in microcanonical physics).
+    \item A vector of $D$ macroscopic expectation constraints:
+    \begin{equation}
+    \label{eq:maxent_constraints}
+    \mathbb{E}_p[\mathbf{u}(\mathbf{x})] = \int_{\mathcal{X}} \mathbf{u}(\mathbf{x}) p(\mathbf{x}) d\nu(\mathbf{x}) = \boldsymbol{\mu}_0 \in \mathbb{R}^D.
+    \end{equation}
+\end{enumerate}
+We seek the probability density $p(\mathbf{x})$ that maximizes the entropy relative to base measure $h$:
+\begin{equation}
+\label{eq:maxent_variational_problem}
+\begin{aligned}
+\max_{p} \quad & H[p] \triangleq -\int_{\mathcal{X}} p(\mathbf{x}) \ln \left( \frac{p(\mathbf{x})}{h(\mathbf{x})} \right) d\nu(\mathbf{x}) \\
+\text{subject to} \quad & \int_{\mathcal{X}} p(\mathbf{x}) d\nu(\mathbf{x}) = 1, \\
+& \int_{\mathcal{X}} \mathbf{u}(\mathbf{x}) p(\mathbf{x}) d\nu(\mathbf{x}) = \boldsymbol{\mu}_0.
+\end{aligned}
+\end{equation}
+
+\subsection{First-Principles Functional Proof}
+
+\begin{theorem}[MaxEnt Distributions are Exponential Families]
+\label{thm:maxent_exponential}
+If there exists a distribution satisfying the constraints~\eqref{eq:maxent_constraints}, the unique distribution that solves the variational problem~\eqref{eq:maxent_variational_problem} is an exponential family distribution:
+\begin{equation}
+\label{eq:maxent_optimal_p}
+p^*(\mathbf{x}) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right),
+\end{equation}
+where $\boldsymbol{\theta} \in \Theta$ is the unique Lagrange multiplier vector satisfying $\mathbb{E}_{p^*}[\mathbf{u}(\mathbf{x})] = \boldsymbol{\mu}_0$.
+\end{theorem}
+
+\begin{proof}
+We formulate the functional Lagrangian using Lagrange multipliers $\lambda_0 \in \mathbb{R}$ for normalization and $\boldsymbol{\theta} \in \mathbb{R}^D$ for the expectation constraints:
+\begin{equation}
+\label{eq:maxent_lagrangian}
+\mathcal{L}[p, \lambda_0, \boldsymbol{\theta}] \triangleq -\int_\mathcal{X} p(\mathbf{x}) \ln\left( \frac{p(\mathbf{x})}{h(\mathbf{x})} \right) d\nu + \lambda_0 \left( \int_\mathcal{X} p(\mathbf{x}) d\nu - 1 \right) + \boldsymbol{\theta}^\top \left( \int_\mathcal{X} \mathbf{u}(\mathbf{x}) p(\mathbf{x}) d\nu - \boldsymbol{\mu}_0 \right).
+\end{equation}
+Taking the functional Euler-Lagrange variation with respect to $p(\mathbf{x})$:
+\begin{equation}
+\frac{\delta \mathcal{L}}{\delta p(\mathbf{x})} = -\left[ \ln\left( \frac{p(\mathbf{x})}{h(\mathbf{x})} \right) + 1 \right] + \lambda_0 + \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) = 0.
+\end{equation}
+Solving for $\ln(p(\mathbf{x}) / h(\mathbf{x}))$:
+\begin{equation}
+\ln\left( \frac{p(\mathbf{x})}{h(\mathbf{x})} \right) = \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) + (\lambda_0 - 1).
+\end{equation}
+Exponentiating both sides:
+\begin{equation}
+p^*(\mathbf{x}) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) + \lambda_0 - 1 \right) = h(\mathbf{x}) e^{\lambda_0 - 1} \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) \right).
+\end{equation}
+To determine the normalization constant $e^{\lambda_0 - 1}$, integrate over $\mathcal{X}$:
+\begin{equation}
+\int_\mathcal{X} p^*(\mathbf{x}) d\nu(\mathbf{x}) = e^{\lambda_0 - 1} \int_\mathcal{X} h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})} d\nu(\mathbf{x}) = 1.
+\end{equation}
+Recognizing the integral as $\exp(A(\boldsymbol{\theta}))$:
+\begin{equation}
+e^{\lambda_0 - 1} e^{A(\boldsymbol{\theta})} = 1 \implies e^{\lambda_0 - 1} = \exp(-A(\boldsymbol{\theta})).
+\end{equation}
+Substituting back:
+\begin{equation}
+p^*(\mathbf{x}) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right).
+\end{equation}
+To prove uniqueness and global maximality, let $q(\mathbf{x})$ be any other probability distribution satisfying the constraints: $\int q d\nu = 1$ and $\int \mathbf{u} q d\nu = \boldsymbol{\mu}_0$.
+Compute the relative entropy:
+\begin{align}
+D_{\mathrm{KL}}(q \,||\, p^*) &= \int_\mathcal{X} q(\mathbf{x}) \ln\left( \frac{q(\mathbf{x})}{p^*(\mathbf{x})} \right) d\nu \nonumber \\
+&= \int_\mathcal{X} q(\mathbf{x}) \ln\left( \frac{q(\mathbf{x})}{h(\mathbf{x})} \right) d\nu - \int_\mathcal{X} q(\mathbf{x}) \left[ \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right] d\nu \nonumber \\
+&= -H[q] - \boldsymbol{\theta}^\top \underbrace{\left( \int_\mathcal{X} \mathbf{u} q d\nu \right)}_{= \boldsymbol{\mu}_0} + A(\boldsymbol{\theta}) \underbrace{\left( \int_\mathcal{X} q d\nu \right)}_{= 1} \nonumber \\
+&= -H[q] - \boldsymbol{\theta}^\top \boldsymbol{\mu}_0 + A(\boldsymbol{\theta}).
+\end{align}
+Notice that for $p^*$ itself:
+\begin{equation}
+-H[p^*] = \boldsymbol{\theta}^\top \boldsymbol{\mu}_0 - A(\boldsymbol{\theta}).
+\end{equation}
+Substituting this relation:
+\begin{equation}
+D_{\mathrm{KL}}(q \,||\, p^*) = -H[q] - (-H[p^*]) = H[p^*] - H[q].
+\end{equation}
+By Gibbs' inequality (positivity of KL divergence), $D_{\mathrm{KL}}(q \,||\, p^*) \ge 0$, with equality holding if and only if $q = p^*$ almost everywhere.
+Therefore:
+\begin{equation}
+H[p^*] \ge H[q],
+\end{equation}
+with strict inequality for any $q \neq p^*$.
+This proves that the exponential family distribution uniquely maximizes entropy under macroscopic moment constraints.
+\end{proof}
+
+\section{Maximum Likelihood Estimation and Moment Matching}
+\label{sec:mle_moment_matching}
+
+We now examine statistical parameter estimation for exponential families from empirical data.
+
+\subsection{The Log-Likelihood Function}
+
+Let $\mathcal{D} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$ be a dataset of $N$ independent, identically distributed observations drawn from an unknown exponential family distribution $p(\cdot \mid \boldsymbol{\theta})$.
+The joint likelihood function is:
+\begin{equation}
+p(\mathcal{D} \mid \boldsymbol{\theta}) = \prod_{i=1}^N p(\mathbf{x}_i \mid \boldsymbol{\theta}) = \prod_{i=1}^N \left[ h(\mathbf{x}_i) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}_i) - A(\boldsymbol{\theta}) \right) \right].
+\end{equation}
+The log-likelihood function $\ell(\boldsymbol{\theta}) \triangleq \ln p(\mathcal{D} \mid \boldsymbol{\theta})$ is:
+\begin{align}
+\ell(\boldsymbol{\theta}) &= \sum_{i=1}^N \left[ \ln h(\mathbf{x}_i) + \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}_i) - A(\boldsymbol{\theta}) \right] \nonumber \\
+&= \boldsymbol{\theta}^\top \left( \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i) \right) - N A(\boldsymbol{\theta}) + \sum_{i=1}^N \ln h(\mathbf{x}_i).
+\end{align}
+Dividing by $N$, the normalized log-likelihood is:
+\begin{equation}
+\label{eq:normalized_log_likelihood}
+\frac{1}{N} \ell(\boldsymbol{\theta}) = \boldsymbol{\theta}^\top \hat{\boldsymbol{\mu}} - A(\boldsymbol{\theta}) + \frac{1}{N} \sum_{i=1}^N \ln h(\mathbf{x}_i),
+\end{equation}
+where $\hat{\boldsymbol{\mu}}$ is the empirical sample mean of the sufficient statistics:
+\begin{equation}
+\label{eq:empirical_sufficient_statistics}
+\hat{\boldsymbol{\mu}} \triangleq \frac{1}{N} \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i).
+\end{equation}
+
+\subsection{The Moment Matching Theorem}
+
+\begin{theorem}[MLE Reduces to Empirical Moment Matching]
+\label{thm:mle_moment_matching}
+For any minimal regular exponential family, the Maximum Likelihood Estimator (MLE) $\hat{\boldsymbol{\theta}}_{\mathrm{MLE}}$ exists and is unique if and only if $\hat{\boldsymbol{\mu}} \in \mathcal{M}$.
+The MLE is the unique parameter vector whose model expectation matches the empirical sample mean:
+\begin{equation}
+\label{eq:moment_matching_condition}
+\mathbb{E}_{p(\cdot \mid \hat{\boldsymbol{\theta}}_{\mathrm{MLE}})}\left[ \mathbf{u}(\mathbf{x}) \right] = \hat{\boldsymbol{\mu}} = \frac{1}{N} \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating the normalized log-likelihood~\eqref{eq:normalized_log_likelihood} with respect to $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \left( \frac{1}{N} \ell(\boldsymbol{\theta}) \right) = \hat{\boldsymbol{\mu}} - \nabla A(\boldsymbol{\theta}).
+\end{equation}
+Setting the gradient to zero:
+\begin{equation}
+\hat{\boldsymbol{\mu}} - \nabla A(\boldsymbol{\theta}) = \mathbf{0} \implies \nabla A(\boldsymbol{\theta}) = \hat{\boldsymbol{\mu}}.
+\end{equation}
+By Theorem~\ref{thm:cumulants_derivation}, $\nabla A(\boldsymbol{\theta}) = \mathbb{E}_{\boldsymbol{\theta}}[\mathbf{u}(\mathbf{x})]$.
+Therefore:
+\begin{equation}
+\mathbb{E}_{\hat{\boldsymbol{\theta}}}\left[ \mathbf{u}(\mathbf{x}) \right] = \hat{\boldsymbol{\mu}}.
+\end{equation}
+To prove that this stationary point is a strict global maximum, compute the Hessian of the normalized log-likelihood:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}}^2 \left( \frac{1}{N} \ell(\boldsymbol{\theta}) \right) = -\nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = -\operatorname{Cov}_{p(\cdot \mid \boldsymbol{\theta})}[\mathbf{u}(\mathbf{x})].
+\end{equation}
+By Corollary~\ref{cor:a_strictly_convex}, $\operatorname{Cov}[\mathbf{u}(\mathbf{x})] \succ \mathbf{0}$.
+Therefore:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}}^2 \left( \frac{1}{N} \ell(\boldsymbol{\theta}) \right) \prec \mathbf{0} \quad \text{everywhere on } \Theta.
+\end{equation}
+Because the Hessian is strictly negative definite everywhere, $\ell(\boldsymbol{\theta})$ is \textbf{strictly concave}.
+Consequently, there are no spurious local maxima, and the root of $\nabla A(\boldsymbol{\theta}) = \hat{\boldsymbol{\mu}}$ is the unique global maximum.
+\end{proof}
+
+\begin{remark}[The Pitman-Koopman-Darmois Theorem]
+Why is the exponential family so uniquely privileged in statistics?
+The \textbf{Pitman-Koopman-Darmois Theorem} (1936) states that under mild regularity conditions, a family of distributions admits a sufficient statistic whose dimension remains fixed (independent of the sample size $N$) as $N \to \infty$ \textbf{if and only if} the family belongs to the Exponential Family!
+For any distribution outside the exponential family, the dimension of the sufficient statistic grows with the sample size $N$ (e.g., storing the entire dataset).
+\end{remark}
+
+\section{Conjugate Priors and Bayesian Updating}
+\label{sec:conjugate_priors}
+
+In Bayesian inference, prior distributions $p(\boldsymbol{\theta})$ that yield posterior distributions $p(\boldsymbol{\theta} \mid \mathcal{D})$ within the identical parametric family are called \textbf{conjugate priors}.
+For general exponential families, canonical conjugate priors can be constructed in closed form.
+
+\subsection{The Canonical Conjugate Prior}
+
+Let $p(\mathbf{x} \mid \boldsymbol{\theta}) = h(\mathbf{x}) \exp(\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}))$.
+The likelihood of $N$ observations is:
+\begin{equation}
+p(\mathcal{D} \mid \boldsymbol{\theta}) \propto \exp\left( \boldsymbol{\theta}^\top \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i) - N A(\boldsymbol{\theta}) \right).
+\end{equation}
+Notice that the parameters $\boldsymbol{\theta}$ appear only through the linear combination $\boldsymbol{\theta}^\top \mathbf{v} - \nu A(\boldsymbol{\theta})$.
+This immediately suggests the form of the conjugate prior:
+
+\begin{definition}[Canonical Conjugate Prior]
+The \textbf{canonical conjugate prior} for natural parameter $\boldsymbol{\theta}$ is parametrized by pseudo-observations $\boldsymbol{\chi} \in \mathbb{R}^D$ and effective prior sample size $\nu > 0$:
+\begin{equation}
+\label{eq:canonical_conjugate_prior}
+p(\boldsymbol{\theta} \mid \boldsymbol{\chi}, \nu) \triangleq f(\boldsymbol{\chi}, \nu) \exp\left( \boldsymbol{\theta}^\top \boldsymbol{\chi} - \nu A(\boldsymbol{\theta}) \right),
+\end{equation}
+where $f(\boldsymbol{\chi}, \nu) \triangleq \left[ \int_\Theta \exp(\boldsymbol{\theta}^\top \boldsymbol{\chi} - \nu A(\boldsymbol{\theta})) d\boldsymbol{\theta} \right]^{-1}$ is the normalization factor.
+\end{definition}
+
+\subsection{The Bayesian Posterior Update Algebra}
+
+\begin{theorem}[Bayesian Conjugate Update]
+\label{thm:conjugate_update}
+Under the canonical conjugate prior~\eqref{eq:canonical_conjugate_prior} and $N$ i.i.d. observations $\mathcal{D} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$, the posterior distribution $p(\boldsymbol{\theta} \mid \mathcal{D})$ belongs to the identical conjugate family:
+\begin{equation}
+p(\boldsymbol{\theta} \mid \mathcal{D}) = p(\boldsymbol{\theta} \mid \boldsymbol{\chi}_{\mathrm{post}}, \nu_{\mathrm{post}}),
+\end{equation}
+with simple linear parameter updates:
+\begin{align}
+\label{eq:chi_update}
+\boldsymbol{\chi}_{\mathrm{post}} &= \boldsymbol{\chi} + \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i), \\
+\label{eq:nu_update}
+\nu_{\mathrm{post}} &= \nu + N.
+\end{align}
+\end{theorem}
+
+\begin{proof}
+By Bayes' theorem:
+\begin{align}
+p(\boldsymbol{\theta} \mid \mathcal{D}) &\propto p(\mathcal{D} \mid \boldsymbol{\theta}) \, p(\boldsymbol{\theta} \mid \boldsymbol{\chi}, \nu) \nonumber \\
+&\propto \left[ \exp\left( \boldsymbol{\theta}^\top \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i) - N A(\boldsymbol{\theta}) \right) \right] \cdot \left[ \exp\left( \boldsymbol{\theta}^\top \boldsymbol{\chi} - \nu A(\boldsymbol{\theta}) \right) \right] \nonumber \\
+&= \exp\left( \boldsymbol{\theta}^\top \left( \boldsymbol{\chi} + \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i) \right) - (\nu + N) A(\boldsymbol{\theta}) \right).
+\end{align}
+This is identically of the form~\eqref{eq:canonical_conjugate_prior} with $\boldsymbol{\chi}_{\text{post}} = \boldsymbol{\chi} + \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i)$ and $\nu_{\text{post}} = \nu + N$.
+\end{proof}
+
+\begin{remark}[Physical Interpretation: Prior Pseudo-Counts]
+The conjugate hyperparameters have direct physical meanings:
+\begin{itemize}
+    \item $\nu > 0$ represents the number of \textbf{pseudo-observations} in the prior belief.
+    \item $\boldsymbol{\chi} / \nu$ represents the \textbf{prior expectation} of the sufficient statistics: $\boldsymbol{\mu}_{\text{prior}} = \boldsymbol{\chi} / \nu$.
+\end{itemize}
+The posterior mean expectation parameter is a convex combination of the prior expectation and empirical sample mean:
+\begin{equation}
+\boldsymbol{\mu}_{\text{post}} = \frac{\boldsymbol{\chi}_{\text{post}}}{\nu_{\text{post}}} = \frac{\nu \boldsymbol{\mu}_{\text{prior}} + N \hat{\boldsymbol{\mu}}}{\nu + N} = \left( \frac{\nu}{\nu + N} \right) \boldsymbol{\mu}_{\text{prior}} + \left( \frac{N}{\nu + N} \right) \hat{\boldsymbol{\mu}}.
+\end{equation}
+As sample size $N \to \infty$, the data overwhelm the prior: $\frac{N}{\nu + N} \to 1$, recovering the MLE $\hat{\boldsymbol{\mu}}$.
+\end{remark}
+
+\section{Analytical Derivation Checkpoints and Problems}
+\label{sec:analytical_problems}
+
+\begin{exercise}[The Poisson Distribution in Canonical Form]
+Let $x \in \mathbb{N}_0 = \{0, 1, 2, \dots\}$ follow a Poisson distribution:
+\begin{equation}
+p(x \mid \lambda) = \frac{\lambda^x e^{-\lambda}}{x!}, \quad \lambda > 0.
+\end{equation}
+\begin{enumerate}
+    \item Express $p(x \mid \lambda)$ in canonical exponential family form, identifying $h(x), u(x), \theta,$ and $A(\theta)$.
+    \item Compute $\frac{dA}{d\theta}$ and $\frac{d^2 A}{d\theta^2}$, verifying that they reproduce the Poisson mean $\mathbb{E}[x] = \lambda$ and variance $\operatorname{Var}[x] = \lambda$.
+    \item Compute the Legendre-Fenchel conjugate $A^*(\mu)$ and verify that it equals $-H[p_\mu] = \mu \ln \mu - \mu$ (up to base measure terms).
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[MaxEnt Derivation of the Multivariate Gaussian]
+Consider probability densities on $\mathbb{R}^d$.
+Suppose we fix the mean $\mathbb{E}[\mathbf{x}] = \boldsymbol{\mu}_0$ and covariance $\mathbb{E}[(\mathbf{x} - \boldsymbol{\mu}_0)(\mathbf{x} - \boldsymbol{\mu}_0)^\top] = \mathbf{\Sigma}_0 \succ \mathbf{0}$.
+\begin{enumerate}
+    \item Apply Theorem~\ref{thm:maxent_exponential} to prove that the distribution maximizing Shannon entropy $H[p] = -\int p(\mathbf{x}) \ln p(\mathbf{x}) d\mathbf{x}$ subject to these moment constraints is uniquely the multivariate Gaussian distribution $\mathcal{N}(\boldsymbol{\mu}_0, \mathbf{\Sigma}_0)$.
+    \item Evaluate the maximum entropy in closed form as a function of the determinant $|\mathbf{\Sigma}_0|$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Bregman Divergence of the Gaussian Log-Partition Function]
+Let $\mathcal{N}(\mu_1, \sigma^2)$ and $\mathcal{N}(\mu_2, \sigma^2)$ be two univariate Gaussians with identical variance $\sigma^2$ but different means $\mu_1, \mu_2$.
+\begin{enumerate}
+    \item Compute the natural parameters $\theta_1 = \mu_1 / \sigma^2$ and $\theta_2 = \mu_2 / \sigma^2$.
+    \item Evaluate the Bregman divergence $D_A(\theta_2, \theta_1)$ using $A(\theta) = \frac{1}{2} \sigma^2 \theta^2$.
+    \item Verify that $D_A(\theta_2, \theta_1) = \frac{(\mu_1 - \mu_2)^2}{2\sigma^2}$, which is the exact Kullback-Leibler divergence $D_{\mathrm{KL}}(\mathcal{N}_1 \,||\, \mathcal{N}_2)$.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 2.4 (\textit{The Exponential Family}), pp. 113--128 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp}). Comprehensive derivations of log-partition derivatives, MLE moment matching, and conjugate priors.
+    \end{itemize}
+    \item \textbf{Murphy, Kevin P.} (\textit{Machine Learning: A Probabilistic Perspective}), MIT Press 2012:
+    \begin{itemize}
+        \item Chapter 9 (\textit{The Exponential Family: Definition and Properties}), pp. 281--306 (\texttt{adaptive\_computation\_and\_machine\_learning\_kevin\_p\_}).
+    \end{itemize}
+    \item \textbf{Jaynes, Edwin T.} (\textit{Information Theory and Statistical Mechanics}), Physical Review 1957:
+    \begin{itemize}
+        \item The seminal papers establishing the Maximum Entropy Principle and unifying information theory with statistical thermodynamics.
+    \end{itemize}
+    \item \textbf{Wainwright, Martin J.; Jordan, Michael I.} (\textit{Graphical Models, Exponential Families, and Variational Inference}), Foundations and Trends in Machine Learning 2008:
+    \begin{itemize}
+        \item Chapter 3 (\textit{Exponential Families and Convex Analysis}), pp. 35--72. The definitive treatise on Legendre duality and mean parameter spaces.
+    \end{itemize}
+    \item \textbf{Amari, Shun-ichi} (\textit{Information Geometry and Its Applications}), Springer 2016:
+    \begin{itemize}
+        \item Dual affine connections, dually flat Riemannian manifolds, and Bregman divergences in exponential families.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

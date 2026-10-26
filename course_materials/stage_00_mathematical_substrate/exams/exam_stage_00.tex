@@ -1,0 +1,214 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 0 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Mathematical Substrate of Machine Learning: Measure, Geometry, Symplectic Dynamics, and Duality}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Time Allowed: 3 Hours \quad \textbar \quad Total Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Examination Protocol \& Instructions:}
+\begin{itemize}[leftmargin=1.5em]
+    \item This examination serves as the formal mathematical qualification checkpoint for Stage 0.
+    \item Closed-book, closed-notes. Calculators and computing devices are neither required nor permitted.
+    \item Mathematical rigor is mandatory. Clearly state all assumptions, function spaces, boundary conditions, and theorems invoked (e.g., Radon-Nikodym, Riesz-Fr\'echet, Mercer, Liouville, Fenchel-Moreau).
+    \item Show all intermediate derivation steps. Sketching or heuristic physics reasoning is welcome as intuition, but formal analytical justification is required for full credit.
+    \item A total of 100 points is distributed across 5 problems (20 points each).
+\end{itemize}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 1: Measure Theory & Singular Measures
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Lebesgue Decomposition, Support Mismatch, and Optimal Transport vs. Relative Entropy}
+
+Let $(\mathcal{X}, \mathcal{B})$ be the measurable space $\mathbb{R}^D$ equipped with the Borel $\sigma$-algebra. Let $\mu$ denote the Lebesgue measure on $\mathbb{R}^D$.
+Suppose the true data-generating distribution is a probability measure $P_r$ supported on a compact, smooth, embedded $d$-dimensional submanifold $\mathcal{M} \subset \mathbb{R}^D$ where $d < D$. Let $P_\theta$ be a parametric probability measure on $\mathbb{R}^D$ that is absolutely continuous with respect to Lebesgue measure $\mu$, with density $p_\theta(x) = \frac{dP_\theta}{d\mu}(x) > 0$ almost everywhere on $\mathbb{R}^D$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[5 points]} Prove that $P_r \perp \mu$, i.e., that the data-generating measure $P_r$ is mutually singular with respect to the ambient Lebesgue measure $\mu$. State explicitly the Lebesgue decomposition of $P_r$ with respect to $\mu$.
+    
+    \item \textbf{[5 points]} Using the Radon-Nikodym theorem, prove that the Kullback-Leibler divergence $\mathbb{D}_{\text{KL}}(P_r \parallel P_\theta)$ is strictly undefined ($+\infty$) if defined by standard density ratios, and evaluate the Jensen-Shannon divergence $\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = \frac{1}{2}\mathbb{D}_{\text{KL}}(P_r \parallel M) + \frac{1}{2}\mathbb{D}_{\text{KL}}(P_\theta \parallel M)$ where $M = \frac{1}{2}(P_r + P_\theta)$. Show whether $\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta)$ can provide an informative gradient $\nabla_\theta \mathbb{D}_{\text{JS}}$ when the support of $P_\theta$ is also restricted to a $d$-dimensional manifold $\mathcal{M}_\theta$ that intersects $\mathcal{M}$ on a set of measure zero.
+    
+    \item \textbf{[5 points]} Define the Wasserstein-1 (Earth Mover's) metric $\mathcal{W}_1(P_r, P_\theta)$ via the Kantorovich-Rubinstein duality. State the precise Lipschitz condition on the test function class $\mathcal{F}_{L} = \{ f : \|f\|_{\text{Lip}} \le 1 \}$.
+    
+    \item \textbf{[5 points]} Consider the one-dimensional translation example in $\mathbb{R}^2$: let $P_r$ be uniform on the line segment $x_1 = 0, x_2 \in [0, 1]$, and let $P_\theta$ be uniform on the parallel line segment $x_1 = \theta, x_2 \in [0, 1]$ for $\theta \in \mathbb{R}$. Explicitly compute:
+    \begin{equation*}
+    \mathbb{D}_{\text{KL}}(P_r \parallel P_\theta), \quad \mathbb{D}_{\text{JS}}(P_r \parallel P_\theta), \quad \text{and} \quad \mathcal{W}_1(P_r, P_\theta)
+    \end{equation*}
+    as functions of $\theta$. Analyze the continuity and differentiability of each divergence with respect to $\theta$ at $\theta = 0$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 2: RKHS & Riesz Representation
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Reproducing Kernel Hilbert Spaces, Riesz Duals, and Green's Functions}
+
+Let $\mathcal{H}$ be a Hilbert space of real-valued functions on an arbitrary non-empty set $\mathcal{X}$, equipped with inner product $\langle \cdot, \cdot \rangle_\mathcal{H}$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[4 points]} Define the evaluation functional $\delta_x: \mathcal{H} \to \mathbb{R}$ by $\delta_x(f) = f(x)$ for each $x \in \mathcal{X}$. State the definition of a Reproducing Kernel Hilbert Space (RKHS). Using the Riesz Representation Theorem, prove the existence and uniqueness of the reproducing kernel $K: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$ satisfying:
+    \begin{equation*}
+    f(x) = \langle f, K(\cdot, x) \rangle_\mathcal{H} \quad \forall f \in \mathcal{H}, \forall x \in \mathcal{X}.
+    \end{equation*}
+
+    \item \textbf{[5 points]} Prove the reproducing property for the kernel itself, $\langle K(\cdot, x), K(\cdot, y) \rangle_\mathcal{H} = K(x, y)$, and show that $K$ is symmetric and positive semi-definite. Furthermore, prove that if $K(x, x) \le M^2 < \infty$ for all $x \in \mathcal{X}$, then every sequence converging in RKHS norm $\|f_n - f\|_\mathcal{H} \to 0$ converges uniformly on $\mathcal{X}$.
+
+    \item \textbf{[6 points]} Consider the Sobolev space on the real line:
+    \begin{equation*}
+    \mathcal{H} = \left\{ f \in L^2(\mathbb{R}) : f \text{ is absolutely continuous}, \, f' \in L^2(\mathbb{R}) \right\}
+    \end{equation*}
+    equipped with the differential inner product:
+    \begin{equation*}
+    \langle f, g \rangle_\mathcal{H} = \int_{-\infty}^\infty \left( f(x)g(x) + \ell^2 f'(x)g'(x) \right) dx, \quad \ell > 0.
+    \end{equation*}
+    By formulating the Riesz representation problem as a differential equation with distribution source $\delta(x - y)$:
+    \begin{equation*}
+    \left( 1 - \ell^2 \frac{d^2}{dx^2} \right) K(x, y) = \delta(x - y),
+    \end{equation*}
+    solve explicitly for the reproducing kernel $K(x, y)$ (the Green's function of the Helmholtz operator). Identify the standard machine learning kernel this represents.
+
+    \item \textbf{[5 points]} State and prove the Representer Theorem for the regularized empirical risk minimization problem:
+    \begin{equation*}
+    \min_{f \in \mathcal{H}} \left\{ \sum_{i=1}^N L(y_i, f(x_i)) + \Omega(\|f\|_\mathcal{H}^2) \right\}
+    \end{equation*}
+    where $L: \mathbb{R} \times \mathbb{R} \to \mathbb{R}$ is an arbitrary loss function and $\Omega: [0, \infty) \to \mathbb{R}$ is strictly monotonically increasing.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 3: Information Geometry & Dual Connections
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Fisher-Rao Geometry, Dual Affine Connections, and the Generalized Pythagorean Theorem}
+
+Let $\mathcal{S} = \{ p_\theta(x) : \theta = (\theta^1, \dots, \theta^d)^\top \in \Theta \subset \mathbb{R}^d \}$ be a regular statistical manifold with log-likelihood $\ell(\theta; x) = \ln p_\theta(x)$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[4 points]} Define the Fisher Information Metric tensor $g_{ij}(\theta) = \mathbb{E}_{p_\theta}\left[ \frac{\partial \ell}{\partial \theta^i} \frac{\partial \ell}{\partial \theta^j} \right]$. Prove that under a smooth diffeomorphism of the parameter coordinates $\tilde{\theta} = \phi(\theta)$, the components $g_{ij}(\theta)$ transform as a rank-2 covariant Riemannian metric tensor.
+
+    \item \textbf{[5 points]} The $\alpha$-connection $\Gamma_{ij, k}^{(\alpha)}$ on $\mathcal{S}$ is defined for any $\alpha \in \mathbb{R}$ by:
+    \begin{equation*}
+    \Gamma_{ij, k}^{(\alpha)}(\theta) = \mathbb{E}_{p_\theta}\left[ \left( \frac{\partial^2 \ell}{\partial \theta^i \partial \theta^j} + \frac{1 - \alpha}{2} \frac{\partial \ell}{\partial \theta^i} \frac{\partial \ell}{\partial \theta^j} \right) \frac{\partial \ell}{\partial \theta^k} \right].
+    \end{equation*}
+    Prove that the metric connection $\nabla^{(0)}$ ($\alpha = 0$) corresponds precisely to the Riemannian Levi-Civita connection associated with $g$. Show that the dual connection of $\nabla^{(\alpha)}$ with respect to $g$ is $\nabla^{(-\alpha)}$, meaning:
+    \begin{equation*}
+    X \langle Y, Z \rangle_g = \langle \nabla_X^{(\alpha)} Y, Z \rangle_g + \langle Y, \nabla_X^{(-\alpha)} Z \rangle_g
+    \end{equation*}
+    for all vector fields $X, Y, Z$.
+
+    \item \textbf{[5 points]} Consider an exponential family in canonical form:
+    \begin{equation*}
+    p_\theta(x) = h(x) \exp\left( \sum_{i=1}^d \theta^i T_i(x) - \psi(\theta) \right).
+    \end{equation*}
+    Prove that the manifold is flat with respect to the exponential connection $\nabla^{(1)}$ ($e$-connection). Define the dual expectation coordinates $\eta_i = \mathbb{E}_{p_\theta}[T_i(X)]$ and prove that the manifold is flat with respect to the mixture connection $\nabla^{(-1)}$ ($m$-connection).
+
+    \item \textbf{[6 points]} State and prove the Generalized Pythagorean Theorem for a dually flat manifold: let $P, Q, R \in \mathcal{S}$. If the $\nabla^{(1)}$-geodesic connecting $P$ and $Q$ is orthogonal with respect to the Fisher metric to the $\nabla^{(-1)}$-geodesic connecting $Q$ and $R$ at point $Q$, prove that:
+    \begin{equation*}
+    \mathbb{D}_{\text{KL}}(P \parallel R) = \mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R).
+    \end{equation*}
+    Interpret this theorem in the context of maximum likelihood estimation and variational inference (I-projection vs. M-projection).
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 4: Symplectic Mechanics & Geometric Integration
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Symplectic 2-Forms, Shadow Hamiltonians, and Geometric Integration of Langevin Flows}
+
+Let phase space be $\mathbb{R}^{2d}$ with coordinates $z = (q, p)^\top$, where $q, p \in \mathbb{R}^d$. The standard symplectic 2-form is $\omega = \sum_{k=1}^d dq^k \wedge dp^k$, represented by the skew-symmetric matrix:
+\begin{equation*}
+\mathbb{J} = \begin{pmatrix} 0 & I_d \\ -I_d & 0 \end{pmatrix}.
+\end{equation*}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[4 points]} A mapping $\Phi: \mathbb{R}^{2d} \to \mathbb{R}^{2d}$ is symplectic if $\Phi^* \omega = \omega$. Express this condition in terms of the Jacobian matrix $J = D\Phi(z)$ and $\mathbb{J}$. Prove that any symplectic map is strictly volume-preserving ($\det J = 1$). Show that volume preservation ($\det J = 1$) does \textbf{not} imply symplecticity for $d \ge 2$ by constructing an explicit counterexample in $\mathbb{R}^4$.
+
+    \item \textbf{[5 points]} For a Hamiltonian $H(q, p) = \frac{1}{2} p^\top M^{-1} p + V(q)$, write down Hamilton's equations of motion. Show that the time-$\epsilon$ evolution operator $\Phi_\epsilon^H$ is symplectic.
+
+    \item \textbf{[5 points]} Consider the Leapfrog (Verlet) numerical integrator with step size $\epsilon$:
+    \begin{align*}
+    p_{n + 1/2} &= p_n - \frac{\epsilon}{2} \nabla V(q_n) \\
+    q_{n+1} &= q_n + \epsilon M^{-1} p_{n+1/2} \\
+    p_{n+1} &= p_{n+1/2} - \frac{\epsilon}{2} \nabla V(q_{n+1}).
+    \end{align*}
+    Prove analytically that the Jacobian matrix of this discrete step satisfies $J^\top \mathbb{J} J = \mathbb{J}$.
+
+    \item \textbf{[6 points]} Explain the concept of Backward Error Analysis and the \textit{Shadow (Modified) Hamiltonian} $\widetilde{H}(q, p)$. Using the Baker-Campbell-Hausdorff (BCH) formula for the split Lie operators $\mathcal{L}_A = \{ \cdot, A \}$ and $\mathcal{L}_B = \{ \cdot, B \}$ where $H = T(p) + V(q)$, show that the Leapfrog integrator exactly conserves a perturbed Hamiltonian:
+    \begin{equation*}
+    \widetilde{H}(q, p) = H(q, p) + \epsilon^2 H_2(q, p) + \mathcal{O}(\epsilon^4).
+    \end{equation*}
+    Derive the explicit analytical expression for the leading correction term $H_2(q, p)$. Explain why this prevents systematic energy drift in Hamiltonian Monte Carlo (HMC).
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 5: Convex Analysis & Legendre Duality
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Legendre-Fenchel Conjugates, Subgradient Calculus, and Bregman Geometry}
+
+Let $f: \mathbb{R}^d \to (-\infty, +\infty]$ be a proper, lower semicontinuous, convex function.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[4 points]} Define the Fenchel conjugate $f^*(y) = \sup_{x \in \mathbb{R}^d} \left\{ \langle x, y \rangle - f(x) \right\}$. Prove the Fenchel-Young inequality:
+    \begin{equation*}
+    \langle x, y \rangle \le f(x) + f^*(y) \quad \forall x, y \in \mathbb{R}^d.
+    \end{equation*}
+    State the necessary and sufficient condition on $x$ and $y$ for this inequality to hold with exact equality in terms of the subdifferential $\partial f(x)$.
+
+    \item \textbf{[5 points]} Let $f(x) = \ln \left( \sum_{i=1}^d \exp(x_i) \right)$ (the Log-Sum-Exp function) on $\mathbb{R}^d$.
+    Derive the Fenchel conjugate $f^*(y)$ in complete closed form. State the effective domain $\operatorname{dom}(f^*)$ explicitly and identify the physical quantity $f^*(y)$ represents on its domain (connecting it to Gibbs-Shannon entropy).
+
+    \item \textbf{[5 points]} For a strictly convex, continuously differentiable function $\phi: \Omega \to \mathbb{R}$ on convex open set $\Omega \subset \mathbb{R}^d$, the Bregman divergence is defined as:
+    \begin{equation*}
+    D_\phi(x, y) = \phi(x) - \phi(y) - \langle \nabla \phi(y), x - y \rangle.
+    \end{equation*}
+    Prove the dual relation:
+    \begin{equation*}
+    D_\phi(x, y) = D_{\phi^*}(y^*, x^*)
+    \end{equation*}
+    where $x^* = \nabla \phi(x)$ and $y^* = \nabla \phi(y)$ are the dual coordinates under the Legendre transform.
+
+    \item \textbf{[6 points]} Consider the mirror descent update rule for minimizing a convex function $h(x)$ over a convex set $\mathcal{C}$:
+    \begin{equation*}
+    x_{t+1} = \arg\min_{x \in \mathcal{C}} \left\{ \langle \nabla h(x_t), x \rangle + \frac{1}{\eta} D_\phi(x, x_t) \right\}.
+    \end{equation*}
+    Prove that if $\phi(x) = \frac{1}{2}\|x\|_2^2$, mirror descent recovers standard projected gradient descent. Then, for the probability simplex $\mathcal{C} = \Delta^{d-1} = \{ x \in \mathbb{R}^d : x_i \ge 0, \sum_i x_i = 1 \}$, choose the negative Shannon entropy $\phi(x) = \sum_{i=1}^d x_i \ln x_i$ and derive the closed-form multiplicative weights update (Exponentiated Gradient Descent).
+\end{enumerate}
+\end{problem}
+
+\vfill
+\begin{center}
+\textbf{--- END OF EXAMINATION ---}
+\end{center}
+
+\end{document}

@@ -1,0 +1,593 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{examproblem}{Problem}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Qualifying Examination 5: Solutions \& Complete Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\textbf{Total Marks: 100 Points} \quad | \quad \textbf{Passing Standard: 70\%} \\
+\textit{This document provides complete, unabridged solutions and point-by-point grading rubrics for Qualifying Examination 5.}
+\end{center}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{examproblem}[The Expectation-Maximization Algorithm on Dually Flat Manifolds (20 Points)]
+\end{examproblem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Master Free Energy Decomposition [5 pts]}\quad
+Introduce an arbitrary density $q(\mathbf{z})$ with $\int_{\mathcal{Z}} q(\mathbf{z}) d\mathbf{z} = 1$:
+\begin{align}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) &= \int_{\mathcal{Z}} q(\mathbf{z}) \ln p(\mathbf{x} \mid \boldsymbol{\theta}) d\mathbf{z} \nonumber \\
+&= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})} \right) d\mathbf{z} \nonumber \\
+&= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \frac{q(\mathbf{z})}{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})} \right) d\mathbf{z} \nonumber \\
+&= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right) d\mathbf{z} + \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{q(\mathbf{z})}{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})} \right) d\mathbf{z} \nonumber \\
+&= \mathcal{F}(q, \boldsymbol{\theta}) + \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}) \right).
+\end{align}
+Expanding $\mathcal{F}(q, \boldsymbol{\theta})$:
+\begin{align}
+\mathcal{F}(q, \boldsymbol{\theta}) &= \int q(\mathbf{z}) \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) d\mathbf{z} - \int q(\mathbf{z}) \ln q(\mathbf{z}) d\mathbf{z} \nonumber \\
+&= \mathbb{E}_q [\ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})] + \mathcal{H}[q] = -U(q, \boldsymbol{\theta}) + \mathcal{H}[q].
+\end{align}
+Recall the thermodynamic Helmholtz free energy $F = U - TS$.
+At $T=1$ (unit thermal energy $k_B T = 1$):
+\begin{equation}
+F_{\text{Helmholtz}} = U(q, \boldsymbol{\theta}) - \mathcal{H}[q] = -\mathcal{F}(q, \boldsymbol{\theta}).
+\end{equation}
+Therefore, $\mathcal{F}(q, \boldsymbol{\theta}) = -F_{\text{Helmholtz}}$, proving exact thermodynamic equivalence.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct algebraic insertion of $q(\mathbf{z})$ and separation into ELBO and KL divergence.
+    \item 2 pts: Clear definition and expansion of $\mathcal{F}(q, \boldsymbol{\theta}) = \mathbb{E}_q[\ln p] + \mathcal{H}[q]$.
+    \item 1 pt: Rigorous identification with Helmholtz free energy $F = U - TS$ at $T=1$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (b): Dempster-Laird-Rubin Monotonicity Theorem [5 pts]}\quad
+Track the value of the variational free energy $\mathcal{F}$ through the two half-steps of iteration $t$:
+\begin{align}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t)}) &\overset{(1)}{=} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)}) \nonumber \\
+&\overset{(2)}{\le} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t+1)}) \nonumber \\
+&\overset{(3)}{=} \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t+1)}) - \mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p(\cdot \mid \mathbf{x}, \boldsymbol{\theta}^{(t+1)}) \right) \nonumber \\
+&\overset{(4)}{\le} \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t+1)}).
+\end{align}
+\begin{itemize}
+    \item Equality (1): In the E-step, setting $q^{(t+1)}(\mathbf{z}) = p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}^{(t)})$ zeroes the KL divergence: $\mathbb{D}_{\text{KL}} = 0$.
+    Thus $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)}) = \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t)})$.
+    \item Inequality (2): In the M-step, $\boldsymbol{\theta}^{(t+1)} = \arg\max_{\boldsymbol{\theta}} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta})$.
+    Because $\boldsymbol{\theta}^{(t)}$ is a feasible competitor in this maximization, $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t+1)}) \ge \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)})$.
+    \item Equality (3): Evaluates the master decomposition at the new parameter $\boldsymbol{\theta}^{(t+1)}$ with distribution $q^{(t+1)}$.
+    \item Inequality (4): By Gibbs' inequality, $\mathbb{D}_{\text{KL}} \ge 0$.
+    Subtracting a non-negative quantity can only reduce the value, establishing $\ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t)})$.
+\end{itemize}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 1 pt: Stating the 4-step chain of inequalities.
+    \item 2 pts: Justifying Step 1 (tightness of the bound in the E-step).
+    \item 1 pt: Justifying Step 2 (coordinate maximization in the M-step).
+    \item 1 pt: Justifying Step 4 (non-negativity of KL divergence).
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (c): Information Geometric Characterization of E- and M-steps [5 pts]}\quad
+Consider the manifold of joint distributions $\mathcal{P}(\mathcal{X} \times \mathcal{Z})$:
+\begin{itemize}
+    \item The data-constrained manifold $\mathcal{D} = \{ q(\mathbf{x}, \mathbf{z}) : \int q(\mathbf{x}, \mathbf{z}) d\mathbf{z} = \tilde{p}(\mathbf{x}) \}$ is $m$-flat (mixture flat) because linear mixtures of distributions in $\mathcal{D}$ remain in $\mathcal{D}$.
+    \item The model manifold $\mathcal{M} = \{ p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \}$ is $e$-flat (exponentially flat) under canonical natural parameters.
+\end{itemize}
+\textbf{E-Step as $e$-projection:} The E-step solves:
+\begin{equation}
+q^{(t+1)} = \arg\min_{q \in \mathcal{D}} \mathbb{D}_{\text{KL}}\left( q(\mathbf{x}, \mathbf{z}) \,\parallel\, p_{\boldsymbol{\theta}^{(t)}}(\mathbf{x}, \mathbf{z}) \right).
+\end{equation}
+Minimizing KL divergence with respect to its first argument is the definition of an \textbf{$e$-projection} onto the $m$-flat manifold $\mathcal{D}$.
+Evaluating the constrained divergence sets $q^*(\mathbf{z} \mid \mathbf{x}) = p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}^{(t)})$.
+
+\textbf{M-Step as $m$-projection:} The M-step solves:
+\begin{equation}
+p_{\boldsymbol{\theta}^{(t+1)}} = \arg\min_{p_{\boldsymbol{\theta}} \in \mathcal{M}} \mathbb{D}_{\text{KL}}\left( q^{(t+1)}(\mathbf{x}, \mathbf{z}) \,\parallel\, p_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) \right).
+\end{equation}
+Minimizing KL divergence with respect to its second argument is the definition of an \textbf{$m$-projection} onto the model manifold $\mathcal{M}$.
+This matches moments of sufficient statistics under $q^{(t+1)}$.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Defining $\mathcal{D}$ and $\mathcal{M}$, and proving their respective flatness.
+    \item 1.5 pts: Showing that the E-step is an $e$-projection minimizing $\mathbb{D}_{\text{KL}}(q \parallel p)$ over $q$.
+    \item 1.5 pts: Showing that the M-step is an $m$-projection minimizing $\mathbb{D}_{\text{KL}}(q \parallel p)$ over $p$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (d): Pythagorean Contraction [5 pts]}\quad
+By the Generalized Pythagorean Theorem of Information Geometry (Theorem~5.5 of Lecture 5.3), since $\mathcal{D}$ is $m$-flat and the $e$-geodesic from $p_{\boldsymbol{\theta}^{(t)}}$ to $q^{(t+1)}$ is orthogonal to $\mathcal{D}$:
+\begin{equation}
+\mathbb{D}_{\text{KL}}\left( q \,\parallel\, p_{\boldsymbol{\theta}^{(t)}} \right) = \mathbb{D}_{\text{KL}}\left( q \,\parallel\, q^{(t+1)} \right) + \mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p_{\boldsymbol{\theta}^{(t)}} \right), \quad \forall q \in \mathcal{D}.
+\end{equation}
+Similarly, for the $m$-projection onto $\mathcal{M}$:
+\begin{equation}
+\mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p_{\boldsymbol{\theta}} \right) = \mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p_{\boldsymbol{\theta}^{(t+1)}} \right) + \mathbb{D}_{\text{KL}}\left( p_{\boldsymbol{\theta}^{(t+1)}} \,\parallel\, p_{\boldsymbol{\theta}} \right), \quad \forall p_{\boldsymbol{\theta}} \in \mathcal{M}.
+\end{equation}
+Combining these projections proves that the distance between the two manifolds strictly contracts at each step:
+\begin{equation}
+\mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p_{\boldsymbol{\theta}^{(t+1)}} \right) \le \mathbb{D}_{\text{KL}}\left( q^{(t+1)} \,\parallel\, p_{\boldsymbol{\theta}^{(t)}} \right) \le \mathbb{D}_{\text{KL}}\left( q^{(t)} \,\parallel\, p_{\boldsymbol{\theta}^{(t)}} \right).
+\end{equation}
+This establishes the unconditional convergence of the EM projection sequence.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Formulating the Pythagorean theorem for statistical manifolds with dual connections.
+    \item 2 pts: Establishing the orthogonality condition.
+    \item 1 pt: Deducing the monotonic contraction of the KL divergence.
+\end{itemize}
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{examproblem}[The Curie-Weiss Ferromagnet and Spontaneous Symmetry Breaking (20 Points)]
+\end{examproblem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Closed-Form Free Energy per Spin [5 pts]}\quad
+Under the factorized ansatz $q(\mathbf{s}) = \prod_{i=1}^N q_i(s_i)$ with $q_i(s_i) = \frac{1 + m s_i}{2}$:
+\begin{equation}
+\mathbb{E}_q[s_i] = m, \quad \mathbb{E}_q[s_i s_j] = m^2 \quad (i \neq j), \quad \mathbb{E}_q[s_i^2] = 1.
+\end{equation}
+The expected Hamiltonian is:
+\begin{equation}
+\langle \mathcal{H} \rangle_q = -\frac{J}{2N} \sum_{i \neq j} m^2 - \frac{J}{2N}\sum_{i=1}^N (1) - h \sum_{i=1}^N m = -\frac{J}{2N} N(N-1) m^2 - \frac{J}{2} - N h m.
+\end{equation}
+In the thermodynamic limit $N \to \infty$, $\frac{N(N-1)}{N^2} \to 1$:
+\begin{equation}
+\frac{1}{N} \langle \mathcal{H} \rangle_q = -\frac{1}{2} J m^2 - h m.
+\end{equation}
+The entropy per spin is:
+\begin{align}
+\frac{1}{N} \mathcal{H}[q] &= -\left( \frac{1+m}{2}\ln\frac{1+m}{2} + \frac{1-m}{2}\ln\frac{1-m}{2} \right) \nonumber \\
+&= -\frac{1}{2}(1+m)\ln(1+m) - \frac{1}{2}(1-m)\ln(1-m) + \ln 2.
+\end{align}
+The dimensionless free energy per spin $f(m) = \frac{1}{N}\langle \mathcal{H} \rangle_q - \frac{k_B T}{N}\mathcal{H}[q]$ is:
+\begin{equation}
+\label{eq:f_m_solved_exam}
+f(m) = -\frac{1}{2} J m^2 - h m + \frac{k_B T}{2} \left[ (1+m)\ln(1+m) + (1-m)\ln(1-m) - 2\ln 2 \right].
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct evaluation of expected energy $\langle \mathcal{H} \rangle / N = -\frac{1}{2}J m^2 - h m$.
+    \item 2 pts: Correct evaluation of binary entropy.
+    \item 1 pt: Assembling the complete free energy $f(m)$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (b): Derivation of the Weiss Self-Consistency Equation [5 pts]}\quad
+To minimize $f(m)$, differentiate with respect to $m$:
+\begin{align}
+\frac{\partial f}{\partial m} &= -J m - h + \frac{k_B T}{2} \left[ \ln(1+m) + 1 - \ln(1-m) - 1 \right] \nonumber \\
+&= -J m - h + \frac{k_B T}{2} \ln\left( \frac{1+m}{1-m} \right) = 0.
+\end{align}
+Rearranging:
+\begin{equation}
+\ln\left( \frac{1+m}{1-m} \right) = \frac{2(h + J m)}{k_B T} = 2\beta (h + J m).
+\end{equation}
+Exponentiating both sides:
+\begin{equation}
+\frac{1+m}{1-m} = \exp\left( 2\beta (h + J m) \right) \implies 1 + m = (1 - m) e^{2\beta(h + Jm)}.
+\end{equation}
+Solving for $m$:
+\begin{align}
+m \left( 1 + e^{2\beta(h + Jm)} \right) &= e^{2\beta(h + Jm)} - 1 \nonumber \\
+\implies m &= \frac{e^{2\beta(h + Jm)} - 1}{e^{2\beta(h + Jm)} + 1} = \frac{e^{\beta(h+Jm)} - e^{-\beta(h+Jm)}}{e^{\beta(h+Jm)} + e^{-\beta(h+Jm)}} = \tanh\left( \beta (h + J m) \right).
+\end{align}
+This proves the Weiss self-consistency relation.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Accurate differentiation of log terms $\frac{d}{dm}[(1\pm m)\ln(1\pm m)] = \ln(1\pm m) + 1$.
+    \item 2 pts: Setting gradient to zero and solving for the ratio $(1+m)/(1-m)$.
+    \item 1 pt: Algebraic conversion to hyperbolic tangent $\tanh(\beta(h+Jm))$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (c): Landau Expansion and Critical Temperature [5 pts]}\quad
+Setting $h = 0$, expand $\ln(1 \pm m)$ around $m = 0$:
+\begin{align}
+(1+m)\ln(1+m) + (1-m)\ln(1-m) &= (1+m)\left( m - \frac{m^2}{2} + \frac{m^3}{3} - \frac{m^4}{4} \right) \nonumber \\
+&\quad + (1-m)\left( -m - \frac{m^2}{2} - \frac{m^3}{3} - \frac{m^4}{4} \right) \nonumber \\
+&= m^2 + \frac{1}{6} m^4 + \mathcal{O}(m^6).
+\end{align}
+Substitute into $f(m)$ (omitting constant $-k_B T \ln 2$):
+\begin{align}
+f(m) &= -\frac{1}{2} J m^2 + \frac{k_B T}{2} \left( m^2 + \frac{1}{6} m^4 \right) + \mathcal{O}(m^6) \nonumber \\
+&= \frac{1}{2} \left( k_B T - J \right) m^2 + \frac{k_B T}{12} m^4 + \mathcal{O}(m^6).
+\end{align}
+The critical temperature $T_c$ occurs when the quadratic coefficient vanishes:
+\begin{equation}
+k_B T_c - J = 0 \implies T_c = \frac{J}{k_B}.
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct 4th-order Taylor series expansion of entropy.
+    \item 2 pts: Collecting terms into canonical Landau form $f(m) = \frac{a(T)}{2} m^2 + \frac{b}{4} m^4$.
+    \item 1 pt: Identifying $T_c = J / k_B$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (d): Pitchfork Bifurcation and Mode-Collapse Pathology [5 pts]}\quad
+Differentiating the Landau expansion with respect to $m$:
+\begin{equation}
+f'(m) = (k_B T - J) m + \frac{k_B T}{3} m^3 = m \left( k_B(T - T_c) + \frac{k_B T}{3} m^2 \right) = 0.
+\end{equation}
+\begin{itemize}
+    \item For $T > T_c$: $T - T_c > 0$.
+    The only real root is $m = 0$.
+    The second derivative $f''(0) = k_B(T - T_c) > 0$, so $m = 0$ is a stable global minimum.
+    \item For $T < T_c$: $T - T_c < 0$.
+    The state $m = 0$ has $f''(0) < 0$ and becomes an unstable local maximum.
+    Setting the bracket to zero yields two new real symmetric roots:
+    \begin{equation}
+    m^2 = \frac{3(T_c - T)}{T} \implies m^* = \pm \sqrt{3\left( \frac{T_c - T}{T} \right)}.
+    \end{equation}
+    Evaluating $f''(m^*) = k_B(T - T_c) + k_B T (m^*)^2 = k_B(T - T_c) + 3k_B(T_c - T) = 2k_B(T_c - T) > 0$, confirming two stable minima.
+\end{itemize}
+\textbf{Connection to Reverse KL Mode Collapse:}
+Below $T_c$, the true Boltzmann distribution $p(\mathbf{s})$ is bimodal, with two equal macroscopic peaks centered around $+m^*$ and $-m^*$.
+The factorized mean-field distribution $q(\mathbf{s})$ minimizes the reverse KL divergence $\mathbb{D}_{\text{KL}}(q \parallel p)$.
+Because reverse KL is \textbf{zero-forcing}, $q$ cannot span both modes without placing probability mass in the barrier region between them where $p \approx 0$.
+Hence, CAVI spontaneously collapses into one of the two modes (either $+m^*$ or $-m^*$), completely blind to the other, illustrating severe mode collapse.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Proving stability change at $T_c$ ($f''(0) < 0$ for $T < T_c$).
+    \item 1.5 pts: Deriving the non-zero roots $m^* = \pm \sqrt{3(1 - T/T_c)}$ and proving their stability.
+    \item 1.5 pts: Explaining reverse KL zero-forcing and how spontaneous symmetry breaking models mode collapse.
+\end{itemize}
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Gibbs-Bogoliubov-Feynman Variational Bound for Quartic Oscillators (20 Points)]
+\end{examproblem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Derivation of the GBF Inequality [5 pts]}\quad
+Write the true partition function $Z = \int e^{-\beta \mathcal{H}} dx dp$ by inserting the reference distribution $q_0 = \frac{1}{Z_0} e^{-\beta \mathcal{H}_0}$:
+\begin{align}
+Z &= \int e^{-\beta \mathcal{H}_0} e^{-\beta(\mathcal{H} - \mathcal{H}_0)} dx dp = Z_0 \int q_0(x, p) e^{-\beta(\mathcal{H} - \mathcal{H}_0)} dx dp = Z_0 \left\langle e^{-\beta(\mathcal{H} - \mathcal{H}_0)} \right\rangle_0.
+\end{align}
+Take the natural logarithm of both sides:
+\begin{equation}
+\ln Z = \ln Z_0 + \ln \left\langle e^{-\beta(\mathcal{H} - \mathcal{H}_0)} \right\rangle_0.
+\end{equation}
+By Jensen's inequality, since $\ln(\cdot)$ is strictly concave:
+\begin{equation}
+\ln \left\langle e^{-\beta(\mathcal{H} - \mathcal{H}_0)} \right\rangle_0 \ge \left\langle \ln e^{-\beta(\mathcal{H} - \mathcal{H}_0)} \right\rangle_0 = -\beta \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0.
+\end{equation}
+Substituting this inequality:
+\begin{equation}
+\ln Z \ge \ln Z_0 - \beta \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0.
+\end{equation}
+Multiplying by $-1/\beta = -k_B T < 0$ reverses the inequality:
+\begin{equation}
+F \le F_0 + \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0 \triangleq F_{\text{var}}(\Omega).
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Setting up the partition function ratio $Z / Z_0 = \langle e^{-\beta(\mathcal{H} - \mathcal{H}_0)} \rangle_0$.
+    \item 2 pts: Correct application of Jensen's inequality to $\ln\langle \cdot \rangle$.
+    \item 1 pt: Multiplying by $-1/\beta$ and reversing inequality to obtain $F \le F_{\text{var}}$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (b): Reference Expectations in Classical Limit [5 pts]}\quad
+The reference Hamiltonian is $\mathcal{H}_0 = \frac{p^2}{2m} + \frac{1}{2}m\Omega^2 x^2$.
+The reference partition function factors into two Gaussian integrals:
+\begin{equation}
+Z_0(\Omega) = \left( \int_{-\infty}^\infty e^{-\beta p^2 / 2m} dp \right) \left( \int_{-\infty}^\infty e^{-\beta m \Omega^2 x^2 / 2} dx \right) = \sqrt{\frac{2\pi m}{\beta}} \sqrt{\frac{2\pi}{\beta m \Omega^2}} = \frac{2\pi}{\beta \Omega}.
+\end{equation}
+The reference free energy is:
+\begin{equation}
+F_0(\Omega) = -k_B T \ln Z_0 = k_B T \ln \Omega + C.
+\end{equation}
+The position distribution is $x \sim \mathcal{N}\left( 0, \frac{k_B T}{m\Omega^2} \right)$.
+The thermal moments are:
+\begin{align}
+\langle x^2 \rangle_0 &= \frac{k_B T}{m\Omega^2}, \\
+\langle x^4 \rangle_0 &= 3 \langle x^2 \rangle_0^2 = 3 \left( \frac{k_B T}{m\Omega^2} \right)^2 = \frac{3 (k_B T)^2}{m^2 \Omega^4}.
+\end{align}
+The difference between the Hamiltonians is:
+\begin{align}
+\mathcal{H} - \mathcal{H}_0 &= \frac{1}{2}m(\omega_0^2 - \Omega^2) x^2 + \lambda x^4 \nonumber \\
+\implies \langle \mathcal{H} - \mathcal{H}_0 \rangle_0 &= \frac{1}{2}m(\omega_0^2 - \Omega^2) \frac{k_B T}{m\Omega^2} + \lambda \frac{3(k_B T)^2}{m^2 \Omega^4} = \frac{k_B T}{2} \left( \frac{\omega_0^2}{\Omega^2} - 1 \right) + \frac{3 \lambda (k_B T)^2}{m^2 \Omega^4}.
+\end{align}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct derivation of $Z_0$ and $F_0 = k_B T \ln \Omega + C$.
+    \item 1.5 pts: Correct Gaussian moments $\langle x^2 \rangle_0$ and $\langle x^4 \rangle_0 = 3\langle x^2 \rangle_0^2$.
+    \item 1.5 pts: Evaluating $\langle \mathcal{H} - \mathcal{H}_0 \rangle_0$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (c): Stationary Condition and Quartic Equation [5 pts]}\quad
+Assembling the variational free energy:
+\begin{equation}
+F_{\text{var}}(\Omega) = k_B T \ln \Omega + \frac{k_B T \omega_0^2}{2 \Omega^2} + \frac{3 \lambda (k_B T)^2}{m^2 \Omega^4} + \text{const}.
+\end{equation}
+Differentiating with respect to $\Omega$:
+\begin{equation}
+\frac{\partial F_{\text{var}}}{\partial \Omega} = \frac{k_B T}{\Omega} - \frac{k_B T \omega_0^2}{\Omega^3} - \frac{12 \lambda (k_B T)^2}{m^2 \Omega^5} = 0.
+\end{equation}
+Multiply through by $\frac{\Omega^5}{k_B T}$:
+\begin{equation}
+\Omega^4 - \omega_0^2 \Omega^2 - \frac{12 \lambda k_B T}{m^2} = 0.
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Assembling $F_{\text{var}}(\Omega)$.
+    \item 2 pts: Computing derivative $\partial F_{\text{var}} / \partial \Omega$.
+    \item 1 pt: Multiplying by $\Omega^5 / (k_B T)$ to obtain the quartic polynomial.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (d): Closed-Form Solution and High-Temperature Scaling [5 pts]}\quad
+Let $u \triangleq \Omega^2 > 0$.
+The equation is $u^2 - \omega_0^2 u - \frac{12\lambda k_B T}{m^2} = 0$.
+Applying the quadratic formula and selecting the positive root:
+\begin{equation}
+(\Omega^*)^2 = \frac{\omega_0^2 + \sqrt{\omega_0^4 + \frac{48 \lambda k_B T}{m^2}}}{2} \implies \Omega^* = \sqrt{\frac{\omega_0^2 + \sqrt{\omega_0^4 + \frac{48 \lambda k_B T}{m^2}}}{2}}.
+\end{equation}
+In the high-temperature limit $T \to \infty$, the thermal term $\frac{48 \lambda k_B T}{m^2} \gg \omega_0^4$.
+Therefore:
+\begin{equation}
+(\Omega^*)^2 \approx \frac{\sqrt{\frac{48 \lambda k_B T}{m^2}}}{2} = \sqrt{\frac{12 \lambda k_B T}{m^2}} \propto T^{1/2}.
+\end{equation}
+Taking the square root:
+\begin{equation}
+\Omega^* \approx \left( \frac{12 \lambda k_B T}{m^2} \right)^{1/4} \propto T^{1/4}.
+\end{equation}
+\textbf{Physical Origin:}
+In an anharmonic $x^4$ well, the restoring force is $F = -4\lambda x^3$.
+As temperature increases, thermal fluctuations allow the particle to explore larger amplitudes $x_{\text{rms}} \sim \langle x^2 \rangle^{1/2}$.
+The effective spring constant is $k_{\text{eff}} \sim \langle \frac{d^2 V}{dx^2} \rangle \sim 12 \lambda \langle x^2 \rangle$.
+Since $\frac{1}{2} k_{\text{eff}} \langle x^2 \rangle \sim k_B T$, we have $k_{\text{eff}}^2 \propto T \implies \Omega^2 \propto \sqrt{T} \implies \Omega \propto T^{1/4}$.
+The effective physical frequency stiffens with thermal energy.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct closed-form root for $\Omega^*$.
+    \item 2 pts: High-temperature limit proof showing $\Omega^* \propto T^{1/4}$.
+    \item 1 pt: Physical explanation of restoring force stiffening at large amplitudes.
+\end{itemize}
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Conditionally Conjugate Variational Bayes and Automatic Relevance Determination (20 Points)]
+\end{examproblem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Optimal Latent Factor and Responsibilities [5 pts]}\quad
+By the Ghahramani-Beal theorem:
+\begin{align}
+\ln q^*(\mathbf{Z}) &= \sum_{n=1}^N \sum_{k=1}^K z_{nk} \left[ \mathbb{E}[\ln \pi_k] + \frac{1}{2}\mathbb{E}[\ln|\boldsymbol{\Lambda}_k|] - \frac{D}{2}\ln(2\pi) - \frac{1}{2}\mathbb{E}\left[(\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k)\right] \right] + C \nonumber \\
+&= \sum_{n=1}^N \sum_{k=1}^K z_{nk} \ln \rho_{nk} + C,
+\end{align}
+where $\ln \rho_{nk} = \ln \tilde{\pi}_k + \frac{1}{2}\ln \tilde{\Lambda}_k - \frac{D}{2}\ln(2\pi) - \frac{D}{2\beta_k} - \frac{\nu_k}{2}(\mathbf{x}_n - \mathbf{m}_k)^\top \mathbf{W}_k (\mathbf{x}_n - \mathbf{m}_k)$.
+Normalizing over the one-hot simplex $\sum_k z_{nk} = 1$:
+\begin{equation}
+q^*(\mathbf{Z}) = \prod_{n=1}^N \prod_{k=1}^K r_{nk}^{z_{nk}}, \quad \text{where } r_{nk} = \frac{\rho_{nk}}{\sum_{j=1}^K \rho_{nj}}.
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Setting up $\ln q^*(\mathbf{Z})$ as sum over $z_{nk} \ln \rho_{nk}$.
+    \item 2 pts: Correct definition of $\ln \rho_{nk}$ incorporating expected quadratic form.
+    \item 1 pt: Normalization to responsibilities $r_{nk}$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (b): Normal-Wishart Parameter Updates [5 pts]}\quad
+Collecting terms containing $(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$:
+\begin{align}
+\ln q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) &= \frac{1}{2}\ln|\boldsymbol{\Lambda}_k| - \frac{\beta_0}{2}(\boldsymbol{\mu}_k - \mathbf{m}_0)^\top \boldsymbol{\Lambda}_k (\boldsymbol{\mu}_k - \mathbf{m}_0) + \frac{\nu_0 - D - 1}{2}\ln|\boldsymbol{\Lambda}_k| - \frac{1}{2}\operatorname{Tr}(\mathbf{W}_0^{-1}\boldsymbol{\Lambda}_k) \nonumber \\
+&\quad + \sum_{n=1}^N r_{nk} \left[ \frac{1}{2}\ln|\boldsymbol{\Lambda}_k| - \frac{1}{2}(\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k) \right] + C.
+\end{align}
+Define $N_k \triangleq \sum_{n=1}^N r_{nk}$, $\bar{\mathbf{x}}_k \triangleq \frac{1}{N_k}\sum_{n=1}^N r_{nk} \mathbf{x}_n$, and $\mathbf{S}_k \triangleq \frac{1}{N_k}\sum_{n=1}^N r_{nk}(\mathbf{x}_n - \bar{\mathbf{x}}_k)(\mathbf{x}_n - \bar{\mathbf{x}}_k)^\top$.
+Completing the square in $\boldsymbol{\mu}_k$ yields $q^*(\boldsymbol{\mu}_k \mid \boldsymbol{\Lambda}_k) = \mathcal{N}(\mathbf{m}_k, (\beta_k \boldsymbol{\Lambda}_k)^{-1})$ and $q^*(\boldsymbol{\Lambda}_k) = \mathcal{W}(\mathbf{W}_k, \nu_k)$ with:
+\begin{align}
+\beta_k &= \beta_0 + N_k, \\
+\mathbf{m}_k &= \frac{1}{\beta_k} \left( \beta_0 \mathbf{m}_0 + N_k \bar{\mathbf{x}}_k \right), \\
+\mathbf{W}_k^{-1} &= \mathbf{W}_0^{-1} + N_k \mathbf{S}_k + \frac{\beta_0 N_k}{\beta_0 + N_k} (\bar{\mathbf{x}}_k - \mathbf{m}_0)(\bar{\mathbf{x}}_k - \mathbf{m}_0)^\top, \\
+\nu_k &= \nu_0 + N_k.
+\end{align}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 1 pt: Defining sample statistics $N_k, \bar{\mathbf{x}}_k, \mathbf{S}_k$.
+    \item 1 pt: Correct update for $\beta_k$ and $\nu_k$.
+    \item 1.5 pts: Correct update for $\mathbf{m}_k$.
+    \item 1.5 pts: Correct update for scale matrix $\mathbf{W}_k^{-1}$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (c): Dirichlet Mixing Factor and Digamma Evaluation [5 pts]}\quad
+Collecting terms containing $\boldsymbol{\pi}$:
+\begin{align}
+\ln q^*(\boldsymbol{\pi}) &= \sum_{k=1}^K (\alpha_0 - 1)\ln \pi_k + \sum_{n=1}^N \sum_{k=1}^K r_{nk} \ln \pi_k + C = \sum_{k=1}^K (\alpha_0 + N_k - 1)\ln \pi_k + C.
+\end{align}
+This is a Dirichlet distribution $q^*(\boldsymbol{\pi}) = \text{Dirichlet}(\boldsymbol{\alpha})$ with:
+\begin{equation}
+\alpha_k = \alpha_0 + N_k.
+\end{equation}
+To evaluate $\ln \tilde{\pi}_k = \mathbb{E}[\ln \pi_k]$, write the Dirichlet normalizer $C(\boldsymbol{\alpha}) = \frac{\Gamma(\sum \alpha_j)}{\prod \Gamma(\alpha_j)}$:
+\begin{align}
+\mathbb{E}[\ln \pi_k] &= \frac{\partial}{\partial \alpha_k} \ln \left( \frac{1}{C(\boldsymbol{\alpha})} \right) = \frac{\partial}{\partial \alpha_k} \left[ \sum_{j=1}^K \ln\Gamma(\alpha_j) - \ln\Gamma\left(\sum_{j=1}^K \alpha_j\right) \right] \nonumber \\
+&= \frac{\Gamma'(\alpha_k)}{\Gamma(\alpha_k)} - \frac{\Gamma'(\sum \alpha_j)}{\Gamma(\sum \alpha_j)} = \psi(\alpha_k) - \psi\left( \sum_{j=1}^K \alpha_j \right).
+\end{align}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Deriving Dirichlet update $\alpha_k = \alpha_0 + N_k$.
+    \item 3 pts: Evaluating $\mathbb{E}[\ln \pi_k]$ via derivative of log-normalizer, obtaining $\psi(\alpha_k) - \psi(\sum \alpha_j)$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (d): Proof of Automatic Relevance Determination (ARD) [5 pts]}\quad
+Suppose an unnecessary component $k$ has $N_k \to 0$.
+Its parameter is $\alpha_k = \alpha_0 + N_k \approx \alpha_0$.
+The total sum of Dirichlet parameters is $\sum_{j=1}^K \alpha_j = K \alpha_0 + N$.
+Then:
+\begin{equation}
+\ln \tilde{\pi}_k = \psi(\alpha_0) - \psi(K \alpha_0 + N).
+\end{equation}
+Recall the Laurent expansion of the digamma function near the origin:
+\begin{equation}
+\psi(z) = -\frac{1}{z} - \gamma + \mathcal{O}(z), \quad \text{as } z \to 0^+,
+\end{equation}
+where $\gamma \approx 0.5772$ is the Euler-Mascheroni constant.
+If the prior hyperparameter $\alpha_0 < 1/K$ is chosen small ($\alpha_0 \to 0$):
+\begin{equation}
+\psi(\alpha_0) \approx -\frac{1}{\alpha_0} \to -\infty.
+\end{equation}
+Meanwhile, $\psi(K\alpha_0 + N) \approx \ln N > 0$ remains finite and positive.
+Therefore:
+\begin{equation}
+\ln \tilde{\pi}_k \to -\infty \implies \tilde{\pi}_k = e^{\mathbb{E}[\ln \pi_k]} \to 0.
+\end{equation}
+In \eqref{eq:vbgmm_responsibility_closed}, $\rho_{nk} \propto \tilde{\pi}_k \to 0$ for all $n \in \{1, \dots, N\}$.
+Hence, in the subsequent iteration, $r_{nk} \to 0$ and $N_k \to 0$ strictly.
+The component is permanently pruned from the mixture, proving intrinsic ARD model selection.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Identifying $\ln \tilde{\pi}_k = \psi(\alpha_0) - \psi(K\alpha_0 + N)$.
+    \item 2 pts: Proving singularity $\psi(\alpha_0) \to -\infty$ as $\alpha_0 \to 0$.
+    \item 1 pt: Demonstrating that $\rho_{nk} \to 0$, permanently deleting the cluster.
+\end{itemize}
+\end{proof}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Stochastic Gradient Variational Bayes vs. Score Function Estimators (20 Points)]
+\end{examproblem}
+
+\begin{proof}[Solution]
+\noindent\textbf{Part (a): Score Function Estimator and Expected Score Lemma [5 pts]}\quad
+Write the expectation as an explicit integral:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(z)] = \nabla_{\boldsymbol{\phi}} \int f(z) q_{\boldsymbol{\phi}}(z) dz = \int f(z) \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(z) dz.
+\end{equation}
+Using the log-derivative identity $\nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(z) = \frac{\nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(z)}{q_{\boldsymbol{\phi}}(z)}$:
+\begin{align}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(z)] &= \int f(z) \left( \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(z) \right) q_{\boldsymbol{\phi}}(z) dz = \mathbb{E}_{q_{\boldsymbol{\phi}}(z)} \left[ f(z) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(z) \right].
+\end{align}
+For the expected score, set $f(z) \equiv 1$:
+\begin{equation}
+\mathbb{E}_{q_{\boldsymbol{\phi}}} \left[ \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(z) \right] = \int \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(z) dz = \nabla_{\boldsymbol{\phi}} \int q_{\boldsymbol{\phi}}(z) dz = \nabla_{\boldsymbol{\phi}} (1) = \mathbf{0}.
+\end{equation}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2.5 pts: Clear derivation using Leibniz rule and log-derivative identity.
+    \item 2.5 pts: Rigorous proof that expected score vanishes using $\int q dz = 1$.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (b): Pathwise Reparameterization Gradient [5 pts]}\quad
+Express $z = g_{\boldsymbol{\phi}}(\epsilon)$ where $\epsilon \sim p(\epsilon)$ has zero dependence on $\boldsymbol{\phi}$.
+By the law of the unconscious statistician:
+\begin{equation}
+\mathbb{E}_{q_{\boldsymbol{\phi}}(z)}[f(z)] = \int f(z) q_{\boldsymbol{\phi}}(z) dz = \int f(g_{\boldsymbol{\phi}}(\epsilon)) p(\epsilon) d\epsilon = \mathbb{E}_{p(\epsilon)} \left[ f(g_{\boldsymbol{\phi}}(\epsilon)) \right].
+\end{equation}
+Because the measure $p(\epsilon) d\epsilon$ is parameter-free, push $\nabla_{\boldsymbol{\phi}}$ directly inside the integral:
+\begin{align}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{p(\epsilon)} \left[ f(g_{\boldsymbol{\phi}}(\epsilon)) \right] &= \int \nabla_{\boldsymbol{\phi}} \left( f(g_{\boldsymbol{\phi}}(\epsilon)) \right) p(\epsilon) d\epsilon \nonumber \\
+&= \int f'(g_{\boldsymbol{\phi}}(\epsilon)) \nabla_{\boldsymbol{\phi}} g_{\boldsymbol{\phi}}(\epsilon) p(\epsilon) d\epsilon = \mathbb{E}_{p(\epsilon)} \left[ f'(g_{\boldsymbol{\phi}}(\epsilon)) \nabla_{\boldsymbol{\phi}} g_{\boldsymbol{\phi}}(\epsilon) \right].
+\end{align}
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2.5 pts: Change of variable under pushforward measure.
+    \item 2.5 pts: Application of multivariate chain rule inside parameter-free expectation.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (c): Exact Variance Derivation and Proof of Discrepancy [5 pts]}\quad
+Let $f(z) = \frac{1}{2} z^2$ and $z \sim \mathcal{N}(\mu, \sigma^2)$.
+The true gradient is $g = \nabla_\mu \mathbb{E}[f(z)] = \nabla_\mu \left( \frac{1}{2}(\mu^2 + \sigma^2) \right) = \mu$.
+
+\textbf{Pathwise Estimator:}
+With $z = \mu + \sigma \epsilon$ ($\epsilon \sim \mathcal{N}(0, 1)$), $\hat{g}_{\text{path}} = f'(z) \frac{\partial z}{\partial \mu} = z \cdot 1 = \mu + \sigma \epsilon$.
+The variance is:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{path}} \right) = \operatorname{Var}(\mu + \sigma \epsilon) = \sigma^2 \operatorname{Var}(\epsilon) = \sigma^2.
+\end{equation}
+
+\textbf{Score Function Estimator:}
+$\hat{g}_{\text{score}} = \frac{1}{2} z^2 \left( \frac{z - \mu}{\sigma^2} \right) = \frac{1}{2\sigma^2} (\mu + \sigma \epsilon)^2 (\sigma \epsilon) = \frac{1}{2\sigma} \left( \mu^2 \epsilon + 2\mu\sigma\epsilon^2 + \sigma^2\epsilon^3 \right)$.
+Squaring and taking expectation using Gaussian moments $\mathbb{E}[\epsilon^2]=1, \mathbb{E}[\epsilon^4]=3, \mathbb{E}[\epsilon^6]=15$:
+\begin{align}
+\mathbb{E}\left[ \hat{g}_{\text{score}}^2 \right] &= \frac{1}{4\sigma^2} \mathbb{E}\left[ \mu^4 \epsilon^2 + 4\mu^2\sigma^2\epsilon^4 + \sigma^4\epsilon^6 + 4\mu^3\sigma\epsilon^3 + 2\mu^2\sigma^2\epsilon^4 + 4\mu\sigma^3\epsilon^5 \right] \nonumber \\
+&= \frac{1}{4\sigma^2} \left[ \mu^4(1) + 6\mu^2\sigma^2(3) + \sigma^4(15) \right] \nonumber \\
+&= \frac{\mu^4}{4\sigma^2} + \frac{9}{2}\mu^2 + \frac{15}{4}\sigma^2.
+\end{align}
+Subtracting $g^2 = \mu^2$:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) = \frac{\mu^4}{4\sigma^2} + \frac{7}{2}\mu^2 + \frac{15}{4}\sigma^2.
+\end{equation}
+Subtracting $\operatorname{Var}(\hat{g}_{\text{path}}) = \sigma^2$:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) - \operatorname{Var}\left( \hat{g}_{\text{path}} \right) = \frac{\mu^4}{4\sigma^2} + \frac{7}{2}\mu^2 + \frac{11}{4}\sigma^2.
+\end{equation}
+This confirms the exact formula.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 1.5 pts: Evaluating $\operatorname{Var}(\hat{g}_{\text{path}}) = \sigma^2$.
+    \item 2.5 pts: Evaluating $\mathbb{E}[\hat{g}_{\text{score}}^2]$ using Gaussian higher moments.
+    \item 1 pt: Computing the variance difference.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\textbf{Part (d): VAE Single-Sample SGVB Loss Function [5 pts]}\quad
+For encoder $q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x}) = \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}), \operatorname{diag}(\boldsymbol{\sigma}_{\boldsymbol{\psi}}^2(\mathbf{x})))$ and prior $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I})$, draw $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_J)$ and evaluate:
+\begin{equation}
+\mathbf{z} = \boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}) + \boldsymbol{\sigma}_{\boldsymbol{\psi}}(\mathbf{x}) \odot \boldsymbol{\epsilon}.
+\end{equation}
+The single-sample SGVB loss (negative ELBO to minimize) is:
+\begin{equation}
+\label{eq:sgvb_loss_exam_solved}
+\mathcal{L}_{\text{SGVB}}(\boldsymbol{\theta}, \boldsymbol{\psi}; \mathbf{x}) = -\ln p_{\boldsymbol{\theta}}\left(\mathbf{x} \mid \boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}) + \boldsymbol{\sigma}_{\boldsymbol{\psi}}(\mathbf{x}) \odot \boldsymbol{\epsilon}\right) - \frac{1}{2}\sum_{j=1}^J \left( 1 + \ln(\sigma_{\boldsymbol{\psi}, j}^2(\mathbf{x})) - \mu_{\boldsymbol{\psi}, j}^2(\mathbf{x}) - \sigma_{\boldsymbol{\psi}, j}^2(\mathbf{x}) \right).
+\end{equation}
+This loss is differentiable end-to-end via standard backpropagation.
+
+\noindent\textbf{[Grading Rubric]:}
+\begin{itemize}
+    \item 2 pts: Correct reparameterized latent sample $\mathbf{z} = \boldsymbol{\mu} + \boldsymbol{\sigma} \odot \boldsymbol{\epsilon}$.
+    \item 2 pts: Correct analytical Gaussian KL divergence formula.
+    \item 1 pt: Assembling the complete single-sample loss ready for backpropagation.
+\end{itemize}
+\end{proof}
+
+\end{document}

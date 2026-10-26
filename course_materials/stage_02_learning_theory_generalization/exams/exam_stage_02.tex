@@ -1,0 +1,175 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 2 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Statistical Learning Theory \& Generalization Bounds: Non-Asymptotic Concentration, Symmetrization, Algorithmic Stability, and Benign Overfitting}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Time Allowed: 3 Hours \quad \textbar \quad Total Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Examination Protocol \& Instructions:}
+\begin{itemize}[leftmargin=1.5em]
+    \item This examination serves as the formal mathematical qualification checkpoint for Stage 2.
+    \item Closed-book, closed-notes. Calculators and electronic computation devices are strictly prohibited.
+    \item Mathematical rigor is mandatory. Clearly state all functional domains, probability spaces, sigma-algebras, martingales, and regularity conditions invoked.
+    \item Show all intermediate derivation steps. Physics bridges (spin glass quenched disorder, thermodynamic stability, jamming transitions) are encouraged, but full analytical justification is required.
+    \item Total score: 100 points, distributed equally across 5 problems (20 points each).
+\end{itemize}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 1: Non-Asymptotic Concentration & Martingale Inequalities
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Non-Asymptotic Concentration Inequalities and Martingale Difference Sequences}
+
+Let $X_1, X_2, \dots, X_m$ be independent random variables taking values in arbitrary probability spaces $\mathcal{Z}_1, \dots, \mathcal{Z}_m$.
+Let $f: \mathcal{Z}_1 \times \dots \times \mathcal{Z}_m \to \mathbb{R}$ be a measurable function satisfying the \textit{bounded differences condition}:
+\begin{equation*}
+\sup_{\mathbf{z}_1, \dots, \mathbf{z}_m, \mathbf{z}_i'} |f(\mathbf{z}_1, \dots, \mathbf{z}_i, \dots, \mathbf{z}_m) - f(\mathbf{z}_1, \dots, \mathbf{z}_i', \dots, \mathbf{z}_m)| \le c_i, \quad \forall i \in \{1, \dots, m\}.
+\end{equation*}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[5 points]} Construct the Doob martingale difference sequence $D_k \triangleq \mathbb{E}[f(X_1, \dots, X_m) \mid \mathcal{F}_k] - \mathbb{E}[f(X_1, \dots, X_m) \mid \mathcal{F}_{k-1}]$, where $\mathcal{F}_k = \sigma(X_1, \dots, X_k)$ with $\mathcal{F}_0 = \{\emptyset, \Omega\}$. Prove that:
+    \begin{equation*}
+    f(X_1, \dots, X_m) - \mathbb{E}[f(X_1, \dots, X_m)] = \sum_{k=1}^m D_k.
+    \end{equation*}
+    \item \textbf{[5 points]} Prove that there exist $\mathcal{F}_{k-1}$-measurable random variables $A_k, B_k$ such that $A_k \le D_k \le B_k$ almost surely, with $B_k - A_k \le c_k$.
+    \item \textbf{[5 points]} Use Hoeffding's Lemma on the conditional expectation $\mathbb{E}[e^{\lambda D_k} \mid \mathcal{F}_{k-1}]$ to prove that:
+    \begin{equation*}
+    \mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^m D_k \right) \right] \le \exp\left( \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right), \quad \forall \lambda \in \mathbb{R}.
+    \end{equation*}
+    \item \textbf{[5 points]} Use Chernoff's bounding technique to complete the full proof of McDiarmid's Inequality:
+    \begin{equation*}
+    \mathbb{P}\left( f(X_1, \dots, X_m) - \mathbb{E}[f(X_1, \dots, X_m)] \ge \epsilon \right) \le \exp\left( -\frac{2\epsilon^2}{\sum_{k=1}^m c_k^2} \right).
+    \end{equation*}
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 2: Symmetrization, Rademacher Calculus & RKHS Bounds
+% =========================================================================
+\begin{problem}[20 Points] \textbf{The Ghost-Sample Symmetrization Lemma and RKHS Rademacher Bounds}
+
+Let $\mathcal{G}$ be a family of functions mapping $\mathcal{Z}$ to $[0, 1]$.
+Let $S = (Z_1, \dots, Z_m)$ and $S' = (Z_1', \dots, Z_m')$ be two independent samples drawn i.i.d. from $\mathcal{D}^m$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 points]} Prove the Ghost-Sample Symmetrization Lemma:
+    \begin{equation*}
+    \mathbb{E}_S\left[ \sup_{g \in \mathcal{G}} \left( \mathbb{E}[g(Z)] - \frac{1}{m}\sum_{i=1}^m g(Z_i) \right) \right] \le 2 \, \mathbb{E}_{S, \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i g(Z_i) \right] = 2 \, \mathcal{R}_m(\mathcal{G}),
+    \end{equation*}
+    where $\sigma_1, \dots, \sigma_m$ are independent Rademacher variables. Clearly justify where Jensen's inequality and coordinate swapping are applied.
+    \item \textbf{[6 points]} Let $\mathcal{H}_K$ be a Reproducing Kernel Hilbert Space associated with a positive definite Mercer kernel $k(\mathbf{x}, \mathbf{x}') = \langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K}$. Consider the hypothesis ball $\mathcal{H}_K(B) = \{ f \in \mathcal{H}_K : \|f\|_{\mathcal{H}_K} \le B \}$. Prove that the empirical Rademacher complexity is bounded by:
+    \begin{equation*}
+    \hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B}{m} \sqrt{\operatorname{tr}(\mathbf{K})} = \frac{B}{m} \sqrt{\sum_{i=1}^m k(\mathbf{x}_i, \mathbf{x}_i)},
+    \end{equation*}
+    where $\mathbf{K} \in \mathbb{R}^{m \times m}$ is the empirical Gram matrix.
+    \item \textbf{[8 points]} Let $\ell(y', y) = \max(0, 1 - y y')$ be the hinge loss for $y, y' \in \{-1, +1\}$. Prove that $\ell(\cdot, y)$ is 1-Lipschitz. Apply Talagrand's contraction principle to derive the uniform generalization bound for Kernel Support Vector Machines with Gaussian RBF kernel $k(\mathbf{x}, \mathbf{x}) = 1$:
+    \begin{equation*}
+    R(f) \le \hat{R}_S(f) + \frac{2B}{\sqrt{m}} + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+    \end{equation*}
+    Highlight why this bound is completely dimension-free.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 3: Combinatorial Geometry: Radon's Theorem & Sauer-Shelah
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Combinatorial Geometry: Radon's Theorem, Growth Functions, and the Sauer-Shelah Lemma}
+
+Let $\mathcal{H} \subseteq \{-1, +1\}^\mathcal{X}$ be a binary hypothesis family with VC dimension $\operatorname{VCdim}(\mathcal{H}) = d < \infty$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 points]} State Radon's Theorem for points in $\mathbb{R}^D$ and prove it using linear dependence of $D+2$ vectors in $\mathbb{R}^{D+1}$. Use this result to prove that $\operatorname{VCdim}(\text{Affine Halfspaces in } \mathbb{R}^D) = D + 1$.
+    \item \textbf{[8 points]} Let $\Phi_d(m) \triangleq \sum_{i=0}^d \binom{m}{i}$.
+    Prove Pascal's recurrence $\Phi_d(m) = \Phi_d(m-1) + \Phi_{d-1}(m-1)$.
+    By splitting the restriction $\mathcal{H}_{|S}$ on a set of $m$ points into non-doubled and doubled prefixes, prove by induction that the growth function satisfies:
+    \begin{equation*}
+    \Pi_\mathcal{H}(m) \le \Phi_d(m) = \sum_{i=0}^d \binom{m}{i}, \quad \forall m \ge 1.
+    \end{equation*}
+    \item \textbf{[6 points]} For all $m \ge d \ge 1$, prove algebraically that:
+    \begin{equation*}
+    \sum_{i=0}^d \binom{m}{i} \le \left(\frac{em}{d}\right)^d.
+    \end{equation*}
+    Explain the physical significance of this bound as a combinatorial phase transition in configuration space.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 4: Algorithmic Stability of Regularized ERM
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Algorithmic Stability of Strongly Convex ERM and Information Bounds}
+
+Consider the regularized empirical risk minimizer:
+\begin{equation*}
+A(S) \triangleq \arg\min_{\mathbf{w} \in \mathcal{H}} \left\{ \frac{1}{m} \sum_{i=1}^m \ell(\mathbf{w}, \mathbf{z}_i) + \frac{\lambda}{2} \|\mathbf{w}\|^2 \right\},
+\end{equation*}
+where $\mathcal{H}$ is a real Hilbert space, $\ell(\cdot, \mathbf{z})$ is convex and $L$-Lipschitz, and $\lambda > 0$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 points]} Using strong convexity and first-order optimality, prove that for any two datasets $S, S^{(i)}$ differing by exactly one sample $\mathbf{z}_i \to \mathbf{z}_i'$:
+    \begin{equation*}
+    \|A(S) - A(S^{(i)})\| \le \frac{2L}{\lambda m}.
+    \end{equation*}
+    Deduce that $A$ has uniform stability $\beta \le \frac{2L^2}{\lambda m}$.
+    \item \textbf{[7 points]} For Ridge Regression with squared loss $\frac{1}{2}(\mathbf{w}^\top \mathbf{x} - y)^2$, let $\mathbf{G} = (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1}$. Prove the exact leave-one-out perturbation identity:
+    \begin{equation*}
+    \mathbf{w}_S - \mathbf{w}_{S^{\setminus i}} = \frac{\mathbf{w}_S^\top \mathbf{x}_i - y_i}{1 - h_{ii}} \mathbf{G} \mathbf{x}_i, \quad \text{where } h_{ii} = \mathbf{x}_i^\top \mathbf{G} \mathbf{x}_i.
+    \end{equation*}
+    Show that $\|\mathbf{w}_S - \mathbf{w}_{S^{\setminus i}}\|_2 \le \frac{R |\hat{y}_i - y_i|}{m\lambda - R^2}$ whenever $\|\mathbf{x}_i\|_2 \le R < \sqrt{m\lambda}$.
+    \item \textbf{[7 points]} Connect uniform stability to information theory: explain why an algorithm with uniform stability $\beta = \mathcal{O}(1/m)$ satisfies $I(\mathbf{Z}_i; W) = \mathcal{O}(1/m^2)$, and show how the Xu-Raginsky mutual information bound $\mathbb{E}[R - \hat{R}] \le \sqrt{\frac{2\sigma^2 I(S; W)}{m}}$ reproduces the $\mathcal{O}(1/m)$ expected generalization gap.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 5: Random Matrix Theory, Minimum-Norm Interpolator & Double Descent
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Random Matrix Theory, Double Descent, and the BLLT Benign Overfitting Theorem}
+
+Consider overparameterized linear regression $\mathbf{y} = \mathbf{X} \boldsymbol{\beta}^* + \boldsymbol{\epsilon}$ with $\mathbf{X} \in \mathbb{R}^{N \times P}$, $P > N$, where $\mathbf{x}_i \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ and $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N)$.
+The minimum-$\ell_2$-norm interpolator is $\hat{\mathbf{w}} = \mathbf{X}^\dagger \mathbf{y} = \mathbf{X}^\top (\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y}$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[7 points]} Let $\boldsymbol{\Sigma} = \mathbf{I}_P$. Use the Compact SVD $\mathbf{X} = \mathbf{U} \mathbf{S} \mathbf{V}_\parallel^\top$ to prove that $\hat{\mathbf{w}} = \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon}$, where $\mathbf{\Pi}_\parallel$ is the orthogonal projector onto $\operatorname{Row}(\mathbf{X})$. Prove that the expected generalization error on test data $\mathbf{x}_{\mathrm{test}} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_P)$ exactly decouples into:
+    \begin{equation*}
+    R(\hat{\mathbf{w}}) = \sigma^2 + \mathbb{E}\left[ \|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2 \right] + \sigma^2 \mathbb{E}\left[ \operatorname{tr}\left( (\mathbf{X}\mathbf{X}^\top)^{-1} \right) \right].
+    \end{equation*}
+    \item \textbf{[7 points]} Using the Bartlett decomposition of Wishart matrices, evaluate the expectations in (a) to derive the exact asymptotic risk formula in the thermodynamic limit $N, P \to \infty$ with $P/N \to \gamma > 1$:
+    \begin{equation*}
+    R(\hat{\mathbf{w}}) = \sigma^2 + \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right) + \sigma^2 \frac{1}{\gamma - 1}.
+    \end{equation*}
+    Explain why the variance term explodes at $\gamma \to 1^+$ and vanishes as $\gamma \to \infty$.
+    \item \textbf{[6 points]} State the Bartlett-Long-Lugosi-Tsigler (BLLT) effective rank conditions for benign overfitting with general covariance $\boldsymbol{\Sigma}$. For power-law spectral decay $\lambda_j = j^{-\alpha}$, calculate the asymptotic scaling of $R_k(\boldsymbol{\Sigma})$ and prove that benign overfitting ($R(\hat{\mathbf{w}}) \to \sigma^2$) is possible if and only if $\alpha = 1$.
+\end{enumerate}
+\end{problem}
+
+\end{document}

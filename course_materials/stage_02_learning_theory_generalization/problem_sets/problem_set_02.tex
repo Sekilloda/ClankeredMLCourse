@@ -1,0 +1,211 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 2: Statistical Learning Theory \& Generalization Bounds} \\ 
+\large \textbf{Problem Set 2: Non-Asymptotic Learning Theory, Combinatorial Dimensions, Algorithmic Stability, and Benign Overfitting}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This problem set challenges students on the analytical, combinatorial, and spectral foundations of statistical learning theory developed in Stage 2. Problems require rigorous mathematical proofs, non-asymptotic concentration analysis, combinatorial shifting techniques, matrix resolvent perturbation theory, and Random Matrix Theory derivations. Students are expected to complete all proofs from first principles without skipping intermediate steps.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: PAC Complexity, Realizable Bounds, and the No-Free-Lunch Bound}
+
+\begin{enumerate}[label=\textbf{1.\arabic*}, leftmargin=*]
+    \item \textbf{Realizable PAC Complexity of Axis-Aligned Hyper-Rectangles:}
+    Let $\mathcal{H}_{\mathrm{rect}}$ denote the class of axis-aligned hyper-rectangles in $\mathbb{R}^D$:
+    \begin{equation}
+    \mathcal{H}_{\mathrm{rect}} = \left\{ \mathbf{x} \mapsto 2 \cdot \mathbb{I}\left( \mathbf{x} \in \prod_{j=1}^D [a_j, b_j] \right) - 1 : a_j \le b_j \right\}.
+    \end{equation}
+    Consider the realizable PAC learning setting where the target concept $c \in \mathcal{H}_{\mathrm{rect}}$ satisfies $\hat{R}_S(c) = 0$.
+    Let the learning algorithm $A$ output the \textit{tightest bounding box} $h_S$ enclosing all positive training examples $S^+ = \{\mathbf{x}_i \in S : y_i = +1\}$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Define the $2D$ boundary strips along the faces of the target rectangle $c$ that each carry probability mass $\epsilon / (2D)$.
+        \item Prove that if the training set $S$ contains at least one positive example in each of these $2D$ strips, then the true risk satisfies $R(h_S) \le \epsilon$.
+        \item Use the union bound over all $2D$ strips to prove that the sample complexity required to guarantee $\mathbb{P}(R(h_S) \le \epsilon) \ge 1 - \delta$ satisfies:
+        \begin{equation}
+        m \ge \frac{2D}{\epsilon} \ln\left( \frac{2D}{\delta} \right).
+        \end{equation}
+    \end{enumerate}
+
+    \item \textbf{The No-Free-Lunch Extremal Hypercube Theorem:}
+    Let $\mathcal{X}$ be a finite domain of size $|\mathcal{X}| = 2m$, and let $\mathcal{Y} = \{-1, +1\}$.
+    Let $\mathcal{H} = \{-1, +1\}^\mathcal{X}$ be the set of all $2^{2m}$ possible binary classification functions on $\mathcal{X}$.
+    Let $A$ be an \textit{arbitrary} deterministic learning algorithm that receives a training sample $S$ of size $m$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Consider a uniform prior over all $2^{2m}$ labeling functions $f: \mathcal{X} \to \{-1, +1\}$.
+        Show that for any fixed training set $S = (\mathbf{x}_1, \dots, \mathbf{x}_m)$ with labels $y_i = f(\mathbf{x}_i)$, and for any unobserved test point $\mathbf{x}' \notin \{\mathbf{x}_1, \dots, \mathbf{x}_m\}$, the conditional expectation satisfies:
+        \begin{equation}
+        \mathbb{E}_f\left[ \mathbb{I}(A(S)(\mathbf{x}') \neq f(\mathbf{x}')) \mid S \right] = \frac{1}{2}.
+        \end{equation}
+        \item Deduce that the average generalization risk across all labeling functions is:
+        \begin{equation}
+        \frac{1}{2^{|\mathcal{X}|}} \sum_{f \in \{-1, +1\}^\mathcal{X}} R_f(A(S)) = \frac{1}{4}.
+        \end{equation}
+        \item Conclude that there exists at least one adversarial physical truth $f^* \in \mathcal{H}$ such that $R_{f^*}(A(S)) \ge 1/4$, proving that universal PAC learning is impossible without restricting hypothesis capacity.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 2: Rademacher Complexity, Massart's Lemma, and Margin Generalization}
+
+\begin{enumerate}[label=\textbf{2.\arabic*}, leftmargin=*]
+    \item \textbf{Massart's Finite Lemma via Exponential Moment Optimization:}
+    Let $A \subset \mathbb{R}^m$ be a finite set of cardinality $|A| < \infty$, with maximum Euclidean radius $R = \max_{\mathbf{u} \in A} \|\mathbf{u}\|_2$.
+    Let $\boldsymbol{\sigma} = (\sigma_1, \dots, \sigma_m)^\top$ be a vector of independent Rademacher random variables ($\mathbb{P}(\sigma_i = \pm 1) = 1/2$).
+    \begin{enumerate}[label=(\alph*)]
+        \item For any tuning parameter $\lambda > 0$, apply Jensen's inequality to the convex function $\exp(\cdot)$ to show:
+        \begin{equation}
+        \exp\left( \lambda \mathbb{E}_{\boldsymbol{\sigma}}\left[ \max_{\mathbf{u} \in A} \langle \boldsymbol{\sigma}, \mathbf{u} \rangle \right] \right) \le \sum_{\mathbf{u} \in A} \prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right].
+        \end{equation}
+        \item Using Hoeffding's Lemma ($\cosh(t) \le e^{t^2/2}$), prove that:
+        \begin{equation}
+        \sum_{\mathbf{u} \in A} \prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right] \le |A| \exp\left( \frac{\lambda^2 R^2}{2} \right).
+        \end{equation}
+        \item Taking logarithms and optimizing analytically over $\lambda > 0$, prove the exact Massart bound:
+        \begin{equation}
+        \mathbb{E}_{\boldsymbol{\sigma}}\left[ \max_{\mathbf{u} \in A} \langle \boldsymbol{\sigma}, \mathbf{u} \rangle \right] \le R \sqrt{2 \ln |A|}.
+        \end{equation}
+    \end{enumerate}
+
+    \item \textbf{Dimension-Free Margin Bounds for Linear Classifiers:}
+    Let $\mathcal{H} = \{ \mathbf{x} \mapsto \mathbf{w}^\top \mathbf{x} : \|\mathbf{w}\|_2 \le 1 \}$ and assume $\|\mathbf{x}_i\|_2 \le R$ for all $i$.
+    Let $\Phi_\rho(u) = \min(1, \max(0, 1 - u/\rho))$ denote the ramp loss at margin $\rho > 0$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Prove that $\Phi_\rho$ is $(1/\rho)$-Lipschitz.
+        \item Apply Talagrand's Contraction Lemma and Khintchine-Kahane bounds to prove that:
+        \begin{equation}
+        \hat{\mathcal{R}}_S(\Phi_\rho \circ \mathcal{H}) \le \frac{R}{\rho \sqrt{m}}.
+        \end{equation}
+        \item Deduce the uniform margin generalization bound: for any $\delta \in (0, 1)$, with probability at least $1 - \delta$:
+        \begin{equation}
+        R(h) \le \hat{R}_\rho(h) + \frac{2 R}{\rho \sqrt{m}} + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}.
+        \end{equation}
+        Explain why this bound guarantees generalization for Support Vector Machines in infinite-dimensional Hilbert spaces.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 3: Radon's Theorem, Sauer's Lemma, and Combinatorial Shifting}
+
+\begin{enumerate}[label=\textbf{3.\arabic*}, leftmargin=*]
+    \item \textbf{Affine Radon Partitions and Linear Halfspaces:}
+    \begin{enumerate}[label=(\alph*)]
+        \item Prove Radon's Theorem: any set of $D+2$ points in $\mathbb{R}^D$ can be partitioned into disjoint subsets $X_1, X_2$ such that $\operatorname{conv}(X_1) \cap \operatorname{conv}(X_2) \neq \emptyset$.
+        \item Use Radon's Theorem to prove that no set of $D+2$ points in $\mathbb{R}^D$ can be shattered by affine halfspaces $\mathcal{H}_{\mathrm{affine}} = \{ \mathbf{x} \mapsto \operatorname{sgn}(\mathbf{w}^\top \mathbf{x} + b) \}$.
+        \item Construct an explicit set of $D+1$ points in $\mathbb{R}^D$ that is shattered by $\mathcal{H}_{\mathrm{affine}}$, concluding that $\operatorname{VCdim}(\mathcal{H}_{\mathrm{affine}}) = D + 1$.
+    \end{enumerate}
+
+    \item \textbf{Pajor's Combinatorial Shifting Lemma:}
+    Let $S$ be a finite set and $\mathcal{F} \subseteq 2^S$ a family of subsets.
+    Define $\operatorname{Shat}(\mathcal{F}) = \{ A \subseteq S : A \text{ is shattered by } \mathcal{F} \}$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Prove by induction on $|S|$ Pajor's inequality:
+        \begin{equation}
+        |\mathcal{F}| \le |\operatorname{Shat}(\mathcal{F})|.
+        \end{equation}
+        \item Show that if $\operatorname{VCdim}(\mathcal{F}) = d$, then every set $A \in \operatorname{Shat}(\mathcal{F})$ must satisfy $|A| \le d$.
+        \item Deduce Sauer's Lemma: $\Pi_\mathcal{F}(m) \le \sum_{i=0}^d \binom{m}{i} \le \left(\frac{em}{d}\right)^d$.
+    \end{enumerate}
+
+    \item \textbf{Pathology of Parameter Counting:}
+    Prove that the one-parameter class $\mathcal{H}_{\sin} = \{ x \mapsto \operatorname{sgn}(\sin(\theta x)) : \theta \in \mathbb{R} \}$ has $\operatorname{VCdim}(\mathcal{H}_{\sin}) = \infty$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 4: Algorithmic Stability and Matrix Resolvent Perturbations}
+
+\begin{enumerate}[label=\textbf{4.\arabic*}, leftmargin=*]
+    \item \textbf{Uniform Stability of Strongly Convex Regularized ERM:}
+    Let $F_S(\mathbf{w}) = \frac{1}{m}\sum_{i=1}^m \ell(\mathbf{w}, \mathbf{z}_i) + \frac{\lambda}{2}\|\mathbf{w}\|^2$ where $\ell(\cdot, \mathbf{z})$ is convex and $L$-Lipschitz.
+    \begin{enumerate}[label=(\alph*)]
+        \item Using the first-order optimality condition and co-coercivity of strongly convex functions, prove that for datasets $S, S^{(i)}$ differing by one point:
+        \begin{equation}
+        \|\mathbf{w}(S) - \mathbf{w}(S^{(i)})\| \le \frac{2L}{\lambda m}.
+        \end{equation}
+        \item Deduce that the algorithm has uniform stability $\beta \le \frac{2L^2}{\lambda m}$.
+        \item Apply McDiarmid's bounded differences inequality to prove the Bousquet-Elisseeff generalization concentration bound:
+        \begin{equation}
+        \mathbb{P}\left( R(A(S)) - \hat{R}_S(A(S)) \ge \beta + (2m\beta + M)\sqrt{\frac{\ln(1/\delta)}{2m}} \right) \le \delta.
+        \end{equation}
+    \end{enumerate}
+
+    \item \textbf{Exact Sherman-Morrison Resolvent Stability for Ridge Regression:}
+    Consider Ridge regression $\mathbf{w}_S = (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1}\mathbf{X}^\top \mathbf{y}$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Apply the Sherman-Morrison rank-one inversion formula to prove the exact leave-one-out parameter shift:
+        \begin{equation}
+        \mathbf{w}_S - \mathbf{w}_{S^{\setminus i}} = \left( \frac{\mathbf{w}_S^\top \mathbf{x}_i - y_i}{1 - h_{ii}} \right) (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1} \mathbf{x}_i,
+        \end{equation}
+        where $h_{ii} = \mathbf{x}_i^\top (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1} \mathbf{x}_i$ is the ridge leverage score.
+        \item Prove that if $\|\mathbf{x}_i\|_2 \le R$, then $h_{ii} \le \frac{R^2}{m\lambda}$, establishing exact closed-form $\mathcal{O}(1/m)$ stability without Taylor approximations.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 5: Random Matrix Theory, Double Descent, and Benign Overfitting}
+
+\begin{enumerate}[label=\textbf{5.\arabic*}, leftmargin=*]
+    \item \textbf{Bartlett Decomposition and Inverse Wishart Moments:}
+    Let $\mathbf{X} \in \mathbb{R}^{N \times P}$ with $P > N + 1$ have i.i.d. standard Gaussian entries $\mathcal{N}(0, 1)$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Use the Schur complement decomposition to prove that $(\mathbf{X} \mathbf{X}^\top)_{11}^{-1} \sim \operatorname{Inv-}\chi^2(P - N + 1)$.
+        \item Compute the expected value of an inverse chi-squared variable to prove:
+        \begin{equation}
+        \mathbb{E}\left[ (\mathbf{X} \mathbf{X}^\top)^{-1} \right] = \frac{1}{P - N - 1} \mathbf{I}_N.
+        \end{equation}
+    \end{enumerate}
+
+    \item \textbf{Asymptotic Double Descent Curves:}
+    In the linear model $\mathbf{y} = \mathbf{X}\boldsymbol{\beta}^* + \boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N)$ and isotropic Gaussian design $\mathbf{X}$:
+    \begin{enumerate}[label=(\alph*)]
+        \item Prove that for $P > N$, the minimum-norm interpolator $\hat{\mathbf{w}} = \mathbf{X}^\dagger \mathbf{y}$ decomposes into:
+        \begin{equation}
+        \hat{\mathbf{w}} = \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon},
+        \end{equation}
+        where $\mathbf{\Pi}_\parallel$ is the orthogonal projector onto $\operatorname{Row}(\mathbf{X})$.
+        \item Prove that in the limit $N, P \to \infty$ with $P/N \to \gamma > 1$, the test risk satisfies:
+        \begin{equation}
+        R(\hat{\mathbf{w}}) = \sigma^2 + \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right) + \sigma^2 \frac{1}{\gamma - 1}.
+        \end{equation}
+        \item Show that $\lim_{\gamma \to \infty} \operatorname{Variance} = 0$, explaining the physical mechanism of noise dispersion into high-dimensional null spaces.
+    \end{enumerate}
+
+    \item \textbf{BLLT Effective Ranks for Power-Law Spectra:}
+    Let the population covariance eigenvalues decay as $\lambda_j = j^{-\alpha}$ for $\alpha > 0$.
+    \begin{enumerate}[label=(\alph*)]
+        \item Compute the asymptotic scaling of $r_k(\boldsymbol{\Sigma}) = \frac{\sum_{j > k} \lambda_j}{\lambda_{k+1}}$ and $R_k(\boldsymbol{\Sigma}) = \frac{(\sum_{j > k} \lambda_j)^2}{\sum_{j > k} \lambda_j^2}$.
+        \item Prove that benign overfitting ($R(\hat{\mathbf{w}}) \to \sigma^2$ as $N \to \infty$) is possible if and only if $\alpha = 1$ (the harmonic threshold).
+        Explain why steeper spectra ($\alpha > 1$) fail to generalize under minimum-norm interpolation without explicit regularization.
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

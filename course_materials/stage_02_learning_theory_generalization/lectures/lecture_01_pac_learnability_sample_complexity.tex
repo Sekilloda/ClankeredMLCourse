@@ -1,0 +1,763 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 2: Statistical Learning Theory \& Generalization Bounds} \\ 
+\large \textbf{Lecture 2.1: Probably Approximately Correct (PAC) Learnability and Non-Asymptotic Sample Complexity}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture establishes the foundational framework of non-asymptotic statistical learning theory: the Probably Approximately Correct (PAC) model formulated by Leslie Valiant. Grounded in statistical mechanics and finite-size scaling, we address the core question of inductive inference: under what mathematical conditions does empirical success on a finite random sample guarantee true generalization across the entire universe? We develop the non-asymptotic concentration of measure toolkit, deriving Markov's inequality, Chebyshev's inequality, sub-Gaussian random variables, and Hoeffding's inequality from first principles. We prove the exact sample complexity bounds for finite hypothesis classes in both the realizable (consistent) and agnostic settings. Furthermore, we prove the celebrated No-Free-Lunch Theorem, establishing that no learning algorithm can generalize without inductive bias. Finally, we expose the fundamental breakdown of finite cardinality bounds for continuous hypothesis spaces, setting the stage for combinatorial and metric dimensions.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Finite-Size Scaling and Statistical Concentration}
+
+In macroscopic thermodynamics and condensed matter physics, a core challenge is estimating bulk equilibrium properties of an infinite system ($N \to \infty$) from a finite microscopic simulation or laboratory sample of volume $V$.
+
+\subsection{The Thermodynamic Analogy}
+
+Consider an Ising ferromagnet on a lattice. The macroscopic order parameter is the spontaneous magnetization per spin:
+\begin{equation}
+M_\infty \triangleq \lim_{N \to \infty} \frac{1}{N} \sum_{i=1}^N \langle \sigma_i \rangle.
+\end{equation}
+If an experimentalist measures the average spin orientation across a finite sample of $m$ lattice sites:
+\begin{equation}
+\hat{M}_m = \frac{1}{m} \sum_{i=1}^m \sigma_i,
+\end{equation}
+can we ever guarantee that $\hat{M}_m = M_\infty$ with absolute $100\%$ certainty?
+
+In any system with non-zero thermal fluctuations ($T > 0$), the answer is strictly \textbf{no}. Due to thermal noise, there is always a non-zero probability that an unlucky sample catches a giant macroscopic droplet fluctuation where all $m$ spins spontaneously flip against the bulk field.
+Instead, statistical mechanics makes a \textbf{probabilistic statement with finite tolerance}:
+Given an accuracy tolerance $\epsilon > 0$ and a failure probability $\delta \in (0, 1)$, how large must the sample size $m(\epsilon, \delta)$ be such that:
+\begin{equation}
+\label{eq:physics_pac_analogy}
+\mathbb{P}\left( |\hat{M}_m - M_\infty| > \epsilon \right) \le \delta?
+\end{equation}
+
+By the central limit theorem and large deviation theory, the probability of exceeding tolerance $\epsilon$ decays exponentially with sample size:
+\begin{equation}
+\mathbb{P}\left( |\hat{M}_m - M_\infty| > \epsilon \right) \le C \exp\left( - \frac{m \epsilon^2}{2 \chi_T} \right),
+\end{equation}
+where $\chi_T = \beta \sum_j \langle \sigma_0 \sigma_j \rangle_c$ is the isothermal magnetic susceptibility.
+Setting this tail probability equal to $\delta$ allows the physicist to solve for the necessary sample size $m$:
+\begin{equation}
+m \ge \frac{2 \chi_T}{\epsilon^2} \ln\left( \frac{C}{\delta} \right).
+\end{equation}
+
+\subsection{The Machine Learning Problem}
+
+This physical question is identical to the foundational problem of machine learning.
+When an algorithm trains a predictive model on an empirical dataset of size $m$, it has observed only an infinitesimal fraction of all possible physical configurations.
+Can we guarantee that the learned model will perform well on future, unseen data drawn from the same physical distribution?
+
+In 1984, Leslie Valiant formalized this principle into the \textbf{Probably Approximately Correct (PAC)} learning framework:
+\begin{itemize}
+    \item \textbf{Approximately Correct:} The true error of the learned predictor $h$ must be smaller than an accuracy tolerance $\epsilon > 0$ ($R(h) \le \epsilon$).
+    \item \textbf{Probably:} Because the training dataset is random, there is always a small probability $\delta \in (0, 1)$ that the sample is completely unrepresentative. We demand that the algorithm succeeds with confidence at least $1 - \delta$.
+\end{itemize}
+Our goal in this lecture is to determine the \textbf{sample complexity} $m(\epsilon, \delta)$—the minimum number of training examples required to guarantee generalization.
+
+---
+
+\section{The Formal PAC Learning Framework}
+
+We now formalize the mathematical architecture of statistical learning theory.
+
+\subsection{Basic Definitions: Spaces, Concepts, and Risks}
+
+Let $(\mathcal{X}, \Sigma_\mathcal{X}, \mathcal{D})$ be a probability space representing the domain of possible input configurations, where:
+\begin{itemize}
+    \item $\mathcal{X}$ is the instance space (feature space, e.g., $\mathbb{R}^D$).
+    \item $\mathcal{D}$ is an unknown, fixed probability distribution over $\mathcal{X}$.
+    \item $\mathcal{Y} = \{0, 1\}$ (or $\{-1, +1\}$) is the label space for binary classification.
+\end{itemize}
+
+\begin{definition}[Concept Class and Target Concept]
+A \textbf{concept} $c: \mathcal{X} \to \mathcal{Y}$ is a deterministic mapping assigning a true label to every instance $\mathbf{x} \in \mathcal{X}$.
+A \textbf{concept class} $\mathcal{C} \subseteq \mathcal{Y}^\mathcal{X}$ is a collection of concepts that nature might choose from.
+The true state of nature is governed by a target concept $c \in \mathcal{C}$.
+\end{definition}
+
+\begin{definition}[Hypothesis Class]
+A \textbf{hypothesis class} $\mathcal{H} \subseteq \mathcal{Y}^\mathcal{X}$ is the set of candidate functions from which the learning algorithm is permitted to select a predictor.
+\end{definition}
+
+\begin{definition}[Training Sample]
+A training dataset $S$ of size $m$ consists of $m$ independent and identically distributed (i.i.d.) observations drawn from $\mathcal{D}$ and labeled by the target concept $c$:
+\begin{equation}
+S = \{(\mathbf{x}_1, c(\mathbf{x}_1)), (\mathbf{x}_2, c(\mathbf{x}_2)), \dots, (\mathbf{x}_m, c(\mathbf{x}_m))\} \sim \mathcal{D}^m.
+\end{equation}
+\end{definition}
+
+\begin{definition}[Generalization Error / True Risk]
+The \textbf{true risk} (or generalization error) of a hypothesis $h \in \mathcal{H}$ with respect to the target concept $c$ and distribution $\mathcal{D}$ is the probability that $h$ disagrees with $c$ on a fresh test point drawn from $\mathcal{D}$:
+\begin{equation}
+\label{eq:true_risk_pac}
+R(h) \triangleq \mathbb{P}_{\mathbf{x} \sim \mathcal{D}} \left( h(\mathbf{x}) \neq c(\mathbf{x}) \right) = \mathbb{E}_{\mathbf{x} \sim \mathcal{D}} \left[ \mathbf{1}_{\{h(\mathbf{x}) \neq c(\mathbf{x})\}} \right].
+\end{equation}
+Note that $R(h)$ depends on the unknown distribution $\mathcal{D}$ and cannot be evaluated directly by the learner.
+\end{definition}
+
+\begin{definition}[Empirical Error / Training Risk]
+The \textbf{empirical risk} of a hypothesis $h \in \mathcal{H}$ on the training sample $S$ is the fraction of training mistakes:
+\begin{equation}
+\label{eq:empirical_risk_pac}
+\hat{R}_S(h) \triangleq \frac{1}{m} \sum_{i=1}^m \mathbf{1}_{\{h(\mathbf{x}_i) \neq c(\mathbf{x}_i)\}}.
+\end{equation}
+The empirical risk is an observable random variable depending on the random sample $S \sim \mathcal{D}^m$.
+\end{definition}
+
+\subsection{Definition of PAC Learnability}
+
+\begin{definition}[PAC Learnability (Valiant, 1984)]
+\label{def:pac_learnability}
+A concept class $\mathcal{C}$ is said to be \textbf{PAC-learnable} by a hypothesis class $\mathcal{H}$ if there exists a learning algorithm $\mathcal{A}: \bigcup_{m=1}^\infty (\mathcal{X} \times \mathcal{Y})^m \to \mathcal{H}$ and a function $m_{\mathcal{H}}: (0, 1) \times (0, 1) \to \mathbb{N}$ such that for every:
+\begin{enumerate}
+    \item target concept $c \in \mathcal{C}$,
+    \item distribution $\mathcal{D}$ over $\mathcal{X}$,
+    \item accuracy parameter $\epsilon \in (0, 1)$,
+    \item confidence parameter $\delta \in (0, 1)$,
+\end{enumerate}
+when the algorithm is provided with an i.i.d. sample $S \sim \mathcal{D}^m$ of size $m \ge m_{\mathcal{H}}(\epsilon, \delta)$, the algorithm outputs a hypothesis $\hat{h}_S = \mathcal{A}(S)$ satisfying:
+\begin{equation}
+\label{eq:pac_guarantee}
+\mathbb{P}_{S \sim \mathcal{D}^m} \left( R(\hat{h}_S) \le \epsilon \right) \ge 1 - \delta.
+\end{equation}
+Equivalently, the probability of generalization failure is bounded by $\delta$:
+\begin{equation}
+\mathbb{P}_{S \sim \mathcal{D}^m} \left( R(\hat{h}_S) > \epsilon \right) \le \delta.
+\end{equation}
+If $m_{\mathcal{H}}(\epsilon, \delta)$ is polynomial in $1/\epsilon$ and $1/\delta$, the concept class is called \textbf{efficiently PAC learnable}.
+\end{definition}
+
+\begin{remark}[Distribution-Free Property]
+A paramount feature of the PAC model is that the guarantee Equation~\eqref{eq:pac_guarantee} must hold for \textbf{every possible distribution $\mathcal{D}$}. The learner does not know $\mathcal{D}$, cannot make Gaussian or independence assumptions about the features, and cannot tailor its sample size to a specific density. The bound is strictly non-parametric and distribution-free.
+\end{remark}
+
+---
+
+\section{Non-Asymptotic Concentration of Measure Toolkit}
+
+To derive sample complexity bounds, we must develop the non-asymptotic concentration inequalities of probability theory. These inequalities quantify how sharply sums of independent random variables concentrate around their expected values.
+
+\subsection{Markov's and Chebyshev's Inequalities}
+
+\begin{lemma}[Markov's Inequality]
+\label{lem:markov}
+Let $Z \ge 0$ be a non-negative random variable with finite expectation $\mathbb{E}[Z] < \infty$. Then for any threshold $t > 0$:
+\begin{equation}
+\label{eq:markov_ineq}
+\mathbb{P}(Z \ge t) \le \frac{\mathbb{E}[Z]}{t}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $\mathbf{1}_{\{Z \ge t\}}$ denote the indicator function of the event $Z \ge t$. Since $Z \ge 0$:
+\begin{equation}
+Z = Z \mathbf{1}_{\{Z \ge t\}} + Z \mathbf{1}_{\{Z < t\}} \ge Z \mathbf{1}_{\{Z \ge t\}} \ge t \mathbf{1}_{\{Z \ge t\}}.
+\end{equation}
+Taking expectations on both sides:
+\begin{equation}
+\mathbb{E}[Z] \ge \mathbb{E}\left[ t \mathbf{1}_{\{Z \ge t\}} \right] = t \, \mathbb{P}(Z \ge t).
+\end{equation}
+Dividing by $t > 0$ yields the result.
+\end{proof}
+
+\begin{corollary}[Chebyshev's Inequality]
+\label{cor:chebyshev}
+Let $X$ be any random variable with mean $\mu = \mathbb{E}[X]$ and finite variance $\sigma^2 = \operatorname{Var}(X) < \infty$. Then for any $t > 0$:
+\begin{equation}
+\label{eq:chebyshev_ineq}
+\mathbb{P}(|X - \mu| \ge t) \le \frac{\sigma^2}{t^2}.
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+Apply Markov's inequality to the non-negative random variable $Z = (X - \mu)^2$ with threshold $t^2$:
+\begin{equation}
+\mathbb{P}(|X - \mu| \ge t) = \mathbb{P}\left( (X - \mu)^2 \ge t^2 \right) \le \frac{\mathbb{E}[(X - \mu)^2]}{t^2} = \frac{\sigma^2}{t^2}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Limitation of Chebyshev's Bound.}
+For the empirical average of $m$ independent variables $\bar{X}_m = \frac{1}{m}\sum_{i=1}^m X_i$, the variance is $\operatorname{Var}(\bar{X}_m) = \sigma^2/m$.
+Chebyshev's inequality gives:
+\begin{equation}
+\mathbb{P}(|\bar{X}_m - \mu| \ge \epsilon) \le \frac{\sigma^2}{m \epsilon^2}.
+\end{equation}
+Setting this bound equal to $\delta$ yields a sample complexity scaling as:
+\begin{equation}
+m \ge \frac{\sigma^2}{\epsilon^2 \delta}.
+\end{equation}
+Notice that $m$ scales \textbf{linearly with $1/\delta$}! If we demand high confidence ($\delta = 10^{-6}$), Chebyshev demands a million times more data. This is far too loose. We need exponential tail bounds.
+
+\subsection{Sub-Gaussian Random Variables and Hoeffding's Lemma}
+
+\begin{definition}[Sub-Gaussian Random Variable]
+A zero-mean random variable $X$ is said to be \textbf{sub-Gaussian} with variance proxy $\sigma^2 > 0$ if its Moment Generating Function (MGF) is bounded by that of a Gaussian $\mathcal{N}(0, \sigma^2)$:
+\begin{equation}
+\label{eq:sub_gaussian_def}
+\mathbb{E}\left[ e^{\lambda X} \right] \le \exp\left( \frac{\lambda^2 \sigma^2}{2} \right), \quad \forall \lambda \in \mathbb{R}.
+\end{equation}
+\end{definition}
+
+\begin{lemma}[Hoeffding's Lemma for Bounded Variables (Hoeffding, 1963)]
+\label{lem:hoeffding_lemma}
+Let $X$ be a zero-mean random variable ($\mathbb{E}[X] = 0$) supported on a compact interval $[a, b] \subset \mathbb{R}$.
+Then $X$ is sub-Gaussian with parameter $\sigma^2 = \frac{(b - a)^2}{4}$:
+\begin{equation}
+\label{eq:hoeffding_lemma}
+\mathbb{E}\left[ e^{\lambda X} \right] \le \exp\left( \frac{\lambda^2 (b - a)^2}{8} \right), \quad \forall \lambda \in \mathbb{R}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+By convexity of the exponential function $x \mapsto e^{\lambda x}$, for any $x \in [a, b]$ we can express $x$ as a convex combination of the endpoints:
+\begin{equation}
+x = \frac{b - x}{b - a} a + \frac{x - a}{b - a} b.
+\end{equation}
+Therefore:
+\begin{equation}
+e^{\lambda x} \le \frac{b - x}{b - a} e^{\lambda a} + \frac{x - a}{b - a} e^{\lambda b}.
+\end{equation}
+Taking expectations on both sides, and noting that $\mathbb{E}[X] = 0$:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda X} \right] \le \frac{b}{b - a} e^{\lambda a} - \frac{a}{b - a} e^{\lambda b}.
+\end{equation}
+Let $p \triangleq -\frac{a}{b - a} \in [0, 1]$, so $1 - p = \frac{b}{b - a}$.
+Let $u \triangleq \lambda (b - a)$. The upper bound becomes:
+\begin{equation}
+\phi(u) \triangleq \ln \left( (1 - p) e^{-p u} + p e^{(1 - p) u} \right) = -p u + \ln \left( 1 - p + p e^u \right).
+\end{equation}
+We compute the Taylor expansion of $\phi(u)$ around $u = 0$:
+\begin{align}
+\phi(0) &= \ln(1 - p + p) = \ln(1) = 0, \\
+\phi'(u) &= -p + \frac{p e^u}{1 - p + p e^u} \implies \phi'(0) = -p + p = 0, \\
+\phi''(u) &= \frac{p e^u (1 - p + p e^u) - (p e^u)^2}{(1 - p + p e^u)^2} = \frac{p(1 - p) e^u}{(1 - p + p e^u)^2}.
+\end{align}
+Letting $q = \frac{p e^u}{1 - p + p e^u} \in [0, 1]$, the second derivative is:
+\begin{equation}
+\phi''(u) = q(1 - q) \le \frac{1}{4}, \quad \forall u \in \mathbb{R}.
+\end{equation}
+By Taylor's Theorem with Lagrange remainder, there exists $\xi$ between $0$ and $u$ such that:
+\begin{equation}
+\phi(u) = \phi(0) + \phi'(0) u + \frac{1}{2} \phi''(\xi) u^2 = \frac{1}{2} \phi''(\xi) u^2 \le \frac{1}{8} u^2.
+\end{equation}
+Substituting $u = \lambda(b - a)$ yields:
+\begin{equation}
+\ln \mathbb{E}\left[ e^{\lambda X} \right] \le \frac{\lambda^2 (b - a)^2}{8} \implies \mathbb{E}\left[ e^{\lambda X} \right] \le \exp\left( \frac{\lambda^2 (b - a)^2}{8} \right). \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{Hoeffding's Inequality}
+
+\begin{theorem}[Hoeffding's Inequality (Hoeffding, 1963)]
+\label{thm:hoeffding}
+Let $X_1, X_2, \dots, X_m$ be independent random variables such that $X_i \in [a_i, b_i]$ almost surely.
+Let $\bar{X}_m = \frac{1}{m} \sum_{i=1}^m X_i$ denote their empirical average, and $\mu = \mathbb{E}[\bar{X}_m]$.
+Then for any $\epsilon > 0$:
+\begin{align}
+\mathbb{P}\left( \bar{X}_m - \mu \ge \epsilon \right) &\le \exp\left( -\frac{2 m^2 \epsilon^2}{\sum_{i=1}^m (b_i - a_i)^2} \right), \label{eq:hoeffding_one_sided} \\
+\mathbb{P}\left( |\bar{X}_m - \mu| \ge \epsilon \right) &\le 2 \exp\left( -\frac{2 m^2 \epsilon^2}{\sum_{i=1}^m (b_i - a_i)^2} \right). \label{eq:hoeffding_two_sided}
+\end{align}
+In particular, if $X_i \in [0, 1]$ identically for all $i$:
+\begin{equation}
+\label{eq:hoeffding_unit_interval}
+\mathbb{P}\left( |\bar{X}_m - \mu| \ge \epsilon \right) \le 2 e^{-2 m \epsilon^2}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $S_m = \sum_{i=1}^m (X_i - \mathbb{E}[X_i])$. Then $\bar{X}_m - \mu \ge \epsilon \iff S_m \ge m \epsilon$.
+For any $\lambda > 0$, by Markov's inequality:
+\begin{align}
+\mathbb{P}(S_m \ge m \epsilon) &= \mathbb{P}\left( e^{\lambda S_m} \ge e^{\lambda m \epsilon} \right) \le e^{-\lambda m \epsilon} \mathbb{E}\left[ e^{\lambda S_m} \right].
+\end{align}
+By independence, the MGF of the sum factors into the product of MGFs:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda S_m} \right] = \prod_{i=1}^m \mathbb{E}\left[ e^{\lambda (X_i - \mathbb{E}[X_i])} \right].
+\end{equation}
+Apply Hoeffding's Lemma (Lemma~\eqref{lem:hoeffding_lemma}) to each bounded term:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda (X_i - \mathbb{E}[X_i])} \right] \le \exp\left( \frac{\lambda^2 (b_i - a_i)^2}{8} \right).
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbb{P}(S_m \ge m \epsilon) \le \exp\left( -\lambda m \epsilon + \frac{\lambda^2}{8} \sum_{i=1}^m (b_i - a_i)^2 \right).
+\end{equation}
+This bound holds for all $\lambda > 0$. We minimize the quadratic exponent over $\lambda$.
+The quadratic $-\lambda A + \frac{\lambda^2}{2} B$ is minimized at $\lambda^* = A/B$:
+\begin{equation}
+\lambda^* = \frac{4 m \epsilon}{\sum_{i=1}^m (b_i - a_i)^2}.
+\end{equation}
+Substituting $\lambda^*$ produces:
+\begin{equation}
+-\lambda^* m \epsilon + \frac{(\lambda^*)^2}{8} \sum_{i=1}^m (b_i - a_i)^2 = -\frac{2 m^2 \epsilon^2}{\sum_{i=1}^m (b_i - a_i)^2}.
+\end{equation}
+Exponentiating establishes Equation~\eqref{eq:hoeffding_one_sided}. Applying the same argument to $-S_m$ and taking the union bound over both tails yields Equation~\eqref{eq:hoeffding_two_sided}.
+\end{proof}
+
+\subsection{Bernstein's Inequality and Variance-Aware Concentration}
+
+While Hoeffding's inequality is universal, it has a severe physical limitation: \textbf{it depends only on the bounded range $[a, b]$, completely ignoring the variance $\sigma^2$}.
+In physics and machine learning, we frequently encounter rare events (e.g., rare particle decays, or hypotheses with true risk $R(h) \approx 0.001$).
+For a Bernoulli variable with $p = 10^{-3}$, the range is $[0, 1]$ (so Hoeffding's bound treats it as having fluctuation scale $1$), but its actual variance is $\sigma^2 = p(1 - p) \approx 10^{-3} \ll 1$.
+Bernstein's inequality incorporates the true variance, providing much tighter concentration for small-variance regimes.
+
+\begin{theorem}[Bernstein's Inequality (Bernstein, 1924)]
+\label{thm:bernstein}
+Let $X_1, \dots, X_m$ be independent zero-mean random variables ($\mathbb{E}[X_i] = 0$) such that $|X_i| \le M$ almost surely for all $i$.
+Let $\sigma^2 \triangleq \frac{1}{m} \sum_{i=1}^m \mathbb{E}[X_i^2]$ be the average variance.
+Then for any $\epsilon > 0$:
+\begin{equation}
+\label{eq:bernstein_ineq}
+\mathbb{P}\left( \frac{1}{m} \sum_{i=1}^m X_i \ge \epsilon \right) \le \exp\left( -\frac{m \epsilon^2}{2 \sigma^2 + \frac{2}{3} M \epsilon} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For any $\lambda \in (0, 3/M)$, expand the exponential function in a Taylor series for $|x| \le M$:
+\begin{align}
+e^{\lambda x} &= 1 + \lambda x + \frac{\lambda^2 x^2}{2!} + \sum_{k=3}^\infty \frac{\lambda^k x^k}{k!} \nonumber \\
+&\le 1 + \lambda x + \frac{\lambda^2 x^2}{2} \sum_{k=0}^\infty \left( \frac{\lambda M}{3} \right)^k = 1 + \lambda x + \frac{\lambda^2 x^2}{2 (1 - \lambda M / 3)}.
+\end{align}
+Taking expectations on both sides (using $\mathbb{E}[X_i] = 0$ and $\mathbb{E}[X_i^2] = \sigma_i^2$):
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda X_i} \right] \le 1 + \frac{\lambda^2 \sigma_i^2}{2 (1 - \lambda M / 3)} \le \exp\left( \frac{\lambda^2 \sigma_i^2}{2 (1 - \lambda M / 3)} \right).
+\end{equation}
+By independence, for $S_m = \sum_{i=1}^m X_i$:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda S_m} \right] \le \exp\left( \frac{\lambda^2 m \sigma^2}{2 (1 - \lambda M / 3)} \right).
+\end{equation}
+By Chernoff's bounding technique:
+\begin{equation}
+\mathbb{P}(S_m \ge m \epsilon) \le \exp\left( -\lambda m \epsilon + \frac{\lambda^2 m \sigma^2}{2 (1 - \lambda M / 3)} \right).
+\end{equation}
+Choosing the optimal value $\lambda^* = \frac{\epsilon}{\sigma^2 + M \epsilon / 3} < \frac{3}{M}$ yields Equation~\eqref{eq:bernstein_ineq}.
+\end{proof}
+
+\paragraph{Physical Insight: Gaussian-to-Poisson Crossover.}
+Bernstein's denominator $2\sigma^2 + \frac{2}{3}M\epsilon$ reveals a profound crossover between two physical regimes:
+\begin{itemize}
+    \item \textbf{Small Deviations ($\epsilon \ll \sigma^2 / M$):} The variance term dominates, yielding \textbf{Gaussian tail behavior}:
+    \begin{equation}
+    \mathbb{P} \le \exp\left( -\frac{m \epsilon^2}{2 \sigma^2} \right).
+    \end{equation}
+    \item \textbf{Large Deviations ($\epsilon \gg \sigma^2 / M$):} The boundedness term dominates, yielding an \textbf{exponential / Poisson tail}:
+    \begin{equation}
+    \mathbb{P} \le \exp\left( -\frac{3 m \epsilon}{2 M} \right).
+    \end{equation}
+\end{itemize}
+
+\subsection{Relative (Multiplicative) Chernoff Bounds}
+
+In statistical machine learning, when bounding the error of high-accuracy predictors ($R(h) \to 0$), additive bounds $|R(h) - \hat{R}(h)| \le \epsilon$ are uninformative if $\epsilon > R(h)$.
+We require \textbf{multiplicative (relative) bounds}.
+
+\begin{theorem}[Relative Chernoff Bounds for Bernoulli Sums]
+\label{thm:relative_chernoff}
+Let $Z_1, \dots, Z_m \stackrel{\text{i.i.d.}}{\sim} \operatorname{Bernoulli}(p)$, and let $\hat{p} = \frac{1}{m} \sum_{i=1}^m Z_i$.
+Then for any $\gamma \in (0, 1)$:
+\begin{align}
+\mathbb{P}\left( \hat{p} \ge (1 + \gamma) p \right) &\le \exp\left( -\frac{m p \gamma^2}{3} \right), \label{eq:relative_chernoff_upper} \\
+\mathbb{P}\left( \hat{p} \le (1 - \gamma) p \right) &\le \exp\left( -\frac{m p \gamma^2}{2} \right). \label{eq:relative_chernoff_lower}
+\end{align}
+\end{theorem}
+
+Relative Chernoff bounds allow learning theory to prove \textbf{fast rates of convergence}: when the true risk is small, sample complexity scales as $\mathcal{O}(1/m)$ rather than the standard $\mathcal{O}(1/\sqrt{m})$ slow rate!
+
+---
+
+\section{Sample Complexity for Finite Hypothesis Classes}
+
+Equipped with Hoeffding's inequality and the union bound, we now analyze the sample complexity of Empirical Risk Minimization over finite hypothesis classes ($|\mathcal{H}| < \infty$).
+
+\subsection{The Realizable (Consistent) Case}
+
+\begin{definition}[Realizability Assumption]
+The learning problem is called \textbf{realizable} (or consistent) if the target concept $c$ belongs to the hypothesis class:
+\begin{equation}
+c \in \mathcal{H} \implies \exists h^* \in \mathcal{H} \text{ such that } R(h^*) = 0.
+\end{equation}
+Consequently, an Empirical Risk Minimizer (ERM) $\hat{h}_S$ can achieve zero training error:
+\begin{equation}
+\hat{R}_S(\hat{h}_S) = 0.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Sample Complexity for Finite Classes in the Realizable Setting]
+\label{thm:pac_finite_realizable}
+Let $\mathcal{H}$ be a finite hypothesis class. Assume realizability ($c \in \mathcal{H}$).
+Let $\hat{h}_S \in \mathcal{H}$ be any consistent hypothesis achieving $\hat{R}_S(\hat{h}_S) = 0$.
+Then for any $\epsilon \in (0, 1)$ and $\delta \in (0, 1)$, if the sample size satisfies:
+\begin{equation}
+\label{eq:sample_complexity_realizable}
+m \ge \frac{1}{\epsilon} \left( \ln |\mathcal{H}| + \ln \frac{1}{\delta} \right),
+\end{equation}
+then with probability at least $1 - \delta$ over the random draw of $S \sim \mathcal{D}^m$:
+\begin{equation}
+R(\hat{h}_S) \le \epsilon.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\mathcal{H}_{\mathrm{bad}}$ be the set of ``bad'' hypotheses whose true generalization risk exceeds $\epsilon$:
+\begin{equation}
+\mathcal{H}_{\mathrm{bad}} \triangleq \left\{ h \in \mathcal{H} : R(h) > \epsilon \right\}.
+\end{equation}
+The algorithm outputs a bad hypothesis if and only if there exists at least one $h \in \mathcal{H}_{\mathrm{bad}}$ that happens to achieve zero empirical training error on the sample $S$:
+\begin{equation}
+\mathbb{P}_{S \sim \mathcal{D}^m}\left( R(\hat{h}_S) > \epsilon \right) \le \mathbb{P}_{S \sim \mathcal{D}^m}\left( \exists h \in \mathcal{H}_{\mathrm{bad}} : \hat{R}_S(h) = 0 \right).
+\end{equation}
+Express the existential quantifier as a union of events:
+\begin{equation}
+\left\{ \exists h \in \mathcal{H}_{\mathrm{bad}} : \hat{R}_S(h) = 0 \right\} = \bigcup_{h \in \mathcal{H}_{\mathrm{bad}}} \left\{ \hat{R}_S(h) = 0 \right\}.
+\end{equation}
+By Boole's inequality (\textbf{the Union Bound}):
+\begin{equation}
+\label{eq:union_bound_bad}
+\mathbb{P}\left( \bigcup_{h \in \mathcal{H}_{\mathrm{bad}}} \left\{ \hat{R}_S(h) = 0 \right\} \right) \le \sum_{h \in \mathcal{H}_{\mathrm{bad}}} \mathbb{P}\left( \hat{R}_S(h) = 0 \right).
+\end{equation}
+Now, fix an arbitrary bad hypothesis $h \in \mathcal{H}_{\mathrm{bad}}$.
+The empirical risk $\hat{R}_S(h) = 0$ means that $h$ correctly classified all $m$ independent training points:
+\begin{equation}
+\mathbb{P}_{S}\left( \hat{R}_S(h) = 0 \right) = \mathbb{P}_{S}\left( \bigcap_{i=1}^m \{ h(\mathbf{x}_i) = c(\mathbf{x}_i) \} \right).
+\end{equation}
+Because the training examples are drawn i.i.d. from $\mathcal{D}$:
+\begin{equation}
+\mathbb{P}_{S}\left( \hat{R}_S(h) = 0 \right) = \prod_{i=1}^m \mathbb{P}_{\mathbf{x} \sim \mathcal{D}}(h(\mathbf{x}) = c(\mathbf{x})) = \left( 1 - R(h) \right)^m.
+\end{equation}
+Since $h \in \mathcal{H}_{\mathrm{bad}}$, by definition $R(h) > \epsilon$, which implies $1 - R(h) < 1 - \epsilon$.
+Using the fundamental inequality $1 - x \le e^{-x}$ for all $x \in \mathbb{R}$:
+\begin{equation}
+\mathbb{P}_{S}\left( \hat{R}_S(h) = 0 \right) < (1 - \epsilon)^m \le e^{-m \epsilon}.
+\end{equation}
+Substitute this bound back into the union bound Equation~\eqref{eq:union_bound_bad}:
+\begin{equation}
+\sum_{h \in \mathcal{H}_{\mathrm{bad}}} \mathbb{P}\left( \hat{R}_S(h) = 0 \right) < \sum_{h \in \mathcal{H}_{\mathrm{bad}}} e^{-m \epsilon} = |\mathcal{H}_{\mathrm{bad}}| \, e^{-m \epsilon} \le |\mathcal{H}| \, e^{-m \epsilon}.
+\end{equation}
+To ensure the failure probability is bounded by $\delta$:
+\begin{equation}
+|\mathcal{H}| e^{-m \epsilon} \le \delta.
+\end{equation}
+Taking the natural logarithm of both sides:
+\begin{equation}
+\ln |\mathcal{H}| - m \epsilon \le \ln \delta \iff m \epsilon \ge \ln |\mathcal{H}| - \ln \delta = \ln |\mathcal{H}| + \ln \frac{1}{\delta}.
+\end{equation}
+Dividing by $\epsilon$ yields Equation~\eqref{eq:sample_complexity_realizable}.
+\end{proof}
+
+\paragraph{Physical Insight: Logarithmic Scaling with Entropy.}
+Notice that the sample complexity depends on the hypothesis class size only as $\ln |\mathcal{H}|$.
+In statistical mechanics, the thermodynamic entropy is $S = k_B \ln \Omega$, where $\Omega$ is the microstate volume.
+Thus, $\ln |\mathcal{H}|$ is the \textbf{Boltzmann entropy of the hypothesis class}!
+To cut the error in half ($\epsilon \to \epsilon/2$), we need twice as much data; but to expand the model class by a factor of a million ($|\mathcal{H}| \to 10^6 |\mathcal{H}|$), we need only a modest additive increase $\Delta m \propto \ln(10^6) \approx 13.8 / \epsilon$ in data.
+
+\subsection{The Agnostic Case}
+
+In realistic machine learning, the realizability assumption rarely holds:
+\begin{itemize}
+    \item Physical systems possess intrinsic stochasticity (aleatoric noise, quantum indeterminacy, measurement error).
+    \item The model class $\mathcal{H}$ may not contain the true concept ($c \notin \mathcal{H}$).
+\end{itemize}
+This realistic setting is called \textbf{Agnostic PAC Learning}.
+
+\begin{definition}[Agnostic PAC Learning]
+Data are drawn from a joint distribution $\mathcal{D}$ over $\mathcal{X} \times \mathcal{Y}$.
+The true risk is $R(h) = \mathbb{P}_{(\mathbf{x}, y) \sim \mathcal{D}}(h(\mathbf{x}) \neq y)$.
+The optimal in-class predictor is:
+\begin{equation}
+h^* \triangleq \arg\min_{h \in \mathcal{H}} R(h).
+\end{equation}
+An algorithm $\mathcal{A}$ is an Agnostic PAC learner if for all $\epsilon, \delta \in (0, 1)$, given $m \ge m_{\mathcal{H}}(\epsilon, \delta)$ samples, it outputs $\hat{h}_S$ such that:
+\begin{equation}
+\label{eq:agnostic_pac_def}
+\mathbb{P}_{S \sim \mathcal{D}^m} \left( R(\hat{h}_S) \le \min_{h \in \mathcal{H}} R(h) + \epsilon \right) \ge 1 - \delta.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Sample Complexity for Finite Classes in the Agnostic Setting]
+\label{thm:agnostic_sample_complexity}
+Let $\mathcal{H}$ be a finite hypothesis class. Let $\hat{h}_S = \arg\min_{h \in \mathcal{H}} \hat{R}_S(h)$ be the Empirical Risk Minimizer.
+Then for any $\epsilon \in (0, 1)$ and $\delta \in (0, 1)$, if the sample size satisfies:
+\begin{equation}
+\label{eq:sample_complexity_agnostic}
+m \ge \frac{1}{2 \epsilon^2} \left( \ln(2 |\mathcal{H}|) + \ln \frac{1}{\delta} \right),
+\end{equation}
+then with probability at least $1 - \delta$:
+\begin{equation}
+R(\hat{h}_S) \le \min_{h \in \mathcal{H}} R(h) + 2 \epsilon.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Hoeffding's inequality (Theorem~\eqref{thm:hoeffding}), for any single fixed hypothesis $h \in \mathcal{H}$, the empirical risk $\hat{R}_S(h) = \frac{1}{m}\sum_{i=1}^m \mathbf{1}_{\{h(\mathbf{x}_i) \neq y_i\}}$ is the average of $m$ independent Bernoulli random variables with mean $R(h)$.
+Therefore:
+\begin{equation}
+\mathbb{P}_{S}\left( |\hat{R}_S(h) - R(h)| \ge \epsilon \right) \le 2 e^{-2 m \epsilon^2}.
+\end{equation}
+We demand that this holds \textbf{uniformly for all hypotheses simultaneously}.
+Apply the Union Bound over all $h \in \mathcal{H}$:
+\begin{equation}
+\mathbb{P}_{S}\left( \exists h \in \mathcal{H} : |\hat{R}_S(h) - R(h)| \ge \epsilon \right) \le \sum_{h \in \mathcal{H}} 2 e^{-2 m \epsilon^2} = 2 |\mathcal{H}| e^{-2 m \epsilon^2}.
+\end{equation}
+Setting $2 |\mathcal{H}| e^{-2 m \epsilon^2} \le \delta$ and solving for $m$ yields Equation~\eqref{eq:sample_complexity_agnostic}.
+
+Now, assume that the uniform convergence event holds:
+\begin{equation}
+|\hat{R}_S(h) - R(h)| < \epsilon, \quad \forall h \in \mathcal{H}.
+\end{equation}
+Let $h^* = \arg\min_{h \in \mathcal{H}} R(h)$.
+Then:
+\begin{equation}
+R(\hat{h}_S) \le \hat{R}_S(\hat{h}_S) + \epsilon.
+\end{equation}
+Because $\hat{h}_S$ minimizes empirical risk, $\hat{R}_S(\hat{h}_S) \le \hat{R}_S(h^*)$:
+\begin{equation}
+R(\hat{h}_S) \le \hat{R}_S(h^*) + \epsilon.
+\end{equation}
+Again using uniform convergence on $h^*$, we have $\hat{R}_S(h^*) \le R(h^*) + \epsilon$:
+\begin{equation}
+R(\hat{h}_S) \le R(h^*) + 2 \epsilon. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Comparison: Realizable $\mathcal{O}(1/\epsilon)$ vs. Agnostic $\mathcal{O}(1/\epsilon^2)$.}
+Notice the dramatic difference in sample complexity scaling:
+\begin{itemize}
+    \item Realizable setting: $m = \mathcal{O}\left( \frac{1}{\epsilon} \ln \frac{|\mathcal{H}|}{\delta} \right)$.
+    \item Agnostic setting: $m = \mathcal{O}\left( \frac{1}{\epsilon^2} \ln \frac{|\mathcal{H}|}{\delta} \right)$.
+\end{itemize}
+In physics, this corresponds exactly to the difference between ballistic deterministic transport (velocity $\propto t$, scaling as $1/\epsilon$) and diffusive random-walk transport (mean squared displacement $\propto \sqrt{t}$, scaling as $1/\epsilon^2$ due to fluctuations)!
+
+\subsection{PAC-Bayesian Bounds and Thermodynamic Free Energy}
+
+Can we bridge the frequentist, distribution-free guarantees of PAC learning with the prior distributions of Bayesian inference?
+This synthesis is achieved by \textbf{PAC-Bayes Theory} (McAllester, 1999).
+
+Rather than selecting a single deterministic hypothesis $h$, suppose an algorithm outputs a posterior probability distribution $\mathcal{Q}$ over hypotheses in $\mathcal{H}$ after observing training data $S$.
+Before observing data, the practitioner specifies an arbitrary reference prior distribution $\mathcal{P}$ over $\mathcal{H}$.
+
+Define the ensemble-averaged true risk and empirical risk:
+\begin{equation}
+R(\mathcal{Q}) \triangleq \mathbb{E}_{h \sim \mathcal{Q}}[R(h)], \qquad \hat{R}_S(\mathcal{Q}) \triangleq \mathbb{E}_{h \sim \mathcal{Q}}[\hat{R}_S(h)].
+\end{equation}
+
+\begin{theorem}[McAllester's PAC-Bayesian Theorem (1999)]
+\label{thm:mcallester_pac_bayes}
+Let $\mathcal{P}$ be any fixed prior distribution over $\mathcal{H}$ chosen before seeing training data $S$.
+Then with probability at least $1 - \delta$ over the random draw of $S \sim \mathcal{D}^m$, \textbf{for all posterior distributions $\mathcal{Q}$ over $\mathcal{H}$ simultaneously}:
+\begin{equation}
+\label{eq:mcallester_bound}
+R(\mathcal{Q}) \le \hat{R}_S(\mathcal{Q}) + \sqrt{\frac{D_{\mathrm{KL}}(\mathcal{Q} \parallel \mathcal{P}) + \ln \frac{2\sqrt{m}}{\delta}}{2m}},
+\end{equation}
+where $D_{\mathrm{KL}}(\mathcal{Q} \parallel \mathcal{P}) = \int \ln \frac{d\mathcal{Q}}{d\mathcal{P}} \, d\mathcal{Q}$ is the Kullback-Leibler divergence (relative entropy).
+\end{theorem}
+
+\paragraph{Physical Interpretation: Free Energy Minimization.}
+Squaring both sides and rearranging, minimizing the PAC-Bayes generalization bound over candidate posteriors $\mathcal{Q}$ is mathematically identical to minimizing an objective of the form:
+\begin{equation}
+\mathcal{F}(\mathcal{Q}) = \hat{R}_S(\mathcal{Q}) + \frac{1}{\beta} D_{\mathrm{KL}}(\mathcal{Q} \parallel \mathcal{P}).
+\end{equation}
+Notice that:
+\begin{itemize}
+    \item $\hat{R}_S(\mathcal{Q}) = \langle H \rangle_\mathcal{Q}$ is the average internal energy.
+    \item $D_{\mathrm{KL}}(\mathcal{Q} \parallel \mathcal{P})$ is the negative relative entropy $-S_{\mathrm{rel}}$.
+    \item $\frac{1}{\beta} = T$ plays the role of temperature.
+\end{itemize}
+Thus, \textbf{the optimal PAC-Bayes posterior is strictly the Gibbs-Boltzmann distribution}:
+\begin{equation}
+\mathcal{Q}^*(h) \propto \exp\left( -\beta \hat{R}_S(h) \right) \mathcal{P}(h),
+\end{equation}
+and the PAC-Bayes generalization bound is the non-asymptotic statistical realization of the \textbf{Helmholtz Free Energy}!
+
+---
+
+\section{The No-Free-Lunch Theorem}
+
+Can there ever exist a ``universal'' machine learning algorithm that learns any problem without assuming an inductive hypothesis space $\mathcal{H}$?
+The \textbf{No-Free-Lunch (NFL) Theorem} gives a definitive, rigorous \textbf{no}.
+
+\begin{theorem}[No-Free-Lunch Theorem for Binary Classification]
+\label{thm:no_free_lunch}
+Let $\mathcal{X}$ be a finite domain of size $|\mathcal{X}| = 2m$.
+Let $\mathcal{A}$ be any deterministic learning algorithm for binary classification.
+Then there exists a distribution $\mathcal{D}$ over $\mathcal{X}$ and a target concept $c: \mathcal{X} \to \{0, 1\}$ such that:
+\begin{enumerate}
+    \item There exists a hypothesis achieving zero error: $R(c) = 0$.
+    \item But given a training sample $S \sim \mathcal{D}^m$ of size $m$, the expected generalization error of the algorithm's prediction is at least $1/4$:
+    \begin{equation}
+    \label{eq:nfl_bound}
+    \mathbb{E}_{S \sim \mathcal{D}^m} \left[ R(\mathcal{A}(S)) \right] \ge \frac{1}{4}.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Let $\mathcal{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_{2m}\}$.
+Define the distribution $\mathcal{D}$ as the uniform distribution over $\mathcal{X}$:
+\begin{equation}
+\mathcal{D}(\mathbf{x}_i) = \frac{1}{2m}, \quad \forall i = 1, \dots, 2m.
+\end{equation}
+There are $T = 2^{2m}$ possible binary concepts $c_1, \dots, c_T$ mapping $\mathcal{X} \to \{0, 1\}$.
+Let the sample $S$ contain $m$ distinct points from $\mathcal{X}$. Without loss of generality, let $S = (\mathbf{x}_1, \dots, \mathbf{x}_m)$.
+For each unseen point $\mathbf{x} \in \mathcal{X} \setminus S = \{\mathbf{x}_{m+1}, \dots, \mathbf{x}_{2m}\}$, the training data $S$ provides \textbf{zero information} about the true label $c(\mathbf{x})$.
+
+Consider the average generalization error across all $T = 2^{2m}$ possible target concepts:
+\begin{align}
+\frac{1}{T} \sum_{j=1}^T \mathbb{E}_{S} \left[ R_{c_j}(\mathcal{A}(S)) \right] &= \frac{1}{T} \sum_{j=1}^T \frac{1}{2m} \sum_{i=1}^{2m} \mathbf{1}_{\{\mathcal{A}(S)(\mathbf{x}_i) \neq c_j(\mathbf{x}_i)\}} \nonumber \\
+&\ge \frac{1}{T} \sum_{j=1}^T \frac{1}{2m} \sum_{i=m+1}^{2m} \mathbf{1}_{\{\mathcal{A}(S)(\mathbf{x}_i) \neq c_j(\mathbf{x}_i)\}} \nonumber \\
+&= \frac{1}{2m} \sum_{i=m+1}^{2m} \frac{1}{T} \sum_{j=1}^T \mathbf{1}_{\{\mathcal{A}(S)(\mathbf{x}_i) \neq c_j(\mathbf{x}_i)\}}.
+\end{align}
+Notice that for any fixed algorithm prediction $\mathcal{A}(S)(\mathbf{x}_i) \in \{0, 1\}$, exactly half of the $2^{2m}$ concepts assign label $0$ to $\mathbf{x}_i$, and exactly half assign label $1$.
+Therefore:
+\begin{equation}
+\frac{1}{T} \sum_{j=1}^T \mathbf{1}_{\{\mathcal{A}(S)(\mathbf{x}_i) \neq c_j(\mathbf{x}_i)\}} = \frac{1}{2}.
+\end{equation}
+Summing over the $m$ unobserved points:
+\begin{equation}
+\frac{1}{T} \sum_{j=1}^T \mathbb{E}_{S} \left[ R_{c_j}(\mathcal{A}(S)) \right] \ge \frac{1}{2m} \sum_{i=m+1}^{2m} \frac{1}{2} = \frac{1}{2m} \cdot m \cdot \frac{1}{2} = \frac{1}{4}.
+\end{equation}
+Since the average error over all concepts is at least $1/4$, there must exist at least one specific concept $c_j$ whose expected risk satisfies $\mathbb{E}_S[R_{c_j}(\mathcal{A}(S))] \ge 1/4$.
+\end{proof}
+
+\paragraph{Physical Meaning: Inductive Bias is Required.}
+The No-Free-Lunch theorem is the mathematical death of naive empiricism.
+Without an a priori physical hypothesis space (e.g., assuming energy conservation, spatial locality, smoothness, or rotational invariance), inductive generalization is mathematically impossible.
+Generalization is not achieved by data alone; it is achieved by the \textbf{interaction between empirical data and geometric constraints on the hypothesis class}!
+
+---
+
+\section{The Breakdown of Finite Cardinality Bounds for Continuous Models}
+
+The sample complexity bounds established in Section 4 depended fundamentally on $\ln |\mathcal{H}|$.
+What happens when we move to continuous physical models?
+\begin{itemize}
+    \item A single linear neuron: $\mathcal{H} = \{ \mathbf{x} \mapsto \operatorname{sign}(\mathbf{w}^\top \mathbf{x} + b) : \mathbf{w} \in \mathbb{R}^D, b \in \mathbb{R} \}$.
+    \item A single 1D decision stump: $\mathcal{H} = \{ x \mapsto \operatorname{sign}(x - \theta) : \theta \in \mathbb{R} \}$.
+\end{itemize}
+In both cases, the parameter space is continuous, meaning the hypothesis class cardinality is \textbf{uncountably infinite}:
+\begin{equation}
+|\mathcal{H}| = \infty \implies \ln |\mathcal{H}| = \infty.
+\end{equation}
+If we plug $|\mathcal{H}| = \infty$ into Theorem~\eqref{thm:pac_finite_realizable}, the sample complexity bound diverges to infinity:
+\begin{equation}
+m \ge \frac{1}{\epsilon} \left( \infty + \ln \frac{1}{\delta} \right) = \infty.
+\end{equation}
+
+Yet empirically, a 1D decision stump can be learned accurately with just $m \approx 20$ data points!
+Why does the union bound fail so catastrophically?
+
+\subsection{Why the Union Bound Fails for Continuous Spaces}
+
+Recall the union bound step in Equation~\eqref{eq:union_bound_bad}:
+\begin{equation}
+\mathbb{P}\left( \bigcup_{h \in \mathcal{H}_{\mathrm{bad}}} \{ \hat{R}_S(h) = 0 \} \right) \le \sum_{h \in \mathcal{H}_{\mathrm{bad}}} \mathbb{P}(\hat{R}_S(h) = 0).
+\end{equation}
+The union bound assumes the worst-case scenario: that the failure events $\{\hat{R}_S(h) = 0\}$ for different hypotheses $h$ are \textbf{mutually disjoint}.
+However, in continuous models, hypotheses are massively correlated!
+If we change a parameter $\theta$ by an infinitesimal amount $d\theta$, the hypothesis $h_{\theta + d\theta}$ labels the $m$ sample points identically to $h_\theta$.
+On a finite training set of size $m$, an infinite family of decision stumps $\mathcal{H} = \{ \operatorname{sign}(x - \theta) \}_{\theta \in \mathbb{R}}$ can produce at most $m + 1$ distinct labelings!
+
+To tame continuous hypothesis spaces, we must replace the crude combinatorial cardinality $|\mathcal{H}|$ with geometric and empirical measures of capacity:
+\begin{enumerate}
+    \item \textbf{Rademacher Complexity:} Measuring empirical correlation with noise vectors (Lecture 2.2).
+    \item \textbf{VC-Dimension:} Measuring the maximum number of points a family can shatter (Lecture 2.3).
+    \item \textbf{Metric Entropy and Covering Numbers:} Covering the hypothesis space with small metric balls in $L^2$ (Dudley chaining).
+\end{enumerate}
+
+---
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[PAC Sample Complexity of Axis-Aligned Hyper-Rectangles]
+Let the domain be $\mathcal{X} = \mathbb{R}^D$. Consider the concept class of axis-aligned hyper-rectangles:
+\begin{equation}
+\mathcal{C} = \left\{ c(\mathbf{x}) = \mathbf{1}_{\{a_1 \le x_1 \le b_1 \land \dots \land a_D \le x_D \le b_D\}} : a_j \le b_j \right\}.
+\end{equation}
+Consider the tightest-fit ERM algorithm $\mathcal{A}$ that returns the smallest hyper-rectangle enclosing all positive training points in $S$.
+\begin{enumerate}
+    \item Show that $\hat{h}_S = \mathcal{A}(S)$ is always consistent ($\hat{R}_S(\hat{h}_S) = 0$) and satisfies $\hat{h}_S(\mathbf{x}) \le c(\mathbf{x})$ for all $\mathbf{x} \in \mathcal{X}$.
+    \item Decompose the error region $c \setminus \hat{h}_S$ into $2D$ overlapping boundary strips.
+    \item Using the union bound, prove that the sample complexity required to guarantee $R(\hat{h}_S) \le \epsilon$ with confidence $1 - \delta$ is:
+    \begin{equation}
+    m \ge \frac{2D}{\epsilon} \ln\left( \frac{2D}{\delta} \right).
+    \end{equation}
+    Notice that the sample complexity is finite and scales linearly with dimension $D$, even though the concept class cardinality is uncountably infinite!
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Hoeffding Bound for Sub-Gaussian Random Vectors]
+Let $\mathbf{X}_1, \dots, \mathbf{X}_m \in \mathbb{R}^D$ be independent zero-mean random vectors that are strictly bounded in Euclidean norm: $\|\mathbf{X}_i\|_2 \le B$ almost surely.
+Let $\bar{\mathbf{X}}_m = \frac{1}{m} \sum_{i=1}^m \mathbf{X}_i$.
+\begin{enumerate}
+    \item Prove that for any unit vector $\mathbf{u} \in \mathbb{S}^{D-1}$, the scalar projection $\mathbf{u}^\top \mathbf{X}_i$ is zero-mean and bounded in $[-B, B]$.
+    \item Construct an $\epsilon$-net $\mathcal{N}_\epsilon$ of the unit sphere $\mathbb{S}^{D-1}$ with cardinality $|\mathcal{N}_\epsilon| \le (1 + 2/\epsilon)^D$.
+    \item Combine the net approximation $\|\bar{\mathbf{X}}_m\|_2 \le \frac{1}{1 - \epsilon} \max_{\mathbf{u} \in \mathcal{N}_\epsilon} \mathbf{u}^\top \bar{\mathbf{X}}_m$ with Hoeffding's inequality and the union bound to prove:
+    \begin{equation}
+    \mathbb{P}\left( \|\bar{\mathbf{X}}_m\|_2 \ge t \right) \le 2 \left( 1 + \frac{4}{t} \right)^D \exp\left( -\frac{m t^2}{8 B^2} \right).
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Information-Theoretic Lower Bound on Sample Complexity]
+Prove that for any learning algorithm $\mathcal{A}$ learning the class of $D$ independent parity concepts over $\{0, 1\}^D$, any algorithm achieving error $\epsilon = 1/8$ with probability $1 - \delta \ge 3/4$ must observe at least:
+\begin{equation}
+m \ge \Omega(D)
+\end{equation}
+training examples, establishing that sample complexity is bounded below by the information-theoretic capacity of the model.
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Chapter 2.1–2.3 (\textit{The PAC Learning Framework and Consistent Learners}), pp. 11–23 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0011}). Complete derivation of realizable finite sample complexity.
+        \item Chapter 2.4 (\textit{Agnostic PAC Learning}), pp. 23–32.
+    \end{itemize}
+    \item \textbf{Shalev-Shwartz, Shai; Ben-David, Shai} (\textit{Understanding Machine Learning: From Theory to Algorithms}), Cambridge University Press 2014:
+    \begin{itemize}
+        \item Chapter 3 (\textit{A Gentle Start: PAC Learning and Sample Complexity}), pp. 29–42 (\texttt{understanding\_machine\_learning\_theory\_algorithmspd\_p0029}).
+        \item Chapter 4 (\textit{Learning via Uniform Convergence}), pp. 43–52.
+        \item Chapter 5 (\textit{The Non-Learnability of Infinite Spaces without Inductive Bias: No-Free-Lunch}), pp. 53–64.
+    \end{itemize}
+    \item \textbf{Valiant, Leslie G.} (\textit{A Theory of the Learnable}), Communications of the ACM 27(11), 1984:
+    \begin{itemize}
+        \item The seminal foundational paper introducing the PAC framework.
+    \end{itemize}
+    \item \textbf{Hoeffding, Wassily} (\textit{Probability Inequalities for Sums of Bounded Random Variables}), JASA 58(301), 1963:
+    \begin{itemize}
+        \item Original proof of Hoeffding's Lemma and exponential concentration.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

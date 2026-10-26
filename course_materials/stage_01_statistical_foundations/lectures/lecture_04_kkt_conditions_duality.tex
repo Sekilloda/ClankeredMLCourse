@@ -1,0 +1,826 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 1: Statistical Foundations \& Decision Geometry} \\ 
+\large \textbf{Lecture 1.4: Constrained Optimization, Karush-Kuhn-Tucker (KKT) Conditions, and Duality}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous mathematical foundations of constrained optimization, Lagrange duality, and variational mechanics. Grounded in classical statics and the principle of virtual work, we interpret Karush-Kuhn-Tucker (KKT) multipliers as unilateral normal reaction forces enforcing impenetrable geometric boundaries. We establish Farkas' Lemma from the Hahn-Banach separation theorem, prove the necessity of KKT conditions under Linear Independence and Mangasarian-Fromovitz Constraint Qualifications, and prove sufficiency under convexity. We analyze the geometry of the Lagrange dual function, prove Weak Duality unconditionally, and establish Strong Duality via Slater's condition. Using the sensitivity theorem, we show that optimal Lagrange multipliers act as thermodynamic chemical potentials (shadow prices). Finally, we demonstrate how complementary slackness generates structural sparsity in parameter space, deriving the Wolfe dual of Support Vector Machines (SVMs) and the subgradient geometry of Lasso regularization.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Classical Statics and Unilateral Contact Mechanics}
+
+In classical mechanics, the equilibrium of a physical body subjected to geometric constraints is governed by \textbf{D'Alembert's Principle of Virtual Work}. Understanding constrained optimization through the lens of contact mechanics provides immediate physical intuition for the signs, algebraic properties, and role of Lagrange multipliers.
+
+\subsection{The Signorini Contact Problem}
+
+Consider a point test mass at position $\mathbf{w} \in \mathbb{R}^D$ immersed in an external potential energy field $V(\mathbf{w}) = f_0(\mathbf{w})$ (such as a gravitational or electrostatic potential).
+The particle is free to move within a region bounded by:
+\begin{enumerate}
+    \item $m$ smooth, rigid, impenetrable physical walls, represented mathematically by inequality constraints:
+    \begin{equation}
+    f_i(\mathbf{w}) \le 0, \quad i = 1, \dots, m.
+    \end{equation}
+    The boundary of the $i$-th container wall is the hypersurface $\mathcal{S}_i = \{\mathbf{w} : f_i(\mathbf{w}) = 0\}$, and its exterior normal vector pointing out of the allowable region is $\nabla f_i(\mathbf{w})$.
+    \item $p$ frictionless bilateral guide-wires, represented by equality constraints:
+    \begin{equation}
+    h_j(\mathbf{w}) = 0, \quad j = 1, \dots, p.
+    \end{equation}
+\end{enumerate}
+
+\subsection{Virtual Work and Constraint Forces}
+
+Let $\mathbf{w}^*$ denote a static equilibrium configuration of the mass.
+The applied force exerted by the potential field on the particle is:
+\begin{equation}
+\mathbf{F}_{\mathrm{app}} = - \nabla V(\mathbf{w}^*) = - \nabla f_0(\mathbf{w}^*).
+\end{equation}
+In addition to the applied force, the mechanical constraints exert \textbf{reaction forces}:
+\begin{itemize}
+    \item \textbf{Unilateral Wall Reactions ($\mathbf{N}_i$):}
+    A rigid container wall is unilateral: it can push inward on the mass to prevent penetration, but it cannot attract or pull the mass into the wall.
+    Therefore, the reaction force $\mathbf{N}_i$ exerted by wall $i$ must point strictly in the \textbf{inward normal direction} $-\nabla f_i(\mathbf{w}^*)$:
+    \begin{equation}
+    \mathbf{N}_i = - \lambda_i \nabla f_i(\mathbf{w}^*), \quad \text{where } \lambda_i \ge 0.
+    \end{equation}
+    The non-negativity condition $\lambda_i \ge 0$ is the direct physical requirement of compressive contact mechanics (no adhesion).
+    \item \textbf{Bilateral Guide Reactions ($\mathbf{R}_j$):}
+    A rigid wire-guide constrains the particle bilaterally: the wire can push or pull along its normal direction to keep the particle on the curve $h_j(\mathbf{w}) = 0$.
+    The reaction force is:
+    \begin{equation}
+    \mathbf{R}_j = - \nu_j \nabla h_j(\mathbf{w}^*), \quad \text{where } \nu_j \in \mathbb{R} \text{ may take either sign}.
+    \end{equation}
+\end{itemize}
+
+\subsection{Static Force Balance and Complementary Slackness}
+
+By Newton's First Law, at static equilibrium the sum of all applied and constraint forces must vanish identically:
+\begin{equation}
+\sum \mathbf{F} = \mathbf{F}_{\mathrm{app}} + \sum_{i=1}^m \mathbf{N}_i + \sum_{j=1}^p \mathbf{R}_j = \mathbf{0},
+\end{equation}
+which expands to:
+\begin{equation}
+\label{eq:mechanical_kkt_stationarity}
+- \nabla f_0(\mathbf{w}^*) - \sum_{i=1}^m \lambda_i \nabla f_i(\mathbf{w}^*) - \sum_{j=1}^p \nu_j \nabla h_j(\mathbf{w}^*) = \mathbf{0}.
+\end{equation}
+Multiplying by $-1$ produces the exact \textbf{KKT Stationarity Condition}:
+\begin{equation}
+\nabla f_0(\mathbf{w}^*) + \sum_{i=1}^m \lambda_i \nabla f_i(\mathbf{w}^*) + \sum_{j=1}^p \nu_j \nabla h_j(\mathbf{w}^*) = \mathbf{0}.
+\end{equation}
+
+Now, consider the physical interaction between the particle and wall $i$:
+\begin{itemize}
+    \item \textbf{Case 1: Separation ($f_i(\mathbf{w}^*) < 0$).}
+    If the particle comes to rest strictly in the interior of the container, it is not in physical contact with wall $i$. A wall that is not touched exerts \textbf{zero reaction force}:
+    \begin{equation}
+    f_i(\mathbf{w}^*) < 0 \implies \mathbf{N}_i = \mathbf{0} \implies \lambda_i = 0.
+    \end{equation}
+    \item \textbf{Case 2: Contact ($f_i(\mathbf{w}^*) = 0$).}
+    If the particle rests against wall $i$, the wall exerts a non-zero compressive reaction force to prevent penetration:
+    \begin{equation}
+    \lambda_i \ge 0 \quad \text{while} \quad f_i(\mathbf{w}^*) = 0.
+    \end{equation}
+\end{itemize}
+In all cases, the product of the reaction multiplier $\lambda_i$ and the constraint distance $f_i(\mathbf{w}^*)$ is \textbf{identically zero}:
+\begin{equation}
+\label{eq:mechanical_complementary_slackness}
+\lambda_i f_i(\mathbf{w}^*) = 0 \quad \forall i \in \{1, \dots, m\}.
+\end{equation}
+Equation~\eqref{eq:mechanical_complementary_slackness} is the exact mathematical statement of \textbf{Complementary Slackness}.
+
+---
+
+\section{The Primal Optimization Problem and Geometry of Feasible Sets}
+
+We now formalize the general non-linear programming problem.
+
+\begin{definition}[Standard Primal Problem]
+Let $\mathcal{D} \subseteq \mathbb{R}^D$ be an open convex domain. We consider:
+\begin{equation}
+\label{eq:primal_problem}
+\begin{aligned}
+\min_{\mathbf{w} \in \mathcal{D}} \quad & f_0(\mathbf{w}) \\
+\text{subject to} \quad & f_i(\mathbf{w}) \le 0, \quad i = 1, \dots, m, \\
+& h_j(\mathbf{w}) = 0, \quad j = 1, \dots, p,
+\end{aligned}
+\end{equation}
+where $f_0, f_1, \dots, f_m: \mathcal{D} \to \mathbb{R}$ and $h_1, \dots, h_p: \mathcal{D} \to \mathbb{R}$ are continuously differentiable ($\mathcal{C}^1$) functions.
+\end{definition}
+
+\begin{definition}[Feasible Set and Active Constraints]
+The \textbf{feasible set} $\mathcal{C}$ is the collection of all points satisfying all constraints:
+\begin{equation}
+\mathcal{C} \triangleq \left\{ \mathbf{w} \in \mathcal{D} : f_i(\mathbf{w}) \le 0 \; \forall i \in \{1,\dots,m\}, \quad h_j(\mathbf{w}) = 0 \; \forall j \in \{1,\dots,p\} \right\}.
+\end{equation}
+The optimal primal objective value is:
+\begin{equation}
+p^* \triangleq \inf_{\mathbf{w} \in \mathcal{C}} f_0(\mathbf{w}).
+\end{equation}
+For any feasible point $\mathbf{w} \in \mathcal{C}$, the \textbf{active set} $\mathcal{A}(\mathbf{w})$ is the index set of inequality constraints that hold with strict equality:
+\begin{equation}
+\mathcal{A}(\mathbf{w}) \triangleq \left\{ i \in \{1, \dots, m\} : f_i(\mathbf{w}) = 0 \right\}.
+\end{equation}
+Constraints with $i \notin \mathcal{A}(\mathbf{w})$ satisfy $f_i(\mathbf{w}) < 0$ and are called \textbf{inactive}.
+\end{definition}
+
+\subsection{Tangent Cones and Linearized Cones}
+
+To analyze optimality without coordinates, we examine directional derivatives along feasible paths.
+
+\begin{definition}[Tangent Cone]
+Let $\mathbf{w}^* \in \mathcal{C}$. A vector $\mathbf{d} \in \mathbb{R}^D$ is called a \textbf{tangent direction} to $\mathcal{C}$ at $\mathbf{w}^*$ if there exists a sequence of feasible points $\{\mathbf{w}_k\} \subset \mathcal{C}$ and a sequence of positive scalars $t_k \to 0^+$ such that:
+\begin{equation}
+\lim_{k \to \infty} \frac{\mathbf{w}_k - \mathbf{w}^*}{t_k} = \mathbf{d}.
+\end{equation}
+The set of all tangent directions forms the \textbf{Tangent Cone} $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*)$.
+\end{definition}
+
+\begin{definition}[Linearized Feasible Direction Cone]
+The \textbf{linearized cone} $\mathcal{F}(\mathbf{w}^*)$ is obtained by linearizing all active and equality constraints at $\mathbf{w}^*$:
+\begin{equation}
+\label{eq:linearized_cone}
+\mathcal{F}(\mathbf{w}^*) \triangleq \left\{ \mathbf{d} \in \mathbb{R}^D : 
+\begin{aligned}
+\nabla f_i(\mathbf{w}^*)^\top \mathbf{d} &\le 0 \quad \forall i \in \mathcal{A}(\mathbf{w}^*), \\
+\nabla h_j(\mathbf{w}^*)^\top \mathbf{d} &= 0 \quad \forall j \in \{1, \dots, p\}
+\end{aligned}
+\right\}.
+\end{equation}
+\end{definition}
+
+In general, $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*) \subseteq \mathcal{F}(\mathbf{w}^*)$.
+However, equality $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*) = \mathcal{F}(\mathbf{w}^*)$ is not guaranteed for pathological geometries (e.g., cusps or tangential constraints). Conditions that guarantee $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*) = \mathcal{F}(\mathbf{w}^*)$ are called \textbf{Constraint Qualifications}.
+
+---
+
+\section{Constraint Qualifications and Farkas' Lemma}
+
+\subsection{Farkas' Lemma: The Core Duality Lemma}
+
+Every duality theorem in linear programming, convex optimization, and quantum information rests upon a fundamental geometric separation lemma established by Julius Farkas in 1902.
+
+\begin{lemma}[Farkas' Lemma]
+\label{lem:farkas}
+Let $\mathbf{A} \in \mathbb{R}^{m \times D}$ and $\mathbf{c} \in \mathbb{R}^D$.
+Then \textbf{exactly one} of the following two statements is true:
+\begin{enumerate}
+    \item There exists a vector $\mathbf{d} \in \mathbb{R}^D$ such that $\mathbf{A} \mathbf{d} \le \mathbf{0}$ and $\mathbf{c}^\top \mathbf{d} < 0$.
+    \item There exists a vector $\boldsymbol{\lambda} \in \mathbb{R}^m$ such that $\mathbf{A}^\top \boldsymbol{\lambda} = \mathbf{c}$ and $\boldsymbol{\lambda} \ge \mathbf{0}$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+First, observe that Statements 1 and 2 cannot both hold simultaneously:
+If both held, we would have:
+\begin{equation}
+0 > \mathbf{c}^\top \mathbf{d} = (\mathbf{A}^\top \boldsymbol{\lambda})^\top \mathbf{d} = \boldsymbol{\lambda}^\top (\mathbf{A} \mathbf{d}).
+\end{equation}
+Since $\boldsymbol{\lambda} \ge \mathbf{0}$ and $\mathbf{A}\mathbf{d} \le \mathbf{0}$, the inner product must satisfy $\boldsymbol{\lambda}^\top (\mathbf{A}\mathbf{d}) \le 0$, which contradicts $\mathbf{c}^\top \mathbf{d} < 0$.
+
+Now, suppose Statement 2 is false. That means the vector $\mathbf{c}$ does not belong to the polyhedral cone:
+\begin{equation}
+\mathcal{K} \triangleq \left\{ \mathbf{A}^\top \boldsymbol{\lambda} : \boldsymbol{\lambda} \ge \mathbf{0} \right\} \subset \mathbb{R}^D.
+\end{equation}
+Since $\mathcal{K}$ is the conic hull of a finite set of vectors (the rows of $\mathbf{A}$), it is a non-empty, closed, convex cone.
+By the \textbf{Strict Separating Hyperplane Theorem} (Hahn-Banach theorem in $\mathbb{R}^D$), there exists a non-zero vector $\mathbf{d} \in \mathbb{R}^D$ and a scalar $\alpha \in \mathbb{R}$ such that:
+\begin{equation}
+\mathbf{d}^\top \mathbf{c} < \alpha \le \mathbf{d}^\top \mathbf{v} \quad \forall \mathbf{v} \in \mathcal{K}.
+\end{equation}
+Since $\mathbf{0} \in \mathcal{K}$, we have $\alpha \le \mathbf{d}^\top \mathbf{0} = 0$, which immediately implies:
+\begin{equation}
+\mathbf{c}^\top \mathbf{d} < 0.
+\end{equation}
+Furthermore, since $\mathcal{K}$ is a cone, if there existed any $\mathbf{v} \in \mathcal{K}$ such that $\mathbf{d}^\top \mathbf{v} < 0$, we could scale $\mathbf{v}$ by an arbitrarily large positive constant $\gamma \to \infty$ to drive $\mathbf{d}^\top (\gamma \mathbf{v}) \to -\infty$, violating the lower bound $\alpha \le \mathbf{d}^\top \mathbf{v}$.
+Therefore, we must have:
+\begin{equation}
+\mathbf{d}^\top \mathbf{v} \ge 0 \quad \forall \mathbf{v} \in \mathcal{K}.
+\end{equation}
+Choosing $\mathbf{v} = \mathbf{A}^\top \mathbf{e}_i = \mathbf{a}_i$ (the $i$-th row of $\mathbf{A}$) yields:
+\begin{equation}
+\mathbf{d}^\top \mathbf{a}_i \ge 0 \iff \mathbf{a}_i^\top (-\mathbf{d}) \le 0 \quad \forall i \implies \mathbf{A} (-\mathbf{d}) \le \mathbf{0}.
+\end{equation}
+Replacing $\mathbf{d}$ with $-\mathbf{d}$ confirms that Statement 1 must hold.
+\end{proof}
+
+\paragraph{Physical Meaning of Farkas' Lemma.}
+Farkas' Lemma states that a direction $\mathbf{d}$ of virtual displacement that lowers the potential energy ($\nabla f_0^\top \mathbf{d} < 0$) while remaining inside the container ($\nabla f_i^\top \mathbf{d} \le 0$) exists \textit{if and only if} the applied force $-\nabla f_0$ cannot be balanced by non-negative normal reaction forces $\sum \lambda_i \nabla f_i$!
+If the forces balance, no descent direction exists, and the configuration is mechanically stable.
+
+\subsection{Standard Constraint Qualifications}
+
+To apply Farkas' lemma to nonlinear optimization, we require that the linearized cone $\mathcal{F}(\mathbf{w}^*)$ accurately reflects feasible curves.
+
+\begin{definition}[Linear Independence Constraint Qualification (LICQ)]
+Let $\mathbf{w}^* \in \mathcal{C}$ with active set $\mathcal{A}(\mathbf{w}^*)$. The point $\mathbf{w}^*$ satisfies \textbf{LICQ} if the set of gradient vectors:
+\begin{equation}
+\label{eq:licq_def}
+\left\{ \nabla f_i(\mathbf{w}^*) \right\}_{i \in \mathcal{A}(\mathbf{w}^*)} \cup \left\{ \nabla h_j(\mathbf{w}^*) \right\}_{j=1}^p
+\end{equation}
+is linearly independent in $\mathbb{R}^D$.
+\end{definition}
+
+\begin{definition}[Mangasarian-Fromovitz Constraint Qualification (MFCQ)]
+A point $\mathbf{w}^* \in \mathcal{C}$ satisfies \textbf{MFCQ} if:
+\begin{enumerate}
+    \item The equality gradients $\{\nabla h_j(\mathbf{w}^*)\}_{j=1}^p$ are linearly independent.
+    \item There exists a vector $\mathbf{v} \in \mathbb{R}^D$ such that:
+    \begin{equation}
+    \nabla f_i(\mathbf{w}^*)^\top \mathbf{v} < 0 \quad \forall i \in \mathcal{A}(\mathbf{w}^*), \qquad \nabla h_j(\mathbf{w}^*)^\top \mathbf{v} = 0 \quad \forall j \in \{1, \dots, p\}.
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+---
+
+\section{The Karush-Kuhn-Tucker (KKT) Optimality Conditions}
+
+We now state and prove the primary first-order optimality theorem of mathematical programming.
+
+\begin{definition}[The Lagrangian Function]
+The \textbf{Lagrangian} $\mathcal{L}: \mathbb{R}^D \times \mathbb{R}^m \times \mathbb{R}^p \to \mathbb{R}$ is defined by:
+\begin{equation}
+\label{eq:lagrangian_def}
+\mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu}) \triangleq f_0(\mathbf{w}) + \sum_{i=1}^m \lambda_i f_i(\mathbf{w}) + \sum_{j=1}^p \nu_j h_j(\mathbf{w}),
+\end{equation}
+where $\boldsymbol{\lambda} \in \mathbb{R}_+^m$ is the vector of inequality Lagrange multipliers, and $\boldsymbol{\nu} \in \mathbb{R}^p$ is the vector of equality Lagrange multipliers.
+\end{definition}
+
+\begin{theorem}[KKT First-Order Necessary Conditions]
+\label{thm:kkt_necessary}
+Let $\mathbf{w}^* \in \mathcal{C}$ be a local minimum of the primal optimization problem~\eqref{eq:primal_problem}.
+Assume that $f_0, f_1, \dots, f_m$ and $h_1, \dots, h_p$ are continuously differentiable, and that a constraint qualification (such as LICQ or MFCQ) holds at $\mathbf{w}^*$.
+Then there exist Lagrange multiplier vectors $\boldsymbol{\lambda}^* \in \mathbb{R}^m$ and $\boldsymbol{\nu}^* \in \mathbb{R}^p$ satisfying the four \textbf{Karush-Kuhn-Tucker (KKT) Conditions}:
+\begin{enumerate}
+    \item \textbf{Stationarity:}
+    \begin{equation}
+    \label{eq:kkt_stationarity}
+    \nabla_\mathbf{w} \mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) = \nabla f_0(\mathbf{w}^*) + \sum_{i=1}^m \lambda_i^* \nabla f_i(\mathbf{w}^*) + \sum_{j=1}^p \nu_j^* \nabla h_j(\mathbf{w}^*) = \mathbf{0}.
+    \end{equation}
+    \item \textbf{Primal Feasibility:}
+    \begin{equation}
+    \label{eq:kkt_primal_feasibility}
+    f_i(\mathbf{w}^*) \le 0 \quad \forall i \in \{1, \dots, m\}, \qquad h_j(\mathbf{w}^*) = 0 \quad \forall j \in \{1, \dots, p\}.
+    \end{equation}
+    \item \textbf{Dual Feasibility:}
+    \begin{equation}
+    \label{eq:kkt_dual_feasibility}
+    \lambda_i^* \ge 0 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+    \item \textbf{Complementary Slackness:}
+    \begin{equation}
+    \label{eq:kkt_complementary_slackness}
+    \lambda_i^* f_i(\mathbf{w}^*) = 0 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Because $\mathbf{w}^*$ is a local minimum, there can exist no feasible descent direction in the tangent cone $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*)$:
+\begin{equation}
+\nabla f_0(\mathbf{w}^*)^\top \mathbf{d} \ge 0 \quad \forall \mathbf{d} \in \mathcal{T}_{\mathcal{C}}(\mathbf{w}^*).
+\end{equation}
+Under the constraint qualification, the tangent cone equals the linearized cone: $\mathcal{T}_{\mathcal{C}}(\mathbf{w}^*) = \mathcal{F}(\mathbf{w}^*)$.
+Therefore, the system of inequalities:
+\begin{equation}
+\nabla f_0(\mathbf{w}^*)^\top \mathbf{d} < 0, \quad \nabla f_i(\mathbf{w}^*)^\top \mathbf{d} \le 0 \; (i \in \mathcal{A}(\mathbf{w}^*)), \quad \nabla h_j(\mathbf{w}^*)^\top \mathbf{d} = 0 \; (j = 1, \dots, p)
+\end{equation}
+has \textbf{no solution} $\mathbf{d} \in \mathbb{R}^D$.
+Express the equality constraints as pairs of opposing inequalities: $\nabla h_j^\top \mathbf{d} \le 0$ and $-\nabla h_j^\top \mathbf{d} \le 0$.
+Now apply Farkas' Lemma (Lemma~\eqref{lem:farkas}).
+Since no descent direction $\mathbf{d}$ exists, Statement 1 is false.
+Therefore, Statement 2 must be true: there exist non-negative multipliers $\{\lambda_i^*\}_{i \in \mathcal{A}(\mathbf{w}^*)}$ and multipliers $\{\nu_j^+\}_{j=1}^p \ge 0$, $\{\nu_j^-\}_{j=1}^p \ge 0$ such that:
+\begin{equation}
+-\nabla f_0(\mathbf{w}^*) = \sum_{i \in \mathcal{A}(\mathbf{w}^*)} \lambda_i^* \nabla f_i(\mathbf{w}^*) + \sum_{j=1}^p (\nu_j^+ - \nu_j^-) \nabla h_j(\mathbf{w}^*).
+\end{equation}
+Define $\nu_j^* \triangleq \nu_j^+ - \nu_j^- \in \mathbb{R}$.
+For inactive constraints $i \notin \mathcal{A}(\mathbf{w}^*)$, define $\lambda_i^* \triangleq 0$.
+Then:
+\begin{enumerate}
+    \item Stationarity holds: $\nabla f_0(\mathbf{w}^*) + \sum_{i=1}^m \lambda_i^* \nabla f_i(\mathbf{w}^*) + \sum_{j=1}^p \nu_j^* \nabla h_j(\mathbf{w}^*) = \mathbf{0}$.
+    \item Dual feasibility holds: $\lambda_i^* \ge 0$ for all $i$.
+    \item For $i \in \mathcal{A}(\mathbf{w}^*)$, $f_i(\mathbf{w}^*) = 0 \implies \lambda_i^* f_i(\mathbf{w}^*) = 0$.
+    For $i \notin \mathcal{A}(\mathbf{w}^*)$, $\lambda_i^* = 0 \implies \lambda_i^* f_i(\mathbf{w}^*) = 0$.
+    Thus complementary slackness holds for all $i = 1, \dots, m$.
+\end{enumerate}
+This completes the proof.
+\end{proof}
+
+\subsection{KKT Sufficiency under Convexity}
+
+In general non-convex optimization, KKT conditions are merely necessary (they identify stationary points, which may be saddle points or local maxima).
+In \textbf{convex optimization}, KKT conditions are both necessary and sufficient for global optimality.
+
+\begin{theorem}[Sufficiency of KKT for Convex Optimization]
+\label{thm:kkt_sufficient}
+Suppose $f_0, f_1, \dots, f_m$ are convex functions on $\mathcal{D}$, and all equality constraint functions are affine:
+\begin{equation}
+h_j(\mathbf{w}) = \mathbf{a}_j^\top \mathbf{w} - b_j, \quad j = 1, \dots, p.
+\end{equation}
+If $(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ is any point satisfying the four KKT conditions (Equations~\eqref{eq:kkt_stationarity}--\eqref{eq:kkt_complementary_slackness}), then $\mathbf{w}^*$ is a \textbf{global minimizer} of the primal problem.
+\end{theorem}
+
+\begin{proof}
+Consider the Lagrangian as a function of $\mathbf{w}$ for fixed optimal multipliers:
+\begin{equation}
+\mathbf{w} \mapsto \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) = f_0(\mathbf{w}) + \sum_{i=1}^m \lambda_i^* f_i(\mathbf{w}) + \sum_{j=1}^p \nu_j^* (\mathbf{a}_j^\top \mathbf{w} - b_j).
+\end{equation}
+Since $f_0$ and $f_i$ are convex, $\lambda_i^* \ge 0$, and affine functions are convex, the sum is a convex function of $\mathbf{w}$ over $\mathcal{D}$.
+By the KKT Stationarity condition:
+\begin{equation}
+\nabla_\mathbf{w} \mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) = \mathbf{0}.
+\end{equation}
+For a differentiable convex function, a vanishing gradient is a sufficient condition for a global minimum:
+\begin{equation}
+\label{eq:lagrangian_minimizer}
+\mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \le \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*), \quad \forall \mathbf{w} \in \mathcal{D}.
+\end{equation}
+
+Now, let $\mathbf{w}$ be any primal feasible point ($\mathbf{w} \in \mathcal{C}$).
+Evaluate the Lagrangian at $\mathbf{w}$:
+\begin{align}
+\mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) &= f_0(\mathbf{w}) + \sum_{i=1}^m \underbrace{\lambda_i^*}_{\ge 0} \underbrace{f_i(\mathbf{w})}_{\le 0} + \sum_{j=1}^p \nu_j^* \underbrace{(\mathbf{a}_j^\top \mathbf{w} - b_j)}_{= 0} \nonumber \\
+&\le f_0(\mathbf{w}).
+\end{align}
+Now evaluate the Lagrangian at the candidate point $\mathbf{w}^*$:
+\begin{align}
+\mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) &= f_0(\mathbf{w}^*) + \sum_{i=1}^m \underbrace{\lambda_i^* f_i(\mathbf{w}^*)}_{= 0 \text{ (complementary slackness)}} + \sum_{j=1}^p \nu_j^* \underbrace{(\mathbf{a}_j^\top \mathbf{w}^* - b_j)}_{= 0 \text{ (feasibility)}} \nonumber \\
+&= f_0(\mathbf{w}^*).
+\end{align}
+Combining Equation~\eqref{eq:lagrangian_minimizer} with these two results:
+\begin{equation}
+f_0(\mathbf{w}^*) = \mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \le \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \le f_0(\mathbf{w}).
+\end{equation}
+Since $f_0(\mathbf{w}^*) \le f_0(\mathbf{w})$ for every feasible point $\mathbf{w} \in \mathcal{C}$, $\mathbf{w}^*$ is unconditionally a global minimizer.
+\end{proof}
+
+---
+
+\section{Lagrange Duality and Minimax Saddle-Point Geometry}
+
+We now explore the dual perspective: converting a constrained minimization problem in $\mathbb{R}^D$ into a concave maximization problem in the multiplier space $\mathbb{R}^m \times \mathbb{R}^p$.
+
+\subsection{The Lagrange Dual Function}
+
+\begin{definition}[Lagrange Dual Function]
+The \textbf{Lagrange dual function} $g: \mathbb{R}^m \times \mathbb{R}^p \to [-\infty, \infty)$ is defined as the unconstrained infimum of the Lagrangian over the primal variable:
+\begin{equation}
+\label{eq:dual_function_def}
+g(\boldsymbol{\lambda}, \boldsymbol{\nu}) \triangleq \inf_{\mathbf{w} \in \mathcal{D}} \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu}) = \inf_{\mathbf{w} \in \mathcal{D}} \left\{ f_0(\mathbf{w}) + \sum_{i=1}^m \lambda_i f_i(\mathbf{w}) + \sum_{j=1}^p \nu_j h_j(\mathbf{w}) \right\}.
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Universal Concavity of the Dual Function]
+The dual function $g(\boldsymbol{\lambda}, \boldsymbol{\nu})$ is \textbf{always concave}, even if the original primal objective $f_0$ and constraints $f_i, h_j$ are highly non-convex!
+\end{proposition}
+
+\begin{proof}
+For any fixed $\mathbf{w} \in \mathcal{D}$, the function $(\boldsymbol{\lambda}, \boldsymbol{\nu}) \mapsto \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu})$ is an affine (linear plus constant) function of $(\boldsymbol{\lambda}, \boldsymbol{\nu})$:
+\begin{equation}
+\mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu}) = \boldsymbol{\lambda}^\top \mathbf{f}(\mathbf{w}) + \boldsymbol{\nu}^\top \mathbf{h}(\mathbf{w}) + f_0(\mathbf{w}).
+\end{equation}
+The pointwise infimum of any collection of affine functions is concave (its hypograph is the intersection of closed half-spaces).
+Therefore, $g(\boldsymbol{\lambda}, \boldsymbol{\nu})$ is unconditionally concave.
+\end{proof}
+
+\subsection{Weak Duality}
+
+\begin{theorem}[Weak Duality Theorem]
+\label{thm:weak_duality}
+For any $\boldsymbol{\lambda} \ge \mathbf{0}$ and any $\boldsymbol{\nu} \in \mathbb{R}^p$:
+\begin{equation}
+\label{eq:weak_duality_bound}
+g(\boldsymbol{\lambda}, \boldsymbol{\nu}) \le p^*.
+\end{equation}
+Defining the \textbf{Lagrange Dual Problem}:
+\begin{equation}
+\label{eq:dual_problem}
+d^* \triangleq \sup_{\boldsymbol{\lambda} \ge \mathbf{0}, \; \boldsymbol{\nu} \in \mathbb{R}^p} g(\boldsymbol{\lambda}, \boldsymbol{\nu}),
+\end{equation}
+we have unconditionally:
+\begin{equation}
+\label{eq:weak_duality_main}
+d^* \le p^*.
+\end{equation}
+The quantity $p^* - d^* \ge 0$ is called the \textbf{Duality Gap}.
+\end{theorem}
+
+\begin{proof}
+Let $\tilde{\mathbf{w}} \in \mathcal{C}$ be an arbitrary primal feasible point. Then $f_i(\tilde{\mathbf{w}}) \le 0$ and $h_j(\tilde{\mathbf{w}}) = 0$.
+For any $\boldsymbol{\lambda} \ge \mathbf{0}$:
+\begin{equation}
+\sum_{i=1}^m \lambda_i f_i(\tilde{\mathbf{w}}) \le 0, \qquad \sum_{j=1}^p \nu_j h_j(\tilde{\mathbf{w}}) = 0.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathcal{L}(\tilde{\mathbf{w}}, \boldsymbol{\lambda}, \boldsymbol{\nu}) = f_0(\tilde{\mathbf{w}}) + \sum_{i=1}^m \lambda_i f_i(\tilde{\mathbf{w}}) + \sum_{j=1}^p \nu_j h_j(\tilde{\mathbf{w}}) \le f_0(\tilde{\mathbf{w}}).
+\end{equation}
+By definition of the infimum:
+\begin{equation}
+g(\boldsymbol{\lambda}, \boldsymbol{\nu}) = \inf_{\mathbf{w} \in \mathcal{D}} \mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu}) \le \mathcal{L}(\tilde{\mathbf{w}}, \boldsymbol{\lambda}, \boldsymbol{\nu}) \le f_0(\tilde{\mathbf{w}}).
+\end{equation}
+Since $g(\boldsymbol{\lambda}, \boldsymbol{\nu}) \le f_0(\tilde{\mathbf{w}})$ holds for every feasible point $\tilde{\mathbf{w}} \in \mathcal{C}$, it holds for the infimum over $\mathcal{C}$:
+\begin{equation}
+g(\boldsymbol{\lambda}, \boldsymbol{\nu}) \le \inf_{\tilde{\mathbf{w}} \in \mathcal{C}} f_0(\tilde{\mathbf{w}}) = p^*.
+\end{equation}
+Taking the supremum over all feasible dual variables $\boldsymbol{\lambda} \ge \mathbf{0}, \boldsymbol{\nu}$ yields $d^* \le p^*$.
+\end{proof}
+
+\subsection{Strong Duality and Slater's Condition}
+
+When $d^* = p^*$, the duality gap vanishes completely, and \textbf{Strong Duality} holds.
+Solving the dual problem (which is always a convex optimization problem!) is guaranteed to find the exact optimal value of the primal problem.
+
+\begin{theorem}[Slater's Constraint Qualification for Strong Duality (Slater, 1950)]
+\label{thm:slaters_condition}
+Consider a convex optimization problem:
+\begin{equation}
+\min_{\mathbf{w} \in \mathcal{D}} f_0(\mathbf{w}) \quad \text{subject to} \quad f_i(\mathbf{w}) \le 0 \; (i=1,\dots,m), \quad \mathbf{A}\mathbf{w} = \mathbf{b},
+\end{equation}
+where $f_0, f_1, \dots, f_m$ are convex, and the equality constraints are affine.
+Suppose there exists a \textbf{strictly feasible point} $\mathbf{w}_0 \in \operatorname{relint}(\mathcal{D})$ such that:
+\begin{equation}
+\label{eq:slater_point}
+f_i(\mathbf{w}_0) < 0 \quad \forall i \in \{1, \dots, m\}, \qquad \mathbf{A}\mathbf{w}_0 = \mathbf{b}.
+\end{equation}
+Then Strong Duality holds:
+\begin{equation}
+p^* = d^* < \infty,
+\end{equation}
+and the dual optimal value $d^*$ is attained by some dual multiplier $(\boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ with $\boldsymbol{\lambda}^* \ge \mathbf{0}$.
+\end{theorem}
+
+\subsection{Sensitivity Analysis and Shadow Prices}
+
+Why are Lagrange multipliers of profound importance in economics, physics, and machine learning?
+Consider perturbing the constraint boundaries:
+\begin{equation}
+f_i(\mathbf{w}) \le u_i, \quad i = 1, \dots, m.
+\end{equation}
+Let $p^*(\mathbf{u})$ denote the optimal value as a function of the perturbation vector $\mathbf{u} = (u_1, \dots, u_m)^\top$.
+
+\begin{theorem}[Global Sensitivity Theorem]
+\label{thm:sensitivity}
+Suppose Strong Duality holds with optimal dual multipliers $\boldsymbol{\lambda}^*$.
+Then for any perturbation vector $\mathbf{u} \in \mathbb{R}^m$:
+\begin{equation}
+\label{eq:global_sensitivity}
+p^*(\mathbf{u}) \ge p^*(\mathbf{0}) - \sum_{i=1}^m \lambda_i^* u_i.
+\end{equation}
+Furthermore, if $p^*(\mathbf{u})$ is differentiable at $\mathbf{u} = \mathbf{0}$:
+\begin{equation}
+\label{eq:local_sensitivity}
+\lambda_i^* = - \left. \frac{\partial p^*}{\partial u_i} \right|_{\mathbf{u} = \mathbf{0}}.
+\end{equation}
+\end{theorem}
+
+\paragraph{Physical Analogy: Chemical Potential and Temperature.}
+In thermodynamics:
+\begin{itemize}
+    \item When the volume $V$ of a gas expands by $dV$, the internal energy changes by $dU = - P \, dV$. The pressure $P = -\frac{\partial U}{\partial V}$ is the Lagrange multiplier enforcing the volume boundary constraint!
+    \item When particle count $N$ changes, $dU = \mu \, dN$. The chemical potential $\mu = \frac{\partial U}{\partial N}$ is the Lagrange multiplier enforcing conservation of mass.
+\end{itemize}
+In machine learning, $\lambda_i^*$ represents the \textbf{shadow price} of constraint $i$: it tells us exactly how much the training loss would decrease if we relaxed constraint $i$ by a unit amount.
+
+\subsection{The Perturbation Function and Epigraph Geometry}
+
+To visualize duality geometrically, define the \textbf{primal perturbation (value) function} $v: \mathbb{R}^m \times \mathbb{R}^p \to [-\infty, \infty]$:
+\begin{equation}
+\label{eq:value_function}
+v(\mathbf{u}, \mathbf{v}) \triangleq \inf \left\{ f_0(\mathbf{w}) : \mathbf{w} \in \mathcal{D}, \; f_i(\mathbf{w}) \le u_i \; (i=1,\dots,m), \; h_j(\mathbf{w}) = v_j \; (j=1,\dots,p) \right\}.
+\end{equation}
+The original primal optimal value is $p^* = v(\mathbf{0}, \mathbf{0})$.
+
+\begin{theorem}[Convexity of the Value Function]
+If $f_0, f_1, \dots, f_m$ are convex and $h_1, \dots, h_p$ are affine, then the value function $v(\mathbf{u}, \mathbf{v})$ is a \textbf{convex function} of $(\mathbf{u}, \mathbf{v})$.
+\end{theorem}
+
+\begin{proof}
+Let $(\mathbf{u}_1, \mathbf{v}_1)$ and $(\mathbf{u}_2, \mathbf{v}_2)$ be two perturbation vectors, and let $\theta \in [0, 1]$.
+For any $\epsilon > 0$, choose points $\mathbf{w}_1, \mathbf{w}_2 \in \mathcal{D}$ such that:
+\begin{align}
+f_i(\mathbf{w}_1) &\le u_{1, i}, \quad \mathbf{A}\mathbf{w}_1 - \mathbf{b} = \mathbf{v}_1, \quad f_0(\mathbf{w}_1) \le v(\mathbf{u}_1, \mathbf{v}_1) + \epsilon, \\
+f_i(\mathbf{w}_2) &\le u_{2, i}, \quad \mathbf{A}\mathbf{w}_2 - \mathbf{b} = \mathbf{v}_2, \quad f_0(\mathbf{w}_2) \le v(\mathbf{u}_2, \mathbf{v}_2) + \epsilon.
+\end{align}
+Let $\mathbf{w}_\theta = \theta \mathbf{w}_1 + (1 - \theta) \mathbf{w}_2$. By convexity of $f_i$:
+\begin{equation}
+f_i(\mathbf{w}_\theta) \le \theta f_i(\mathbf{w}_1) + (1 - \theta) f_i(\mathbf{w}_2) \le \theta u_{1, i} + (1 - \theta) u_{2, i} = u_{\theta, i}.
+\end{equation}
+By linearity of affine constraints:
+\begin{equation}
+\mathbf{A}\mathbf{w}_\theta - \mathbf{b} = \theta (\mathbf{A}\mathbf{w}_1 - \mathbf{b}) + (1 - \theta) (\mathbf{A}\mathbf{w}_2 - \mathbf{b}) = \theta \mathbf{v}_1 + (1 - \theta) \mathbf{v}_2 = \mathbf{v}_\theta.
+\end{equation}
+Thus $\mathbf{w}_\theta$ is feasible for the perturbed parameters $(\mathbf{u}_\theta, \mathbf{v}_\theta)$.
+Therefore:
+\begin{align}
+v(\mathbf{u}_\theta, \mathbf{v}_\theta) &\le f_0(\mathbf{w}_\theta) \le \theta f_0(\mathbf{w}_1) + (1 - \theta) f_0(\mathbf{w}_2) \nonumber \\
+&\le \theta v(\mathbf{u}_1, \mathbf{v}_1) + (1 - \theta) v(\mathbf{u}_2, \mathbf{v}_2) + \epsilon.
+\end{align}
+Taking $\epsilon \to 0$ establishes the convexity of $v$.
+\end{proof}
+
+\paragraph{Geometric Meaning of Dual Variables as Supporting Hyperplanes.}
+The optimal dual vector $(\boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ defines a \textbf{non-vertical supporting hyperplane} to the epigraph $\operatorname{epi}(v) \subset \mathbb{R}^{m + p + 1}$ at the unperturbed point $(\mathbf{0}, \mathbf{0}, v(\mathbf{0}, \mathbf{0}))$:
+\begin{equation}
+v(\mathbf{u}, \mathbf{v}) \ge v(\mathbf{0}, \mathbf{0}) - \boldsymbol{\lambda}^{*\top} \mathbf{u} - \boldsymbol{\nu}^{*\top} \mathbf{v}.
+\end{equation}
+Slater's condition ensures that the origin lies in the relative interior of the domain of $v$, which guarantees that this supporting hyperplane cannot be vertical, ensuring the existence of finite optimal multipliers $\boldsymbol{\lambda}^* \ge \mathbf{0}$.
+
+\subsection{Second-Order Optimality Conditions and the Critical Cone}
+
+In non-convex settings, or to guarantee strict local minimality, we inspect the curvature of the Lagrangian.
+
+\begin{definition}[Critical Cone]
+Let $(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ satisfy the first-order KKT conditions.
+The \textbf{critical cone} $\mathcal{C}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ consists of all directions along which first-order curvature does not rule out descent:
+\begin{equation}
+\label{eq:critical_cone}
+\mathcal{C}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \triangleq \left\{ \mathbf{d} \in \mathbb{R}^D : 
+\begin{aligned}
+\nabla f_i(\mathbf{w}^*)^\top \mathbf{d} &= 0 \quad \forall i \in \mathcal{A}(\mathbf{w}^*) \text{ with } \lambda_i^* > 0, \\
+\nabla f_i(\mathbf{w}^*)^\top \mathbf{d} &\le 0 \quad \forall i \in \mathcal{A}(\mathbf{w}^*) \text{ with } \lambda_i^* = 0, \\
+\nabla h_j(\mathbf{w}^*)^\top \mathbf{d} &= 0 \quad \forall j \in \{1, \dots, p\}
+\end{aligned}
+\right\}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Second-Order Sufficient Optimality Conditions (SOSC)]
+Let $(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*)$ satisfy the KKT conditions, and assume $f_0, f_i, h_j$ are twice continuously differentiable.
+If the Hessian of the Lagrangian is \textbf{strictly positive definite} along all non-zero directions in the critical cone:
+\begin{equation}
+\label{eq:sosc_condition}
+\mathbf{d}^\top \nabla_{\mathbf{w}\mathbf{w}}^2 \mathcal{L}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \mathbf{d} > 0 \quad \forall \mathbf{d} \in \mathcal{C}(\mathbf{w}^*, \boldsymbol{\lambda}^*, \boldsymbol{\nu}^*) \setminus \{\mathbf{0}\},
+\end{equation}
+then $\mathbf{w}^*$ is a \textbf{strict local minimizer} of the primal problem.
+\end{theorem}
+
+\subsection{Analytical Dual Quadratic Programming and ADMM Dynamics}
+
+Quadratic Programs (QPs) are the fundamental computational engine of scientific machine learning, appearing in Kalman filtering, model predictive control, portfolio optimization, and kernel methods.
+
+\begin{definition}[General Convex Quadratic Program]
+A general convex QP in primal standard form is:
+\begin{equation}
+\label{eq:general_qp_primal}
+\begin{aligned}
+\min_{\mathbf{w} \in \mathbb{R}^D} \quad & \frac{1}{2} \mathbf{w}^\top \mathbf{Q} \mathbf{w} + \mathbf{c}^\top \mathbf{w} \\
+\text{subject to} \quad & \mathbf{A}\mathbf{w} \le \mathbf{b}, \\
+& \mathbf{E}\mathbf{w} = \mathbf{d},
+\end{aligned}
+\end{equation}
+where $\mathbf{Q} \in \mathbb{S}_{++}^D$ is strictly positive definite, $\mathbf{A} \in \mathbb{R}^{m \times D}$, and $\mathbf{E} \in \mathbb{R}^{p \times D}$.
+\end{definition}
+
+\begin{theorem}[Closed-Form Dual Quadratic Program]
+The Lagrange dual of the convex QP~\eqref{eq:general_qp_primal} is also a concave quadratic program with simple non-negativity box constraints:
+\begin{equation}
+\label{eq:general_qp_dual}
+\max_{\boldsymbol{\lambda} \ge \mathbf{0}, \; \boldsymbol{\nu} \in \mathbb{R}^p} \left\{ -\frac{1}{2} \left( \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} + \mathbf{c} \right)^\top \mathbf{Q}^{-1} \left( \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} + \mathbf{c} \right) - \mathbf{b}^\top \boldsymbol{\lambda} - \mathbf{d}^\top \boldsymbol{\nu} \right\}.
+\end{equation}
+Furthermore, the primal and dual solutions are connected by the explicit Legendre transform:
+\begin{equation}
+\label{eq:qp_primal_dual_map}
+\mathbf{w}^* = - \mathbf{Q}^{-1} \left( \mathbf{A}^\top \boldsymbol{\lambda}^* + \mathbf{E}^\top \boldsymbol{\nu}^* + \mathbf{c} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Formulate the Lagrangian:
+\begin{align}
+\mathcal{L}(\mathbf{w}, \boldsymbol{\lambda}, \boldsymbol{\nu}) &= \frac{1}{2} \mathbf{w}^\top \mathbf{Q} \mathbf{w} + \mathbf{c}^\top \mathbf{w} + \boldsymbol{\lambda}^\top (\mathbf{A}\mathbf{w} - \mathbf{b}) + \boldsymbol{\nu}^\top (\mathbf{E}\mathbf{w} - \mathbf{d}) \nonumber \\
+&= \frac{1}{2} \mathbf{w}^\top \mathbf{Q} \mathbf{w} + \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right)^\top \mathbf{w} - \mathbf{b}^\top \boldsymbol{\lambda} - \mathbf{d}^\top \boldsymbol{\nu}.
+\end{align}
+Because $\mathbf{Q} \succ \mathbf{0}$, $\mathcal{L}$ is strictly convex in $\mathbf{w}$. The unconstrained infimum over $\mathbf{w}$ is found by setting $\nabla_\mathbf{w} \mathcal{L} = \mathbf{0}$:
+\begin{equation}
+\mathbf{Q}\mathbf{w} + \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right) = \mathbf{0} \implies \mathbf{w}^*(\boldsymbol{\lambda}, \boldsymbol{\nu}) = -\mathbf{Q}^{-1} \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right).
+\end{equation}
+Substitute $\mathbf{w}^*$ back into the quadratic terms:
+\begin{align}
+\frac{1}{2} \mathbf{w}^{*\top} \mathbf{Q} \mathbf{w}^* + \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right)^\top \mathbf{w}^* &= -\frac{1}{2} \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right)^\top \mathbf{Q}^{-1} \left( \mathbf{c} + \mathbf{A}^\top \boldsymbol{\lambda} + \mathbf{E}^\top \boldsymbol{\nu} \right).
+\end{align}
+Adding the remaining linear terms $-\mathbf{b}^\top \boldsymbol{\lambda} - \mathbf{d}^\top \boldsymbol{\nu}$ gives the exact dual objective~\eqref{eq:general_qp_dual}.
+\end{proof}
+
+\paragraph{Connection to the Alternating Direction Method of Multipliers (ADMM).}
+When solving massive constrained optimization problems distributed across computing clusters, the \textbf{Augmented Lagrangian} adds a quadratic penalty on equality constraint violations:
+\begin{equation}
+\mathcal{L}_\rho(\mathbf{w}, \mathbf{z}, \boldsymbol{\nu}) = f(\mathbf{w}) + g(\mathbf{z}) + \boldsymbol{\nu}^\top (\mathbf{A}\mathbf{w} + \mathbf{B}\mathbf{z} - \mathbf{c}) + \frac{\rho}{2} \|\mathbf{A}\mathbf{w} + \mathbf{B}\mathbf{z} - \mathbf{c}\|_2^2.
+\end{equation}
+ADMM minimizes iteratively over $\mathbf{w}$, then $\mathbf{z}$, followed by a dual gradient ascent step on $\boldsymbol{\nu}$:
+\begin{equation}
+\boldsymbol{\nu}^{k+1} = \boldsymbol{\nu}^k + \rho (\mathbf{A}\mathbf{w}^{k+1} + \mathbf{B}\mathbf{z}^{k+1} - \mathbf{c}).
+\end{equation}
+The penalty parameter $\rho > 0$ acts as a numerical damper, guaranteeing convergence of the dual multipliers without requiring strict convexity of $f$ or $g$.
+
+---
+
+\section{Machine Learning Applications: The Geometry of Sparsity}
+
+The most influential algorithmic application of KKT duality in machine learning is the emergence of \textbf{exact sparsity}: models where the vast majority of parameters or data points have zero weight.
+
+\subsection{Support Vector Machines (SVM): The Soft-Margin Classifier}
+
+Consider binary classification with training set $\{(\mathbf{x}_n, y_n)\}_{n=1}^N$, where $\mathbf{x}_n \in \mathbb{R}^D$ and $y_n \in \{-1, +1\}$.
+The soft-margin Support Vector Machine seeks a separating hyperplane $\mathbf{w}^\top \mathbf{x} + b = 0$ that maximizes the geometric margin while penalizing margin violations via slack variables $\xi_n \ge 0$:
+\begin{equation}
+\label{eq:svm_primal}
+\begin{aligned}
+\min_{\mathbf{w}, b, \boldsymbol{\xi}} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{n=1}^N \xi_n \\
+\text{subject to} \quad & y_n (\mathbf{w}^\top \mathbf{x}_n + b) \ge 1 - \xi_n, \quad n = 1, \dots, N, \\
+& \xi_n \ge 0, \quad n = 1, \dots, N,
+\end{aligned}
+\end{equation}
+where $C > 0$ is the regularization trade-off parameter.
+
+\paragraph{Step 1: The Lagrangian.}
+Convert the constraints to standard $\le 0$ format:
+\begin{equation}
+1 - \xi_n - y_n(\mathbf{w}^\top \mathbf{x}_n + b) \le 0, \qquad -\xi_n \le 0.
+\end{equation}
+Associate Lagrange multipliers $\alpha_n \ge 0$ with the margin constraints, and $\mu_n \ge 0$ with the slack non-negativity constraints:
+\begin{equation}
+\label{eq:svm_lagrangian}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\alpha}, \boldsymbol{\mu}) = \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{n=1}^N \xi_n - \sum_{n=1}^N \alpha_n \left[ y_n (\mathbf{w}^\top \mathbf{x}_n + b) - 1 + \xi_n \right] - \sum_{n=1}^N \mu_n \xi_n.
+\end{equation}
+
+\paragraph{Step 2: KKT Stationarity Conditions.}
+Set the derivatives with respect to the primal variables to zero:
+\begin{align}
+\nabla_\mathbf{w} \mathcal{L} &= \mathbf{w} - \sum_{n=1}^N \alpha_n y_n \mathbf{x}_n = \mathbf{0} \implies \mathbf{w}^* = \sum_{n=1}^N \alpha_n y_n \mathbf{x}_n, \label{eq:svm_w_star} \\
+\frac{\partial \mathcal{L}}{\partial b} &= - \sum_{n=1}^N \alpha_n y_n = 0 \implies \sum_{n=1}^N \alpha_n y_n = 0, \label{eq:svm_b_star} \\
+\frac{\partial \mathcal{L}}{\partial \xi_n} &= C - \alpha_n - \mu_n = 0 \implies \alpha_n + \mu_n = C. \label{eq:svm_xi_star}
+\end{align}
+
+\paragraph{Step 3: Derivation of the Wolfe Dual Problem.}
+Substitute Equations~\eqref{eq:svm_w_star}, \eqref{eq:svm_b_star}, and \eqref{eq:svm_xi_star} back into the Lagrangian:
+\begin{enumerate}
+    \item The terms involving $\xi_n$ cancel: $\sum_n (C - \alpha_n - \mu_n)\xi_n = 0$.
+    \item The term involving $b$ cancels: $b \sum_n \alpha_n y_n = 0$.
+    \item The quadratic term becomes:
+    \begin{align}
+    \frac{1}{2} \|\mathbf{w}^*\|_2^2 - \sum_{n=1}^N \alpha_n y_n (\mathbf{w}^{*\top} \mathbf{x}_n) &= \frac{1}{2} \|\mathbf{w}^*\|_2^2 - \|\mathbf{w}^*\|_2^2 = -\frac{1}{2} \|\mathbf{w}^*\|_2^2 \nonumber \\
+    &= -\frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j).
+    \end{align}
+    \item The linear term is $\sum_{n=1}^N \alpha_n$.
+\end{enumerate}
+Furthermore, since $\mu_n \ge 0$, Equation~\eqref{eq:svm_xi_star} yields $\alpha_n = C - \mu_n \le C$.
+Together with $\alpha_n \ge 0$, we obtain the \textbf{box constraints} $0 \le \alpha_n \le C$.
+
+\begin{theorem}[Wolfe Dual of the Support Vector Machine]
+The dual problem of the soft-margin SVM is:
+\begin{equation}
+\label{eq:svm_dual}
+\begin{aligned}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^N} \quad & \sum_{n=1}^N \alpha_n - \frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j) \\
+\text{subject to} \quad & 0 \le \alpha_n \le C, \quad n = 1, \dots, N, \\
+& \sum_{n=1}^N \alpha_n y_n = 0.
+\end{aligned}
+\end{equation}
+\end{theorem}
+
+\subsection{The Anatomy of Support Vectors via Complementary Slackness}
+
+The complementary slackness conditions for the SVM are:
+\begin{align}
+\alpha_n^* \left[ y_n (\mathbf{w}^{*\top} \mathbf{x}_n + b^*) - 1 + \xi_n^* \right] &= 0, \label{eq:cs_svm_alpha} \\
+\mu_n^* \xi_n^* = (C - \alpha_n^*) \xi_n^* &= 0. \label{eq:cs_svm_mu}
+\end{align}
+
+Analyzing these equations partitions all $N$ training data points into three mutually exclusive geometric categories:
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Multiplier Value} & \textbf{Slack $\xi_n^*$} & \textbf{Geometric Location} & \textbf{Physical Role} \\
+\midrule
+$\alpha_n^* = 0$ & $\xi_n^* = 0$ & $y_n f(\mathbf{x}_n) > 1$ (Interior of correct margin) & Non-support vector (Irrelevant) \\
+$0 < \alpha_n^* < C$ & $\xi_n^* = 0$ & $y_n f(\mathbf{x}_n) = 1$ (Exactly on the margin) & \textbf{Free Support Vector} \\
+$\alpha_n^* = C$ & $\xi_n^* > 0$ & $y_n f(\mathbf{x}_n) < 1$ (Margin violator / Misclassified) & \textbf{Bounded Support Vector} \\
+\bottomrule
+\end{tabular}
+\caption{Classification of data points under KKT complementary slackness.}
+\end{table}
+
+\paragraph{The Emergence of Extreme Sparsity.}
+Notice Equation~\eqref{eq:svm_w_star}: $\mathbf{w}^* = \sum_{n=1}^N \alpha_n^* y_n \mathbf{x}_n$.
+In typical machine learning applications, 90\% to 99\% of the training points lie safely inside the correct margin ($y_n f(\mathbf{x}_n) > 1$).
+By complementary slackness, their multipliers are \textbf{identically zero}: $\alpha_n^* = 0$!
+The optimal boundary depends strictly and solely on the small subset of points with $\alpha_n^* > 0$: the \textbf{Support Vectors}.
+You could delete 95\% of your training data from the hard drive, retrain the model, and obtain the exact identical solution!
+
+---
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[KKT Conditions for Quadratic Programming: The Water-Filling Algorithm]
+In telecommunications and statistical physics, we wish to distribute total power $P > 0$ across $D$ independent noisy channels with noise levels $\sigma_1^2 < \sigma_2^2 < \dots < \sigma_D^2$ to maximize total Shannon capacity:
+\begin{equation}
+\max_{p_1, \dots, p_D} \sum_{i=1}^D \ln\left( 1 + \frac{p_i}{\sigma_i^2} \right) \quad \text{subject to} \quad \sum_{i=1}^D p_i = P, \quad p_i \ge 0 \; \forall i.
+\end{equation}
+\begin{enumerate}
+    \item Formulate the Lagrangian $\mathcal{L}(\mathbf{p}, \nu, \boldsymbol{\lambda})$ for the equivalent minimization problem.
+    \item Write down all four KKT conditions.
+    \item Use complementary slackness to prove that the optimal power allocation is given by the \textbf{water-filling solution}:
+    \begin{equation}
+    p_i^* = \max\left( 0, \; \mu - \sigma_i^2 \right),
+    \end{equation}
+    where $\mu \triangleq 1/\nu^*$ is the ``water level'' determined uniquely by the condition $\sum_{i=1}^D \max(0, \mu - \sigma_i^2) = P$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Analytical Recovery of the SVM Intercept $b^*$]
+In the Wolfe dual SVM (Equation~\eqref{eq:svm_dual}), the optimization problem yields the optimal multipliers $\boldsymbol{\alpha}^*$, from which the weight vector is reconstructed as $\mathbf{w}^* = \sum_{n=1}^N \alpha_n^* y_n \mathbf{x}_n$.
+However, the dual objective does not contain the bias parameter $b^*$.
+\begin{enumerate}
+    \item Show using complementary slackness that for any free support vector $\mathbf{x}_k$ (where $0 < \alpha_k^* < C$):
+    \begin{equation}
+    y_k (\mathbf{w}^{*\top} \mathbf{x}_k + b^*) = 1.
+    \end{equation}
+    \item Multiply both sides by $y_k$ (using $y_k^2 = 1$) to solve for $b^*$ in terms of $\mathbf{x}_k$:
+    \begin{equation}
+    b^* = y_k - \mathbf{w}^{*\top} \mathbf{x}_k = y_k - \sum_{n=1}^N \alpha_n^* y_n (\mathbf{x}_n^\top \mathbf{x}_k).
+    \end{equation}
+    \item Explain why, for numerical stability, $b^*$ is typically averaged over the entire set $\mathcal{S}_{\mathrm{free}} = \{k : 0 < \alpha_k^* < C\}$ of all free support vectors:
+    \begin{equation}
+    b^* = \frac{1}{|\mathcal{S}_{\mathrm{free}}|} \sum_{k \in \mathcal{S}_{\mathrm{free}}} \left( y_k - \sum_{n=1}^N \alpha_n^* y_n (\mathbf{x}_n^\top \mathbf{x}_k) \right).
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Fenchel Dual of the Lasso Problem]
+Consider the $\ell_1$-regularized linear regression problem (Lasso):
+\begin{equation}
+\min_{\mathbf{w} \in \mathbb{R}^p} \left\{ \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \lambda \|\mathbf{w}\|_1 \right\}, \quad \lambda > 0.
+\end{equation}
+Introduce the auxiliary residual variable $\mathbf{r} = \mathbf{y} - \mathbf{X}\mathbf{w}$, converting the problem to:
+\begin{equation}
+\min_{\mathbf{w}, \mathbf{r}} \left\{ \frac{1}{2} \|\mathbf{r}\|_2^2 + \lambda \|\mathbf{w}\|_1 \right\} \quad \text{subject to} \quad \mathbf{r} + \mathbf{X}\mathbf{w} - \mathbf{y} = \mathbf{0}.
+\end{equation}
+\begin{enumerate}
+    \item Associate dual variable $\boldsymbol{\theta} \in \mathbb{R}^N$ with the equality constraint and write the Lagrangian.
+    \item Minimize over $\mathbf{r}$ and $\mathbf{w}$ using the Fenchel conjugate of the $\ell_1$ norm (which is the convex indicator of the $\ell_\infty$ dual ball: $\Omega^*(\mathbf{z}) = \mathbb{I}_{\{\|\mathbf{z}\|_\infty \le 1\}}$).
+    \item Show that the dual problem is the projection of $\mathbf{y}$ onto a polyhedral dual cylinder:
+    \begin{equation}
+    \max_{\boldsymbol{\theta} \in \mathbb{R}^N} \left\{ \frac{1}{2} \|\mathbf{y}\|_2^2 - \frac{1}{2} \|\mathbf{y} - \boldsymbol{\theta}\|_2^2 \right\} \quad \text{subject to} \quad \|\mathbf{X}^\top \boldsymbol{\theta}\|_\infty \le \lambda.
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Appendix E (\textit{Lagrange Multipliers}), pp. 707–710 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0707}). Geometric derivation of complementary slackness and equality constraints.
+        \item Chapter 7.1 (\textit{Maximum Margin Classifiers and Dual SVM Formulation}), pp. 325–339.
+    \end{itemize}
+    \item \textbf{Boyd, Stephen; Vandenberghe, Lieven} (\textit{Convex Optimization}), Cambridge University Press 2004:
+    \begin{itemize}
+        \item Chapter 5.1–5.5 (\textit{Duality, KKT Conditions, Sensitivity, and Slater's Condition}), pp. 215–256.
+    \end{itemize}
+    \item \textbf{Hastie, Trevor; Tibshirani, Robert; Friedman, Jerome} (\textit{The Elements of Statistical Learning}), 2nd ed., Springer 2009:
+    \begin{itemize}
+        \item Chapter 12.2 (\textit{Support Vector Classifiers and the Wolfe Dual}), pp. 417–426.
+    \end{itemize}
+    \item \textbf{Farkas, Julius} (\textit{\"{U}ber die Theorie der einfachen Ungleichungen}), Journal f\"{u}r die reine und angewandte Mathematik, 1902:
+    \begin{itemize}
+        \item Original formulation of Farkas' Lemma on linear inequalities.
+    \end{itemize}
+    \item \textbf{Kuhn, Harold W.; Tucker, Albert W.} (\textit{Nonlinear Programming}), Proceedings of the Second Berkeley Symposium on Mathematical Statistics and Probability, 1951:
+    \begin{itemize}
+        \item Foundational paper establishing KKT necessary conditions.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

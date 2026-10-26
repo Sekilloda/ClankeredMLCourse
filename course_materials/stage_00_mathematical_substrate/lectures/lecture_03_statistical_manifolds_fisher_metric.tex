@@ -1,0 +1,752 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{counterexample}[theorem]{Counterexample}
+\newtheorem{exercise}[theorem]{Derivation Checkpoint}
+
+\title{\textbf{Stage 0: Mathematical Substrate of Machine Learning} \\ 
+\large \textbf{Lecture 3: Statistical Manifolds, Information Geometry, and the Fisher Metric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous Riemannian and differential geometry of parameterized families of probability distributions, known as Information Geometry. Drawing a direct analogy to general covariance and spacetime metrics in Einstein's General Relativity, we show why Euclidean gradient descent is coordinate-dependent and establish the Fisher Information Matrix as the unique intrinsic Riemannian metric on statistical manifolds. We prove Chentsov's Uniqueness Theorem, the infinitesimal Kullback-Leibler quadratic expansion, and the matrix-variate Cram\'er-Rao lower bound. We formulate exponential families in canonical form, proving that the Fisher metric is the Hessian of the cumulant generating function and establishing Legendre duality between natural and expectation parameters. We analyze Amari's dually flat $\alpha$-connections and prove the generalized Pythagorean Theorem for KL divergence. Finally, we calculate the hyperbolic Poincar\'e geometry of the univariate Gaussian manifold, derive spherical geometry for categorical distributions, and formulate Amari's Natural Gradient algorithm with Kronecker-Factored Approximate Curvature (K-FAC) in deep learning.
+\end{abstract}
+
+\tableofcontents
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section{Introduction and Physical Motivation: General Covariance in Statistics}
+
+In Einstein's general theory of relativity, the laws of physics cannot depend on the arbitrary coordinate chart an observer chooses to label events in spacetime. If an observer changes coordinates from Cartesian $(t, x, y, z)$ to rotating or curvilinear coordinates $x^\mu \to x'^\mu$, the invariant physical reality is governed by the metric tensor $g_{\mu\nu}(x)$, which dictates proper time intervals and invariant line elements:
+\begin{equation}
+ds^2 = g_{\mu\nu}(x) dx^\mu dx^\nu = g'_{\alpha\beta}(x') dx'^\alpha dx'^\beta.
+\end{equation}
+Geodesics (the paths of free particles in curved spacetime) are coordinate-free trajectories determined by the metric's Christoffel symbols.
+
+In classical machine learning and neural network training, we optimize models parameterized by a vector of weights $\boldsymbol{\theta} = (\theta^1, \dots, \theta^D)^T \in \mathbb{R}^D$.
+Standard gradient descent updates parameters via:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t - \eta \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}_t).
+\end{equation}
+However, the Euclidean gradient $\nabla_{\boldsymbol{\theta}} \mathcal{L} = \left( \frac{\partial \mathcal{L}}{\partial \theta^1}, \dots, \frac{\partial \mathcal{L}}{\partial \theta^D} \right)^T$ is \textbf{not an invariant vector}; it implicitly defines steepest descent with respect to the standard Euclidean distance $\|\Delta \boldsymbol{\theta}\|^2 = \sum_{i=1}^D (\Delta \theta^i)^2$.
+
+\paragraph{The Pathology of Euclidean Optimization on Model Spaces.}
+Consider parameterizing a univariate Gaussian distribution $\mathcal{N}(\mu, \sigma^2)$:
+\begin{itemize}
+    \item Suppose engineer $A$ parameterizes the variance with $\theta_1 = \sigma$, while engineer $B$ parameterizes it with $\tilde{\theta}_1 = \sigma^2$, and engineer $C$ parameterizes it with log-variance $\bar{\theta}_1 = \ln \sigma$.
+    \item A Euclidean step of size $\Delta \theta_1 = 0.1$ when $\sigma = 0.01$ changes the distribution by a massive factor of 10 (from $\sigma = 0.01$ to $\sigma = 0.11$), utterly transforming the model.
+    \item The exact same step $\Delta \theta_1 = 0.1$ when $\sigma = 100$ changes the distribution by a negligible $0.1\%$.
+    \item Standard Euclidean gradient descent treats both steps as having identical magnitude ($\|\Delta \boldsymbol{\theta}\| = 0.1$), causing optimization instability, exploding gradients near small variances, and sluggish crawls in flat regions.
+\end{itemize}
+
+The parameter vector $\boldsymbol{\theta}$ is merely an arbitrary coordinate chart on the underlying manifold of probability distributions:
+\begin{equation}
+\mathcal{S} = \left\{ p(\mathbf{x}; \boldsymbol{\theta}) \;\middle|\; \boldsymbol{\theta} \in \Theta \subset \mathbb{R}^D \right\}.
+\end{equation}
+To perform true, coordinate-invariant optimization, we must treat $\mathcal{S}$ as a curved Riemannian manifold equipped with an intrinsic metric tensor that measures distances between \textbf{probability distributions}, not between parameter coordinates.
+This is the discipline of \textbf{Information Geometry}, founded by Shun-ichi Amari (1985).
+
+
+
+\section{The Tangent Space and the Fisher Information Metric}
+
+\subsection{Statistical Manifolds and Score Vectors}
+
+Let $(\mathcal{X}, \mathcal{B}, \mu)$ be a measure space. We consider a parametric family of probability densities with respect to the reference measure $\mu$.
+
+\begin{definition}[Statistical Manifold]
+A parametric family $\mathcal{S} = \{ p(\mathbf{x}; \boldsymbol{\theta}) \mid \boldsymbol{\theta} = (\theta^1, \dots, \theta^D)^T \in \Theta \subseteq \mathbb{R}^D \}$ is called a \textbf{smooth statistical manifold} of dimension $D$ if:
+\begin{enumerate}
+    \item $\Theta$ is an open connected subset of $\mathbb{R}^D$;
+    \item The map $\boldsymbol{\theta} \mapsto p(\cdot; \boldsymbol{\theta})$ is injective (identifiability);
+    \item Common Support: The support $\operatorname{supp}(p(\cdot; \boldsymbol{\theta})) = \{ \mathbf{x} \in \mathcal{X} \mid p(\mathbf{x}; \boldsymbol{\theta}) > 0 \}$ is strictly independent of $\boldsymbol{\theta}$;
+    \item Smoothness: The mapping $\boldsymbol{\theta} \mapsto \ln p(\mathbf{x}; \boldsymbol{\theta})$ is $C^\infty$ (smooth) with respect to $\boldsymbol{\theta}$ for $\mu$-almost every $\mathbf{x} \in \mathcal{X}$;
+    \item Differentiability under the integral sign: Derivatives with respect to $\boldsymbol{\theta}$ can be interchanged with integration over $\mathcal{X}$.
+\end{enumerate}
+\end{definition}
+
+\begin{definition}[The Logarithmic Score and Tangent Space]
+At any point $\boldsymbol{\theta} \in \mathcal{S}$, the coordinate basis vectors of the tangent space $T_{\boldsymbol{\theta}}\mathcal{S}$ are given by the \textbf{score functions}:
+\begin{equation}
+\partial_i \ell(\mathbf{x}; \boldsymbol{\theta}) \equiv \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} = \frac{1}{p(\mathbf{x}; \boldsymbol{\theta})} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i}, \quad i = 1, \dots, D.
+\end{equation}
+An arbitrary tangent vector $v \in T_{\boldsymbol{\theta}}\mathcal{S}$ is a linear combination of score functions:
+\begin{equation}
+v(\mathbf{x}) = \sum_{i=1}^D v^i \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i}.
+\end{equation}
+\end{definition}
+
+\begin{lemma}[Vanishing Expectation of the Score]
+For all $i \in \{1, \dots, D\}$:
+\begin{equation}
+\mathbb{E}_{p(\mathbf{x}; \boldsymbol{\theta})} \left[ \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \right] = 0.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+By direct evaluation using the reference measure $\mu$:
+\begin{align}
+\mathbb{E}\left[ \frac{\partial \ln p}{\partial \theta^i} \right] &= \int_{\mathcal{X}} \left( \frac{1}{p(\mathbf{x}; \boldsymbol{\theta})} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \right) p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu(\mathbf{x}) \nonumber \\
+&= \int_{\mathcal{X}} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \, d\mu(\mathbf{x}).
+\end{align}
+By condition (5) of Definition 2.1, we interchange differentiation and integration:
+\begin{equation}
+\int_{\mathcal{X}} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \, d\mu(\mathbf{x}) = \frac{\partial}{\partial \theta^i} \int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu(\mathbf{x}) = \frac{\partial}{\partial \theta^i}(1) = 0.
+\end{equation}
+\end{proof}
+
+\subsection{Definition of the Fisher Information Metric}
+
+\begin{definition}[Fisher Information Matrix]
+The \textbf{Fisher Information Matrix (FIM)} $\mathbf{G}(\boldsymbol{\theta}) = [g_{ij}(\boldsymbol{\theta})]_{i,j=1}^D$ on $\mathcal{S}$ is defined as the covariance of the score functions:
+\begin{equation}
+\label{eq:fisher_outer_def}
+g_{ij}(\boldsymbol{\theta}) = \mathbb{E}_{p(\mathbf{x}; \boldsymbol{\theta})} \left[ \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^j} \right] = \int_{\mathcal{X}} \left( \frac{\partial \ln p}{\partial \theta^i} \right) \left( \frac{\partial \ln p}{\partial \theta^j} \right) p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu(\mathbf{x}).
+\end{equation}
+Because $\mathbb{E}[\partial_i \ell] = 0$, $g_{ij}(\boldsymbol{\theta})$ is the exact covariance of the score vectors.
+\end{definition}
+
+\begin{proposition}[Hessian Formulation of the Fisher Metric]
+Under standard $C^2$ regularity, the Fisher metric equals the negative expected Hessian of the log-likelihood:
+\begin{equation}
+\label{eq:fisher_hessian_def}
+g_{ij}(\boldsymbol{\theta}) = -\mathbb{E}_{p(\mathbf{x}; \boldsymbol{\theta})} \left[ \frac{\partial^2 \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i \partial \theta^j} \right].
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Differentiate the identity $\int_{\mathcal{X}} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} d\mu(\mathbf{x}) = 0$ with respect to the coordinate $\theta^j$:
+\begin{equation}
+\frac{\partial}{\partial \theta^j} \int_{\mathcal{X}} \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \, d\mu(\mathbf{x}) = \int_{\mathcal{X}} \frac{\partial^2 p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i \partial \theta^j} \, d\mu(\mathbf{x}) = 0.
+\end{equation}
+Express $\frac{\partial p}{\partial \theta^i} = p \frac{\partial \ln p}{\partial \theta^i}$. Differentiating this product with respect to $\theta^j$:
+\begin{align}
+\frac{\partial^2 p}{\partial \theta^i \partial \theta^j} &= \frac{\partial}{\partial \theta^j} \left( p \frac{\partial \ln p}{\partial \theta^i} \right) \nonumber \\
+&= \frac{\partial p}{\partial \theta^j} \frac{\partial \ln p}{\partial \theta^i} + p \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \nonumber \\
+&= p \left( \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} + \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right).
+\end{align}
+Now integrate both sides over $\mathcal{X}$ with respect to $\mu$:
+\begin{equation}
+0 = \int_{\mathcal{X}} \frac{\partial^2 p}{\partial \theta^i \partial \theta^j} \, d\mu = \int_{\mathcal{X}} \left( \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} + \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right) p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu(\mathbf{x}).
+\end{equation}
+Distributing the expectation:
+\begin{equation}
+\mathbb{E}\left[ \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} \right] + \mathbb{E}\left[ \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right] = 0 \implies g_{ij}(\boldsymbol{\theta}) = -\mathbb{E}\left[ \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right].
+\end{equation}
+\end{proof}
+
+\begin{theorem}[Tensorial Transformation of the Fisher Metric]
+Under a smooth change of parameter coordinates $\boldsymbol{\phi} = \mathbf{h}(\boldsymbol{\theta})$, the components of the Fisher Information Matrix transform as a genuine covariant rank-2 tensor:
+\begin{equation}
+g_{ab}^{(\phi)}(\boldsymbol{\phi}) = \sum_{i=1}^D \sum_{j=1}^D \frac{\partial \theta^i}{\partial \phi^a} \frac{\partial \theta^j}{\partial \phi^b} g_{ij}^{(\theta)}(\boldsymbol{\theta}).
+\end{equation}
+Consequently, the Riemannian line element (squared infinitesimal arc length):
+\begin{equation}
+ds^2 = \sum_{i,j=1}^D g_{ij}^{(\theta)}(\boldsymbol{\theta}) \, d\theta^i d\theta^j = \sum_{a,b=1}^D g_{ab}^{(\phi)}(\boldsymbol{\phi}) \, d\phi^a d\phi^b
+\end{equation}
+is a \textbf{strictly coordinate-invariant scalar quantity}.
+\end{theorem}
+
+\begin{proof}
+By the multivariable chain rule:
+\begin{equation}
+\frac{\partial \ln p(\mathbf{x}; \boldsymbol{\phi})}{\partial \phi^a} = \sum_{i=1}^D \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \frac{\partial \theta^i}{\partial \phi^a}.
+\end{equation}
+Substitute this into the definition of $g_{ab}^{(\phi)}$:
+\begin{align}
+g_{ab}^{(\phi)} &= \mathbb{E}\left[ \frac{\partial \ln p}{\partial \phi^a} \frac{\partial \ln p}{\partial \phi^b} \right] = \mathbb{E}\left[ \left( \sum_{i=1}^D \frac{\partial \theta^i}{\partial \phi^a} \frac{\partial \ln p}{\partial \theta^i} \right) \left( \sum_{j=1}^D \frac{\partial \theta^j}{\partial \phi^b} \frac{\partial \ln p}{\partial \theta^j} \right) \right] \nonumber \\
+&= \sum_{i=1}^D \sum_{j=1}^D \frac{\partial \theta^i}{\partial \phi^a} \frac{\partial \theta^j}{\partial \phi^b} \mathbb{E}\left[ \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} \right] = \sum_{i=1}^D \sum_{j=1}^D \frac{\partial \theta^i}{\partial \phi^a} \frac{\partial \theta^j}{\partial \phi^b} g_{ij}^{(\theta)}.
+\end{align}
+Now evaluate $ds^2$ under the differential coordinate transformation $d\theta^i = \sum_a \frac{\partial \theta^i}{\partial \phi^a} d\phi^a$:
+\begin{align}
+\sum_{i,j} g_{ij}^{(\theta)} d\theta^i d\theta^j &= \sum_{i,j} g_{ij}^{(\theta)} \left( \sum_a \frac{\partial \theta^i}{\partial \phi^a} d\phi^a \right) \left( \sum_b \frac{\partial \theta^j}{\partial \phi^b} d\phi^b \right) \nonumber \\
+&= \sum_{a,b} \left( \sum_{i,j} \frac{\partial \theta^i}{\partial \phi^a} \frac{\partial \theta^j}{\partial \phi^b} g_{ij}^{(\theta)} \right) d\phi^a d\phi^b = \sum_{a,b} g_{ab}^{(\phi)} d\phi^a d\phi^b.
+\end{align}
+\end{proof}
+
+
+
+\section{Kullback-Leibler Divergence and Chentsov's Uniqueness Theorem}
+
+Why is the Fisher metric the unique metric for statistical manifolds? Why not any other Riemannian metric tensor?
+
+\subsection{Infinitesimal Expansion of the Kullback-Leibler Divergence}
+
+\begin{theorem}[KL Divergence Generates the Fisher Metric]
+Let $\boldsymbol{\theta}$ and $\boldsymbol{\theta} + d\boldsymbol{\theta}$ be two infinitesimally separated points on the statistical manifold $\mathcal{S}$.
+The Kullback-Leibler (KL) divergence satisfies:
+\begin{equation}
+\label{eq:kl_taylor}
+\mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + d\boldsymbol{\theta}}) = \frac{1}{2} \sum_{i,j=1}^D g_{ij}(\boldsymbol{\theta}) \, d\theta^i d\theta^j + \mathcal{O}(\|d\boldsymbol{\theta}\|^3).
+\end{equation}
+Thus, the Riemannian distance interval $ds^2$ is intrinsically twice the infinitesimal relative entropy:
+\begin{equation}
+ds^2 = 2 \, \mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + d\boldsymbol{\theta}}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Define the function $f: \mathbb{R}^D \to [0, \infty)$ of the displacement vector $\mathbf{u} = d\boldsymbol{\theta}$:
+\begin{equation}
+f(\mathbf{u}) = \mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + \mathbf{u}}) = \int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \left[ \ln p(\mathbf{x}; \boldsymbol{\theta}) - \ln p(\mathbf{x}; \boldsymbol{\theta} + \mathbf{u}) \right] d\mu(\mathbf{x}).
+\end{equation}
+We expand $f(\mathbf{u})$ in a multivariable Taylor series around $\mathbf{u} = \mathbf{0}$.
+
+\textbf{Step 1: Zeroth-Order Term.} \\
+\begin{equation}
+f(\mathbf{0}) = \mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta}}) = 0.
+\end{equation}
+
+\textbf{Step 2: First-Order Gradient.} \\
+Compute the partial derivative of $f$ with respect to $u^i$, evaluated at $\mathbf{u} = \mathbf{0}$:
+\begin{align}
+\left. \frac{\partial f}{\partial u^i} \right|_{\mathbf{u}=\mathbf{0}} &= \left. \frac{\partial}{\partial u^i} \int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \left[ \ln p(\mathbf{x}; \boldsymbol{\theta}) - \ln p(\mathbf{x}; \boldsymbol{\theta} + \mathbf{u}) \right] d\mu(\mathbf{x}) \right|_{\mathbf{u}=\mathbf{0}} \nonumber \\
+&= -\int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \left. \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta} + \mathbf{u})}{\partial u^i} \right|_{\mathbf{u}=\mathbf{0}} d\mu(\mathbf{x}) \nonumber \\
+&= -\int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i} \, d\mu(\mathbf{x}) = -\mathbb{E}\left[ \frac{\partial \ln p}{\partial \theta^i} \right] = 0.
+\end{align}
+The gradient vanishes identically ($\nabla f(\mathbf{0}) = \mathbf{0}$), confirming that $\mathbf{u} = \mathbf{0}$ is a critical point (a local minimum, since $\mathbb{D}_{\text{KL}} \ge 0$).
+
+\textbf{Step 3: Second-Order Hessian Matrix.} \\
+Compute the second partial derivatives evaluated at $\mathbf{u} = \mathbf{0}$:
+\begin{align}
+\left. \frac{\partial^2 f}{\partial u^i \partial u^j} \right|_{\mathbf{u}=\mathbf{0}} &= -\left. \frac{\partial}{\partial u^j} \int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \frac{\partial \ln p(\mathbf{x}; \boldsymbol{\theta} + \mathbf{u})}{\partial u^i} \, d\mu(\mathbf{x}) \right|_{\mathbf{u}=\mathbf{0}} \nonumber \\
+&= -\int_{\mathcal{X}} p(\mathbf{x}; \boldsymbol{\theta}) \frac{\partial^2 \ln p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^i \partial \theta^j} \, d\mu(\mathbf{x}) \nonumber \\
+&= -\mathbb{E}\left[ \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right] = g_{ij}(\boldsymbol{\theta}).
+\end{align}
+
+\textbf{Step 4: Taylor Synthesis.} \\
+The second-order Taylor expansion yields:
+\begin{align}
+f(\mathbf{u}) &= f(\mathbf{0}) + \sum_{i=1}^D \left. \frac{\partial f}{\partial u^i} \right|_{\mathbf{0}} u^i + \frac{1}{2} \sum_{i=1}^D \sum_{j=1}^D \left. \frac{\partial^2 f}{\partial u^i \partial u^j} \right|_{\mathbf{0}} u^i u^j + \mathcal{O}(\|\mathbf{u}\|^3) \nonumber \\
+&= 0 + 0 + \frac{1}{2} \sum_{i=1}^D \sum_{j=1}^D g_{ij}(\boldsymbol{\theta}) u^i u^j + \mathcal{O}(\|\mathbf{u}\|^3).
+\end{align}
+Setting $\mathbf{u} = d\boldsymbol{\theta}$ completes the proof.
+\end{proof}
+
+\subsection{Chentsov's Uniqueness Theorem}
+
+The ultimate mathematical justification for the Fisher Information Metric is Chentsov's Uniqueness Theorem (1982).
+
+\begin{theorem}[Chentsov's Uniqueness Theorem]
+Let $\mathcal{S}$ be a statistical manifold. The Fisher Information Metric is, up to an overall positive multiplicative constant, the \textbf{strictly unique} Riemannian metric on $\mathcal{S}$ that is invariant under Markov morphisms (congruent embeddings by stochastic transition operators, sufficient statistics mappings, and coarse-graining of the sample space).
+\end{theorem}
+
+Just as the Euclidean metric is uniquely singled out by translation and rotational symmetry, the Fisher metric is uniquely singled out by \textbf{information monotonicity}: processing data through a Markov transition kernel $T(y \mid x)$ can never increase the distinguishability between two probability distributions.
+
+
+
+\section{The Cram\'er-Rao Lower Bound and Statistical Efficiency}
+
+The Fisher Information Matrix is not merely a geometric concept; it sets the fundamental physical limit on how accurately any statistical parameter can be estimated from finite noisy observations.
+
+\begin{theorem}[Matrix Cram\'er-Rao Lower Bound]
+Let $\mathbf{x}_1, \dots, \mathbf{x}_N \stackrel{\text{i.i.d.}}{\sim} p(\mathbf{x}; \boldsymbol{\theta})$ be $N$ independent observations drawn from a distribution on $\mathcal{S}$.
+Let $\hat{\boldsymbol{\theta}}(\mathbf{x}_1, \dots, \mathbf{x}_N) \in \mathbb{R}^D$ be any unbiased estimator of $\boldsymbol{\theta}$, meaning:
+\begin{equation}
+\mathbb{E}[\hat{\boldsymbol{\theta}}] = \boldsymbol{\theta}, \quad \forall \boldsymbol{\theta} \in \Theta.
+\end{equation}
+Let $\operatorname{Cov}(\hat{\boldsymbol{\theta}}) = \mathbb{E}[(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^T]$ be the covariance matrix of the estimator.
+Then:
+\begin{equation}
+\label{eq:cramer_rao}
+\operatorname{Cov}(\hat{\boldsymbol{\theta}}) \succeq \frac{1}{N} \mathbf{G}(\boldsymbol{\theta})^{-1},
+\end{equation}
+where $\mathbf{A} \succeq \mathbf{B}$ denotes the Loewner order ($\mathbf{A} - \mathbf{B}$ is positive semi-definite).
+In particular, for any individual component $\theta^i$:
+\begin{equation}
+\operatorname{Var}(\hat{\theta}^i) \ge \frac{1}{N} [\mathbf{G}(\boldsymbol{\theta})^{-1}]_{ii}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\mathbf{X} = (\mathbf{x}_1, \dots, \mathbf{x}_N)$. The joint probability density is $p_N(\mathbf{X}; \boldsymbol{\theta}) = \prod_{k=1}^N p(\mathbf{x}_k; \boldsymbol{\theta})$.
+The total score vector of the sample is:
+\begin{equation}
+\mathbf{s}(\mathbf{X}; \boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}} \ln p_N(\mathbf{X}; \boldsymbol{\theta}) = \sum_{k=1}^N \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_k; \boldsymbol{\theta}).
+\end{equation}
+Since the observations are independent, the total Fisher information of $N$ samples is:
+\begin{equation}
+\mathbf{G}_N(\boldsymbol{\theta}) = \mathbb{E}[\mathbf{s} \mathbf{s}^T] = \sum_{k=1}^N \mathbf{G}(\boldsymbol{\theta}) = N \mathbf{G}(\boldsymbol{\theta}).
+\end{equation}
+
+By unbiasedness of $\hat{\boldsymbol{\theta}}$, integrating over the sample space $\mathcal{X}^N$:
+\begin{equation}
+\boldsymbol{\theta} = \int_{\mathcal{X}^N} \hat{\boldsymbol{\theta}}(\mathbf{X}) p_N(\mathbf{X}; \boldsymbol{\theta}) \, d\mu_N(\mathbf{X}).
+\end{equation}
+Differentiate both sides with respect to $\boldsymbol{\theta}$:
+\begin{align}
+\mathbf{I}_D &= \nabla_{\boldsymbol{\theta}} \int_{\mathcal{X}^N} \hat{\boldsymbol{\theta}}(\mathbf{X}) p_N(\mathbf{X}; \boldsymbol{\theta}) \, d\mu_N \nonumber \\
+&= \int_{\mathcal{X}^N} \hat{\boldsymbol{\theta}}(\mathbf{X}) \left( \nabla_{\boldsymbol{\theta}} p_N(\mathbf{X}; \boldsymbol{\theta}) \right)^T d\mu_N \nonumber \\
+&= \int_{\mathcal{X}^N} \hat{\boldsymbol{\theta}}(\mathbf{X}) \left( \frac{\nabla_{\boldsymbol{\theta}} p_N}{p_N} \right)^T p_N(\mathbf{X}; \boldsymbol{\theta}) \, d\mu_N \nonumber \\
+&= \mathbb{E}\left[ \hat{\boldsymbol{\theta}}(\mathbf{X}) \mathbf{s}(\mathbf{X}; \boldsymbol{\theta})^T \right].
+\end{align}
+Because $\mathbb{E}[\mathbf{s}] = \mathbf{0}$, we can subtract $\mathbb{E}[\boldsymbol{\theta} \mathbf{s}^T] = \boldsymbol{\theta} \mathbb{E}[\mathbf{s}]^T = \mathbf{0}$:
+\begin{equation}
+\label{eq:cov_cross}
+\operatorname{Cov}(\hat{\boldsymbol{\theta}}, \mathbf{s}) = \mathbb{E}\left[ (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) \mathbf{s}^T \right] = \mathbf{I}_D.
+\end{equation}
+
+Now, let $\mathbf{a}, \mathbf{b} \in \mathbb{R}^D$ be arbitrary non-zero vectors.
+Consider the scalar random variables $U = \mathbf{a}^T (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})$ and $V = \mathbf{b}^T \mathbf{s}$.
+By the Cauchy-Schwarz inequality for scalar random variables:
+\begin{equation}
+(\mathbb{E}[U V])^2 \le \mathbb{E}[U^2] \, \mathbb{E}[V^2].
+\end{equation}
+Evaluate each term:
+\begin{align}
+\mathbb{E}[U^2] &= \mathbf{a}^T \mathbb{E}[(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^T] \mathbf{a} = \mathbf{a}^T \operatorname{Cov}(\hat{\boldsymbol{\theta}}) \mathbf{a}, \\
+\mathbb{E}[V^2] &= \mathbf{b}^T \mathbb{E}[\mathbf{s} \mathbf{s}^T] \mathbf{b} = \mathbf{b}^T \mathbf{G}_N(\boldsymbol{\theta}) \mathbf{b} = N \mathbf{b}^T \mathbf{G}(\boldsymbol{\theta}) \mathbf{b}, \\
+\mathbb{E}[U V] &= \mathbf{a}^T \mathbb{E}[(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) \mathbf{s}^T] \mathbf{b} = \mathbf{a}^T \mathbf{I}_D \mathbf{b} = \mathbf{a}^T \mathbf{b}.
+\end{align}
+Therefore:
+\begin{equation}
+(\mathbf{a}^T \mathbf{b})^2 \le \left( \mathbf{a}^T \operatorname{Cov}(\hat{\boldsymbol{\theta}}) \mathbf{a} \right) \left( N \mathbf{b}^T \mathbf{G}(\boldsymbol{\theta}) \mathbf{b} \right).
+\end{equation}
+This inequality holds for \textit{any} vector $\mathbf{b} \in \mathbb{R}^D$.
+Choose the optimal test vector $\mathbf{b} = \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a}$:
+\begin{align}
+\mathbf{a}^T \mathbf{b} &= \mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a}, \\
+\mathbf{b}^T \mathbf{G}(\boldsymbol{\theta}) \mathbf{b} &= \left( \mathbf{G}^{-1} \mathbf{a} \right)^T \mathbf{G} \left( \mathbf{G}^{-1} \mathbf{a} \right) = \mathbf{a}^T \mathbf{G}^{-1} \mathbf{G} \mathbf{G}^{-1} \mathbf{a} = \mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a}.
+\end{align}
+Substituting $\mathbf{b}$ into the Cauchy-Schwarz inequality:
+\begin{equation}
+\left( \mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a} \right)^2 \le \left( \mathbf{a}^T \operatorname{Cov}(\hat{\boldsymbol{\theta}}) \mathbf{a} \right) \left( N \mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a} \right).
+\end{equation}
+Dividing by the positive scalar $\mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a} > 0$:
+\begin{equation}
+\mathbf{a}^T \mathbf{G}(\boldsymbol{\theta})^{-1} \mathbf{a} \le N \mathbf{a}^T \operatorname{Cov}(\hat{\boldsymbol{\theta}}) \mathbf{a} \implies \mathbf{a}^T \left( \operatorname{Cov}(\hat{\boldsymbol{\theta}}) - \frac{1}{N} \mathbf{G}(\boldsymbol{\theta})^{-1} \right) \mathbf{a} \ge 0.
+\end{equation}
+Since this holds for all $\mathbf{a} \in \mathbb{R}^D$, the matrix difference is positive semi-definite:
+\begin{equation}
+\operatorname{Cov}(\hat{\boldsymbol{\theta}}) \succeq \frac{1}{N} \mathbf{G}(\boldsymbol{\theta})^{-1}.
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Analogy: The Heisenberg Uncertainty Principle.}
+The Cram\'er-Rao bound is the statistical analogue of the Heisenberg uncertainty principle $\Delta x \Delta p \ge \frac{\hbar}{2}$. In quantum mechanics, non-commuting operators forbid simultaneous zero variance. In statistics, the Fisher information plays the role of reciprocal Planck's constant: higher curvature $g_{ii}$ enables tighter parameter localization.
+
+
+
+\section{Exponential Families and Dually Flat Riemannian Geometry}
+
+The most beautiful manifestation of information geometry occurs on \textbf{Exponential Families}, which encompass Gaussians, Poissons, Binomials, Dirichlets, and Gibbs/Boltzmann distributions in statistical physics.
+
+\subsection{Canonical Exponential Families}
+
+\begin{definition}[Canonical Exponential Family]
+A family of probability distributions $\mathcal{S}$ on $\mathcal{X}$ is called a \textbf{canonical exponential family} if its density with respect to a base measure $\mu$ can be expressed as:
+\begin{equation}
+\label{eq:exp_family_def}
+p(\mathbf{x}; \boldsymbol{\theta}) = h(\mathbf{x}) \exp\left( \sum_{i=1}^D \theta^i T_i(\mathbf{x}) - \psi(\boldsymbol{\theta}) \right) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^T \mathbf{T}(\mathbf{x}) - \psi(\boldsymbol{\theta}) \right),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\boldsymbol{\theta} = (\theta^1, \dots, \theta^D)^T \in \Theta$ are the \textbf{natural (canonical) parameters};
+    \item $\mathbf{T}(\mathbf{x}) = (T_1(\mathbf{x}), \dots, T_D(\mathbf{x}))^T$ is the vector of \textbf{sufficient statistics};
+    \item $h(\mathbf{x}) \ge 0$ is the reference base density;
+    \item $\psi(\boldsymbol{\theta})$ is the \textbf{log-partition function} (cumulant generating function):
+    \begin{equation}
+    \psi(\boldsymbol{\theta}) = \ln \int_{\mathcal{X}} h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^T \mathbf{T}(\mathbf{x}) \right) d\mu(\mathbf{x}).
+    \end{equation}
+\end{itemize}
+\end{definition}
+
+In statistical physics, $\psi(\boldsymbol{\theta})$ is the \textbf{dimensionless Helmholtz free energy} $\beta F$, $\mathbf{T}(\mathbf{x})$ is the Hamiltonian $H(\mathbf{x})$, and $\boldsymbol{\theta}$ represents inverse temperature and external conjugate fields $\beta \mathbf{J}$.
+
+\subsection{Cumulants and the Fisher Metric}
+
+\begin{theorem}[Moments and Cumulants via $\psi(\boldsymbol{\theta})$]
+Let $p(\mathbf{x}; \boldsymbol{\theta})$ be an exponential family.
+\begin{enumerate}
+    \item \textbf{Expectation Parameters:} The gradient of the log-partition function equals the expected sufficient statistics:
+    \begin{equation}
+    \eta_i \equiv \mathbb{E}_{p(\mathbf{x}; \boldsymbol{\theta})}[T_i(\mathbf{x})] = \frac{\partial \psi(\boldsymbol{\theta})}{\partial \theta^i}.
+    \end{equation}
+    \item \textbf{Fisher Metric as Hessian:} The Fisher Information Matrix is the Hessian of the log-partition function:
+    \begin{equation}
+    g_{ij}(\boldsymbol{\theta}) = \frac{\partial^2 \psi(\boldsymbol{\theta})}{\partial \theta^i \partial \theta^j} = \operatorname{Cov}_{p(\mathbf{x}; \boldsymbol{\theta})}(T_i(\mathbf{x}), T_j(\mathbf{x})).
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\textbf{Part 1:} Differentiate the normalization condition $\int h(\mathbf{x}) \exp(\boldsymbol{\theta}^T \mathbf{T}(\mathbf{x}) - \psi(\boldsymbol{\theta})) d\mu = 1$ with respect to $\theta^i$:
+\begin{equation}
+\frac{\partial}{\partial \theta^i} \int_{\mathcal{X}} h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^T \mathbf{T}(\mathbf{x}) - \psi(\boldsymbol{\theta}) \right) d\mu = 0.
+\end{equation}
+Interchanging derivative and integral:
+\begin{equation}
+\int_{\mathcal{X}} h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^T \mathbf{T}(\mathbf{x}) - \psi(\boldsymbol{\theta}) \right) \left[ T_i(\mathbf{x}) - \frac{\partial \psi(\boldsymbol{\theta})}{\partial \theta^i} \right] d\mu = 0.
+\end{equation}
+Recognizing the probability density $p(\mathbf{x}; \boldsymbol{\theta})$:
+\begin{equation}
+\int_{\mathcal{X}} \left[ T_i(\mathbf{x}) - \frac{\partial \psi}{\partial \theta^i} \right] p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu = 0 \implies \mathbb{E}[T_i(\mathbf{x})] = \frac{\partial \psi(\boldsymbol{\theta})}{\partial \theta^i}.
+\end{equation}
+
+\textbf{Part 2:} Differentiate again with respect to $\theta^j$:
+\begin{equation}
+\frac{\partial^2 \psi}{\partial \theta^i \partial \theta^j} = \frac{\partial}{\partial \theta^j} \int_{\mathcal{X}} T_i(\mathbf{x}) p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu = \int_{\mathcal{X}} T_i(\mathbf{x}) \frac{\partial p(\mathbf{x}; \boldsymbol{\theta})}{\partial \theta^j} \, d\mu.
+\end{equation}
+Using $\frac{\partial p}{\partial \theta^j} = p(\mathbf{x}; \boldsymbol{\theta}) [T_j(\mathbf{x}) - \frac{\partial \psi}{\partial \theta^j}] = p [T_j(\mathbf{x}) - \eta_j]$:
+\begin{align}
+\frac{\partial^2 \psi}{\partial \theta^i \partial \theta^j} &= \int_{\mathcal{X}} T_i(\mathbf{x}) [T_j(\mathbf{x}) - \eta_j] p(\mathbf{x}; \boldsymbol{\theta}) \, d\mu \nonumber \\
+&= \mathbb{E}[T_i(\mathbf{x}) T_j(\mathbf{x})] - \eta_j \mathbb{E}[T_i(\mathbf{x})] = \mathbb{E}[T_i T_j] - \eta_i \eta_j = \operatorname{Cov}(T_i, T_j).
+\end{align}
+Since the score vector is $\partial_i \ln p = T_i(\mathbf{x}) - \eta_i$, the covariance of the sufficient statistics is precisely the Fisher metric $g_{ij}(\boldsymbol{\theta})$.
+\end{proof}
+
+Because covariance matrices of non-degenerate random variables are strictly positive definite, $\frac{\partial^2 \psi}{\partial \theta^i \partial \theta^j} \succ 0$.
+Thus, \textbf{the log-partition function $\psi(\boldsymbol{\theta})$ is strictly convex}!
+
+\subsection{Legendre Duality and Dual Expectation Coordinates}
+
+The strict convexity of $\psi(\boldsymbol{\theta})$ implies that the mapping from natural parameters $\boldsymbol{\theta}$ to expectation parameters $\boldsymbol{\eta} = \nabla \psi(\boldsymbol{\theta})$ is a diffeomorphism!
+We can apply the classical \textbf{Legendre-Fenchel transform} to obtain the dual potential function.
+
+\begin{definition}[Dual Potential / Negative Entropy]
+The Legendre dual of the log-partition function $\psi(\boldsymbol{\theta})$ is defined by:
+\begin{equation}
+\phi(\boldsymbol{\eta}) = \sup_{\boldsymbol{\theta} \in \Theta} \left\{ \boldsymbol{\theta}^T \boldsymbol{\eta} - \psi(\boldsymbol{\theta}) \right\} = \boldsymbol{\theta}(\boldsymbol{\eta})^T \boldsymbol{\eta} - \psi(\boldsymbol{\theta}(\boldsymbol{\eta})).
+\end{equation}
+$\phi(\boldsymbol{\eta})$ is the \textbf{negative Shannon entropy} $-S(p_{\boldsymbol{\theta}})$.
+\end{definition}
+
+\begin{theorem}[Dually Flat Coordinate Systems]
+On any exponential family:
+\begin{enumerate}
+    \item The natural parameters are recovered by the gradient of the dual potential:
+    \begin{equation}
+    \theta^i = \frac{\partial \phi(\boldsymbol{\eta})}{\partial \eta_i}.
+    \end{equation}
+    \item The dual Fisher metric in expectation coordinates is the inverse Fisher matrix:
+    \begin{equation}
+    g^{ij}(\boldsymbol{\eta}) \equiv \frac{\partial^2 \phi(\boldsymbol{\eta})}{\partial \eta_i \partial \eta_j} = \left[ g_{ij}(\boldsymbol{\theta}) \right]^{-1}.
+    \end{equation}
+    \item The Kullback-Leibler divergence between any two distributions $P = p(\cdot; \boldsymbol{\theta}_P)$ and $Q = p(\cdot; \boldsymbol{\theta}_Q)$ is given by the \textbf{Bregman divergence} generated by $\psi$:
+    \begin{equation}
+    \label{eq:kl_bregman}
+    \mathbb{D}_{\text{KL}}(P \parallel Q) = \psi(\boldsymbol{\theta}_Q) - \psi(\boldsymbol{\theta}_P) - \nabla \psi(\boldsymbol{\theta}_P)^T (\boldsymbol{\theta}_Q - \boldsymbol{\theta}_P) = \psi(\boldsymbol{\theta}_Q) + \phi(\boldsymbol{\eta}_P) - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+
+
+\section{Amari's $\alpha$-Connections and the Generalized Pythagorean Theorem}
+
+In Riemannian geometry, one uses the Levi-Civita affine connection $\nabla$ to define parallel transport of tangent vectors.
+Amari discovered that statistical manifolds possess an entire family of differential geometric connections parameterized by a real scalar $\alpha \in \mathbb{R}$.
+
+\subsection{The $\alpha$-Connection}
+
+\begin{definition}[Amari $\alpha$-Connection]
+The components of the affine connection $\nabla^{(\alpha)}$ in coordinate system $\boldsymbol{\theta}$ are defined by their Christoffel symbols of the first kind:
+\begin{equation}
+\Gamma_{ij, k}^{(\alpha)}(\boldsymbol{\theta}) = \mathbb{E}_{p(\mathbf{x}; \boldsymbol{\theta})} \left[ \left( \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} + \frac{1 - \alpha}{2} \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} \right) \frac{\partial \ln p}{\partial \theta^k} \right].
+\end{equation}
+\end{definition}
+
+\begin{itemize}
+    \item \textbf{$\alpha = 0$ (The Levi-Civita Connection):}
+    $\Gamma_{ij, k}^{(0)}$ is the unique torsion-free, metric-compatible Levi-Civita connection of standard Riemannian geometry.
+    \item \textbf{$\alpha = +1$ (The Exponential Connection / $e$-Connection):}
+    For $\alpha = +1$, $\Gamma_{ij, k}^{(1)} = \mathbb{E}[\partial_i \partial_j \ell \, \partial_k \ell]$.
+    On an exponential family in natural parameters $\boldsymbol{\theta}$, $\frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} = -\frac{\partial^2 \psi}{\partial \theta^i \partial \theta^j} = -g_{ij}(\boldsymbol{\theta})$ is deterministic (independent of $\mathbf{x}$).
+    Therefore, $\Gamma_{ij, k}^{(1)} = -g_{ij} \mathbb{E}[\partial_k \ell] = 0$.
+    Thus, \textbf{the exponential family is strictly flat with respect to the $e$-connection}! The natural parameters $\boldsymbol{\theta}$ form an affine coordinate system where $e$-geodesics are straight lines:
+    \begin{equation}
+    \boldsymbol{\theta}(t) = (1 - t) \boldsymbol{\theta}_1 + t \boldsymbol{\theta}_2.
+    \end{equation}
+    \item \textbf{$\alpha = -1$ (The Mixture Connection / $m$-Connection):}
+    By exact duality, the exponential family is strictly flat with respect to the $m$-connection in expectation coordinates $\boldsymbol{\eta}$! The $m$-geodesics are straight lines in expectation space:
+    \begin{equation}
+    \boldsymbol{\eta}(t) = (1 - t) \boldsymbol{\eta}_1 + t \boldsymbol{\eta}_2.
+    \end{equation}
+\end{itemize}
+
+\subsection{The Generalized Pythagorean Theorem on Statistical Manifolds}
+
+\begin{theorem}[Generalized Pythagorean Theorem (Amari, 1985)]
+Let $P, Q, R \in \mathcal{S}$ be three probability distributions on an exponential family $\mathcal{S}$.
+Suppose that the $m$-geodesic connecting $P$ to $Q$ meets the $e$-geodesic connecting $Q$ to $R$ \textbf{orthogonally} at $Q$ with respect to the Fisher metric:
+\begin{equation}
+\langle \boldsymbol{\eta}_P - \boldsymbol{\eta}_Q, \boldsymbol{\theta}_R - \boldsymbol{\theta}_Q \rangle_{\mathbf{G}} = (\boldsymbol{\eta}_P - \boldsymbol{\eta}_Q)^T (\boldsymbol{\theta}_R - \boldsymbol{\theta}_Q) = 0.
+\end{equation}
+Then the Kullback-Leibler divergences satisfy the exact Pythagorean relation:
+\begin{equation}
+\label{eq:pythagorean_kl}
+\mathbb{D}_{\text{KL}}(P \parallel R) = \mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By equation \eqref{eq:kl_bregman}, evaluate the difference $\mathbb{D}_{\text{KL}}(P \parallel R) - \mathbb{D}_{\text{KL}}(P \parallel Q) - \mathbb{D}_{\text{KL}}(Q \parallel R)$:
+\begin{align}
+\mathbb{D}_{\text{KL}}(P \parallel R) &= \psi(\boldsymbol{\theta}_R) + \phi(\boldsymbol{\eta}_P) - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_P, \\
+\mathbb{D}_{\text{KL}}(P \parallel Q) &= \psi(\boldsymbol{\theta}_Q) + \phi(\boldsymbol{\eta}_P) - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P, \\
+\mathbb{D}_{\text{KL}}(Q \parallel R) &= \psi(\boldsymbol{\theta}_R) + \phi(\boldsymbol{\eta}_Q) - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q.
+\end{align}
+Substitute the Legendre relation $\psi(\boldsymbol{\theta}_Q) + \phi(\boldsymbol{\eta}_Q) = \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_Q$ into the sum:
+\begin{align}
+\mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R) &= \left[ \psi(\boldsymbol{\theta}_Q) + \phi(\boldsymbol{\eta}_P) - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P \right] + \left[ \psi(\boldsymbol{\theta}_R) + \phi(\boldsymbol{\eta}_Q) - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q \right] \nonumber \\
+&= \psi(\boldsymbol{\theta}_R) + \phi(\boldsymbol{\eta}_P) + \left[ \psi(\boldsymbol{\theta}_Q) + \phi(\boldsymbol{\eta}_Q) \right] - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q \nonumber \\
+&= \psi(\boldsymbol{\theta}_R) + \phi(\boldsymbol{\eta}_P) + \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_Q - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q.
+\end{align}
+Now subtract this expression from $\mathbb{D}_{\text{KL}}(P \parallel R)$:
+\begin{align}
+\mathbb{D}_{\text{KL}}(P \parallel R) - \left[ \mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R) \right] &= -\boldsymbol{\theta}_R^T \boldsymbol{\eta}_P - \left[ \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_Q - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P - \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q \right] \nonumber \\
+&= -\boldsymbol{\theta}_R^T \boldsymbol{\eta}_P + \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_P + \boldsymbol{\theta}_R^T \boldsymbol{\eta}_Q - \boldsymbol{\theta}_Q^T \boldsymbol{\eta}_Q \nonumber \\
+&= -(\boldsymbol{\theta}_R - \boldsymbol{\theta}_Q)^T (\boldsymbol{\eta}_P - \boldsymbol{\eta}_Q).
+\end{align}
+By the orthogonality hypothesis, $(\boldsymbol{\theta}_R - \boldsymbol{\theta}_Q)^T (\boldsymbol{\eta}_P - \boldsymbol{\eta}_Q) = 0$.
+Therefore:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(P \parallel R) = \mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R).
+\end{equation}
+\end{proof}
+
+\paragraph{Application to Machine Learning.}
+The generalized Pythagorean theorem is the geometrical engine behind:
+\begin{enumerate}
+    \item \textbf{Maximum Entropy Estimation:} Projecting a data distribution $P$ onto an exponential family model manifold $\mathcal{M}$ via an $m$-projection minimizes KL divergence and satisfies $\mathbb{D}_{\text{KL}}(P \parallel Q) = \mathbb{D}_{\text{KL}}(P \parallel P^*) + \mathbb{D}_{\text{KL}}(P^* \parallel Q)$.
+    \item \textbf{The EM (Expectation-Maximization) Algorithm:} Alternating between an $m$-projection in the E-step and an $e$-projection in the M-step.
+\end{enumerate}
+
+
+
+\section{Explicit Geometry of the Gaussian Statistical Manifold}
+
+To build geometric intuition, we explicitly compute the metric, curvature, and geodesics for the simplest non-trivial continuous family: the univariate normal distribution.
+
+\subsection{Derivation of the Fisher Metric}
+
+Consider the two-dimensional manifold of univariate Gaussians:
+\begin{equation}
+\mathcal{S} = \left\{ p(x; \mu, \sigma) = \frac{1}{\sqrt{2\pi}\sigma} \exp\left( -\frac{(x - \mu)^2}{2\sigma^2} \right) \;\middle|\; \mu \in \mathbb{R}, \; \sigma > 0 \right\}.
+\end{equation}
+Let the coordinates be $\boldsymbol{\theta} = (\theta^1, \theta^2)^T = (\mu, \sigma)^T \in \mathbb{R} \times (0, \infty)$.
+The log-likelihood is:
+\begin{equation}
+\ln p(x; \mu, \sigma) = -\frac{1}{2} \ln(2\pi) - \ln \sigma - \frac{(x - \mu)^2}{2\sigma^2}.
+\end{equation}
+
+\textbf{Step 1: Compute the Score Functions.} \\
+\begin{align}
+\partial_\mu \ln p &= \frac{\partial}{\partial \mu} \left( -\frac{(x - \mu)^2}{2\sigma^2} \right) = \frac{x - \mu}{\sigma^2}, \\
+\partial_\sigma \ln p &= \frac{\partial}{\partial \sigma} \left( -\ln \sigma - \frac{(x - \mu)^2}{2\sigma^2} \right) = -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3} = \frac{(x - \mu)^2 - \sigma^2}{\sigma^3}.
+\end{align}
+
+\textbf{Step 2: Evaluate the Fisher Metric Matrix.} \\
+Using the known moments of $X \sim \mathcal{N}(\mu, \sigma^2)$: $\mathbb{E}[x - \mu] = 0$, $\mathbb{E}[(x - \mu)^2] = \sigma^2$, $\mathbb{E}[(x - \mu)^3] = 0$, and $\mathbb{E}[(x - \mu)^4] = 3\sigma^4$:
+\begin{align}
+g_{\mu\mu} &= \mathbb{E}\left[ (\partial_\mu \ln p)^2 \right] = \mathbb{E}\left[ \frac{(x - \mu)^2}{\sigma^4} \right] = \frac{\sigma^2}{\sigma^4} = \frac{1}{\sigma^2}, \\
+g_{\mu\sigma} &= \mathbb{E}\left[ (\partial_\mu \ln p)(\partial_\sigma \ln p) \right] = \mathbb{E}\left[ \frac{x - \mu}{\sigma^2} \frac{(x - \mu)^2 - \sigma^2}{\sigma^3} \right] = \frac{\mathbb{E}[(x - \mu)^3] - \sigma^2 \mathbb{E}[x - \mu]}{\sigma^5} = 0, \\
+g_{\sigma\sigma} &= \mathbb{E}\left[ (\partial_\sigma \ln p)^2 \right] = \mathbb{E}\left[ \frac{((x - \mu)^2 - \sigma^2)^2}{\sigma^6} \right] = \frac{\mathbb{E}[(x - \mu)^4] - 2\sigma^2 \mathbb{E}[(x - \mu)^2] + \sigma^4}{\sigma^6} \nonumber \\
+&= \frac{3\sigma^4 - 2\sigma^4 + \sigma^4}{\sigma^6} = \frac{2\sigma^4}{\sigma^6} = \frac{2}{\sigma^2}.
+\end{align}
+The Fisher Information Matrix is diagonal:
+\begin{equation}
+\mathbf{G}(\mu, \sigma) = \begin{pmatrix}
+\frac{1}{\sigma^2} & 0 \\
+0 & \frac{2}{\sigma^2}
+\end{pmatrix}.
+\end{equation}
+
+\subsection{Connection to the Poincar\'e Upper Half-Plane}
+
+The invariant Riemannian line element is:
+\begin{equation}
+\label{eq:gaussian_line_element}
+ds^2 = g_{\mu\mu} d\mu^2 + g_{\sigma\sigma} d\sigma^2 = \frac{d\mu^2 + 2 d\sigma^2}{\sigma^2}.
+\end{equation}
+Perform the coordinate substitution $u = \mu$ and $v = \sqrt{2}\sigma$ (where $v > 0$):
+\begin{equation}
+ds^2 = \frac{du^2 + 2 (dv / \sqrt{2})^2}{(v / \sqrt{2})^2} = 2 \, \frac{du^2 + dv^2}{v^2}.
+\end{equation}
+Apart from the overall constant scaling factor of 2, this is the \textbf{Poincar\'e Upper Half-Plane metric} of classical \textbf{Hyperbolic Non-Euclidean Geometry}!
+
+\begin{theorem}[Curvature and Geodesics of the Gaussian Manifold]
+The Gaussian statistical manifold $(\mathcal{S}, \mathbf{G})$ has:
+\begin{enumerate}
+    \item \textbf{Constant Negative Curvature:}
+    The Gaussian curvature of the manifold is constant and negative:
+    \begin{equation}
+    K = -\frac{1}{2}.
+    \end{equation}
+    The manifold is a two-dimensional hyperbolic space $\mathbb{H}^2(-1/2)$.
+    \item \textbf{Geodesics are Semicircles:}
+    The shortest paths (geodesics) connecting two distributions $\mathcal{N}(\mu_1, \sigma_1^2)$ and $\mathcal{N}(\mu_2, \sigma_2^2)$ are \textbf{semicircles} in the $(\mu, \sigma)$ plane whose centers lie on the boundary axis $\sigma = 0$ (or vertical straight lines if $\mu_1 = \mu_2$).
+    \item \textbf{Hyperbolic Distance Formula:}
+    The Riemannian geodesic distance $d_{\mathcal{S}}(P_1, P_2) = \int ds$ between two Gaussian distributions is:
+    \begin{equation}
+    d_{\mathcal{S}}(\mathcal{N}_1, \mathcal{N}_2) = \sqrt{2} \operatorname{arcosh}\left( 1 + \frac{(\mu_1 - \mu_2)^2 + 2(\sigma_1 - \sigma_2)^2}{4\sigma_1 \sigma_2} \right).
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\paragraph{Physical Intuition.}
+Why is the shortest path between two Gaussians a curve that arches up into larger values of $\sigma$?
+If you want to move from a sharp distribution at $\mu = 0, \sigma = 0.01$ to another sharp distribution at $\mu = 10, \sigma = 0.01$:
+\begin{itemize}
+    \item If you travel along a Euclidean straight line keeping $\sigma = 0.01$ constant, every infinitesimal step steps between two completely disjoint probability densities with zero overlap ($\mathbb{D}_{\text{KL}} \to \infty$).
+    \item The shortest geodesic path first \textbf{increases variance} (heats up the distribution) until both distributions overlap broadly in the high-$\sigma$ regime, moves effortlessly across the mean difference $\Delta \mu$, and then cools down (contracts $\sigma$) to the destination!
+    \item This is precisely the principle behind simulated annealing and diffusion models.
+\end{itemize}
+
+
+
+\section{Amari's Natural Gradient in Machine Learning and Deep Learning}
+
+\subsection{Natural Gradient Formulation}
+
+In an optimization problem $\min_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})$, we seek a parameter update $\Delta \boldsymbol{\theta}$ that minimizes the loss while constraining the step size.
+In standard gradient descent, the step size constraint is Euclidean: $\frac{1}{2} \|\Delta \boldsymbol{\theta}\|_2^2 \le \epsilon^2$.
+On a statistical manifold, the step size constraint must be the invariant KL divergence:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + \Delta \boldsymbol{\theta}}) \approx \frac{1}{2} \Delta \boldsymbol{\theta}^T \mathbf{G}(\boldsymbol{\theta}) \Delta \boldsymbol{\theta} \le \epsilon^2.
+\end{equation}
+
+\begin{theorem}[Amari's Natural Gradient]
+The direction of steepest descent under the Riemannian Fisher metric is the \textbf{Natural Gradient}:
+\begin{equation}
+\label{eq:natural_gradient_def}
+\tilde{\nabla}_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) = \mathbf{G}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}).
+\end{equation}
+The parameter update rule is:
+\begin{equation}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t - \eta \, \mathbf{G}(\boldsymbol{\theta}_t)^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}_t).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider the constrained optimization problem for the displacement vector $\mathbf{v} = \Delta \boldsymbol{\theta}$:
+\begin{equation}
+\min_{\mathbf{v} \in \mathbb{R}^D} \nabla \mathcal{L}(\boldsymbol{\theta})^T \mathbf{v} \quad \text{subject to} \quad \frac{1}{2} \mathbf{v}^T \mathbf{G}(\boldsymbol{\theta}) \mathbf{v} = \epsilon^2.
+\end{equation}
+Formulate the Lagrangian:
+\begin{equation}
+\mathcal{K}(\mathbf{v}, \lambda) = \nabla \mathcal{L}^T \mathbf{v} + \lambda \left( \frac{1}{2} \mathbf{v}^T \mathbf{G} \mathbf{v} - \epsilon^2 \right).
+\end{equation}
+Compute the gradient with respect to $\mathbf{v}$ and set to zero:
+\begin{equation}
+\nabla_{\mathbf{v}} \mathcal{K} = \nabla \mathcal{L} + \lambda \mathbf{G} \mathbf{v} = \mathbf{0} \implies \mathbf{v} = -\frac{1}{\lambda} \mathbf{G}^{-1} \nabla \mathcal{L}.
+\end{equation}
+To satisfy the constraint:
+\begin{equation}
+\epsilon^2 = \frac{1}{2} \mathbf{v}^T \mathbf{G} \mathbf{v} = \frac{1}{2\lambda^2} \nabla \mathcal{L}^T \mathbf{G}^{-1} \mathbf{G} \mathbf{G}^{-1} \nabla \mathcal{L} = \frac{1}{2\lambda^2} \nabla \mathcal{L}^T \mathbf{G}^{-1} \nabla \mathcal{L} \implies \lambda = \frac{1}{\sqrt{2}\epsilon} \sqrt{\nabla \mathcal{L}^T \mathbf{G}^{-1} \nabla \mathcal{L}}.
+\end{equation}
+Choosing the step size $\eta = \frac{1}{\lambda}$ yields the natural gradient direction $\mathbf{v} \propto -\mathbf{G}^{-1} \nabla \mathcal{L}$.
+\end{proof}
+
+\subsection{Kronecker-Factored Approximate Curvature (K-FAC)}
+
+In deep neural networks, the number of parameters $D$ can easily reach $10^7$ to $10^{11}$.
+Computing and inverting the full Fisher Information Matrix $\mathbf{G} \in \mathbb{R}^{D \times D}$ would require $\mathcal{O}(D^2)$ memory and $\mathcal{O}(D^3)$ floating-point operations, which is completely intractable.
+
+K-FAC (Martens \& Grosse, 2015) provides a scalable approximation for feedforward and convolutional neural networks.
+Consider a single layer with weight matrix $\mathbf{W} \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$, pre-activation inputs $\mathbf{a} \in \mathbb{R}^{d_{\text{in}}}$, and outputs $\mathbf{s} = \mathbf{W}\mathbf{a}$.
+Let $\mathbf{g} = \nabla_{\mathbf{s}} \ln p$ be the derivative of the log-likelihood with respect to pre-activations.
+The gradient with respect to $\mathbf{W}$ is:
+\begin{equation}
+\nabla_{\mathbf{W}} \ln p = \mathbf{g} \mathbf{a}^T \implies \operatorname{vec}(\nabla_{\mathbf{W}} \ln p) = \mathbf{a} \otimes \mathbf{g}.
+\end{equation}
+The Fisher block corresponding to layer weights is:
+\begin{equation}
+\mathbf{G}_{\mathbf{W}} = \mathbb{E}\left[ \operatorname{vec}(\nabla_{\mathbf{W}} \ln p) \operatorname{vec}(\nabla_{\mathbf{W}} \ln p)^T \right] = \mathbb{E}\left[ (\mathbf{a} \otimes \mathbf{g})(\mathbf{a} \otimes \mathbf{g})^T \right] = \mathbb{E}\left[ (\mathbf{a} \mathbf{a}^T) \otimes (\mathbf{g} \mathbf{g}^T) \right].
+\end{equation}
+K-FAC makes the \textbf{Kronecker decoupling approximation}:
+\begin{equation}
+\mathbf{G}_{\mathbf{W}} \approx \mathbb{E}[\mathbf{a} \mathbf{a}^T] \otimes \mathbb{E}[\mathbf{g} \mathbf{g}^T] \equiv \mathbf{A} \otimes \mathbf{S}.
+\end{equation}
+Using the Kronecker matrix inversion identity $(\mathbf{A} \otimes \mathbf{S})^{-1} = \mathbf{A}^{-1} \otimes \mathbf{S}^{-1}$:
+\begin{equation}
+\mathbf{G}_{\mathbf{W}}^{-1} \operatorname{vec}(\nabla_{\mathbf{W}} \mathcal{L}) \approx (\mathbf{A}^{-1} \otimes \mathbf{S}^{-1}) \operatorname{vec}(\nabla_{\mathbf{W}} \mathcal{L}) = \operatorname{vec}\left( \mathbf{S}^{-1} \nabla_{\mathbf{W}} \mathcal{L} \, \mathbf{A}^{-1} \right).
+\end{equation}
+Instead of inverting a $(d_{\text{in}} d_{\text{out}}) \times (d_{\text{in}} d_{\text{out}})$ matrix, K-FAC inverts two tiny matrices: $\mathbf{A} \in \mathbb{R}^{d_{\text{in}} \times d_{\text{in}}}$ and $\mathbf{S} \in \mathbb{R}^{d_{\text{out}} \times d_{\text{out}}}$, reducing computational complexity from $\mathcal{O}((d_{\text{in}} d_{\text{out}})^3)$ to $\mathcal{O}(d_{\text{in}}^3 + d_{\text{out}}^3)$!
+
+
+
+\section{Derivation Checkpoints and Analytical Problems}
+
+\begin{exercise}[Fisher Information of Multivariate Gaussian with Unknown Covariance]
+Let $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$ on $\mathbb{R}^D$ where both mean $\boldsymbol{\mu}$ and symmetric positive definite covariance $\boldsymbol{\Sigma} \succ 0$ are unknown parameters.
+\begin{enumerate}
+    \item Write down the log-likelihood $\ln p(\mathbf{x}; \boldsymbol{\mu}, \boldsymbol{\Sigma})$.
+    \item Compute the score vector with respect to $\boldsymbol{\mu}$ and the matrix derivative with respect to $\boldsymbol{\Sigma}$.
+    \item Prove that the cross-terms vanish: $\mathbb{E}[\nabla_{\boldsymbol{\mu}} \ell \, (\nabla_{\boldsymbol{\Sigma}} \ell)^T] = \mathbf{0}$.
+    \item Prove that the Riemannian line element on the Gaussian manifold is:
+    \begin{equation}
+    ds^2 = d\boldsymbol{\mu}^T \boldsymbol{\Sigma}^{-1} d\boldsymbol{\mu} + \frac{1}{2} \operatorname{tr}\left( (\boldsymbol{\Sigma}^{-1} d\boldsymbol{\Sigma})^2 \right).
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Guided Steps / Hints:}
+\begin{itemize}
+    \item $\ln p = -\frac{D}{2} \ln(2\pi) - \frac{1}{2} \ln \det \boldsymbol{\Sigma} - \frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^T \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu})$.
+    \item Differential identities: $d(\ln \det \boldsymbol{\Sigma}) = \operatorname{tr}(\boldsymbol{\Sigma}^{-1} d\boldsymbol{\Sigma})$ and $d(\boldsymbol{\Sigma}^{-1}) = -\boldsymbol{\Sigma}^{-1} (d\boldsymbol{\Sigma}) \boldsymbol{\Sigma}^{-1}$.
+    \item Differentiate $\ln p$ differentially: $d(\ln p) = (\mathbf{x} - \boldsymbol{\mu})^T \boldsymbol{\Sigma}^{-1} d\boldsymbol{\mu} - \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}^{-1} d\boldsymbol{\Sigma} \right) + \frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^T \boldsymbol{\Sigma}^{-1} d\boldsymbol{\Sigma} \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu})$.
+    \item Square $d(\ln p)$ and evaluate the expectation using Isserlis' theorem (Wick's theorem) for fourth Gaussian moments.
+\end{itemize}
+\end{exercise}
+
+\begin{exercise}[The Multinomial Distribution and Spherical Geometry]
+Consider the categorical / multinomial distribution over $K+1$ discrete outcomes:
+\begin{equation}
+p(x = i; \mathbf{p}) = p_i, \quad i = 1, \dots, K+1, \quad \text{where } p_i > 0 \text{ and } \sum_{i=1}^{K+1} p_i = 1.
+\end{equation}
+\begin{enumerate}
+    \item Prove that the Fisher Information Matrix entries are $g_{ij} = \frac{\delta_{ij}}{p_i} + \frac{1}{p_{K+1}}$.
+    \item Show that the line element is $ds^2 = \sum_{i=1}^{K+1} \frac{dp_i^2}{p_i}$.
+    \item Apply the coordinate transformation $\xi_i = 2 \sqrt{p_i}$. Show that:
+    \begin{equation}
+    \sum_{i=1}^{K+1} \xi_i^2 = 4 \sum_{i=1}^{K+1} p_i = 4, \quad \text{and} \quad ds^2 = \sum_{i=1}^{K+1} d\xi_i^2.
+    \end{equation}
+    \item Conclude that the statistical manifold of categorical distributions is isometric to the \textbf{positive orthant of a Euclidean sphere of radius 2} in $\mathbb{R}^{K+1}$!
+\end{enumerate}
+\end{exercise}
+
+
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Calin, Ovidiu} (\textit{Deep Learning Architectures - A Mathematical Approach}), Springer 2020:
+    \begin{itemize}
+        \item Chapter 13.1–13.4 (\textit{The Fisher Information Metric and Geodesics}), pp. 480–495 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0480\_001}, \texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0489\_000}). Full derivation of the Fisher metric on neural networks and hyperbolic geodesics.
+        \item Chapter 14.7–14.8 (\textit{The Natural Gradient Learning Algorithm}), pp. 502–515 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0502\_001}, \texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0504\_001}). Invariant optimization and metric tensor corrections.
+    \end{itemize}
+    \item \textbf{Amari, Shun-ichi} (\textit{Information Geometry and Its Applications}), Springer Applied Mathematical Sciences Vol. 194, 2016:
+    \begin{itemize}
+        \item Chapter 1–3 (\textit{Dual Affine Connections, Divergences, and the Pythagorean Theorem}), pp. 1–85.
+        \item Chapter 8 (\textit{Natural Gradients in Machine Learning}), pp. 185–210.
+    \end{itemize}
+    \item \textbf{Tanaka, Akinori; Tomiya, Akio; Hashimoto, Koji} (\textit{Deep Learning and Physics}), Springer 2021:
+    \begin{itemize}
+        \item Chapter 2.3 (\textit{Information Geometry, Fisher Metric, and Natural Gradients}), pp. 35–45. Direct physical correspondence to thermodynamic metrics and general covariance.
+    \end{itemize}
+    \item \textbf{Murphy, Kevin P.} (\textit{Machine Learning: A Probabilistic Perspective}), MIT Press 2012:
+    \begin{itemize}
+        \item Chapter 9.2 (\textit{Exponential Families}), pp. 281–295. Cumulant generating functions, sufficient statistics, and Bregman divergences.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,482 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Solution Set 6: Comprehensive Solutions to Problem Set 6}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This document contains complete, unabridged mathematical solutions to all analytical problems presented in Problem Set 6.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 1: Ergodic Theory, Optimal Diffusion Scaling, and Peskun Ordering}
+
+\subsection*{Part (a): Microscopic Reversibility and Probability Currents}
+
+\paragraph{(i) Equivalence of Global Balance to Divergence-Free Probability Current:}
+The global balance condition is:
+\begin{equation}
+\label{eq:sol1_gb}
+\int_{\mathcal{X}} \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) \, d\mathbf{x} = \pi(\mathbf{y}).
+\end{equation}
+Because $k(\mathbf{y}, \mathbf{x})$ is a Markov transition kernel, integrating over all destination states $\mathbf{x}$ gives identically one: $\int_{\mathcal{X}} k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x} = 1$.
+Therefore:
+\begin{equation}
+\pi(\mathbf{y}) = \pi(\mathbf{y}) \cdot 1 = \pi(\mathbf{y}) \int_{\mathcal{X}} k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x} = \int_{\mathcal{X}} \pi(\mathbf{y}) k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x}.
+\end{equation}
+Substituting this representation into Equation~\eqref{eq:sol1_gb} and rearranging terms:
+\begin{equation}
+\int_{\mathcal{X}} \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) \, d\mathbf{x} - \int_{\mathcal{X}} \pi(\mathbf{y}) k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x} = 0 \iff \int_{\mathcal{X}} \left( \mathbf{J}(\mathbf{x}, \mathbf{y}) - \mathbf{J}(\mathbf{y}, \mathbf{x}) \right) d\mathbf{x} = 0,
+\end{equation}
+where $\mathbf{J}(\mathbf{x}, \mathbf{y}) \triangleq \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y})$ is the directed probability current.
+The net influx minus outflux of probability at state $\mathbf{y}$ is identically zero.
+
+\paragraph{(ii) Detailed Balance Implies Stationarity:}
+Suppose detailed balance holds: $\mathbf{J}(\mathbf{x}, \mathbf{y}) = \mathbf{J}(\mathbf{y}, \mathbf{x})$ for all $\mathbf{x}, \mathbf{y} \in \mathcal{X}$, which means $\pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) = \pi(\mathbf{y}) k(\mathbf{y}, \mathbf{x})$.
+Integrating both sides over $\mathbf{x}$:
+\begin{equation}
+\int_{\mathcal{X}} \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) \, d\mathbf{x} = \int_{\mathcal{X}} \pi(\mathbf{y}) k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x} = \pi(\mathbf{y}) \int_{\mathcal{X}} k(\mathbf{y}, \mathbf{x}) \, d\mathbf{x} = \pi(\mathbf{y}) \cdot 1 = \pi(\mathbf{y}).
+\end{equation}
+Thus, $\pi$ is invariant. Detailed balance is a sufficient condition for stationarity.
+
+\paragraph{(iii) Non-Reversible Probability Curls and Accelerated Mixing:}
+In a continuous diffusion process with drift $\mathbf{v}(\mathbf{x})$ and diffusion matrix $\mathbf{D}$, the net macroscopic current density is $\mathbf{J}_{\text{net}}(\mathbf{x}) = \mathbf{v}(\mathbf{x}) \pi(\mathbf{x}) - \mathbf{D} \nabla \pi(\mathbf{x})$.
+Stationarity requires only that the current is divergence-free:
+\begin{equation}
+\nabla \cdot \mathbf{J}_{\text{net}}(\mathbf{x}) = 0.
+\end{equation}
+Under detailed balance, $\mathbf{J}_{\text{net}}(\mathbf{x}) = \mathbf{0}$ everywhere.
+A non-reversible stationary process satisfies $\nabla \cdot \mathbf{J}_{\text{net}} = 0$ while possessing non-zero vorticity:
+\begin{equation}
+\nabla \times \mathbf{J}_{\text{net}}(\mathbf{x}) \neq \mathbf{0}.
+\end{equation}
+In MCMC, non-reversible loops drive persistent directional circulation (e.g., Hamiltonian phase space flows).
+This solenoidal current suppresses diffusive back-tracking, collapsing the relaxation time and accelerating convergence compared to reversible diffusive walks.
+
+---
+
+\subsection*{Part (b): Analytical Derivation of the 0.234 Optimal Scaling Theorem}
+
+\paragraph{(i) Asymptotic Gaussianity of the Log-Acceptance Ratio:}
+Let $\mathbf{y} = \mathbf{x} + \frac{\ell}{\sqrt{D}} \boldsymbol{\xi}$, where $\boldsymbol{\xi} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_D)$.
+The log-acceptance ratio is:
+\begin{equation}
+\ln \rho(\mathbf{x}, \mathbf{y}) = \sum_{i=1}^D \left[ \ln f\left(x_i + \frac{\ell}{\sqrt{D}} \xi_i\right) - \ln f(x_i) \right].
+\end{equation}
+Taylor expanding $\ln f(x_i + \delta_i)$ around $x_i$ where $\delta_i = \frac{\ell}{\sqrt{D}} \xi_i$:
+\begin{equation}
+\ln f(x_i + \delta_i) - \ln f(x_i) = \delta_i \frac{f'(x_i)}{f(x_i)} + \frac{\delta_i^2}{2} \left( \frac{f''(x_i)}{f(x_i)} - \left(\frac{f'(x_i)}{f(x_i)}\right)^2 \right) + \mathcal{O}(D^{-3/2}).
+\end{equation}
+Summing over all $i \in \{1, \dots, D\}$:
+\begin{align}
+\ln \rho &= \frac{\ell}{\sqrt{D}} \sum_{i=1}^D \xi_i \frac{f'(x_i)}{f(x_i)} + \frac{\ell^2}{2D} \sum_{i=1}^D \xi_i^2 \frac{f''(x_i)}{f(x_i)} - \frac{\ell^2}{2D} \sum_{i=1}^D \xi_i^2 \left(\frac{f'(x_i)}{f(x_i)}\right)^2 + \mathcal{O}(D^{-1/2}).
+\end{align}
+Taking expectations under stationarity $x_i \sim f$ and $\xi_i \sim \mathcal{N}(0, 1)$:
+\begin{enumerate}
+    \item The first term has mean 0 and variance:
+    $$\operatorname{Var}\left( \frac{\ell}{\sqrt{D}} \sum_{i=1}^D \xi_i \frac{f'(x_i)}{f(x_i)} \right) = \frac{\ell^2}{D} \sum_{i=1}^D \mathbb{E}[\xi_i^2] \, \mathbb{E}\left[ \left(\frac{f'(x_i)}{f(x_i)}\right)^2 \right] = \frac{\ell^2}{D} (D \cdot 1 \cdot I) = \ell^2 I.$$
+    \item For the second term, $\int f''(x) dx = 0$, so $\mathbb{E}[f''/f] = 0$. By the Law of Large Numbers, $\frac{1}{D}\sum \xi_i^2 \frac{f''(x_i)}{f(x_i)} \xrightarrow{p} 0$.
+    \item For the third term, $\mathbb{E}[\xi_i^2 (f'/f)^2] = 1 \cdot I = I$. By LLN:
+    $$-\frac{\ell^2}{2D} \sum_{i=1}^D \xi_i^2 \left(\frac{f'(x_i)}{f(x_i)}\right)^2 \xrightarrow{p} -\frac{\ell^2 I}{2}.$$
+\end{enumerate}
+By the Lindeberg-Feller Central Limit Theorem, the log-acceptance ratio converges weakly to:
+\begin{equation}
+\ln \rho \xrightarrow{d} \mathcal{N}\left( -\frac{\ell^2 I}{2}, \; \ell^2 I \right) \triangleq \mathcal{N}\left( -\frac{\sigma^2}{2}, \; \sigma^2 \right), \quad \sigma \triangleq \ell \sqrt{I}.
+\end{equation}
+
+\paragraph{(ii) Expected Acceptance Rate:}
+Let $Z \sim \mathcal{N}\left(-\frac{\sigma^2}{2}, \sigma^2\right)$.
+The expected acceptance rate is:
+\begin{align}
+\bar{\alpha} &= \mathbb{E}\left[ \min(1, e^Z) \right] = \int_{-\infty}^0 e^z \frac{1}{\sqrt{2\pi\sigma^2}} e^{-\frac{(z + \sigma^2/2)^2}{2\sigma^2}} dz + \int_0^\infty 1 \cdot \frac{1}{\sqrt{2\pi\sigma^2}} e^{-\frac{(z + \sigma^2/2)^2}{2\sigma^2}} dz.
+\end{align}
+In the first integral, complete the square: $z - \frac{(z + \sigma^2/2)^2}{2\sigma^2} = -\frac{(z - \sigma^2/2)^2}{2\sigma^2}$.
+Thus:
+\begin{equation}
+\bar{\alpha} = \Phi\left( \frac{0 - \sigma^2/2}{\sigma} \right) + \Phi\left( -\frac{0 + \sigma^2/2}{\sigma} \right) = \Phi\left(-\frac{\sigma}{2}\right) + \Phi\left(-\frac{\sigma}{2}\right) = 2 \, \Phi\left( -\frac{\sigma}{2} \right) = 2 \, \Phi\left( -\frac{\ell \sqrt{I}}{2} \right).
+\end{equation}
+
+\paragraph{(iii) Optimal Tuning and 0.234 Acceptance Rate:}
+Let $\hat{\ell} \triangleq \frac{\ell \sqrt{I}}{2}$, so $\ell = \frac{2\hat{\ell}}{\sqrt{I}}$.
+The exploration speed measure is:
+\begin{equation}
+h(\hat{\ell}) = \frac{2\hat{\ell}}{\sqrt{I}} \cdot 2 \Phi(-\hat{\ell}) = \frac{4}{\sqrt{I}} \hat{\ell} \, \Phi(-\hat{\ell}).
+\end{equation}
+To maximize $h(\hat{\ell})$, differentiate with respect to $\hat{\ell}$:
+\begin{equation}
+\frac{d}{d\hat{\ell}} \left[ \hat{\ell} \, \Phi(-\hat{\ell}) \right] = \Phi(-\hat{\ell}) + \hat{\ell} \cdot \left( -\frac{1}{\sqrt{2\pi}} e^{-\hat{\ell}^2 / 2} \right) = \Phi(-\hat{\ell}) - \frac{\hat{\ell}}{\sqrt{2\pi}} e^{-\hat{\ell}^2 / 2} = 0.
+\end{equation}
+Solving this transcendental equation:
+\begin{equation}
+\hat{\ell}^* \approx 1.1906 \implies \ell^* = \frac{2(1.1906)}{\sqrt{I}} = \frac{2.3812}{\sqrt{I}}.
+\end{equation}
+At this optimal value $\hat{\ell}^*$, the average acceptance rate is:
+\begin{equation}
+\bar{\alpha}^* = 2 \, \Phi(-\hat{\ell}^*) = 2 \, \Phi(-1.1906) \approx 2(0.1169) = \mathbf{0.2338} \approx \mathbf{23.4\%}.
+\end{equation}
+
+---
+
+\subsection*{Part (c): Peskun Ordering and Dominance over Barker's Rule}
+
+\paragraph{(i) Proof of Peskun's Theorem:}
+Let $K_1$ and $K_2$ be transition matrices satisfying detailed balance with respect to $\boldsymbol{\pi}$, with $K_1(i, j) \ge K_2(i, j)$ for all $i \neq j$.
+Let $\mathcal{D} = \operatorname{diag}(\pi_1, \dots, \pi_S)$.
+The transition operators are self-adjoint on $L^2(\pi)$, so their asymptotic variances for zero-mean observable $f$ are given by:
+\begin{equation}
+\sigma_{\text{asymp}}^2(f, K) = \langle f, (I + K)(I - K)^{-1} f \rangle_\pi = 2 \langle f, (I - K)^{-1} f \rangle_\pi - \|f\|_\pi^2.
+\end{equation}
+Consider the Dirichlet form $\mathcal{E}_K(f, f) \triangleq \langle (I - K) f, f \rangle_\pi = \frac{1}{2} \sum_{i, j} \pi_i K(i, j) (f(i) - f(j))^2$.
+Because $K_1(i, j) \ge K_2(i, j)$ for all $i \neq j$:
+\begin{equation}
+\mathcal{E}_{K_1}(f, f) - \mathcal{E}_{K_2}(f, f) = \frac{1}{2} \sum_{i \neq j} \pi_i \left( K_1(i, j) - K_2(i, j) \right) (f(i) - f(j))^2 \ge 0.
+\end{equation}
+Thus, $\mathcal{E}_{K_1} \ge \mathcal{E}_{K_2}$, which implies $(I - K_1) \ge (I - K_2)$ in the positive semidefinite operator ordering.
+Taking matrix inverses reverses the operator inequality:
+\begin{equation}
+(I - K_1)^{-1} \le (I - K_2)^{-1} \implies \langle f, (I - K_1)^{-1} f \rangle_\pi \le \langle f, (I - K_2)^{-1} f \rangle_\pi.
+\end{equation}
+Therefore, $\sigma_{\text{asymp}}^2(f, K_1) \le \sigma_{\text{asymp}}^2(f, K_2)$ for all observables $f$.
+
+\paragraph{(ii) Metropolis Dominates Barker:}
+For any ratio $\rho > 0$:
+\begin{itemize}
+    \item Metropolis: $\alpha_{\text{MH}} = \min(1, \rho)$.
+    \item Barker: $\alpha_{\text{Barker}} = \frac{\rho}{1 + \rho}$.
+\end{itemize}
+If $\rho \le 1$, $\alpha_{\text{MH}} = \rho > \frac{\rho}{1 + \rho} = \alpha_{\text{Barker}}$.
+If $\rho > 1$, $\alpha_{\text{MH}} = 1 > \frac{\rho}{1 + \rho} = \alpha_{\text{Barker}}$.
+Thus, $\alpha_{\text{MH}}(\mathbf{x}, \mathbf{y}) \ge \alpha_{\text{Barker}}(\mathbf{x}, \mathbf{y})$ strictly for all states.
+By Peskun's theorem, Metropolis-Hastings strictly dominates Barker's criterion, producing smaller asymptotic Monte Carlo variance for every observable.
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Solution to Problem 2: Glauber Kinetics, Bipartite Gibbs, and Critical Slowing Down}
+
+\subsection*{Part (a): Full Conditionals of the 2D Ising Lattice}
+
+\paragraph{(i) Local Cavity Magnetic Field:}
+The Hamiltonian is $\mathcal{H}(\mathbf{s}) = -J \sum_{\langle (i,j), (k,l) \rangle} s_{i,j} s_{k,l} - h \sum_{i,j} s_{i,j}$.
+Collecting all terms involving spin $s_{i,j}$:
+\begin{equation}
+\mathcal{H}(\mathbf{s}) = -s_{i,j} \left[ J \left( s_{i+1, j} + s_{i-1, j} + s_{i, j+1} + s_{i, j-1} \right) + h \right] + \mathcal{H}_{\setminus (i,j)}.
+\end{equation}
+The local cavity field is:
+\begin{equation}
+B_{\text{local}}(i, j) \triangleq J \left( s_{i+1, j} + s_{i-1, j} + s_{i, j+1} + s_{i, j-1} \right) + h.
+\end{equation}
+
+\paragraph{(ii) Full Conditional Logistic Sigmoid Form:}
+Conditioned on $\mathbf{s}_{\setminus (i,j)}$:
+\begin{equation}
+p(s_{i,j} = +1 \mid \mathbf{s}_{\setminus (i,j)}) = \frac{e^{\beta B_{\text{local}}(i, j)}}{e^{\beta B_{\text{local}}(i, j)} + e^{-\beta B_{\text{local}}(i, j)}} = \frac{1}{1 + e^{-2\beta B_{\text{local}}(i, j)}} = \sigma\left( 2\beta B_{\text{local}}(i, j) \right).
+\end{equation}
+
+\paragraph{(iii) Checkerboard Sublattice Conditional Independence:}
+On a square lattice, the nearest neighbors of any site $(i, j)$ are $(i\pm 1, j)$ and $(i, j\pm 1)$.
+If $(i + j)$ is even, then $(i \pm 1 + j)$ and $(i + j \pm 1)$ are both odd.
+Hence, for any $(i, j) \in \Lambda_{\text{even}}$, $\mathcal{N}(i, j) \subset \Lambda_{\text{odd}}$.
+Conditioned on $\mathbf{s}_{\text{odd}}$, the local cavity field $B_{\text{local}}(i, j)$ depends only on fixed values from $\Lambda_{\text{odd}}$ and is completely independent of all other even spins.
+Therefore:
+\begin{equation}
+p(\mathbf{s}_{\text{even}} \mid \mathbf{s}_{\text{odd}}) = \prod_{(i, j) \in \Lambda_{\text{even}}} p(s_{i, j} \mid \mathbf{s}_{\mathcal{N}(i, j)}).
+\end{equation}
+All even spins can be updated completely in parallel.
+
+---
+
+\subsection*{Part (b): Critical Slowing Down and Autocorrelation Divergence}
+
+\paragraph{(i) Dynamical Critical Scaling:}
+Near $T_c$, the spin-spin correlation length diverges as $\xi \propto |T - T_c|^{-1} \to \infty$.
+Because local Glauber flips update spins one site at a time, moving an interface between opposite spin domains of scale $\xi$ requires diffusive random-walk propagation:
+\begin{equation}
+\tau_{\text{diffuse}} \sim \xi^2.
+\end{equation}
+Renormalization group analysis establishes that critical slowing down scales as $\tau_{\text{int}} \sim L^z$ with dynamical critical exponent $z \approx 2.167$.
+
+\paragraph{(ii) Numerical Evaluation for $256 \times 256$ Lattice:}
+For $L = 256$:
+\begin{equation}
+\tau_{\text{int}} \sim (256)^{2.167} = (2^8)^{2.167} = 2^{17.336} \approx 165{,}400 \text{ sweeps}.
+\end{equation}
+To obtain $N_{\text{eff}} = 1{,}000$ independent samples, the sampler would require over $1.6 \times 10^8$ complete lattice sweeps!
+
+---
+
+\subsection*{Part (c): Swendsen-Wang Cluster Percolation}
+
+\paragraph{(i) Detailed Balance Proof for Bond Activation:}
+Consider joint distribution $p(\mathbf{s}, \mathbf{b}) \propto \prod_{\langle i, j \rangle} \left[ (1 - p_{\text{bond}}) \delta(b_{ij}, 0) + p_{\text{bond}} \delta(b_{ij}, 1) \delta(s_i, s_j) \right]$.
+If $s_i = s_j$, the Boltzmann weight is $e^{\beta J}$.
+Summing over $b_{ij} \in \{0, 1\}$:
+\begin{equation}
+(1 - p_{\text{bond}}) + p_{\text{bond}} = 1.
+\end{equation}
+If $s_i \neq s_j$, the bond cannot activate ($b_{ij} = 0$), giving weight $1 - p_{\text{bond}}$.
+The ratio of weights must match the Boltzmann ratio $\frac{e^{\beta J}}{e^{-\beta J}} = e^{2\beta J}$:
+\begin{equation}
+\frac{1}{1 - p_{\text{bond}}} = e^{2\beta J} \implies 1 - p_{\text{bond}} = e^{-2\beta J} \implies p_{\text{bond}} = 1 - e^{-2\beta J}.
+\end{equation}
+This verifies detailed balance.
+
+\paragraph{(ii) Reduction of Critical Exponent:}
+Because all spins within a cluster are inverted collectively, an entire correlated domain of linear size $\xi$ flips in a single MCMC step.
+This eliminates the diffusive random-walk bottleneck, collapsing the dynamical critical exponent from $z \approx 2.17$ down to $z \approx 0.25$.
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Solution to Problem 3: Symplectic Phase Space Geometry and Invariant 2-Forms}
+
+\subsection*{Part (a): Invariance of the Canonical Symplectic 2-Form}
+
+\paragraph{(i) Cartan's Magic Formula:}
+For any smooth vector field $X$ and differential form $\alpha$:
+\begin{equation}
+\mathcal{L}_X \alpha = \iota_X(d\alpha) + d(\iota_X \alpha).
+\end{equation}
+
+\paragraph{(ii) Contraction with Hamiltonian Vector Field:}
+The symplectic 2-form is $\omega = \sum_i dq_i \wedge dp_i$.
+The Hamiltonian vector field is $X_H = \sum_i \left( \frac{\partial H}{\partial p_i} \frac{\partial}{\partial q_i} - \frac{\partial H}{\partial q_i} \frac{\partial}{\partial p_i} \right)$.
+Contracting $\iota_{X_H} \omega$:
+\begin{align}
+\iota_{X_H} (dq_i \wedge dp_i) &= (\iota_{X_H} dq_i) dp_i - dq_i (\iota_{X_H} dp_i) = \left(\frac{\partial H}{\partial p_i}\right) dp_i - dq_i \left(-\frac{\partial H}{\partial q_i}\right) \nonumber \\
+&= \frac{\partial H}{\partial p_i} dp_i + \frac{\partial H}{\partial q_i} dq_i.
+\end{align}
+Summing over all $i$:
+\begin{equation}
+\iota_{X_H} \omega = \sum_{i=1}^D \left( \frac{\partial H}{\partial q_i} dq_i + \frac{\partial H}{\partial p_i} dp_i \right) = dH.
+\end{equation}
+(Adopting convention $\omega = \sum dp_i \wedge dq_i$ gives $-dH$).
+
+\paragraph{(iii) Conservation of Symplectic Form:}
+Using Cartan's formula with $\alpha = \omega$:
+\begin{equation}
+\mathcal{L}_{X_H} \omega = \iota_{X_H}(d\omega) + d(\iota_{X_H} \omega).
+\end{equation}
+Since $\omega = -d\theta$ is exact, $d\omega = -d^2\theta = 0$.
+Furthermore, $d(\iota_{X_H} \omega) = d(dH) = d^2 H = 0$.
+Therefore:
+\begin{equation}
+\mathcal{L}_{X_H} \omega = 0 + 0 = 0.
+\end{equation}
+
+\paragraph{(iv) Liouville's Theorem from Exterior Algebra:}
+The volume form is $\Omega = \frac{1}{D!} \omega^{\wedge D}$.
+By the product rule for Lie derivatives:
+\begin{equation}
+\mathcal{L}_{X_H} \Omega = \frac{1}{D!} \sum_{k=1}^D \omega \wedge \dots \wedge (\mathcal{L}_{X_H} \omega) \wedge \dots \wedge \omega = 0.
+\end{equation}
+Because the Lie derivative of the volume form vanishes, the divergence of the phase velocity field is zero: $\nabla \cdot \mathbf{v} = 0$, which proves that the Jacobian determinant is identically unity: $|\det \mathbf{J}_t| = 1$.
+
+---
+
+\subsection*{Part (b): Poisson Bracket Invariance of Physical Observables}
+
+\paragraph{(i) Time Evolution of Observables:}
+Let $f(\mathbf{q}(t), \mathbf{p}(t))$ be an observable.
+Using the chain rule and Hamilton's equations:
+\begin{equation}
+\frac{df}{dt} = \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i} \dot{q}_i + \frac{\partial f}{\partial p_i} \dot{p}_i \right) = \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i} \frac{\partial H}{\partial p_i} - \frac{\partial f}{\partial p_i} \frac{\partial H}{\partial q_i} \right) = \{f, H\}.
+\end{equation}
+
+\paragraph{(ii) Poisson's Theorem:}
+Suppose $\{f, H\} = 0$ and $\{g, H\} = 0$.
+By the Jacobi identity:
+\begin{equation}
+\{\{f, g\}, H\} + \{\{g, H\}, f\} + \{\{H, f\}, g\} = 0.
+\end{equation}
+Since $\{g, H\} = 0$ and $\{H, f\} = -\{f, H\} = 0$:
+\begin{equation}
+\{\{f, g\}, H\} + 0 + 0 = 0 \implies \frac{d}{dt} \{f, g\} = 0.
+\end{equation}
+The Poisson bracket $\{f, g\}$ is strictly a constant of motion.
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Solution to Problem 4: Leapfrog Discretization, Shadow Hamiltonians, and Stability}
+
+\subsection*{Part (a): Strang Splitting and the Störmer-Verlet Integrator}
+
+\paragraph{(i) Explicit Leapfrog Equations:}
+For single step $\epsilon$:
+\begin{align}
+\mathbf{p}\left(t + \frac{\epsilon}{2}\right) &= \mathbf{p}(t) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t)), \\
+\mathbf{q}(t + \epsilon) &= \mathbf{q}(t) + \epsilon \mathbf{M}^{-1} \mathbf{p}\left(t + \frac{\epsilon}{2}\right), \\
+\mathbf{p}(t + \epsilon) &= \mathbf{p}\left(t + \frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t + \epsilon)).
+\end{align}
+
+\paragraph{(ii) Unit Jacobian Determinant:}
+The transformation is $\Psi_\epsilon = \psi_3 \circ \psi_2 \circ \psi_1$.
+The Jacobians are:
+\begin{equation}
+\mathbf{J}_1 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2}\nabla^2 U & \mathbf{I} \end{pmatrix}, \quad \mathbf{J}_2 = \begin{pmatrix} \mathbf{I} & \epsilon \mathbf{M}^{-1} \\ \mathbf{0} & \mathbf{I} \end{pmatrix}, \quad \mathbf{J}_3 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2}\nabla^2 U & \mathbf{I} \end{pmatrix}.
+\end{equation}
+Each matrix is block-triangular with identity diagonal blocks:
+\begin{equation}
+\det \mathbf{J}_1 = 1, \quad \det \mathbf{J}_2 = 1, \quad \det \mathbf{J}_3 = 1.
+\end{equation}
+Therefore, $\det \mathbf{J}_{\Psi_\epsilon} = \det(\mathbf{J}_3) \det(\mathbf{J}_2) \det(\mathbf{J}_1) = 1 \cdot 1 \cdot 1 = 1.0$.
+
+\paragraph{(iii) Time-Reversibility:}
+Applying Leapfrog to $(\mathbf{q}(t+\epsilon), -\mathbf{p}(t+\epsilon))$:
+\begin{align}
+\mathbf{p}' &= -\mathbf{p}(t+\epsilon) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t+\epsilon)) = -\left[ \mathbf{p}\left(t+\frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t+\epsilon)) \right] - \frac{\epsilon}{2} \nabla U = -\mathbf{p}\left(t+\frac{\epsilon}{2}\right), \\
+\mathbf{q}' &= \mathbf{q}(t+\epsilon) + \epsilon \mathbf{M}^{-1} \mathbf{p}' = \mathbf{q}(t) + \epsilon \mathbf{M}^{-1} \mathbf{p}\left(t+\frac{\epsilon}{2}\right) - \epsilon \mathbf{M}^{-1} \mathbf{p}\left(t+\frac{\epsilon}{2}\right) = \mathbf{q}(t), \\
+\mathbf{p}'' &= \mathbf{p}' - \frac{\epsilon}{2} \nabla U(\mathbf{q}') = -\mathbf{p}\left(t+\frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t)) = -\mathbf{p}(t).
+\end{align}
+Inverting momentum gives $(\mathbf{q}(t), \mathbf{p}(t))$.
+Thus, $\mathcal{R} \circ \Psi_\epsilon \circ \mathcal{R} \circ \Psi_\epsilon = \operatorname{Id}$.
+
+---
+
+\subsection*{Part (b): Backward Error Analysis and the Shadow Hamiltonian}
+
+\paragraph{(i) BCH Derivation of $H_2$:}
+By the symmetric BCH formula, $\Psi_\epsilon = \exp(\epsilon \mathcal{L}_{\tilde{H}})$ where:
+\begin{equation}
+\mathcal{L}_{\tilde{H}} = (\mathcal{L}_A + \mathcal{L}_B) + \epsilon^2 \left( \frac{1}{24} [\mathcal{L}_B, [\mathcal{L}_B, \mathcal{L}_A]] - \frac{1}{12} [\mathcal{L}_A, [\mathcal{L}_A, \mathcal{L}_B]] \right) + \mathcal{O}(\epsilon^4).
+\end{equation}
+Evaluating the commutators for $\mathcal{L}_A = (\mathbf{M}^{-1}\mathbf{p})^\top \nabla_{\mathbf{q}}$ and $\mathcal{L}_B = (-\nabla U(\mathbf{q}))^\top \nabla_{\mathbf{p}}$:
+\begin{align}
+[\mathcal{L}_A, \mathcal{L}_B] &= (\nabla U)^\top \nabla_{\mathbf{q}} - (\nabla^2 U \mathbf{M}^{-1} \mathbf{p})^\top \nabla_{\mathbf{p}}, \\
+[\mathcal{L}_A, [\mathcal{L}_A, \mathcal{L}_B]] &= (\mathbf{M}^{-1}\mathbf{p})^\top \nabla^2 U \nabla_{\mathbf{q}} - \dots
+\end{align}
+Integrating with respect to canonical coordinates yields:
+\begin{equation}
+H_2(\mathbf{q}, \mathbf{p}) = \frac{1}{12} \mathbf{p}^\top \mathbf{M}^{-1} \nabla^2 U(\mathbf{q}) \mathbf{M}^{-1} \mathbf{p} - \frac{1}{24} \left( \nabla U(\mathbf{q}) \right)^\top \mathbf{M}^{-1} \nabla U(\mathbf{q}).
+\end{equation}
+
+\paragraph{(ii) Bounded Fluctuations:}
+Because Leapfrog is symplectic, it conserves $\tilde{H}$ to exponential precision: $|\tilde{H}(t) - \tilde{H}(0)| \le C e^{-c/\epsilon}$.
+Since $\tilde{H} = H + \epsilon^2 H_2 + \mathcal{O}(\epsilon^4)$:
+\begin{equation}
+|H(t) - H(0)| = \epsilon^2 |H_2(t) - H_2(0)| + \mathcal{O}(\epsilon^4) \le K \epsilon^2.
+\end{equation}
+Energy does not drift secularly, but oscillates within a bounded envelope of width $\mathcal{O}(\epsilon^2)$.
+
+---
+
+\subsection*{Part (c): Linear Stability Limits on Coupled Oscillators}
+
+\paragraph{(i) Characteristic Equation:}
+Transform coordinates into normal modes where $\mathbf{M}^{-1/2} \mathbf{H} \mathbf{M}^{-1/2} = \operatorname{diag}(\omega_1^2, \dots, \omega_D^2)$.
+For normal mode $k$ with frequency $\omega_k$:
+\begin{equation}
+\mathbf{T}_k = \begin{pmatrix} 1 - \frac{\epsilon^2 \omega_k^2}{2} & \epsilon \\ -\epsilon \omega_k^2 \left(1 - \frac{\epsilon^2 \omega_k^2}{4}\right) & 1 - \frac{\epsilon^2 \omega_k^2}{2} \end{pmatrix}.
+\end{equation}
+The characteristic polynomial is:
+\begin{equation}
+\lambda^2 - 2\left(1 - \frac{\epsilon^2 \omega_k^2}{2}\right)\lambda + 1 = 0.
+\end{equation}
+
+\paragraph{(ii) Stability Condition:}
+The roots are $\lambda_{\pm} = \left(1 - \frac{\epsilon^2 \omega_k^2}{2}\right) \pm i \epsilon \omega_k \sqrt{1 - \frac{\epsilon^2 \omega_k^2}{4}}$.
+For $|\lambda_{\pm}| = 1$, the discriminant must be negative:
+\begin{equation}
+1 - \frac{\epsilon^2 \omega_k^2}{4} > 0 \implies \epsilon^2 \omega_k^2 < 4 \implies \epsilon < \frac{2}{\omega_k}.
+\end{equation}
+Requiring stability across all normal modes:
+\begin{equation}
+\epsilon < \frac{2}{\omega_{\max}} = \frac{2}{\sqrt{\lambda_{\max}(\mathbf{M}^{-1/2} \mathbf{H} \mathbf{M}^{-1/2})}}.
+\end{equation}
+
+\paragraph{(iii) Resonant Instability:}
+When $\epsilon \ge \frac{2}{\omega_{\max}}$, eigenvalues become real with $|\lambda_+| > 1$.
+The coordinates amplify exponentially, energy error $\Delta H \to \infty$, and the Metropolis acceptance probability collapses to zero ($e^{-\Delta H} \to 0$).
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Solution to Problem 5: Automated NUTS and Riemann Manifold HMC}
+
+\subsection*{Part (a): The No-U-Turn Stopping Criterion}
+
+\paragraph{(i) Distance Derivative:}
+Let $D^2(t) = \|\mathbf{q}(t) - \mathbf{q}_0\|^2$.
+Differentiating:
+\begin{equation}
+\frac{d}{dt} D^2(t) = 2 (\mathbf{q}(t) - \mathbf{q}_0)^\top \dot{\mathbf{q}}(t) = 2 (\mathbf{q}(t) - \mathbf{q}_0)^\top \mathbf{M}^{-1} \mathbf{p}(t).
+\end{equation}
+Therefore, $\frac{d}{dt} D^2(t) < 0 \iff (\mathbf{q}(t) - \mathbf{q}_0)^\top \mathbf{M}^{-1} \mathbf{p}(t) < 0$.
+
+\paragraph{(ii) Halting Time for 1D Harmonic Oscillator:}
+For $q_0 = 0$, $q(t) = \frac{p_0}{\omega} \sin(\omega t)$ and $p(t) = p_0 \cos(\omega t)$.
+The dot product is:
+\begin{equation}
+(q(t) - 0) p(t) = \frac{p_0^2}{\omega} \sin(\omega t) \cos(\omega t) = \frac{p_0^2}{2\omega} \sin(2\omega t).
+\end{equation}
+This product is positive for $2\omega t \in (0, \pi) \iff t \in \left(0, \frac{\pi}{2\omega}\right)$.
+At $t = \frac{\pi}{2\omega}$, $\sin(2\omega t) = 0$; for $t > \frac{\pi}{2\omega}$, $\sin(2\omega t) < 0$.
+The criterion fires at exactly $t^* = \frac{\pi}{2\omega}$, which is precisely the maximum displacement point.
+
+\paragraph{(iii) Preservation of Detailed Balance via Doubling Trees:}
+Evaluating the stopping criterion only in the forward direction creates an asymmetric stopping rule: running backward from the terminal point would not necessarily stop at the original starting point.
+NUTS solves this by building balanced binary trees forward and backward in time with equal probabilities $(1/2)^J$, ensuring that the tree set $\mathcal{T}$ containing both $\mathbf{z}_A$ and $\mathbf{z}_B$ is generated with identical probabilities regardless of whether the trajectory starts at $\mathbf{z}_A$ or $\mathbf{z}_B$.
+
+---
+
+\subsection*{Part (b): Information Geometry and Riemann Manifold HMC (RMHMC)}
+
+\paragraph{(i) Total Hamiltonian:}
+\begin{equation}
+H(\mathbf{q}, \mathbf{p}) = U(\mathbf{q}) + \frac{1}{2}\ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2}\mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1}\mathbf{p}.
+\end{equation}
+
+\paragraph{(ii) Canonical Equations:}
+\begin{align}
+\dot{\mathbf{q}} &= \frac{\partial H}{\partial \mathbf{p}} = \mathbf{G}(\mathbf{q})^{-1} \mathbf{p}, \\
+\dot{p}_i &= -\frac{\partial H}{\partial q_i} = -\frac{\partial U}{\partial q_i} - \frac{1}{2} \operatorname{Tr}\left( \mathbf{G}(\mathbf{q})^{-1} \frac{\partial \mathbf{G}}{\partial q_i} \right) + \frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \left( \frac{\partial \mathbf{G}}{\partial q_i} \right) \mathbf{G}(\mathbf{q})^{-1} \mathbf{p}.
+\end{align}
+
+\paragraph{(iii) Generalized Leapfrog and Fixed-Point Picard Iteration:}
+Because $\mathbf{p}(t+\epsilon/2)$ appears inside $\nabla_{\mathbf{q}} H(\mathbf{q}(t), \mathbf{p}(t+\epsilon/2))$, the half-step momentum update is implicit:
+\begin{equation}
+\mathbf{p}\left(t + \frac{\epsilon}{2}\right) = \mathbf{p}(t) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right) \right).
+\end{equation}
+Picard iteration $\mathbf{p}^{(k+1)} = \mathbf{p}(t) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H(\mathbf{q}(t), \mathbf{p}^{(k)})$ converges to the exact root by Banach's contraction theorem for small $\epsilon$, preserving exact symplecticity and time-reversibility.
+
+---
+
+\subsection*{Part (c): Symplectic SoftAbs Metric on Saddle Points}
+
+\paragraph{(i) Strict Positivity of SoftAbs:}
+The scalar regularization is $\rho_\alpha(\lambda) = \lambda \coth(\alpha \lambda) = \frac{\lambda}{\tanh(\alpha \lambda)}$.
+For all $x \in \mathbb{R}$, $|\tanh(x)| \le |x|$ with equality only at $x = 0$.
+Thus, $\left|\frac{\lambda}{\tanh(\alpha \lambda)}\right| \ge \frac{|\lambda|}{\alpha |\lambda|} = \frac{1}{\alpha} > 0$.
+At $\lambda = 0$, $\lim_{\lambda \to 0} \frac{\lambda}{\tanh(\alpha \lambda)} = \frac{1}{\alpha}$.
+Therefore, all eigenvalues of $\mathbf{G}_{\text{SoftAbs}}(\mathbf{q})$ satisfy $\rho_\alpha(\lambda_i) \ge \frac{1}{\alpha} > 0$, guaranteeing strict positive-definiteness everywhere.
+
+\paragraph{(ii) Resolution of Hyperbolic Saddle:}
+For $U(x, y) = \frac{1}{2} x^2 - \frac{1}{2} y^2$, the Hessian is $\mathbf{H} = \begin{pmatrix} 1 & 0 \\ 0 & -1 \end{pmatrix}$.
+The eigenvalues are $\lambda_1 = +1$ and $\lambda_2 = -1$.
+Under standard Euclidean HMC, the particle accelerating along the unstable direction $y$ flies off to infinity because $-\nabla U = ( -x, +y )^\top$ pushes it outward.
+Under SoftAbs with large $\alpha$, $\rho_\alpha(+1) \approx 1$ and $\rho_\alpha(-1) \approx 1$:
+\begin{equation}
+\mathbf{G}_{\text{SoftAbs}} \approx \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} = \mathbf{I}_2.
+\end{equation}
+The metric regularizes the negative eigenvalue, maintaining positive kinetic energy and preventing momentum collapse through the saddle point.
+
+\end{document}

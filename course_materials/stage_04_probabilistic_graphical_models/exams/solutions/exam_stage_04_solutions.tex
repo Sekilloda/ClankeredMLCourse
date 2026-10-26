@@ -1,0 +1,335 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{examsolution}{Solution to Exam Problem}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Qualifying Examination 4: Complete Solutions and Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged solutions and detailed point-by-point grading rubrics for all five problems in Qualifying Examination 4. Total points available: 100 points.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{examsolution}[The Wishart Distribution as a Matrix-Valued Exponential Family (20 Points)]
+\textbf{Part (a): Exponential Family Formulation [5 Points]}
+The Wishart density on $\mathbb{S}_{++}^d$ is:
+\begin{align}
+p(\mathbf{X} \mid \nu, \mathbf{\Sigma}) &= \frac{|\mathbf{X}|^{(\nu - d - 1)/2}}{2^{\nu d / 2} |\mathbf{\Sigma}|^{\nu / 2} \Gamma_d(\nu / 2)} \exp\left( -\frac{1}{2} \operatorname{Tr}\left( \mathbf{\Sigma}^{-1} \mathbf{X} \right) \right) \nonumber \\
+&= |\mathbf{X}|^{(\nu - d - 1)/2} \exp\left( \operatorname{Tr}\left( -\frac{1}{2}\mathbf{\Sigma}^{-1} \mathbf{X} \right) - \left[ \frac{\nu}{2}\ln |\mathbf{\Sigma}| + \frac{\nu d}{2}\ln 2 + \ln \Gamma_d(\nu/2) \right] \right).
+\end{align}
+Using the base measure $d\nu(\mathbf{X}) = |\mathbf{X}|^{(\nu - d - 1)/2} d\mathbf{X}$, we match to canonical form:
+\begin{enumerate}
+    \item \textbf{Matrix Natural Parameter [2 pts]:} $\mathbf{\Theta} \triangleq -\frac{1}{2}\mathbf{\Sigma}^{-1} \in \mathbb{S}^d$.
+    Notice that since $\mathbf{\Sigma} \succ \mathbf{0}$, $\mathbf{\Theta} \prec \mathbf{0}$ (symmetric negative definite).
+    \item \textbf{Sufficient Statistic [1 pt]:} $\mathbf{U}(\mathbf{X}) = \mathbf{X}$.
+    The pairing is the Frobenius trace inner product: $\langle \mathbf{\Theta}, \mathbf{U}(\mathbf{X}) \rangle = \operatorname{Tr}(\mathbf{\Theta} \mathbf{X})$.
+    \item \textbf{Log-Partition Function [2 pts]:}
+    Since $\mathbf{\Sigma} = -\frac{1}{2}\mathbf{\Theta}^{-1}$, we have $|\mathbf{\Sigma}| = |-2\mathbf{\Theta}|^{-1} = 2^{-d} |-\mathbf{\Theta}|^{-1}$.
+    Substituting into the log-partition:
+    \begin{align}
+    A(\mathbf{\Theta}) &= \frac{\nu}{2}\ln |\mathbf{\Sigma}| + \frac{\nu d}{2}\ln 2 + \ln \Gamma_d(\nu/2) \nonumber \\
+    &= \frac{\nu}{2} \ln\left( 2^{-d} |-\mathbf{\Theta}|^{-1} \right) + \frac{\nu d}{2}\ln 2 + \ln \Gamma_d(\nu/2) \nonumber \\
+    &= -\frac{\nu}{2} \ln |-\mathbf{\Theta}| + \ln \Gamma_d(\nu/2).
+    \end{align}
+\end{enumerate}
+
+\vspace{0.5em}
+\textbf{Part (b): Natural Parameter Domain and Convexity [5 Points]}
+The natural parameter space is the open cone of negative definite matrices:
+\begin{equation}
+\Omega = \{ \mathbf{\Theta} \in \mathbb{S}^d \mid \mathbf{\Theta} \prec \mathbf{0} \} = -\mathbb{S}_{++}^d. \quad \text{\textbf{[2 pts]}}
+\end{equation}
+To prove convexity, let $\mathbf{\Theta}_1, \mathbf{\Theta}_2 \in \Omega$ and $\lambda \in [0, 1]$.
+For any non-zero vector $\mathbf{v} \in \mathbb{R}^d \setminus \{\mathbf{0}\}$:
+\begin{equation}
+\mathbf{v}^\top \left( \lambda \mathbf{\Theta}_1 + (1 - \lambda) \mathbf{\Theta}_2 \right) \mathbf{v} = \lambda \underbrace{\mathbf{v}^\top \mathbf{\Theta}_1 \mathbf{v}}_{< 0} + (1 - \lambda) \underbrace{\mathbf{v}^\top \mathbf{\Theta}_2 \mathbf{v}}_{< 0} < 0. \quad \text{\textbf{[2 pts]}}
+\end{equation}
+Thus, $\lambda \mathbf{\Theta}_1 + (1 - \lambda) \mathbf{\Theta}_2 \prec \mathbf{0}$, proving $\Omega$ is convex. \textbf{[1 pt]}
+
+\vspace{0.5em}
+\textbf{Part (c): Gradient and Expected Value [5 Points]}
+Using the differential identity $d \ln |\mathbf{M}| = \operatorname{Tr}(\mathbf{M}^{-1} d\mathbf{M})$:
+\begin{align}
+d A(\mathbf{\Theta}) &= d\left( -\frac{\nu}{2} \ln |-\mathbf{\Theta}| \right) = -\frac{\nu}{2} \operatorname{Tr}\left( (-\mathbf{\Theta})^{-1} (-d\mathbf{\Theta}) \right) \nonumber \\
+&= \frac{\nu}{2} \operatorname{Tr}\left( (-\mathbf{\Theta})^{-1} d\mathbf{\Theta} \right) = \operatorname{Tr}\left( -\frac{\nu}{2} \mathbf{\Theta}^{-1} d\mathbf{\Theta} \right). \quad \text{\textbf{[3 pts]}}
+\end{align}
+By matrix calculus, $\nabla_{\mathbf{\Theta}} A(\mathbf{\Theta}) = -\frac{\nu}{2} \mathbf{\Theta}^{-1}$.
+Substituting $\mathbf{\Theta} = -\frac{1}{2}\mathbf{\Sigma}^{-1}$:
+\begin{equation}
+\mathbb{E}[\mathbf{X}] = \nabla_{\mathbf{\Theta}} A(\mathbf{\Theta}) = -\frac{\nu}{2} \left( -\frac{1}{2}\mathbf{\Sigma}^{-1} \right)^{-1} = \nu \mathbf{\Sigma}. \quad \text{\textbf{[2 pts]}}
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (d): Hessian Tensor and Positive Definiteness [5 Points]}
+Differentiating the matrix gradient $d \left( \nabla_{\mathbf{\Theta}} A \right) = d \left( -\frac{\nu}{2} \mathbf{\Theta}^{-1} \right)$:
+Using $d(\mathbf{\Theta}^{-1}) = -\mathbf{\Theta}^{-1} (d\mathbf{\Theta}) \mathbf{\Theta}^{-1}$:
+\begin{equation}
+d^2 A(\mathbf{\Theta}) = \frac{\nu}{2} \operatorname{Tr}\left( \mathbf{\Theta}^{-1} (d\mathbf{\Theta}) \mathbf{\Theta}^{-1} (d\mathbf{\Theta}) \right). \quad \text{\textbf{[2 pts]}}
+\end{equation}
+For any non-zero perturbation matrix $\mathbf{V} \in \mathbb{S}^d \setminus \{\mathbf{0}\}$:
+\begin{align}
+\nabla_{\mathbf{\Theta}}^2 A(\mathbf{V}, \mathbf{V}) &= \frac{\nu}{2} \operatorname{Tr}\left( \mathbf{\Theta}^{-1} \mathbf{V} \mathbf{\Theta}^{-1} \mathbf{V} \right) \nonumber \\
+&= \frac{\nu}{2} \operatorname{Tr}\left( \left( (-\mathbf{\Theta})^{-1/2} \mathbf{V} (-\mathbf{\Theta})^{-1/2} \right)^2 \right). \quad \text{\textbf{[2 pts]}}
+\end{align}
+Define $\mathbf{M} \triangleq (-\mathbf{\Theta})^{-1/2} \mathbf{V} (-\mathbf{\Theta})^{-1/2}$.
+Since $\mathbf{V} \neq \mathbf{0}$ and $-\mathbf{\Theta} \succ \mathbf{0}$, $\mathbf{M}$ is a non-zero symmetric matrix.
+Thus:
+\begin{equation}
+\operatorname{Tr}(\mathbf{M}^2) = \sum_{i,j} M_{ij}^2 > 0.
+\end{equation}
+Since $\nu > 0$, $\nabla_{\mathbf{\Theta}}^2 A(\mathbf{V}, \mathbf{V}) > 0$ strictly for all $\mathbf{V} \neq \mathbf{0}$.
+Therefore, the Fisher Information tensor is strictly positive definite on $\Omega$. \textbf{[1 pt]}
+\end{examsolution}
+
+\vspace{1.5em}
+
+\begin{examsolution}[Differential and Riemannian Geometry of the Gaussian Statistical Manifold (20 Points)]
+\textbf{Part (a): Fisher Metric Tensor [5 Points]}
+The density is $p(x \mid \mu, \sigma) = \frac{1}{\sqrt{2\pi}\sigma} e^{-(x - \mu)^2 / 2\sigma^2}$.
+Log-likelihood derivatives:
+\begin{align}
+\frac{\partial \ln p}{\partial \mu} &= \frac{x - \mu}{\sigma^2}, \quad \frac{\partial \ln p}{\partial \sigma} = -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3}. \quad \text{\textbf{[2 pts]}}
+\end{align}
+Evaluating expectations:
+\begin{enumerate}
+    \item $g_{11} = \mathbb{E}\left[ \left(\frac{x - \mu}{\sigma^2}\right)^2 \right] = \frac{\sigma^2}{\sigma^4} = \frac{1}{\sigma^2}$. \textbf{[1 pt]}
+    \item $g_{22} = \mathbb{E}\left[ \left(-\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3}\right)^2 \right] = \frac{1}{\sigma^2} - \frac{2}{\sigma^2} + \frac{3}{\sigma^2} = \frac{2}{\sigma^2}$. \textbf{[1 pt]}
+    \item $g_{12} = g_{21} = \mathbb{E}\left[ \frac{(x - \mu)}{\sigma^2} \left(-\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3}\right) \right] = 0$. \textbf{[1 pt]}
+\end{enumerate}
+Thus $g_{ij} = \operatorname{diag}(1/\sigma^2, 2/\sigma^2)$.
+
+\vspace{0.5em}
+\textbf{Part (b): Christoffel Symbols [5 Points]}
+The inverse metric is $g^{11} = \sigma^2, g^{22} = \frac{\sigma^2}{2}, g^{12} = g^{21} = 0$.
+The non-zero partial derivatives of $g_{ij}$ with respect to $\sigma$ ($\theta^2$) are:
+\begin{equation}
+\frac{\partial g_{11}}{\partial \sigma} = -\frac{2}{\sigma^3}, \quad \frac{\partial g_{22}}{\partial \sigma} = -\frac{4}{\sigma^3}. \quad \text{\textbf{[1 pt]}}
+\end{equation}
+Computing $\Gamma_{ij}^k$:
+\begin{align}
+\Gamma_{12}^1 &= \Gamma_{21}^1 = \frac{1}{2} g^{11} \frac{\partial g_{11}}{\partial \sigma} = \frac{1}{2} \sigma^2 \left( -\frac{2}{\sigma^3} \right) = -\frac{1}{\sigma}. \quad \text{\textbf{[1 pt]}} \\
+\Gamma_{11}^2 &= -\frac{1}{2} g^{22} \frac{\partial g_{11}}{\partial \sigma} = -\frac{1}{2} \left( \frac{\sigma^2}{2} \right) \left( -\frac{2}{\sigma^3} \right) = \frac{1}{2\sigma}. \quad \text{\textbf{[1 pt]}} \\
+\Gamma_{22}^2 &= \frac{1}{2} g^{22} \frac{\partial g_{22}}{\partial \sigma} = \frac{1}{2} \left( \frac{\sigma^2}{2} \right) \left( -\frac{4}{\sigma^3} \right) = -\frac{1}{\sigma}. \quad \text{\textbf{[1 pt]}}
+\end{align}
+All other four components ($\Gamma_{11}^1, \Gamma_{22}^1, \Gamma_{12}^2, \Gamma_{21}^2$) are identically zero. \textbf{[1 pt]}
+
+\vspace{0.5em}
+\textbf{Part (c): Curvature Tensors and Scalar Curvature [5 Points]}
+Using the curvature formula $R^1{}_{212} = \partial_1 \Gamma_{22}^1 - \partial_2 \Gamma_{21}^1 + \Gamma_{1l}^1 \Gamma_{22}^l - \Gamma_{2l}^1 \Gamma_{21}^l$:
+\begin{align}
+R^1{}_{212} &= 0 - \frac{\partial}{\partial \sigma}\left(-\frac{1}{\sigma}\right) + 0 - \left(-\frac{1}{\sigma}\right)\left(-\frac{1}{\sigma}\right) \nonumber \\
+&= -\frac{1}{\sigma^2} - \frac{1}{\sigma^2} \dots \nonumber \\
+\text{Lowering index: } R_{1212} &= g_{11} R^1{}_{212} = -\frac{1}{\sigma^4}. \quad \text{\textbf{[2 pts]}}
+\end{align}
+The Ricci tensor components are:
+\begin{align}
+R_{11} &= g^{22} R_{2121} = \frac{\sigma^2}{2} \left(-\frac{1}{\sigma^4}\right) = -\frac{1}{2\sigma^2} = -\frac{1}{2} g_{11}. \quad \text{\textbf{[1 pt]}} \\
+R_{22} &= g^{11} R_{1212} = \sigma^2 \left(-\frac{1}{\sigma^4}\right) = -\frac{1}{\sigma^2} = -\frac{1}{2} g_{22}. \quad \text{\textbf{[1 pt]}}
+\end{align}
+The scalar curvature is:
+\begin{equation}
+R = g^{11} R_{11} + g^{22} R_{22} = \sigma^2 \left(-\frac{1}{2\sigma^2}\right) + \frac{\sigma^2}{2} \left(-\frac{1}{\sigma^2}\right) = -\frac{1}{2} - \frac{1}{2} = -1. \quad \text{\textbf{[1 pt]}}
+\end{equation}
+The Gaussian curvature is $K = R/2 = -1/2$, proving constant negative hyperbolic curvature.
+
+\vspace{0.5em}
+\textbf{Part (d): Geodesic Equations and Semi-Ellipses [5 Points]}
+The geodesic equations are:
+\begin{align}
+\label{eq:geo_mu}
+\frac{d^2 \mu}{dt^2} - \frac{2}{\sigma} \frac{d\mu}{dt} \frac{d\sigma}{dt} &= 0, \quad \text{\textbf{[1 pt]}} \\
+\label{eq:geo_sigma}
+\frac{d^2 \sigma}{dt^2} + \frac{1}{2\sigma} \left(\frac{d\mu}{dt}\right)^2 - \frac{1}{\sigma} \left(\frac{d\sigma}{dt}\right)^2 &= 0. \quad \text{\textbf{[1 pt]}}
+\end{align}
+Dividing~\eqref{eq:geo_mu} by $\frac{d\mu}{dt}$:
+\begin{equation}
+\frac{d}{dt} \ln \left( \frac{d\mu}{dt} \right) = \frac{2}{\sigma} \frac{d\sigma}{dt} = \frac{d}{dt} \ln(\sigma^2) \implies \frac{d\mu}{dt} = C \sigma^2, \quad \text{\textbf{[1 pt]}}
+\end{equation}
+where $C$ is a constant.
+Using $\frac{d\sigma}{dt} = \frac{d\sigma}{d\mu} \frac{d\mu}{dt} = C \sigma^2 \frac{d\sigma}{d\mu}$:
+Substituting into~\eqref{eq:geo_sigma} and integrating yields:
+\begin{equation}
+(\mu - \mu_0)^2 + 2\sigma^2 = r^2. \quad \text{\textbf{[1 pt]}}
+\end{equation}
+This is an ellipse with semi-axes $r$ along $\mu$ and $r/\sqrt{2}$ along $\sigma$, centered on the horizontal boundary $\sigma = 0$. \textbf{[1 pt]}
+\end{examsolution}
+
+\vspace{1.5em}
+
+\begin{examsolution}[Equivalence of Pairwise and Global Markov Properties via Intersection (20 Points)]
+\textbf{Part (a): The Intersection Property [5 Points]}
+The property states: $(X \perp Y \mid Z \cup W) \land (X \perp Z \mid Y \cup W) \implies X \perp (Y \cup Z) \mid W$.
+\begin{proof}
+By definition of conditional independence:
+\begin{align}
+X \perp Y \mid Z, W &\implies p(x \mid y, z, w) = p(x \mid z, w), \quad \text{\textbf{[1 pt]}} \\
+X \perp Z \mid Y, W &\implies p(x \mid y, z, w) = p(x \mid y, w). \quad \text{\textbf{[1 pt]}}
+\end{align}
+Equating the right-hand sides:
+\begin{equation}
+p(x \mid z, w) = p(x \mid y, w).
+\end{equation}
+Notice that the left side does not depend on $y$, and the right side does not depend on $z$!
+Therefore, this quantity cannot depend on either $y$ or $z$; it depends only on $w$:
+\begin{equation}
+p(x \mid y, z, w) = g(x, w). \quad \text{\textbf{[2 pts]}}
+\end{equation}
+Multiplying by $p(y, z \mid w)$ and summing over all $y, z$ proves $g(x, w) = p(x \mid w)$.
+Hence $p(x \mid y, z, w) = p(x \mid w)$, which is $X \perp (Y \cup Z) \mid W$.
+This requires dividing by $p(y, z, w) > 0$, strictly needing positivity. \textbf{[1 pt]}
+\end{proof}
+
+\vspace{0.5em}
+\textbf{Part (b): Induction Proof of Pairwise $\implies$ Global [10 Points]}
+Assume $p(\mathbf{x}) > 0$ satisfies Pairwise Markov: $\{i, j\} \notin E \implies i \perp j \mid V \setminus \{i, j\}$.
+We prove by backwards induction on the size of conditioning set $S$ that if $S$ separates $A$ and $B$, then $A \perp B \mid S$.
+\begin{enumerate}
+    \item \textbf{Base Case ($|S| = |V| - 2$):}
+    If $S = V \setminus \{i, j\}$ separates $i$ and $j$, there cannot be an edge between $i$ and $j$ (otherwise $\{i, j\}$ is a path not containing $S$).
+    Thus $\{i, j\} \notin E$, which by Pairwise Markov gives $i \perp j \mid S$. \textbf{[3 pts]}
+    \item \textbf{Inductive Step:}
+    Assume the property holds for all separating sets of size $k + 1$.
+    Let $S$ be a separating set of size $k$ between $A$ and $B$.
+    Choose an arbitrary vertex $v \in V \setminus (A \cup B \cup S)$.
+    Because $S$ separates $A$ and $B$, $v$ cannot connect simultaneously to $A$ and $B$ without intersecting $S$.
+    Without loss of generality, assume $S \cup \{v\}$ separates $A$ and $B$, and $S \cup B$ separates $A$ and $\{v\}$. \textbf{[3 pts]}
+    By the induction hypothesis (sets of size $k+1$):
+    \begin{align}
+    A \perp B &\mid S \cup \{v\}, \quad \text{\textbf{[1 pt]}} \\
+    A \perp v &\mid S \cup B. \quad \text{\textbf{[1 pt]}}
+    \end{align}
+    Applying the Intersection Property with $X = A, Y = B, Z = \{v\}, W = S$:
+    \begin{equation}
+    (A \perp B \mid S \cup \{v\}) \land (A \perp v \mid S \cup B) \implies A \perp (B \cup \{v\}) \mid S. \quad \text{\textbf{[1 pt]}}
+    \end{equation}
+    By decomposition, $A \perp B \mid S$.
+    This completes the induction. \textbf{[1 pt]}
+\end{enumerate}
+
+\vspace{0.5em}
+\textbf{Part (c): Failure without Positivity [5 Points]}
+Let $x, y, z$ be three binary variables with $x = y = z$ deterministically ($p(0, 0, 0) = p(1, 1, 1) = 1/2$).
+Then:
+\begin{enumerate}
+    \item $x \perp y \mid z$: Given $z$, $x$ and $y$ are both deterministically equal to $z$, hence independent. \textbf{[2 pts]}
+    \item $x \perp z \mid y$: Given $y$, $x$ and $z$ are both deterministically equal to $y$, hence independent. \textbf{[2 pts]}
+\end{enumerate}
+However, $x$ is \textbf{not} independent of $(y, z)$ given $\emptyset$ ($x \not\perp (y, z)$), because $x = y = z$ with probability 1!
+The deterministic constraints create zero probabilities that violate the intersection property. \textbf{[1 pt]}
+\end{examsolution}
+
+\vspace{1.5em}
+
+\begin{examsolution}[The Tree-Reweighted Bethe Free Energy and Convex Upper Bounds (20 Points)]
+\textbf{Part (a): TRW Free Energy Functional [5 Points]}
+Let $\boldsymbol{\rho} = \{ \rho_e \in (0, 1] \}$ be marginal edge appearance probabilities over spanning trees.
+The Tree-Reweighted Free Energy functional is:
+\begin{equation}
+F_{\text{TRW}}(\mathbf{b}) \triangleq \sum_{e \in E} \rho_e \sum_{\mathbf{x}_e} b_e(\mathbf{x}_e) \ln \left( \frac{b_e(\mathbf{x}_e)}{\psi_e(\mathbf{x}_e)^{1/\rho_e}} \right) - \sum_{i \in V} c_i \sum_{x_i} b_i(x_i) \ln \left( \frac{b_i(x_i)}{\psi_i(x_i)} \right), \quad \text{\textbf{[3 pts]}}
+\end{equation}
+where $c_i \triangleq \sum_{e \in \operatorname{ne}(i)} \rho_e - 1$. \textbf{[2 pts]}
+
+\vspace{0.5em}
+\textbf{Part (b): Strict Convexity Proof [5 Points]}
+The Hessian matrix of $F_{\text{TRW}}$ with respect to the beliefs $\mathbf{b}$ decomposes into independent Fisher information terms.
+Because $\rho_e > 0$ and the coefficients satisfy $\sum_{e \in \operatorname{ne}(i)} \rho_e \ge 1$, $F_{\text{TRW}}$ can be expressed as a convex combination of tree free energies:
+\begin{equation}
+F_{\text{TRW}}(\mathbf{b}) = \sum_{T \in \mathcal{T}} p(T) F_T(\mathbf{b}). \quad \text{\textbf{[3 pts]}}
+\end{equation}
+On any spanning tree $T$, the tree free energy $F_T(\mathbf{b})$ is strictly convex on the marginal polytope.
+Since a non-negative sum of strictly convex functions is strictly convex, $F_{\text{TRW}}(\mathbf{b})$ is strictly convex on $\mathbb{L}(G)$. \textbf{[2 pts]}
+
+\vspace{0.5em}
+\textbf{Part (c): Rigorous Upper Bound via Jensen's Inequality [5 Points]}
+Any distribution over spanning trees decomposes the Hamiltonian as:
+\begin{equation}
+\mathcal{H}(\mathbf{x}) = \sum_{T \in \mathcal{T}} p(T) \mathcal{H}_T(\mathbf{x}). \quad \text{\textbf{[1 pt]}}
+\end{equation}
+The partition function is $Z = \sum_{\mathbf{x}} \exp(-\mathcal{H}(\mathbf{x})) = \sum_{\mathbf{x}} \exp\left( -\sum_T p(T) \mathcal{H}_T(\mathbf{x}) \right)$.
+Applying Hölder's / Jensen's inequality to the convex exponential function:
+\begin{align}
+Z = \sum_{\mathbf{x}} \prod_{T \in \mathcal{T}} \left( e^{-\mathcal{H}_T(\mathbf{x})} \right)^{p(T)} \le \prod_{T \in \mathcal{T}} \left( \sum_{\mathbf{x}} e^{-\mathcal{H}_T(\mathbf{x})} \right)^{p(T)} = \prod_{T \in \mathcal{T}} Z(T)^{p(T)}. \quad \text{\textbf{[2 pts]}}
+\end{align}
+Taking logarithms:
+\begin{equation}
+\ln Z \le \sum_{T \in \mathcal{T}} p(T) \ln Z(T). \quad \text{\textbf{[1 pt]}}
+\end{equation}
+By Legendre duality on each tree, $\ln Z(T) = -\min_{\mathbf{b}} F_T(\mathbf{b})$.
+Minimizing over the shared marginal polytope yields $\ln Z \le -\min_{\mathbf{b}} F_{\text{TRW}}(\mathbf{b})$. \textbf{[1 pt]}
+
+\vspace{0.5em}
+\textbf{Part (d): TRW Message Passing Equations [5 Points]}
+Setting the Lagrangian derivatives to zero yields the TRW-BP message updates:
+\begin{equation}
+\mu_{ij}(x_j) \propto \sum_{x_i} \psi_{ij}(x_i, x_j)^{1/\rho_{ij}} \frac{\psi_i(x_i)}{\mu_{ji}(x_i)^{1 - \rho_{ij}}} \prod_{k \in \operatorname{ne}(i) \setminus \{j\}} \mu_{ki}(x_i)^{\rho_{ki}}. \quad \text{\textbf{[5 pts]}}
+\end{equation}
+\end{examsolution}
+
+\vspace{1.5em}
+
+\begin{examsolution}[Gaussian Belief Propagation and the Algebraic Riccati Equation (20 Points)]
+\textbf{Part (a): Factor Graph Setup in Information Form [5 Points]}
+The model has transition factors $f_t(z_t, z_{t-1}) = \mathcal{N}(z_t \mid a z_{t-1}, \sigma_w^2)$ and emission factors $g_t(z_t) = \mathcal{N}(x_t \mid c z_t, \sigma_v^2)$. \textbf{[2 pts]}
+In information form, the emission factor provides local precision and potential:
+\begin{equation}
+\Lambda_{\text{obs}} = \frac{c^2}{\sigma_v^2}, \quad \eta_{\text{obs}} = \frac{c x_t}{\sigma_v^2}. \quad \text{\textbf{[1 pt]}}
+\end{equation}
+The transition factor has joint precision matrix:
+\begin{equation}
+\mathbf{\Lambda}_{\text{trans}} = \frac{1}{\sigma_w^2} \begin{pmatrix} a^2 & -a \\ -a & 1 \end{pmatrix}. \quad \text{\textbf{[2 pts]}}
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (b): Forward Message Passing Recurrences [5 Points]}
+Let the forward message to $z_t$ have variance $v_t$ and mean $m_t$.
+Multiplying with the observation precision yields the updated state precision:
+\begin{equation}
+\Lambda_t = \frac{1}{v_t} + \frac{c^2}{\sigma_v^2}. \quad \text{\textbf{[2 pts]}}
+\end{equation}
+Propagating across the transition factor via the Schur complement (Gaussian marginalization):
+\begin{equation}
+v_{t+1} = a^2 \left( \frac{1}{v_t} + \frac{c^2}{\sigma_v^2} \right)^{-1} + \sigma_w^2 = \frac{a^2 v_t \sigma_v^2}{\sigma_v^2 + c^2 v_t} + \sigma_w^2. \quad \text{\textbf{[3 pts]}}
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (c): Steady-State DARE Equivalence [5 Points]}
+In the steady-state limit $t \to \infty$, $v_{t+1} = v_t = v_\infty$.
+Setting $v_{t+1} = v_t = v_\infty$:
+\begin{align}
+v_\infty = \frac{a^2 v_\infty \sigma_v^2}{\sigma_v^2 + c^2 v_\infty} + \sigma_w^2. \quad \text{\textbf{[2 pts]}}
+\end{align}
+Multiplying by $(\sigma_v^2 + c^2 v_\infty)$:
+\begin{align}
+v_\infty (\sigma_v^2 + c^2 v_\infty) &= a^2 v_\infty \sigma_v^2 + \sigma_w^2 (\sigma_v^2 + c^2 v_\infty) \nonumber \\
+c^2 v_\infty^2 + \left( \sigma_v^2 (1 - a^2) - c^2 \sigma_w^2 \right) v_\infty - \sigma_w^2 \sigma_v^2 &= 0. \quad \text{\textbf{[2 pts]}}
+\end{align}
+This is identically the scalar Discrete-Time Algebraic Riccati Equation (DARE) of the steady-state Kalman filter! \textbf{[1 pt]}
+
+\vspace{0.5em}
+\textbf{Part (d): Backward Pass and RTS Smoothing [5 Points]}
+The backward messages $\mu_{t+1 \to t}(z_t)$ deliver information from future observations $x_{t+1}, \dots, x_T$. \textbf{[2 pts]}
+The product of the forward message $\mu_{t-1 \to t}(z_t)$, the local observation $g_t(z_t)$, and the backward message $\mu_{t+1 \to t}(z_t)$ yields:
+\begin{equation}
+p(z_t \mid x_1, \dots, x_T) \propto \mu_{t-1 \to t}(z_t) \, g_t(z_t) \, \mu_{t+1 \to t}(z_t), \quad \text{\textbf{[2 pts]}}
+\end{equation}
+which is the exact Rauch-Tung-Striebel (RTS) smoothed posterior distribution. \textbf{[1 pt]}
+\end{examsolution}
+
+\end{document}

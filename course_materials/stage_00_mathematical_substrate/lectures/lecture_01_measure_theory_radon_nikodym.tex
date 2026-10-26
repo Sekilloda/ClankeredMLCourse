@@ -1,0 +1,1028 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{counterexample}[theorem]{Counterexample}
+\newtheorem{exercise}[theorem]{Derivation Checkpoint}
+
+\title{\textbf{Stage 0: Mathematical Substrate of Machine Learning} \\ 
+\large \textbf{Lecture 1: Measure Spaces, Radon-Nikodym Derivatives, and Pushforward Densities}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture establishes the non-negotiable measure-theoretic foundations of continuous probability theory and machine learning. Moving beyond elementary calculus heuristics, we construct probability spaces from first principles via $\sigma$-algebras, outer measures, and the Carath\'eodory Extension Theorem. We analyze the pathology of non-measurable sets and prove the classical convergence theorems (Monotone Convergence, Fatou's Lemma, Dominated Convergence). We provide an unabridged, rigorous functional-analytic proof of the Radon-Nikodym Theorem using von Neumann's Hilbert space projection method, examine the Lebesgue Decomposition Theorem, and analyze counterexamples demonstrating the strict necessity of $\sigma$-finiteness. We formalize conditional expectation as a Radon-Nikodym projection and derive the transformation of probability densities under smooth diffeomorphisms (pushforwards), connecting directly to modern Normalizing Flows. Finally, we formulate the Manifold Hypothesis and prove that empirical data distributions supported on submanifolds are mutually singular with ambient Lebesgue measure, exposing the foundational breakdown of classical maximum likelihood in high dimensions and motivating score-based diffusions and optimal transport.
+\end{abstract}
+
+\tableofcontents
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section{Introduction and Physical Motivation: The Failure of Discrete Intuition}
+
+In introductory machine learning and elementary statistics, continuous random variables are typically introduced through the heuristic concept of a ``probability density function'' (PDF) $p(\mathbf{x})$. One writes expressions such as:
+\begin{equation}
+\mathbb{P}(\mathbf{x} \le \mathbf{X} \le \mathbf{x} + d\mathbf{x}) = p(\mathbf{x}) \, d\mathbf{x},
+\end{equation}
+and proceeds to manipulate $p(\mathbf{x})$ as if it were a pointwise physical quantity, analogous to temperature or electrostatic potential.
+
+In modern deep learning and advanced statistical physics, this elementary viewpoint fails catastrophically. To understand why, consider three foundational challenges:
+
+\begin{enumerate}
+    \item \textbf{Coordinate Non-Invariance:} Unlike a scalar potential in physics, a probability density function is not a geometric invariant. Under a nonlinear change of coordinates $\mathbf{y} = \mathbf{h}(\mathbf{x})$, the value of the density transforms as $p_Y(\mathbf{y}) = p_X(\mathbf{h}^{-1}(\mathbf{y})) |\det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y})|$. The mode (maximum) of a density is therefore coordinate-dependent: an event that appears most probable in Cartesian coordinates may fail to be the mode in spherical or generalized coordinates.
+    \item \textbf{Singular Geometries and the Manifold Hypothesis:} Real-world high-dimensional data (e.g., natural images with $D = 3 \times 1024 \times 1024 \approx 3 \times 10^6$ dimensions) do not fill ambient space. They concentrate on lower-dimensional submanifolds $\mathcal{M}$ of intrinsic dimension $d \ll D$. On such submanifolds, the ambient volume of any open neighborhood is zero, causing naive continuous densities to diverge to $+\infty$ or collapse to undefined limits.
+    \item \textbf{Infinite Dimensions and Continuous Processes:} In nonparametric Bayesian inference (Gaussian processes), neural differential equations, and continuous-time diffusion models, the sample space is an infinite-dimensional function space (such as $C([0, T]; \mathbb{R}^D)$ or $L^2(\mathbb{R})$). On infinite-dimensional Banach or Hilbert spaces, there exists \textbf{no translation-invariant analogue of Lebesgue measure}. Without measure theory, notions of ``uniform priors'' or ``ambient densities'' are mathematically meaningless.
+\end{enumerate}
+
+\paragraph{Physical Analogy: Mass Densities and Liouville Phase Volumes.}
+In classical continuum mechanics and Hamiltonian dynamical systems, matter and phase probability are fundamentally set functions, not pointwise quantities. In Hamiltonian mechanics, the state of an $N$-particle system is a point $\mathbf{z} = (\mathbf{q}, \mathbf{p})$ in a $2dN$-dimensional phase space $\Omega$. For any measurable region of phase space $A \subset \Omega$, the probability of finding the microstate within $A$ is given by a set function:
+\begin{equation}
+\mathbb{P}: \mathcal{F} \to [0, 1].
+\end{equation}
+Liouville's theorem states that the standard phase space volume measure (Lebesgue measure $\mu(A) = \int_A d\mathbf{q} \, d\mathbf{p}$) is strictly conserved under the Hamiltonian phase flow $\Phi_t: \Omega \to \Omega$:
+\begin{equation}
+\mu(\Phi_t(A)) = \mu(A), \quad \forall t \in \mathbb{R}.
+\end{equation}
+The probability density $\rho(\mathbf{z}, t)$ that satisfies the Liouville equation:
+\begin{equation}
+\frac{\partial \rho}{\partial t} + \{\rho, H\} = 0,
+\end{equation}
+is not an autonomous entity; it is precisely the \textbf{Radon-Nikodym derivative} of the evolving probability measure $\mathbb{P}_t$ with respect to the invariant symplectic volume measure $\mu$:
+\begin{equation}
+\rho(\mathbf{z}, t) = \frac{d\mathbb{P}_t}{d\mu}(\mathbf{z}).
+\end{equation}
+Whenever the probability measure concentrates on a constant-energy hypersurface (the microcanonical ensemble $\Sigma_E = \{ \mathbf{z} \mid H(\mathbf{z}) = E \}$), its density with respect to the $2dN$-dimensional ambient phase volume ceases to exist. Instead, one must define the microcanonical measure restricted to $\Sigma_E$ via the surface volume form $d\sigma / \|\nabla H\|$.
+
+Measure theory is precisely the mathematical apparatus required to rigorously handle such transformations, singular supports, and change of reference frames.
+
+
+
+\section{Measure Spaces, $\sigma$-Algebras, and Carath\'eodory's Construction}
+
+We begin by constructing the mathematical framework that replaces naive ``subsets and lengths'' with measurable structures.
+
+\subsection{$\sigma$-Algebras and Measurable Spaces}
+
+Let $\Omega$ be an arbitrary non-empty set (the sample space or universe). We wish to assign a size (probability or volume) to subsets of $\Omega$. One might initially hope to assign a measure to \textit{every} subset in the power set $\mathcal{P}(\Omega)$. As we will prove in Section \ref{sec:vitali}, this is mathematically impossible if we demand translation invariance and countable additivity on $\mathbb{R}$. Thus, we must restrict our domain of measurement to a restricted collection of subsets.
+
+\begin{definition}[$\sigma$-Algebra]
+A collection $\mathcal{F} \subseteq \mathcal{P}(\Omega)$ of subsets of $\Omega$ is called a \textbf{$\sigma$-algebra} (or $\sigma$-field) on $\Omega$ if it satisfies three axioms:
+\begin{enumerate}
+    \item \textbf{Universe Containment:} $\Omega \in \mathcal{F}$.
+    \item \textbf{Closure under Complementation:} If $A \in \mathcal{F}$, then its complement $A^c = \Omega \setminus A \in \mathcal{F}$.
+    \item \textbf{Closure under Countable Unions:} If $\{A_n\}_{n=1}^\infty \subset \mathcal{F}$ is a countable sequence of sets, then:
+    \begin{equation}
+    \bigcup_{n=1}^\infty A_n \in \mathcal{F}.
+    \end{equation}
+\end{enumerate}
+The pair $(\Omega, \mathcal{F})$ is called a \textbf{measurable space}. Elements $A \in \mathcal{F}$ are called \textbf{measurable sets}.
+\end{definition}
+
+\begin{proposition}[Elementary Properties of $\sigma$-Algebras]
+Let $(\Omega, \mathcal{F})$ be a measurable space. Then:
+\begin{enumerate}
+    \item $\emptyset \in \mathcal{F}$ (since $\emptyset = \Omega^c$).
+    \item $\mathcal{F}$ is closed under countable intersections: if $\{A_n\}_{n=1}^\infty \subset \mathcal{F}$, then by De Morgan's laws:
+    \begin{equation}
+    \bigcap_{n=1}^\infty A_n = \left( \bigcup_{n=1}^\infty A_n^c \right)^c \in \mathcal{F}.
+    \end{equation}
+    \item $\mathcal{F}$ is closed under set differences: $A \setminus B = A \cap B^c \in \mathcal{F}$.
+\end{enumerate}
+\end{proposition}
+
+\begin{definition}[Generated $\sigma$-Algebra and the Borel $\sigma$-Algebra]
+Let $\mathcal{A} \subseteq \mathcal{P}(\Omega)$ be an arbitrary family of subsets. The \textbf{$\sigma$-algebra generated by $\mathcal{A}$}, denoted $\sigma(\mathcal{A})$, is the intersection of all $\sigma$-algebras on $\Omega$ containing $\mathcal{A}$:
+\begin{equation}
+\sigma(\mathcal{A}) = \bigcap \{ \mathcal{G} \subseteq \mathcal{P}(\Omega) \mid \mathcal{G} \text{ is a } \sigma\text{-algebra and } \mathcal{A} \subseteq \mathcal{G} \}.
+\end{equation}
+If $(\Omega, \tau)$ is a topological space with topology $\tau$ (the collection of all open sets), the \textbf{Borel $\sigma$-algebra} $\mathcal{B}(\Omega)$ is the $\sigma$-algebra generated by the open sets:
+\begin{equation}
+\mathcal{B}(\Omega) = \sigma(\tau).
+\end{equation}
+For $\mathbb{R}^D$ under the standard Euclidean metric topology, $\mathcal{B}(\mathbb{R}^D)$ is generated by all open balls, or equivalently by all half-open hyper-rectangles:
+\begin{equation}
+\mathcal{I} = \left\{ \prod_{i=1}^D (a_i, b_i] \;\middle|\; -\infty \le a_i < b_i \le \infty \right\}.
+\end{equation}
+\end{definition}
+
+\subsection{Measures and Probability Spaces}
+
+\begin{definition}[Measure]
+Let $(\Omega, \mathcal{F})$ be a measurable space. A set function $\mu: \mathcal{F} \to [0, \infty]$ is called a \textbf{measure} if:
+\begin{enumerate}
+    \item \textbf{Null Empty Set:} $\mu(\emptyset) = 0$.
+    \item \textbf{Countable Additivity ($\sigma$-Additivity):} For every sequence of pairwise disjoint sets $\{A_n\}_{n=1}^\infty \subset \mathcal{F}$ (i.e., $A_i \cap A_j = \emptyset$ for all $i \neq j$):
+    \begin{equation}
+    \mu\left( \bigcup_{n=1}^\infty A_n \right) = \sum_{n=1}^\infty \mu(A_n).
+    \end{equation}
+\end{enumerate}
+The triple $(\Omega, \mathcal{F}, \mu)$ is called a \textbf{measure space}.
+\end{definition}
+
+\begin{definition}[Classification of Measures]
+A measure space $(\Omega, \mathcal{F}, \mu)$ is called:
+\begin{itemize}
+    \item A \textbf{probability space} if $\mu(\Omega) = 1$. In this case, $\mu$ is denoted $\mathbb{P}$, $\Omega$ is the sample space, elements $A \in \mathcal{F}$ are events, and the triple is $(\Omega, \mathcal{F}, \mathbb{P})$.
+    \item A \textbf{finite measure space} if $\mu(\Omega) < \infty$.
+    \item A \textbf{$\sigma$-finite measure space} if $\Omega$ can be decomposed into a countable union of measurable sets of finite measure:
+    \begin{equation}
+    \Omega = \bigcup_{n=1}^\infty \Omega_n, \quad \text{with } \Omega_n \in \mathcal{F} \text{ and } \mu(\Omega_n) < \infty, \; \forall n \in \mathbb{N}.
+    \end{equation}
+\end{itemize}
+\end{definition}
+
+Standard Lebesgue measure on $\mathbb{R}^D$ is not finite ($\mu(\mathbb{R}^D) = \infty$), but it is $\sigma$-finite, since $\mathbb{R}^D = \bigcup_{k=1}^\infty [-k, k]^D$, with $\mu([-k, k]^D) = (2k)^D < \infty$.
+
+\begin{proposition}[Fundamental Continuity Properties of Measures]
+Let $(\Omega, \mathcal{F}, \mu)$ be a measure space.
+\begin{enumerate}
+    \item \textbf{Monotonicity:} If $A, B \in \mathcal{F}$ with $A \subseteq B$, then $\mu(A) \le \mu(B)$. If $\mu(A) < \infty$, then $\mu(B \setminus A) = \mu(B) - \mu(A)$.
+    \item \textbf{Subadditivity (Union Bound):} For any sequence of sets $\{A_n\}_{n=1}^\infty \subset \mathcal{F}$ (not necessarily disjoint):
+    \begin{equation}
+    \mu\left( \bigcup_{n=1}^\infty A_n \right) \le \sum_{n=1}^\infty \mu(A_n).
+    \end{equation}
+    \item \textbf{Continuity from Below:} If $A_1 \subseteq A_2 \subseteq A_3 \subseteq \dots$ is an increasing sequence in $\mathcal{F}$, then:
+    \begin{equation}
+    \mu\left( \lim_{n \to \infty} A_n \right) = \mu\left( \bigcup_{n=1}^\infty A_n \right) = \lim_{n \to \infty} \mu(A_n).
+    \end{equation}
+    \item \textbf{Continuity from Above:} If $A_1 \supseteq A_2 \supseteq A_3 \supseteq \dots$ is a decreasing sequence in $\mathcal{F}$, and $\mu(A_1) < \infty$, then:
+    \begin{equation}
+    \mu\left( \lim_{n \to \infty} A_n \right) = \mu\left( \bigcap_{n=1}^\infty A_n \right) = \lim_{n \to \infty} \mu(A_n).
+    \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\subsection{Why Restrict to $\sigma$-Algebras? The Vitali Non-Measurable Set}
+\label{sec:vitali}
+
+A natural question for any physicist is: why go through the abstract machinery of $\sigma$-algebras? Why not simply define the volume of \textit{all} subsets of $\mathbb{R}$?
+
+The following foundational theorem demonstrates that under the standard Axiom of Choice (ZFC), it is impossible to define a measure on $\mathcal{P}(\mathbb{R})$ that is translation-invariant and assigns finite interval $[0, 1)$ length 1.
+
+\begin{theorem}[Vitali's Impossibility Theorem]
+There exists no measure $\mu: \mathcal{P}(\mathbb{R}) \to [0, \infty]$ satisfying simultaneously:
+\begin{enumerate}
+    \item \textbf{Normalization:} $\mu([0, 1)) = 1$.
+    \item \textbf{Translation Invariance:} $\mu(A + x) = \mu(A)$ for all $A \subseteq \mathbb{R}$ and all $x \in \mathbb{R}$.
+    \item \textbf{Countable Additivity:} $\mu(\bigcup_{n=1}^\infty A_n) = \sum_{n=1}^\infty \mu(A_n)$ for pairwise disjoint $A_n$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Define an equivalence relation $\sim$ on the interval $[0, 1)$:
+\begin{equation}
+x \sim y \iff x - y \in \mathbb{Q}.
+\end{equation}
+It is straightforward to verify that $\sim$ is reflexive, symmetric, and transitive. The relation partitions $[0, 1)$ into disjoint equivalence classes $[x] = \{ y \in [0, 1) \mid y - x \in \mathbb{Q} \}$.
+
+By the \textbf{Axiom of Choice}, there exists a set $V \subset [0, 1)$ containing exactly one representative element from each equivalence class. This set $V$ is the \textbf{Vitali Set}.
+
+Let $Q = \mathbb{Q} \cap [-1, 1)$. Since the rationals are countable, enumerate $Q = \{q_1, q_2, q_3, \dots\}$. For each $k \in \mathbb{N}$, define the translated set:
+\begin{equation}
+V_k = V + q_k = \{ v + q_k \mid v \in V \}.
+\end{equation}
+We establish two critical properties of the sequence $\{V_k\}_{k=1}^\infty$:
+\begin{enumerate}
+    \item \textbf{Pairwise Disjointness:} Suppose $V_j \cap V_k \neq \emptyset$ for $j \neq k$. Then there exist $v, v' \in V$ such that $v + q_j = v' + q_k$, which implies $v - v' = q_k - q_j \in \mathbb{Q}$. But $V$ contains only one element from each rational equivalence class, so $v = v'$. This forces $q_j = q_k$, contradicting $j \neq k$. Hence $V_j \cap V_k = \emptyset$.
+    \item \textbf{Enclosure:} 
+    \begin{itemize}
+        \item Since $V \subset [0, 1)$ and $q_k \in [-1, 1)$, every element of $V_k$ satisfies $-1 \le v + q_k < 2$. Thus:
+        \begin{equation}
+        \bigcup_{k=1}^\infty V_k \subseteq [-1, 2).
+        \end{equation}
+        \item Conversely, let $x \in [0, 1)$. By definition, $x$ belongs to some equivalence class, so there exists $v \in V$ such that $x - v = q \in \mathbb{Q}$. Since $x, v \in [0, 1)$, we have $-1 < x - v < 1$, so $q \in Q$. Thus $x = v + q \in V_k$ for some $k$. Therefore:
+        \begin{equation}
+        [0, 1) \subseteq \bigcup_{k=1}^\infty V_k.
+        \end{equation}
+    \end{itemize}
+\end{enumerate}
+
+Combining these inclusions yields:
+\begin{equation}
+[0, 1) \subseteq \bigcup_{k=1}^\infty V_k \subseteq [-1, 2).
+\end{equation}
+Now, assume $\mu: \mathcal{P}(\mathbb{R}) \to [0, \infty]$ exists. By translation invariance, $\mu(V_k) = \mu(V + q_k) = \mu(V)$ for every $k$. By countable additivity and monotonicity:
+\begin{equation}
+\mu([0, 1)) \le \mu\left( \bigcup_{k=1}^\infty V_k \right) = \sum_{k=1}^\infty \mu(V_k) = \sum_{k=1}^\infty \mu(V) \le \mu([-1, 2)).
+\end{equation}
+Using $\mu([0, 1)) = 1$ and $\mu([-1, 2)) = \mu([-1, 0)) + \mu([0, 1)) + \mu([1, 2)) = 1 + 1 + 1 = 3$:
+\begin{equation}
+1 \le \sum_{k=1}^\infty \mu(V) \le 3.
+\end{equation}
+However, the infinite sum $\sum_{k=1}^\infty \mu(V)$ can only take two values:
+\begin{itemize}
+    \item If $\mu(V) = 0$, then $\sum_{k=1}^\infty 0 = 0 < 1$ (contradiction).
+    \item If $\mu(V) = c > 0$, then $\sum_{k=1}^\infty c = \infty > 3$ (contradiction).
+\end{itemize}
+No real value for $\mu(V)$ can satisfy the inequality. Therefore, the Vitali set $V$ cannot be assigned a measure.
+\end{proof}
+
+Vitali's theorem proves that the restriction to $\sigma$-algebras is not a pedantic choice: it is the exact mathematical boundary required to preserve countable additivity and translation invariance.
+
+\subsection{Carath\'eodory Extension Theorem}
+
+How is the standard Lebesgue measure on $\mathbb{R}^D$ rigorously constructed? We cannot define it on all sets, but we know how to define volume on simple half-open intervals $(a, b]$ as $\ell((a, b]) = b - a$. Carath\'eodory provided the definitive bridge from elementary volume to the full $\sigma$-algebra.
+
+\begin{definition}[Outer Measure]
+Let $\Omega$ be an arbitrary set. A function $\mu^*: \mathcal{P}(\Omega) \to [0, \infty]$ is called an \textbf{outer measure} if:
+\begin{enumerate}
+    \item $\mu^*(\emptyset) = 0$;
+    \item \textbf{Monotonicity:} If $A \subseteq B$, then $\mu^*(A) \le \mu^*(B)$;
+    \item \textbf{Countable Subadditivity:} For any collection $\{A_n\}_{n=1}^\infty \subseteq \mathcal{P}(\Omega)$:
+    \begin{equation}
+    \mu^*\left( \bigcup_{n=1}^\infty A_n \right) \le \sum_{n=1}^\infty \mu^*(A_n).
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+Notice that an outer measure is defined on \textit{all} subsets of $\Omega$, but it only satisfies subadditivity, not additivity.
+
+\begin{definition}[Carath\'eodory Measurability Criterion]
+A set $A \subseteq \Omega$ is called \textbf{$\mu^*$-measurable} (or Carath\'eodory measurable) if it splits every test set $E \subseteq \Omega$ additively:
+\begin{equation}
+\label{eq:caratheodory}
+\mu^*(E) = \mu^*(E \cap A) + \mu^*(E \cap A^c), \quad \forall E \subseteq \Omega.
+\end{equation}
+\end{definition}
+
+The geometric intuition of equation \eqref{eq:caratheodory} is profound: a set $A$ is measurable if it has ``clean boundaries'' such that whenever it cuts any arbitrary set $E$, the outer measures of the interior and exterior pieces sum cleanly without overlap or non-additive interference.
+
+\begin{theorem}[Carath\'eodory's Extension Theorem]
+Let $\mu^*$ be an outer measure on $\Omega$. Let $\mathcal{M}$ be the collection of all $\mu^*$-measurable sets. Then:
+\begin{enumerate}
+    \item $\mathcal{M}$ is a $\sigma$-algebra.
+    \item The restriction $\mu = \mu^*|_{\mathcal{M}}$ is a countably additive measure on $(\Omega, \mathcal{M})$.
+    \item If $\mu^*$ is constructed from a pre-measure $\mu_0$ on an algebra $\mathcal{A}$ by:
+    \begin{equation}
+    \mu^*(E) = \inf \left\{ \sum_{n=1}^\infty \mu_0(A_n) \;\middle|\; A_n \in \mathcal{A}, \; E \subseteq \bigcup_{n=1}^\infty A_n \right\},
+    \end{equation}
+    and if $\mu_0$ is $\sigma$-finite on $\mathcal{A}$, then the extension $\mu$ to the generated $\sigma$-algebra $\sigma(\mathcal{A})$ is \textbf{strictly unique}.
+\end{enumerate}
+\end{theorem}
+
+Lebesgue measure on $\mathbb{R}^D$ is the unique Carath\'eodory extension of the elementary volume pre-measure $\mu_0(\prod_{i=1}^D (a_i, b_i]) = \prod_{i=1}^D (b_i - a_i)$. The resulting $\sigma$-algebra contains all Borel sets $\mathcal{B}(\mathbb{R}^D)$ plus all subsets of null sets (the \textbf{Lebesgue $\sigma$-algebra} $\mathcal{L}(\mathbb{R}^D)$, which is the completion of $\mathcal{B}(\mathbb{R}^D)$).
+
+
+
+\section{Measurable Functions, Random Variables, and Integration}
+
+\subsection{Random Variables as Measurable Mappings}
+
+In probability theory, a random variable is neither random nor a variable: it is a deterministic, measurable function from the sample space to the state space.
+
+\begin{definition}[Measurable Function / Random Variable]
+Let $(\Omega, \mathcal{F})$ and $(\mathcal{X}, \mathcal{E})$ be measurable spaces. A function $X: \Omega \to \mathcal{X}$ is called \textbf{$(\mathcal{F}, \mathcal{E})$-measurable} if the preimage of every measurable set in $\mathcal{X}$ is measurable in $\Omega$:
+\begin{equation}
+X^{-1}(B) = \{ \omega \in \Omega \mid X(\omega) \in B \} \in \mathcal{F}, \quad \forall B \in \mathcal{E}.
+\end{equation}
+If $(\Omega, \mathcal{F}, \mathbb{P})$ is a probability space and $(\mathcal{X}, \mathcal{E}) = (\mathbb{R}^D, \mathcal{B}(\mathbb{R}^D))$, $X$ is called a \textbf{$D$-dimensional random vector}.
+\end{definition}
+
+The generated $\sigma$-algebra $\sigma(X) = \{ X^{-1}(B) \mid B \in \mathcal{B}(\mathbb{R}^D) \} \subseteq \mathcal{F}$ represents the exact information revealed by observing $X$.
+
+\subsection{Construction of the Lebesgue Integral}
+
+Unlike the Riemann integral, which partitions the domain $[a, b]$ into vertical slices, the Lebesgue integral partitions the \textbf{range} of the function into horizontal slices. This allows integration over arbitrary abstract measure spaces $(\Omega, \mathcal{F}, \mu)$, not just Euclidean intervals.
+
+The construction proceeds in three canonical stages:
+
+\paragraph{Stage 1: Simple Functions.}
+A measurable function $\phi: \Omega \to [0, \infty)$ is called a \textbf{non-negative simple function} if its range is finite:
+\begin{equation}
+\phi(\omega) = \sum_{k=1}^n c_k \mathbf{1}_{A_k}(\omega),
+\end{equation}
+where $c_k \ge 0$ and $A_k \in \mathcal{F}$ are pairwise disjoint. Its Lebesgue integral is defined unambiguously as:
+\begin{equation}
+\int_\Omega \phi \, d\mu = \sum_{k=1}^n c_k \mu(A_k),
+\end{equation}
+with the standard convention $0 \cdot \infty = 0$.
+
+\paragraph{Stage 2: Non-Negative Measurable Functions.}
+For any arbitrary measurable function $f: \Omega \to [0, \infty]$, its Lebesgue integral is defined as the supremum over all subordinate simple functions:
+\begin{equation}
+\int_\Omega f \, d\mu = \sup \left\{ \int_\Omega \phi \, d\mu \;\middle|\; \phi \text{ is simple and } 0 \le \phi \le f \right\}.
+\end{equation}
+
+\paragraph{Stage 3: General Real-Valued Measurable Functions.}
+Any real-valued function $f: \Omega \to [-\infty, \infty]$ can be decomposed into positive and negative parts:
+\begin{equation}
+f^+(\omega) = \max(f(\omega), 0), \qquad f^-(\omega) = \max(-f(\omega), 0),
+\end{equation}
+so that $f = f^+ - f^-$ and $|f| = f^+ + f^-$. The function $f$ is called \textbf{Lebesgue integrable} if both $\int f^+ d\mu < \infty$ and $\int f^- d\mu < \infty$ (or equivalently $\int |f| d\mu < \infty$). In this case, the integral is defined by:
+\begin{equation}
+\int_\Omega f \, d\mu = \int_\Omega f^+ \, d\mu - \int_\Omega f^- \, d\mu.
+\end{equation}
+The space of all such integrable functions is denoted $L^1(\Omega, \mathcal{F}, \mu)$.
+
+\begin{example}[The Dirichlet Function]
+Consider the Dirichlet indicator function on $[0, 1]$:
+\begin{equation}
+f(x) = \mathbf{1}_{\mathbb{Q} \cap [0, 1]}(x) = \begin{cases} 1 & x \in \mathbb{Q}, \\ 0 & x \notin \mathbb{Q}. \end{cases}
+\end{equation}
+\begin{itemize}
+    \item \textbf{Riemann Integral:} In any partition of $[0, 1]$, every subinterval contains both rational and irrational numbers. The upper Darboux sum is always $U = 1$ and the lower Darboux sum is $L = 0$. The Riemann integral fails to exist.
+    \item \textbf{Lebesgue Integral:} The set of rationals $\mathbb{Q} \cap [0, 1]$ is countable, so its Lebesgue measure is $\mu(\mathbb{Q} \cap [0, 1]) = \sum_{q} \mu(\{q\}) = 0$. The set of irrationals has measure $\mu([0, 1] \setminus \mathbb{Q}) = 1 - 0 = 1$. The function is a simple function: $f = 1 \cdot \mathbf{1}_{\mathbb{Q}} + 0 \cdot \mathbf{1}_{\mathbb{Q}^c}$. Thus:
+    \begin{equation}
+    \int_{[0, 1]} f \, d\mu = 1 \cdot \mu(\mathbb{Q} \cap [0, 1]) + 0 \cdot \mu([0, 1] \setminus \mathbb{Q}) = 1 \cdot 0 + 0 \cdot 1 = 0.
+    \end{equation}
+    The Lebesgue integral exists and evaluates trivially to 0.
+\end{itemize}
+\end{example}
+
+\subsection{The Three Pillar Convergence Theorems}
+
+The crowning achievement of Lebesgue integration over Riemann integration is that limits and integrals can be interchanged under extraordinarily broad conditions.
+
+\begin{theorem}[Monotone Convergence Theorem (Beppo Levi)]
+Let $(\Omega, \mathcal{F}, \mu)$ be a measure space. If $\{f_n\}_{n=1}^\infty$ is a sequence of non-negative measurable functions such that:
+\begin{equation}
+0 \le f_1(\omega) \le f_2(\omega) \le f_3(\omega) \le \dots \quad \text{for } \mu\text{-almost every } \omega \in \Omega,
+\end{equation}
+and $f_n(\omega) \to f(\omega)$ pointwise $\mu$-almost everywhere, then $f$ is measurable and:
+\begin{equation}
+\lim_{n \to \infty} \int_\Omega f_n \, d\mu = \int_\Omega \lim_{n \to \infty} f_n \, d\mu = \int_\Omega f \, d\mu.
+\end{equation}
+\end{theorem}
+
+\begin{theorem}[Fatou's Lemma]
+Let $\{f_n\}_{n=1}^\infty$ be any sequence of non-negative measurable functions. Then:
+\begin{equation}
+\int_\Omega \liminf_{n \to \infty} f_n \, d\mu \le \liminf_{n \to \infty} \int_\Omega f_n \, d\mu.
+\end{equation}
+\end{theorem}
+
+\begin{theorem}[Dominated Convergence Theorem (Lebesgue)]
+Let $\{f_n\}_{n=1}^\infty$ be a sequence of measurable functions such that $f_n(\omega) \to f(\omega)$ pointwise $\mu$-almost everywhere. If there exists a non-negative integrable function $g \in L^1(\Omega, \mu)$ (the ``dominating function'') such that:
+\begin{equation}
+|f_n(\omega)| \le g(\omega) \quad \text{for all } n \in \mathbb{N} \text{ and } \mu\text{-almost every } \omega,
+\end{equation}
+then $f$ is integrable and:
+\begin{equation}
+\lim_{n \to \infty} \int_\Omega f_n \, d\mu = \int_\Omega f \, d\mu.
+\end{equation}
+Furthermore, the sequence converges in $L^1$ norm: $\lim_{n \to \infty} \int_\Omega |f_n - f| \, d\mu = 0$.
+\end{theorem}
+
+\begin{counterexample}[Failure without a Dominating Function]
+Consider the sequence of functions on $(\mathbb{R}, \mathcal{B}, \mu)$:
+\begin{equation}
+f_n(x) = n \, \mathbf{1}_{(0, 1/n)}(x).
+\end{equation}
+For any fixed $x \in \mathbb{R}$:
+\begin{itemize}
+    \item If $x \le 0$, $f_n(x) = 0$ for all $n$.
+    \item If $x > 0$, choose $N > 1/x$. For all $n \ge N$, $1/n < x$, so $f_n(x) = 0$.
+\end{itemize}
+Thus, $f_n(x) \to 0$ pointwise everywhere. The pointwise limit is $f \equiv 0$.
+However:
+\begin{equation}
+\int_\mathbb{R} f_n \, d\mu = \int_0^{1/n} n \, dx = n \cdot \frac{1}{n} = 1 \quad \forall n \in \mathbb{N}.
+\end{equation}
+Therefore:
+\begin{equation}
+\lim_{n \to \infty} \int_\mathbb{R} f_n \, d\mu = 1 \neq \int_\mathbb{R} \lim_{n \to \infty} f_n \, d\mu = 0.
+\end{equation}
+Why does Dominated Convergence fail? The supremum function $\sup_n f_n(x) = \frac{1}{x} \mathbf{1}_{(0, 1)}(x)$, which is not integrable on $(0, 1)$ ($\int_0^1 \frac{1}{x} dx = \infty$). No integrable dominating function $g \in L^1$ exists.
+\end{counterexample}
+
+
+
+\section{The Radon-Nikodym Theorem and Lebesgue Decomposition}
+
+We now arrive at the central theorem of continuous probability: how to formalize probability density functions without appealing to infinitesimal ratios of volumes.
+
+\subsection{Absolute Continuity and Mutual Singularity}
+
+Let $(E, \mathcal{E})$ be a measurable space equipped with two measures $\mu$ and $\nu$.
+
+\begin{definition}[Absolute Continuity]
+The measure $\nu$ is said to be \textbf{absolutely continuous} with respect to $\mu$, denoted:
+\begin{equation}
+\nu \ll \mu,
+\end{equation}
+if for every measurable set $A \in \mathcal{E}$:
+\begin{equation}
+\mu(A) = 0 \implies \nu(A) = 0.
+\end{equation}
+\end{definition}
+
+In physical terms, $\nu \ll \mu$ means that $\nu$ cannot place positive probability or mass on regions that have zero $\mu$-volume. If $\mu$ is standard Lebesgue measure, $\nu \ll \mu$ forbids point masses (Dirac deltas) and lower-dimensional sheets.
+
+\begin{definition}[Mutual Singularity]
+Two measures $\mu$ and $\nu$ on $(E, \mathcal{E})$ are called \textbf{mutually singular}, denoted:
+\begin{equation}
+\nu \perp \mu,
+\end{equation}
+if there exists a partition of $E$ into two disjoint measurable sets $A, B \in \mathcal{E}$ with $A \cap B = \emptyset$ and $A \cup B = E$ such that:
+\begin{equation}
+\mu(A) = 0 \quad \text{and} \quad \nu(B) = 0.
+\end{equation}
+\end{definition}
+
+When $\nu \perp \mu$, the two measures live on completely separate universes: $\nu$ is entirely concentrated on the set $A$ which $\mu$ considers invisible ($\mu(A) = 0$), while $\mu$ is entirely concentrated on $B$ which $\nu$ considers invisible.
+
+\subsection{Unabridged Proof of the Radon-Nikodym Theorem}
+
+\begin{theorem}[Radon-Nikodym Theorem]
+Let $\mu$ and $\nu$ be two $\sigma$-finite measures on the measurable space $(E, \mathcal{E})$. If $\nu \ll \mu$, then there exists a non-negative measurable function $p: E \to [0, \infty)$, unique up to $\mu$-null sets, such that for every measurable set $A \in \mathcal{E}$:
+\begin{equation}
+\label{eq:radon_nikodym_def}
+\nu(A) = \int_A p(x) \, d\mu(x).
+\end{equation}
+The function $p$ is called the \textbf{Radon-Nikodym derivative} of $\nu$ with respect to $\mu$, and is denoted:
+\begin{equation}
+p = \frac{d\nu}{d\mu}.
+\end{equation}
+Furthermore, for any non-negative measurable function $f: E \to [0, \infty)$:
+\begin{equation}
+\int_E f \, d\nu = \int_E f \frac{d\nu}{d\mu} \, d\mu.
+\end{equation}
+\end{theorem}
+
+We now provide the complete, unabridged proof using \textbf{von Neumann's Hilbert Space Projection Method} (1940), which translates this measure-theoretic problem into the geometry of $L^2$.
+
+\begin{proof}
+\textbf{Step 1: Reduction to Finite Measures.} \\
+Assume initially that $\mu$ and $\nu$ are finite measures on $(E, \mathcal{E})$ ($\mu(E) < \infty, \nu(E) < \infty$). (We will extend to $\sigma$-finite measures in Step 5).
+
+\textbf{Step 2: Introduction of the Sum Measure and Hilbert Space Setup.} \\
+Define the sum measure $\lambda: \mathcal{E} \to [0, \infty)$ by:
+\begin{equation}
+\lambda(A) = \mu(A) + \nu(A), \quad \forall A \in \mathcal{E}.
+\end{equation}
+Since $\mu$ and $\nu$ are non-negative and finite, $\lambda$ is a finite measure with $\lambda(E) = \mu(E) + \nu(E) < \infty$.
+Clearly, for any $A \in \mathcal{E}$:
+\begin{equation}
+\mu(A) \le \lambda(A) \quad \text{and} \quad \nu(A) \le \lambda(A).
+\end{equation}
+Hence $\mu \ll \lambda$ and $\nu \ll \lambda$.
+
+Consider the real Hilbert space $H = L^2(E, \mathcal{E}, \lambda)$ equipped with the inner product:
+\begin{equation}
+\langle f, g \rangle_{L^2(\lambda)} = \int_E f(x) g(x) \, d\lambda(x), \qquad \|f\|_{L^2(\lambda)} = \sqrt{\langle f, f \rangle_{L^2(\lambda)}}.
+\end{equation}
+Now define the linear functional $\Phi: L^2(E, \lambda) \to \mathbb{R}$ by:
+\begin{equation}
+\Phi(f) = \int_E f(x) \, d\nu(x).
+\end{equation}
+We verify that $\Phi$ is bounded (continuous). For any $f \in L^2(E, \lambda)$, using Cauchy-Schwarz and the fact that $\nu \le \lambda$:
+\begin{align}
+|\Phi(f)| &\le \int_E |f| \, d\nu \le \int_E |f| \, d\lambda = \langle |f|, 1 \rangle_{L^2(\lambda)} \nonumber \\
+&\le \||f|\|_{L^2(\lambda)} \cdot \|1\|_{L^2(\lambda)} = \|f\|_{L^2(\lambda)} \sqrt{\lambda(E)}.
+\end{align}
+Since $\lambda(E) < \infty$, the operator norm satisfies $\|\Phi\| \le \sqrt{\lambda(E)} < \infty$. Thus, $\Phi$ is a continuous linear functional on $L^2(E, \lambda)$.
+
+\textbf{Step 3: Application of Riesz Representation Theorem.} \\
+By the \textbf{Riesz Representation Theorem} on Hilbert spaces, there exists a unique function $g \in L^2(E, \lambda)$ such that:
+\begin{equation}
+\label{eq:riesz_app}
+\Phi(f) = \langle f, g \rangle_{L^2(\lambda)} \iff \int_E f \, d\nu = \int_E f g \, d\lambda, \quad \forall f \in L^2(E, \lambda).
+\end{equation}
+Substituting $\lambda = \mu + \nu$ into \eqref{eq:riesz_app}:
+\begin{equation}
+\label{eq:riesz_split}
+\int_E f \, d\nu = \int_E f g \, d\mu + \int_E f g \, d\nu \implies \int_E f (1 - g) \, d\nu = \int_E f g \, d\mu.
+\end{equation}
+
+\textbf{Step 4: Establishing Bounds on $g$ and Constructing the Density.} \\
+We claim that $0 \le g < 1$ $\lambda$-almost everywhere on sets of positive $\nu$-measure.
+\begin{enumerate}
+    \item \textbf{Proof that $g \ge 0$ $\lambda$-a.e.:} \\
+    Let $A = \{ x \in E \mid g(x) < 0 \}$. Choose the test function $f = \mathbf{1}_A \in L^2(E, \lambda)$. Since $f \ge 0$, from \eqref{eq:riesz_app}:
+    \begin{equation}
+    0 \le \nu(A) = \int_E \mathbf{1}_A \, d\nu = \int_A g \, d\lambda.
+    \end{equation}
+    Since $g(x) < 0$ on $A$, the integral $\int_A g \, d\lambda \le 0$, with equality if and only if $\lambda(A) = 0$. Hence $\lambda(A) = 0$, proving $g \ge 0$ $\lambda$-almost everywhere.
+    \item \textbf{Proof that $g \le 1$ $\mu$-a.e.:} \\
+    Let $B = \{ x \in E \mid g(x) \ge 1 \}$. Test with $f = \mathbf{1}_B \in L^2(E, \lambda)$ in \eqref{eq:riesz_split}:
+    \begin{equation}
+    \int_B (1 - g) \, d\nu = \int_B g \, d\mu.
+    \end{equation}
+    Since $g \ge 1$ on $B$, the left-hand side is $\le 0$. But on the right-hand side, $g \ge 1 > 0$, so $\int_B g \, d\mu \ge \mu(B) \ge 0$.
+    For both sides to balance, we must have $\mu(B) = 0$ and $\nu(B \cap \{g > 1\}) = 0$.
+    \item \textbf{Proof that $\nu(\{g = 1\}) = 0$ via Absolute Continuity:} \\
+    Let $E_1 = \{ x \in E \mid g(x) = 1 \}$. Setting $f = \mathbf{1}_{E_1}$ in \eqref{eq:riesz_split}:
+    \begin{equation}
+    \int_{E_1} (1 - 1) \, d\nu = \int_{E_1} 1 \, d\mu \implies 0 = \mu(E_1).
+    \end{equation}
+    Thus $\mu(E_1) = 0$. Since by hypothesis $\nu \ll \mu$, it follows that:
+    \begin{equation}
+    \nu(E_1) = 0.
+    \end{equation}
+    Therefore, $0 \le g(x) < 1$ for $\nu$-almost every $x$.
+\end{enumerate}
+
+Now, let $A \in \mathcal{E}$ be any measurable set. Since $0 \le g < 1$ almost everywhere on $A$, we can expand $\frac{1}{1 - g}$ as a convergent geometric series:
+\begin{equation}
+\frac{1}{1 - g(x)} = \sum_{k=0}^\infty (g(x))^k = \lim_{n \to \infty} \sum_{k=0}^n (g(x))^k.
+\end{equation}
+For each $n \in \mathbb{N}$, define the bounded measurable test function:
+\begin{equation}
+f_n(x) = \mathbf{1}_A(x) \sum_{k=0}^n (g(x))^k.
+\end{equation}
+Since $f_n$ is bounded and $\lambda(E) < \infty$, $f_n \in L^2(E, \lambda)$. Substituting $f_n$ into identity \eqref{eq:riesz_split}:
+\begin{align}
+\int_E f_n (1 - g) \, d\nu &= \int_A \left( \sum_{k=0}^n g^k \right) (1 - g) \, d\nu = \int_A (1 - g^{n+1}) \, d\nu, \\
+\int_E f_n g \, d\mu &= \int_A g \left( \sum_{k=0}^n g^k \right) d\mu = \int_A \left( \sum_{k=0}^n g^{k+1} \right) d\mu.
+\end{align}
+Therefore:
+\begin{equation}
+\label{eq:geo_identity}
+\int_A (1 - g^{n+1}) \, d\nu = \int_A \left( \sum_{k=0}^n g^{k+1} \right) d\mu.
+\end{equation}
+Now consider the limits as $n \to \infty$ of both sides:
+\begin{itemize}
+    \item On the left: since $0 \le g < 1$ $\nu$-a.e., $g^{n+1}(x) \to 0$ pointwise $\nu$-a.e., and $|1 - g^{n+1}| \le 1 \in L^1(\nu)$. By the Dominated Convergence Theorem:
+    \begin{equation}
+    \lim_{n \to \infty} \int_A (1 - g^{n+1}) \, d\nu = \int_A 1 \, d\nu = \nu(A).
+    \end{equation}
+    \item On the right: the sequence $\psi_n = \sum_{k=0}^n g^{k+1}$ is monotonically increasing ($g \ge 0$). By the Monotone Convergence Theorem:
+    \begin{equation}
+    \lim_{n \to \infty} \int_A \left( \sum_{k=0}^n g^{k+1} \right) d\mu = \int_A \lim_{n \to \infty} \left( \sum_{k=0}^n g^{k+1} \right) d\mu = \int_A \frac{g}{1 - g} \, d\mu.
+    \end{equation}
+\end{itemize}
+Equating both limits in \eqref{eq:geo_identity} yields:
+\begin{equation}
+\nu(A) = \int_A \frac{g(x)}{1 - g(x)} \, d\mu(x).
+\end{equation}
+Setting $p(x) = \frac{g(x)}{1 - g(x)}$ provides the desired non-negative measurable Radon-Nikodym derivative $p = \frac{d\nu}{d\mu}$.
+
+\textbf{Step 5: Extension to $\sigma$-Finite Measures.} \\
+If $\mu$ and $\nu$ are $\sigma$-finite, partition $E = \bigcup_{m=1}^\infty E_m$ into pairwise disjoint measurable sets with $\mu(E_m) < \infty$ and $\nu(E_m) < \infty$.
+On each slice $E_m$, define finite measures $\mu_m(A) = \mu(A \cap E_m)$ and $\nu_m(A) = \nu(A \cap E_m)$. Clearly $\nu_m \ll \mu_m$. By Steps 1–4, there exists a unique density $p_m = \frac{d\nu_m}{d\mu_m}$ on $E_m$.
+Define $p: E \to [0, \infty)$ by:
+\begin{equation}
+p(x) = \sum_{m=1}^\infty p_m(x) \mathbf{1}_{E_m}(x).
+\end{equation}
+By countable additivity and Monotone Convergence:
+\begin{equation}
+\nu(A) = \sum_{m=1}^\infty \nu(A \cap E_m) = \sum_{m=1}^\infty \int_{A \cap E_m} p_m \, d\mu = \int_A p \, d\mu, \quad \forall A \in \mathcal{E}.
+\end{equation}
+
+\textbf{Step 6: Uniqueness.} \\
+Suppose $p_1$ and $p_2$ both satisfy \eqref{eq:radon_nikodym_def} for all $A \in \mathcal{E}$. Let $A = \{ x \in E \mid p_1(x) > p_2(x) \}$. Then:
+\begin{equation}
+0 = \nu(A) - \nu(A) = \int_A (p_1 - p_2) \, d\mu.
+\end{equation}
+Since $p_1 - p_2 > 0$ strictly on $A$, the integral can only be zero if $\mu(A) = 0$. By symmetry, $\mu(\{ x \in E \mid p_2(x) > p_1(x) \}) = 0$. Thus $p_1 = p_2$ $\mu$-almost everywhere.
+\end{proof}
+
+\subsection{The Lebesgue Decomposition Theorem}
+
+What happens when $\nu$ is \textit{not} absolutely continuous with respect to $\mu$? The Lebesgue Decomposition Theorem guarantees that any arbitrary measure can be split cleanly into an absolutely continuous part and a singular part.
+
+\begin{theorem}[Lebesgue Decomposition Theorem]
+Let $\mu$ and $\nu$ be two $\sigma$-finite measures on $(E, \mathcal{E})$. Then there exists a unique decomposition:
+\begin{equation}
+\nu = \nu_{\text{ac}} + \nu_{\text{sing}},
+\end{equation}
+where:
+\begin{enumerate}
+    \item $\nu_{\text{ac}} \ll \mu$ ($\nu_{\text{ac}}$ is absolutely continuous with respect to $\mu$);
+    \item $\nu_{\text{sing}} \perp \mu$ ($\nu_{\text{sing}}$ is mutually singular with respect to $\mu$).
+\end{enumerate}
+Consequently, there exists a unique $\mu$-a.e. non-negative measurable function $p = \frac{d\nu_{\text{ac}}}{d\mu}$ such that for all $A \in \mathcal{E}$:
+\begin{equation}
+\nu(A) = \int_A p \, d\mu + \nu_{\text{sing}}(A).
+\end{equation}
+\end{theorem}
+
+\subsection{The Necessity of $\sigma$-Finiteness: A Sharp Counterexample}
+
+The Radon-Nikodym Theorem strictly requires $\sigma$-finiteness of $\mu$. If $\mu$ fails to be $\sigma$-finite, the theorem collapses entirely.
+
+\begin{counterexample}[Failure of Radon-Nikodym without $\sigma$-Finiteness]
+Let $\Omega = [0, 1]$ equipped with the Borel $\sigma$-algebra $\mathcal{B}([0, 1])$.
+\begin{itemize}
+    \item Let $\nu$ be the standard Lebesgue measure on $[0, 1]$ ($\nu([a, b]) = b - a$). Notice $\nu$ is a finite measure ($\nu([0, 1]) = 1$).
+    \item Let $\mu$ be the \textbf{counting measure} on $([0, 1], \mathcal{B})$:
+    \begin{equation}
+    \mu(A) = \begin{cases} |A| & \text{if } A \text{ is finite}, \\ \infty & \text{if } A \text{ is infinite}. \end{cases}
+    \end{equation}
+    Notice that $\mu$ is NOT $\sigma$-finite on $[0, 1]$, because $[0, 1]$ is uncountable and cannot be covered by a countable union of finite sets.
+\end{itemize}
+
+Now check absolute continuity: if $\mu(A) = 0$, by definition of counting measure $A = \emptyset$. Thus $\nu(A) = \nu(\emptyset) = 0$. Hence:
+\begin{equation}
+\nu \ll \mu \quad \text{holds trivially.}
+\end{equation}
+However, \textbf{no Radon-Nikodym derivative $\frac{d\nu}{d\mu}$ exists!}
+To see why, suppose there existed a measurable function $p: [0, 1] \to [0, \infty)$ such that for all $A \in \mathcal{B}$:
+\begin{equation}
+\nu(A) = \int_A p \, d\mu.
+\end{equation}
+Apply this to singleton sets $A = \{x\}$ for any $x \in [0, 1]$.
+Since $\mu(\{x\}) = 1$:
+\begin{equation}
+\nu(\{x\}) = \int_{\{x\}} p \, d\mu = p(x) \mu(\{x\}) = p(x).
+\end{equation}
+However, Lebesgue measure of a singleton is zero: $\nu(\{x\}) = 0$. Therefore, we must have:
+\begin{equation}
+p(x) = 0, \quad \forall x \in [0, 1].
+\end{equation}
+This forces the function $p$ to be identically zero everywhere ($p \equiv 0$).
+Now integrate over the entire universe $A = [0, 1]$:
+\begin{equation}
+\nu([0, 1]) = \int_{[0, 1]} p \, d\mu = \int_{[0, 1]} 0 \, d\mu = 0.
+\end{equation}
+Yet by definition, $\nu([0, 1]) = 1 \neq 0$.
+Contradiction. Thus, despite $\nu \ll \mu$, the Radon-Nikodym derivative does not exist. $\sigma$-finiteness of $\mu$ is strictly indispensable.
+\end{counterexample}
+
+\subsection{Properties of Radon-Nikodym Derivatives}
+
+\begin{proposition}[Algebra of Densities]
+Let $\lambda, \mu, \nu$ be $\sigma$-finite measures on $(E, \mathcal{E})$.
+\begin{enumerate}
+    \item \textbf{Chain Rule:} If $\lambda \ll \nu$ and $\nu \ll \mu$, then $\lambda \ll \mu$ and:
+    \begin{equation}
+    \frac{d\lambda}{d\mu} = \frac{d\lambda}{d\nu} \cdot \frac{d\nu}{d\mu} \quad \mu\text{-almost everywhere.}
+    \end{equation}
+    \item \textbf{Inversion Rule:} If $\nu \ll \mu$ and $\mu \ll \nu$ (the measures are equivalent, denoted $\nu \equiv \mu$), then:
+    \begin{equation}
+    \frac{d\nu}{d\mu} = \left( \frac{d\mu}{d\nu} \right)^{-1} \quad \text{almost everywhere.}
+    \end{equation}
+    \item \textbf{Linearity:} If $\nu_1 \ll \mu$ and $\nu_2 \ll \mu$, then for $c_1, c_2 \ge 0$:
+    \begin{equation}
+    \frac{d(c_1 \nu_1 + c_2 \nu_2)}{d\mu} = c_1 \frac{d\nu_1}{d\mu} + c_2 \frac{d\nu_2}{d\mu}.
+    \end{equation}
+\end{enumerate}
+\end{proposition}
+
+
+
+\section{Conditional Expectation as a Radon-Nikodym Projection}
+
+In undergraduate probability, conditional expectation $\mathbb{E}[X \mid Y = y]$ is taught using the ratio formula:
+\begin{equation}
+p_{X|Y}(x \mid y) = \frac{p_{X, Y}(x, y)}{p_Y(y)}.
+\end{equation}
+This formula suffers from \textbf{Borel's Paradox}: when conditioning on an event of measure zero $\{Y = y\}$, the conditioning set has probability 0, producing an indeterminate $\frac{0}{0}$. Kolmogorov (1933) solved this using the Radon-Nikodym theorem.
+
+\begin{definition}[Kolmogorov's Conditional Expectation]
+Let $(\Omega, \mathcal{F}, \mathbb{P})$ be a probability space, let $X \in L^1(\Omega, \mathcal{F}, \mathbb{P})$ be an integrable random variable, and let $\mathcal{G} \subseteq \mathcal{F}$ be a sub-$\sigma$-algebra (representing a coarse-grained sub-information field).
+Define a signed measure $\nu_X: \mathcal{G} \to \mathbb{R}$ on the sub-$\sigma$-algebra by:
+\begin{equation}
+\nu_X(G) = \int_G X(\omega) \, d\mathbb{P}(\omega), \quad \forall G \in \mathcal{G}.
+\end{equation}
+Let $\mathbb{P}|_{\mathcal{G}}$ denote the restriction of the probability measure $\mathbb{P}$ to $\mathcal{G}$.
+If $\mathbb{P}|_{\mathcal{G}}(G) = 0$, then $\mathbb{P}(G) = 0$, which forces $\int_G X \, d\mathbb{P} = 0$, so $\nu_X(G) = 0$. Thus:
+\begin{equation}
+\nu_X \ll \mathbb{P}|_{\mathcal{G}}.
+\end{equation}
+By the Radon-Nikodym Theorem, there exists a unique $\mathcal{G}$-measurable function, denoted $\mathbb{E}[X \mid \mathcal{G}]$, such that:
+\begin{equation}
+\mathbb{E}[X \mid \mathcal{G}] = \frac{d\nu_X}{d(\mathbb{P}|_{\mathcal{G}})}.
+\end{equation}
+Equivalently, $\mathbb{E}[X \mid \mathcal{G}]$ is the unique $\mathcal{G}$-measurable random variable satisfying the \textbf{defining functional equation}:
+\begin{equation}
+\int_G \mathbb{E}[X \mid \mathcal{G}] \, d\mathbb{P} = \int_G X \, d\mathbb{P}, \quad \forall G \in \mathcal{G}.
+\end{equation}
+\end{definition}
+
+\paragraph{Physical Interpretation: Orthogonal Projection on $L^2$.}
+When $X \in L^2(\Omega, \mathcal{F}, \mathbb{P})$, the sub-space $L^2(\Omega, \mathcal{G}, \mathbb{P})$ is a closed Hilbert subspace of $L^2(\Omega, \mathcal{F}, \mathbb{P})$. Conditional expectation $\mathbb{E}[X \mid \mathcal{G}]$ is nothing other than the \textbf{orthogonal projection operator} $\Pi_{\mathcal{G}}$:
+\begin{equation}
+\mathbb{E}[X \mid \mathcal{G}] = \arg\min_{Z \in L^2(\mathcal{G})} \mathbb{E}[(X - Z)^2].
+\end{equation}
+This is the foundational link connecting measure theory, least-squares estimation, and quantum mechanical measurement projections.
+
+
+
+\section{Pushforward Measures and Diffeomorphic Density Transformations}
+
+In generative modeling, normalizing flows, and variational inference, one begins with a simple tractable distribution (e.g., standard isotropic Gaussian $\mathcal{N}(\mathbf{0}, \mathbf{I})$) and pushes it through a complex neural network $\mathbf{f}_{\boldsymbol{\theta}}: \mathbb{R}^D \to \mathbb{R}^D$ to synthesize a target distribution.
+
+\subsection{The Pushforward (Image) Measure}
+
+\begin{definition}[Pushforward Measure]
+Let $(\mathcal{X}, \mathcal{F}_X, \mu)$ be a measure space, and let $(\mathcal{Y}, \mathcal{F}_Y)$ be a measurable space. Let $\mathbf{h}: \mathcal{X} \to \mathcal{Y}$ be an $(\mathcal{F}_X, \mathcal{F}_Y)$-measurable mapping. The \textbf{pushforward measure} of $\mu$ under $\mathbf{h}$, denoted $\mathbf{h}_* \mu$ (or $\mu \circ \mathbf{h}^{-1}$), is the measure on $(\mathcal{Y}, \mathcal{F}_Y)$ defined by:
+\begin{equation}
+(\mathbf{h}_* \mu)(B) = \mu(\mathbf{h}^{-1}(B)) = \mu\left(\{ \mathbf{x} \in \mathcal{X} \mid \mathbf{h}(\mathbf{x}) \in B \}\right), \quad \forall B \in \mathcal{F}_Y.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Abstract Change of Variables]
+Let $\mathbf{h}: \mathcal{X} \to \mathcal{Y}$ be measurable. A measurable function $\phi: \mathcal{Y} \to [0, \infty)$ is integrable with respect to the pushforward measure $\mathbf{h}_* \mu$ if and only if $\phi \circ \mathbf{h}$ is integrable with respect to $\mu$, and:
+\begin{equation}
+\label{eq:pushforward_integration}
+\int_\mathcal{Y} \phi(\mathbf{y}) \, d(\mathbf{h}_* \mu)(\mathbf{y}) = \int_\mathcal{X} \phi(\mathbf{h}(\mathbf{x})) \, d\mu(\mathbf{x}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+The proof follows the standard three-stage machine of measure theory:
+\begin{enumerate}
+    \item \textbf{Indicator Functions:} Let $\phi = \mathbf{1}_B$ for $B \in \mathcal{F}_Y$. Then:
+    \begin{equation}
+    \int_\mathcal{Y} \mathbf{1}_B \, d(\mathbf{h}_* \mu) = (\mathbf{h}_* \mu)(B) = \mu(\mathbf{h}^{-1}(B)) = \int_\mathcal{X} \mathbf{1}_{\mathbf{h}^{-1}(B)}(\mathbf{x}) \, d\mu = \int_\mathcal{X} \mathbf{1}_B(\mathbf{h}(\mathbf{x})) \, d\mu.
+    \end{equation}
+    Equation \eqref{eq:pushforward_integration} holds for all indicator functions.
+    \item \textbf{Simple Functions:} By linearity of the integral, \eqref{eq:pushforward_integration} holds for all non-negative simple functions $\phi = \sum_{k=1}^n c_k \mathbf{1}_{B_k}$.
+    \item \textbf{General Non-Negative Functions:} For non-negative measurable $\phi$, there exists an increasing sequence of simple functions $\phi_n \uparrow \phi$. Applying the Monotone Convergence Theorem to both sides proves \eqref{eq:pushforward_integration}.
+\end{enumerate}
+\end{proof}
+
+\subsection{Smooth Diffeomorphisms on $\mathbb{R}^D$ and the Jacobian Determinant}
+
+Now consider the concrete setting where $\mathcal{X} = \mathcal{Y} = \mathbb{R}^D$ equipped with Lebesgue measure $\mu$. Suppose $X$ has an absolutely continuous probability measure $\nu_X \ll \mu$ with density $p_X = \frac{d\nu_X}{d\mu}$.
+We push $X$ through an invertible, continuously differentiable transformation $\mathbf{y} = \mathbf{h}(\mathbf{x})$.
+
+\begin{definition}[$C^1$-Diffeomorphism]
+A map $\mathbf{h}: \mathbb{R}^D \to \mathbb{R}^D$ is called a \textbf{$C^1$-diffeomorphism} if $\mathbf{h}$ is bijective, continuously differentiable, and its inverse $\mathbf{h}^{-1}$ is also continuously differentiable.
+The \textbf{Jacobian matrix} of $\mathbf{h}$ at $\mathbf{x}$ is the $D \times D$ matrix of partial derivatives:
+\begin{equation}
+\mathbf{J}_{\mathbf{h}}(\mathbf{x}) = \left[ \frac{\partial h_i}{\partial x_j}(\mathbf{x}) \right]_{i,j=1}^D = \begin{pmatrix}
+\frac{\partial h_1}{\partial x_1} & \cdots & \frac{\partial h_1}{\partial x_D} \\
+\vdots & \ddots & \vdots \\
+\frac{\partial h_D}{\partial x_1} & \cdots & \frac{\partial h_D}{\partial x_D}
+\end{pmatrix}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Multidimensional Transformation of Densities]
+Let $\nu_X \ll \mu$ on $\mathbb{R}^D$ with density $p_X = \frac{d\nu_X}{d\mu}$. If $\mathbf{h}: \mathbb{R}^D \to \mathbb{R}^D$ is a $C^1$-diffeomorphism, then the pushforward measure $\nu_Y = \mathbf{h}_* \nu_X$ is absolutely continuous with respect to Lebesgue measure ($\nu_Y \ll \mu$), and its Radon-Nikodym density $p_Y = \frac{d\nu_Y}{d\mu}$ is given by:
+\begin{equation}
+\label{eq:density_trans}
+p_Y(\mathbf{y}) = p_X(\mathbf{h}^{-1}(\mathbf{y})) \cdot \left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right| = \frac{p_X(\mathbf{x})}{\left| \det \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right|}, \quad \text{where } \mathbf{x} = \mathbf{h}^{-1}(\mathbf{y}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $B \in \mathcal{B}(\mathbb{R}^D)$ be any Borel set. By definition of pushforward measure:
+\begin{equation}
+\nu_Y(B) = \nu_X(\mathbf{h}^{-1}(B)) = \int_{\mathbf{h}^{-1}(B)} p_X(\mathbf{x}) \, d\mu(\mathbf{x}).
+\end{equation}
+Because $\mathbf{h}$ is a $C^1$-diffeomorphism, we perform the classical multivariable change of variables $\mathbf{x} = \mathbf{h}^{-1}(\mathbf{y})$.
+The differential volume element transforms via the determinant of the Jacobian of the inverse mapping:
+\begin{equation}
+d\mu(\mathbf{x}) = d\mathbf{x} = \left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right| d\mathbf{y} = \left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right| d\mu(\mathbf{y}).
+\end{equation}
+Under this mapping, the integration domain $\mathbf{h}^{-1}(B)$ transforms cleanly to $B$. Hence:
+\begin{equation}
+\nu_Y(B) = \int_B p_X(\mathbf{h}^{-1}(\mathbf{y})) \left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right| d\mu(\mathbf{y}).
+\end{equation}
+Since this holds for every Borel set $B \in \mathcal{B}(\mathbb{R}^D)$, by the uniqueness of the Radon-Nikodym derivative, the integrand must be $p_Y(\mathbf{y})$ $\mu$-almost everywhere:
+\begin{equation}
+p_Y(\mathbf{y}) = p_X(\mathbf{h}^{-1}(\mathbf{y})) \left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right|.
+\end{equation}
+By the Inverse Function Theorem, $\mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) = \left( \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right)^{-1}$.
+Using the matrix determinant property $\det(\mathbf{A}^{-1}) = (\det \mathbf{A})^{-1}$:
+\begin{equation}
+\left| \det \mathbf{J}_{\mathbf{h}^{-1}}(\mathbf{y}) \right| = \left| \det \left( \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right)^{-1} \right| = \frac{1}{\left| \det \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right|}.
+\end{equation}
+Substituting this into the density formula completes the proof.
+\end{proof}
+
+\subsection{Connection to Normalizing Flows and Affine Coupling}
+
+Equation \eqref{eq:density_trans} is the operational engine of \textbf{Normalizing Flows} (Dinh et al., 2014, 2016; Rezende \& Mohamed, 2015). Taking the natural logarithm yields:
+\begin{equation}
+\label{eq:flow_log_lik}
+\ln p_Y(\mathbf{y}) = \ln p_X(\mathbf{x}) - \ln \left| \det \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right|.
+\end{equation}
+To train a deep generative flow via maximum likelihood, one requires:
+\begin{enumerate}
+    \item An invertible architecture so $\mathbf{x} = \mathbf{h}^{-1}(\mathbf{y})$ can be computed efficiently;
+    \item A tractable Jacobian determinant $\det \mathbf{J}_{\mathbf{h}}(\mathbf{x})$. For arbitrary neural networks, computing the determinant of a $D \times D$ Jacobian costs $\mathcal{O}(D^3)$, which is intractable for $D \sim 10^5$.
+\end{enumerate}
+
+\paragraph{RealNVP Affine Coupling Layers.}
+RealNVP (Dinh et al., 2016) achieves $\mathcal{O}(D)$ determinant computation by designing an \textbf{affine coupling layer}. Partition $\mathbf{x} \in \mathbb{R}^D$ into two blocks: $\mathbf{x}_{1:d}$ and $\mathbf{x}_{d+1:D}$.
+The forward mapping $\mathbf{y} = \mathbf{h}(\mathbf{x})$ is defined by:
+\begin{align}
+\mathbf{y}_{1:d} &= \mathbf{x}_{1:d}, \\
+\mathbf{y}_{d+1:D} &= \mathbf{x}_{d+1:D} \odot \exp(s(\mathbf{x}_{1:d})) + t(\mathbf{x}_{1:d}),
+\end{align}
+where $s, t: \mathbb{R}^d \to \mathbb{R}^{D-d}$ are arbitrary, highly expressive neural networks (e.g., deep ResNets), and $\odot$ is the Hadamard (element-wise) product.
+
+\begin{proposition}[Triangular Jacobian of Affine Coupling]
+The Jacobian matrix of the RealNVP affine coupling transformation is block lower-triangular:
+\begin{equation}
+\mathbf{J}_{\mathbf{h}}(\mathbf{x}) = \begin{pmatrix}
+\mathbf{I}_d & \mathbf{0} \\
+\frac{\partial \mathbf{y}_{d+1:D}}{\partial \mathbf{x}_{1:d}} & \operatorname{diag}(\exp(s(\mathbf{x}_{1:d})))
+\end{pmatrix}.
+\end{equation}
+Because the determinant of a block triangular matrix is the product of the diagonal blocks:
+\begin{equation}
+\det \mathbf{J}_{\mathbf{h}}(\mathbf{x}) = \det(\mathbf{I}_d) \cdot \det(\operatorname{diag}(\exp(s(\mathbf{x}_{1:d})))) = \prod_{j=1}^{D-d} \exp(s_j(\mathbf{x}_{1:d})) = \exp\left( \sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d}) \right).
+\end{equation}
+The log-determinant is simply:
+\begin{equation}
+\ln \left| \det \mathbf{J}_{\mathbf{h}}(\mathbf{x}) \right| = \sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d}),
+\end{equation}
+which is computed in $\mathcal{O}(D)$ time and requires \textbf{no matrix inversion or differentiation of $s$ and $t$}.
+\end{proposition}
+
+
+
+\section{The Manifold Hypothesis and Singular Measures in High Dimensions}
+
+We now examine the foundational theoretical crisis that arises when measure theory meets modern empirical data.
+
+\subsection{The Manifold Hypothesis}
+
+\begin{definition}[Manifold Hypothesis]
+High-dimensional real-world data $\mathbf{x} \in \mathbb{R}^D$ (e.g., audio signals, natural language representations, images) concentrate with high probability on or near a collection of smooth submanifolds $\mathcal{M} \subset \mathbb{R}^D$ whose intrinsic dimension $d$ is drastically smaller than the ambient dimension ($d \ll D$).
+\end{definition}
+
+For example, a $1024 \times 1024$ RGB image lives in $\mathbb{R}^{3{,}145{,}728}$. However, random configurations of pixels produce white Gaussian noise. The set of realistic images has an intrinsic manifold dimension estimated between $d \approx 20$ and $d \approx 100$, dictated by physical invariances (rotations, translations, lighting, camera perspectives, object shapes).
+
+\subsection{Mutual Singularity of Manifold Measures and Ambient Lebesgue Measure}
+
+\begin{theorem}[Pathology of Submanifold Support]
+Let $\mathcal{M} \subset \mathbb{R}^D$ be an embedded $d$-dimensional $C^1$-submanifold with $d < D$. Let $\nu$ be a probability measure supported on $\mathcal{M}$ (i.e., $\nu(\mathcal{M}) = 1$).
+Then:
+\begin{enumerate}
+    \item The ambient $D$-dimensional Lebesgue measure of $\mathcal{M}$ is zero:
+    \begin{equation}
+    \mu(\mathcal{M}) = 0.
+    \end{equation}
+    \item The data measure $\nu$ is \textbf{mutually singular} with respect to ambient Lebesgue measure:
+    \begin{equation}
+    \nu \perp \mu.
+    \end{equation}
+    \item The Radon-Nikodym derivative $\frac{d\nu}{d\mu}$ \textbf{does not exist}.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Since $\mathcal{M}$ is a $d$-dimensional submanifold with $d < D$, by the definition of submanifolds, for every $\mathbf{p} \in \mathcal{M}$ there exists an open neighborhood $U \subset \mathbb{R}^D$ and a diffeomorphism $\psi: U \to V \subset \mathbb{R}^D$ such that:
+\begin{equation}
+\psi(\mathcal{M} \cap U) = V \cap (\mathbb{R}^d \times \{\mathbf{0}_{D-d}\}).
+\end{equation}
+The set $\mathbb{R}^d \times \{\mathbf{0}_{D-d}\}$ is a hyperplane slice in $\mathbb{R}^D$.
+Its $D$-dimensional Lebesgue measure is:
+\begin{equation}
+\mu(\mathbb{R}^d \times \{\mathbf{0}_{D-d}\}) = \int_{\mathbb{R}^d} \left( \int_{\{\mathbf{0}_{D-d}\}} 1 \, dx_{d+1} \dots dx_D \right) dx_1 \dots dx_d = \int_{\mathbb{R}^d} 0 \, d\mathbf{x}_{1:d} = 0.
+\end{equation}
+Since diffeomorphisms preserve sets of Lebesgue measure zero (by Theorem \ref{eq:density_trans}), $\mu(\mathcal{M} \cap U) = 0$.
+Since $\mathcal{M}$ is second-countable, it can be covered by a countable collection of such charts $\{U_k\}_{k=1}^\infty$. By countable subadditivity:
+\begin{equation}
+\mu(\mathcal{M}) \le \sum_{k=1}^\infty \mu(\mathcal{M} \cap U_k) = \sum_{k=1}^\infty 0 = 0.
+\end{equation}
+Now consider the partition of $\mathbb{R}^D$ into $A = \mathcal{M}$ and $B = \mathbb{R}^D \setminus \mathcal{M}$.
+We have:
+\begin{equation}
+\mu(A) = \mu(\mathcal{M}) = 0, \qquad \nu(B) = \nu(\mathbb{R}^D \setminus \mathcal{M}) = 1 - \nu(\mathcal{M}) = 1 - 1 = 0.
+\end{equation}
+By Definition \ref{sec:vitali}, $\nu$ and $\mu$ are mutually singular ($\nu \perp \mu$).
+By the Radon-Nikodym theorem, $\frac{d\nu}{d\mu}$ exists if and only if $\nu \ll \mu$. But here $\mu(A) = 0$ while $\nu(A) = 1 \neq 0$. Thus $\nu$ is not absolutely continuous with respect to $\mu$, and no Radon-Nikodym density exists.
+\end{proof}
+
+\subsection{Pathologies of Maximum Likelihood in High Dimensions}
+
+What happens when an engineer ignores measure theory and trains a continuous parametric generative model $p_{\boldsymbol{\theta}}(\mathbf{x})$ on data supported on a lower-dimensional submanifold?
+
+\begin{remark}[The Three Disasters of Ambient Maximum Likelihood]
+\begin{enumerate}
+    \item \textbf{Divergence of Log-Likelihood (Variance Collapse):} \\
+    Suppose we model the distribution with a Gaussian mixture or continuous flow $p_{\boldsymbol{\theta}}(\mathbf{x})$. Let $\sigma_\perp$ denote the model's variance orthogonal to $\mathcal{M}$. The model can assign infinite likelihood to the training samples:
+    \begin{equation}
+    \lim_{\sigma_\perp \to 0} \sum_{i=1}^N \ln p_{\boldsymbol{\theta}}(\mathbf{x}_i) = +\infty.
+    \end{equation}
+    The optimizer achieves arbitrarily high training likelihood not by learning the true manifold geometry, but simply by shrinking orthogonal variance to zero ($\sigma_\perp \to 0$).
+    \item \textbf{Infinite Kullback-Leibler Divergence:} \\
+    The KL divergence between the true data distribution $P$ and model distribution $Q_{\boldsymbol{\theta}}$ is:
+    \begin{equation}
+    \mathbb{D}_{\text{KL}}(P \parallel Q_{\boldsymbol{\theta}}) = \int_{\mathbb{R}^D} \ln\left( \frac{dP}{dQ_{\boldsymbol{\theta}}} \right) dP.
+    \end{equation}
+    If the support of $Q_{\boldsymbol{\theta}}$ does not match $\mathcal{M}$ perfectly, there exist regions where $P$ has mass but $Q_{\boldsymbol{\theta}}$ has zero density, or where $P \perp Q_{\boldsymbol{\theta}}$. In this case:
+    \begin{equation}
+    \mathbb{D}_{\text{KL}}(P \parallel Q_{\boldsymbol{\theta}}) = +\infty,
+    \end{equation}
+    providing no informative gradient for optimization.
+    \item \textbf{Failure of RealNVP / Normalizing Flows on Submanifolds:} \\
+    A normalizing flow $\mathbf{h}: \mathbb{R}^D \to \mathbb{R}^D$ is a diffeomorphism. It preserves topological dimension: if the input is a $D$-dimensional Gaussian $\mathcal{N}(\mathbf{0}, \mathbf{I})$, the pushforward $\mathbf{h}_* \mathcal{N}$ must have full $D$-dimensional support. It is topologically incapable of collapsing onto a $d$-dimensional submanifold $\mathcal{M}$ without its Jacobian determinant singularizing ($|\det \mathbf{J}_{\mathbf{h}}| \to 0$), leading to numerical explosion during training.
+\end{enumerate}
+\end{remark}
+
+\subsection{How Modern Deep Learning Solves the Singularity}
+
+The resolution of this measure-theoretic crisis gave birth to the two most successful generative modeling paradigms of the modern era:
+
+\paragraph{1. Diffusion Models (Sohl-Dickstein et al., 2015; Ho et al., 2020; Song et al., 2020).}
+Instead of attempting to model the singular measure $\nu_0$ directly, diffusion models inject continuous isotropic Gaussian noise via a forward stochastic differential equation (Ornstein-Uhlenbeck process):
+\begin{equation}
+d\mathbf{x}_t = -\frac{1}{2} \beta_t \mathbf{x}_t \, dt + \sqrt{\beta_t} \, d\mathbf{w}_t.
+\end{equation}
+At any time $t > 0$, the noisy distribution is the convolution of $\nu_0$ with a Gaussian transition kernel:
+\begin{equation}
+p_t(\mathbf{x}) = \int_{\mathcal{M}} \mathcal{N}(\mathbf{x}; \sqrt{\alpha_t}\mathbf{x}_0, (1 - \alpha_t)\mathbf{I}_D) \, d\nu_0(\mathbf{x}_0).
+\end{equation}
+Because the Gaussian kernel is strictly positive everywhere on $\mathbb{R}^D$, for all $t > 0$ the noisy measure becomes \textbf{strictly absolutely continuous with respect to ambient Lebesgue measure} ($p_t \ll \mu$)!
+The singularity is cured instantly: $\nabla_{\mathbf{x}} \ln p_t(\mathbf{x})$ (the Stein score) is well-defined and smooth everywhere. A neural network learns to reverse the diffusion flow, walking backwards from ambient space onto the manifold.
+
+\paragraph{2. Optimal Transport and Wasserstein Distances (Villani, 2008; Arjovsky et al., 2017).}
+Unlike KL divergence, which demands absolute continuity ($P \ll Q$), the \textbf{Wasserstein distance} ($\mathcal{W}_1$) is defined via coupling measures $\gamma \in \Pi(P, Q)$ on the product space $\mathbb{R}^D \times \mathbb{R}^D$:
+\begin{equation}
+\mathcal{W}_1(P, Q) = \inf_{\gamma \in \Pi(P, Q)} \int_{\mathbb{R}^D \times \mathbb{R}^D} \|\mathbf{x} - \mathbf{y}\| \, d\gamma(\mathbf{x}, \mathbf{y}).
+\end{equation}
+By the Kantorovich-Rubinstein duality theorem:
+\begin{equation}
+\mathcal{W}_1(P, Q) = \sup_{\|f\|_{\text{Lip}} \le 1} \left( \mathbb{E}_{\mathbf{x} \sim P}[f(\mathbf{x})] - \mathbb{E}_{\mathbf{y} \sim Q}[f(\mathbf{y})] \right).
+\end{equation}
+The Wasserstein distance remains finite, continuous, and provides non-vanishing gradients even when $P$ and $Q$ have completely disjoint, mutually singular supports ($P \perp Q$). This single mathematical property enabled stable training of Wasserstein Generative Adversarial Networks (WGANs).
+
+
+
+\section{Derivation Checkpoints and Analytical Problems}
+
+\begin{exercise}[Radon-Nikodym Derivative Between Multivariate Gaussians]
+Let $\mu = \mathcal{N}(\boldsymbol{\mu}_1, \boldsymbol{\Sigma}_1)$ and $\nu = \mathcal{N}(\boldsymbol{\mu}_2, \boldsymbol{\Sigma}_2)$ be two non-degenerate Gaussian measures on $\mathbb{R}^D$, where $\boldsymbol{\Sigma}_1, \boldsymbol{\Sigma}_2 \succ 0$ are symmetric positive-definite covariance matrices.
+\begin{enumerate}
+    \item Prove that $\nu \ll \mu$ and $\mu \ll \nu$ (the measures are equivalent, $\nu \equiv \mu$).
+    \item Derive the exact analytical form of the Radon-Nikodym derivative $\frac{d\nu}{d\mu}(\mathbf{x})$.
+    \item Using the identity $\mathbb{D}_{\text{KL}}(\nu \parallel \mu) = \int_{\mathbb{R}^D} \ln\left( \frac{d\nu}{d\mu} \right) d\nu$, derive the classical formula:
+    \begin{equation}
+    \mathbb{D}_{\text{KL}}(\nu \parallel \mu) = \frac{1}{2} \left[ \operatorname{tr}(\boldsymbol{\Sigma}_1^{-1} \boldsymbol{\Sigma}_2) + (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2)^T \boldsymbol{\Sigma}_1^{-1} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2) - D + \ln\left( \frac{\det \boldsymbol{\Sigma}_1}{\det \boldsymbol{\Sigma}_2} \right) \right].
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Guided Steps / Hints:}
+\begin{itemize}
+    \item Both measures have densities with respect to Lebesgue measure $m$: $p_1(\mathbf{x}) = \frac{d\mu}{dm}(\mathbf{x})$ and $p_2(\mathbf{x}) = \frac{d\nu}{dm}(\mathbf{x})$.
+    \item Apply the Radon-Nikodym chain rule: $\frac{d\nu}{d\mu} = \frac{d\nu/dm}{d\mu/dm} = \frac{p_2(\mathbf{x})}{p_1(\mathbf{x})}$.
+    \item Substitute the explicit Gaussian density formulas:
+    \begin{equation}
+    p_i(\mathbf{x}) = \frac{1}{(2\pi)^{D/2} (\det \boldsymbol{\Sigma}_i)^{1/2}} \exp\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_i)^T \boldsymbol{\Sigma}_i^{-1} (\mathbf{x} - \boldsymbol{\mu}_i) \right).
+    \end{equation}
+    \item Take the ratio, evaluate $\ln(p_2/p_1)$, and take expectations with respect to $\mathbf{x} \sim \nu = \mathcal{N}(\boldsymbol{\mu}_2, \boldsymbol{\Sigma}_2)$ using $\mathbb{E}[(\mathbf{x} - \boldsymbol{\mu}_2)(\mathbf{x} - \boldsymbol{\mu}_2)^T] = \boldsymbol{\Sigma}_2$ and $\mathbb{E}[\mathbf{x}^T \mathbf{A} \mathbf{x}] = \operatorname{tr}(\mathbf{A} \boldsymbol{\Sigma}_2) + \boldsymbol{\mu}_2^T \mathbf{A} \boldsymbol{\mu}_2$.
+\end{itemize}
+\end{exercise}
+
+\begin{exercise}[Pushforward of Standard Gaussian under Nonlinear Cubic Map]
+Let $X \sim \mathcal{N}(0, 1)$ with density $p_X(x) = \frac{1}{\sqrt{2\pi}} e^{-x^2/2}$ on $\mathbb{R}$.
+Consider the transformation $h: \mathbb{R} \to \mathbb{R}$ given by:
+\begin{equation}
+h(x) = x^3 + x.
+\end{equation}
+\begin{enumerate}
+    \item Verify that $h$ is a $C^1$-diffeomorphism on $\mathbb{R}$.
+    \item Write down the explicit pushforward density $p_Y(y) = \frac{d(h_* \nu_X)}{d\mu}(y)$ in terms of the unique real root $x^*(y)$ of the cubic equation $x^3 + x - y = 0$.
+    \item Use Cardano's formula to write $x^*(y)$ explicitly and verify the asymptotic decay of $p_Y(y)$ as $y \to \infty$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[The Cantor Measure: Singular Continuous Probability]
+Construct the Cantor ternary set $C \subset [0, 1]$ by iteratively removing the open middle third of each remaining interval:
+\begin{equation}
+C_0 = [0, 1], \quad C_1 = \left[0, \frac{1}{3}\right] \cup \left[\frac{2}{3}, 1\right], \quad C_{n+1} = \frac{1}{3} C_n \cup \left( \frac{2}{3} + \frac{1}{3} C_n \right).
+\end{equation}
+The Cantor set is $C = \bigcap_{n=0}^\infty C_n$.
+\begin{enumerate}
+    \item Prove that the Lebesgue measure of $C$ is zero: $\mu(C) = 0$.
+    \item Define the Cantor distribution function $F: [0, 1] \to [0, 1]$ (the Devil's Staircase). Prove that $F$ is continuous and non-decreasing, with $F(0) = 0$ and $F(1) = 1$.
+    \item Prove that $F'(x) = 0$ for Lebesgue-almost every $x \in [0, 1]$.
+    \item Let $\nu_C$ be the probability measure induced by $F$ ($\nu_C([a, b]) = F(b) - F(a)$). Prove that:
+    \begin{equation}
+    \nu_C \perp \mu \quad \text{and} \quad \nu_C(\{x\}) = 0 \; \forall x \in [0, 1].
+    \end{equation}
+    (Thus, $\nu_C$ has no point masses, yet is completely singular with respect to Lebesgue measure! This is the canonical example of a \textbf{singular continuous measure}).
+\end{enumerate}
+\end{exercise}
+
+
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Jentzen, Arnulf; Kuckuck, Benno; von Wurstemberger, Philippe} (\textit{Mathematical Introduction to Deep Learning: Methods, Implementations, and Analysis}), 2023:
+    \begin{itemize}
+        \item Chapter 11 (\textit{Measurable Spaces, Measurable Functions, and Metric Spaces}), pp. 405–425 (\texttt{231020360v1pdf\_p0406\_001}, \texttt{231020360v1pdf\_p0415\_000}). Rigorous verification of measurability for neural network parameter spaces.
+        \item Chapter 12 (\textit{Measure and Integration Theory}), pp. 426–450 (\texttt{231020360v1pdf\_p0432\_001}). Formal proof of Markov's inequality, Lebesgue dominated convergence, and product measures.
+    \end{itemize}
+    \item \textbf{Calin, Ovidiu} (\textit{Deep Learning Architectures - A Mathematical Approach}), Springer 2020:
+    \begin{itemize}
+        \item Appendix C.5 (\textit{Image Measures and Pushforwards}), p. 712 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0712\_001}).
+        \item Appendix C.7 (\textit{The Radon-Nikodym Theorem and Density Functions}), pp. 712–713; Theorem C.7.1, p. 713 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0713\_000}).
+        \item Chapter 18.2 (\textit{Continuous Information Theory and Entropy on Borel Sets}), pp. 576–580 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0577\_001}).
+    \end{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 1.2 (\textit{Probability Theory: Densities and Transformations}), pp. 17–24 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0017}). The heuristic transformation formula and its coordinate dependence.
+    \end{itemize}
+    \item \textbf{Villani, C\'edric} (\textit{Optimal Transport: Old and New}), Springer 2008:
+    \begin{itemize}
+        \item Chapter 1 (\textit{Couplings and Monge-Kantorovich Problems}), pp. 15–45. Rigorous formulation of pushforward measures and singular measure metrics.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

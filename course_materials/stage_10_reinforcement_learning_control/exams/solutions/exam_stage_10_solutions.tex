@@ -1,0 +1,487 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Qualifying Examination: Master Solutions and Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document contains the official master solutions, detailed itemized scoring rubrics, and criteria for partial credit for the Stage 10 Doctoral Qualifying Examination. Each of the four questions is evaluated out of 25 points, testing discrete dissipative dynamical systems, Banach space contraction theory, policy gradient manifolds, and continuous Hamilton-Jacobi-Bellman optimal control.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 1: Discrete Dissipative Dynamical Systems \& Spectral Resolvents [25 Points Total]}
+
+\subsection*{Part (a): Dissipation and Neumann Resolvent Analysis [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Physical Interpretation of Discounting [3 Points]:}
+\begin{itemize}
+    \item \textit{Viscous Dissipation [1.5 Points]:} In classical mechanics, an undamped conservative Hamiltonian system preserves total energy $E = \text{const}$. In a dissipative system with viscous friction coefficient $\rho > 0$, kinetic energy decays exponentially as $e^{-\rho t}$. Over a discrete time step $\Delta t$, the energy contraction ratio is $\gamma = e^{-\rho \Delta t} < 1$. Discounting ensures that infinite-horizon sums of energy/reward converge to a finite thermodynamic value.
+    \item \textit{Poisson Survival Half-Life [1.5 Points]:} Alternatively, consider a particle in an unstable state that decays with constant transition rate $\rho > 0$. The probability that the process survives without absorption past time $t = k \Delta t$ is $P(\text{survival}) = e^{-\rho k \Delta t} = \gamma^k$. The effective half-life of the episode is $T_{1/2} = \frac{\ln 2}{\rho} = \frac{\Delta t \ln 2}{-\ln \gamma}$.
+\end{itemize}
+
+\textbf{2. Resolvent Operator and Neumann Series [5 Points]:}
+\begin{itemize}
+    \item \textit{Spectral Radius Bound [2 Points]:} The transition probability matrix $\mathbf{P}_\pi$ satisfies $\|\mathbf{P}_\pi\|_\infty = \max_i \sum_j P_{ij} = 1$. By Gelfand's formula:
+    \begin{equation}
+    \rho(\gamma \mathbf{P}_\pi) \le \|\gamma \mathbf{P}_\pi\|_\infty = \gamma < 1.
+    \end{equation}
+    Hence, every eigenvalue satisfies $|\lambda_i(\gamma \mathbf{P}_\pi)| \le \gamma < 1$. Because $\lambda = 1$ is strictly outside the spectrum $\sigma(\gamma \mathbf{P}_\pi)$, the matrix $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is invertible.
+    \item \textit{Neumann Series Convergence [2 Points]:} The sequence of partial sums $\mathbf{S}_N = \sum_{k=0}^N (\gamma \mathbf{P}_\pi)^k$ satisfies:
+    \begin{equation}
+    (\mathbf{I} - \gamma \mathbf{P}_\pi) \mathbf{S}_N = \mathbf{I} - (\gamma \mathbf{P}_\pi)^{N+1}.
+    \end{equation}
+    Because $\rho(\gamma \mathbf{P}_\pi) < 1$, $\lim_{N \to \infty} (\gamma \mathbf{P}_\pi)^{N+1} = \mathbf{0}$. Therefore:
+    \begin{equation}
+    (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} = \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k.
+    \end{equation}
+    \item \textit{Green's Function Representation [1 Point]:} Define the discrete Green's function $G(s, s') \equiv [(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}]_{s, s'} = \sum_{k=0}^\infty \gamma^k P_\pi^{(k)}(s' \mid s)$. The value function is the convolution of the Green's function with the reward source:
+    \begin{equation}
+    v_\pi(s) = \sum_{s' \in \mathcal{S}} G(s, s') r_\pi(s').
+    \end{equation}
+\end{itemize}
+\end{proof}
+
+\subsection*{Part (b): Discrete Lyapunov Matrix Equation for a Damped Oscillator [9 Points Total]}
+
+\begin{proof}
+\textbf{1. Quadratic Cost-to-Go Hypothesis [3 Points]:}
+Let $\mathbf{x}_{t+1} = \mathbf{A}_{\text{cl}} \mathbf{x}_t + \mathbf{w}_t$ with $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}_{\mathbf{w}})$.
+The value function satisfies the Bellman expectation equation:
+\begin{equation}
+V(\mathbf{x}) = \mathbf{x}^\top \mathbf{Q}_{\text{cl}} \mathbf{x} + \gamma \mathbb{E}_{\mathbf{w}}[V(\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w})].
+\end{equation}
+Hypothesize the quadratic ansatz $V(\mathbf{x}) = \mathbf{x}^\top \mathbf{M} \mathbf{x} + c_0$ with symmetric positive definite $\mathbf{M} \succ \mathbf{0}$.
+
+\textbf{2. Derivation of the Lyapunov Equation [4 Points]:}
+Evaluate the expectation:
+\begin{align}
+\mathbb{E}_{\mathbf{w}}[V(\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w})] &= \mathbb{E}\left[ (\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w})^\top \mathbf{M} (\mathbf{A}_{\text{cl}}\mathbf{x} + \mathbf{w}) + c_0 \right] \nonumber \\
+&= \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} + 2 \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbb{E}[\mathbf{w}] + \mathbb{E}[\mathbf{w}^\top \mathbf{M} \mathbf{w}] + c_0 \nonumber \\
+&= \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} + \operatorname{tr}(\mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}}) + c_0.
+\end{align}
+Substitute this into the Bellman equation:
+\begin{equation}
+\mathbf{x}^\top \mathbf{M} \mathbf{x} + c_0 = \mathbf{x}^\top \mathbf{Q}_{\text{cl}} \mathbf{x} + \gamma \mathbf{x}^\top \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}} \mathbf{x} + \gamma \operatorname{tr}(\mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}}) + \gamma c_0.
+\end{equation}
+Matching the quadratic terms in $\mathbf{x}$ for all $\mathbf{x} \in \mathbb{R}^D$:
+\begin{equation}
+\mathbf{M} = \mathbf{Q}_{\text{cl}} + \gamma \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}}.
+\end{equation}
+This is the discrete discounted Lyapunov equation.
+
+\textbf{3. Evaluation of Noise Offset [2 Points]:}
+Matching the scalar constant terms:
+\begin{equation}
+c_0 = \gamma c_0 + \gamma \operatorname{tr}(\mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}}) \implies (1 - \gamma) c_0 = \gamma \operatorname{tr}(\mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}}).
+\end{equation}
+Therefore:
+\begin{equation}
+c_0 = \frac{\gamma}{1 - \gamma} \operatorname{tr}(\mathbf{M} \boldsymbol{\Sigma}_{\mathbf{w}}).
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Duality Theory: Kolmogorov Backward vs. Fokker-Planck [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Definition of the Hilbert Space and Adjoint [3 Points]:}
+Define the $L^2(\mathbb{R}^D)$ Hilbert space with inner product $\langle f, g \rangle = \int_{\mathbb{R}^D} f(\mathbf{x}) g(\mathbf{x}) d\mathbf{x}$.
+The Kolmogorov backward operator is $\mathcal{A}_{\mathbf{u}} v = \mathbf{f}^\top \nabla v + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 v)$.
+Using integration by parts with vanishing boundary conditions at infinity, the formal adjoint operator $\mathcal{A}_{\mathbf{u}}^*$ is the Fokker-Planck forward operator:
+\begin{equation}
+\langle \mathcal{A}_{\mathbf{u}} v, \rho \rangle = \langle v, \mathcal{A}_{\mathbf{u}}^* \rho \rangle.
+\end{equation}
+
+\textbf{2. Duality Proof [5 Points]:}
+The value function satisfies:
+\begin{equation}
+(\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}) v = r \implies v = (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}})^{-1} r.
+\end{equation}
+The expected discounted return from initial state distribution $p_0$ is:
+\begin{equation}
+J = \langle p_0, v \rangle = \langle p_0, (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}})^{-1} r \rangle.
+\end{equation}
+Using the Hilbert adjoint identity $\langle \mathbf{x}, \mathbf{L}^{-1} \mathbf{y} \rangle = \langle (\mathbf{L}^*)^{-1} \mathbf{x}, \mathbf{y} \rangle$:
+\begin{equation}
+J = \langle (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*)^{-1} p_0, r \rangle.
+\end{equation}
+Recall that the discounted stationary occupancy density $\rho_d$ satisfies:
+\begin{equation}
+(\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*) \rho_d = \rho p_0 \implies \rho_d = \rho (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*)^{-1} p_0 \implies (\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*)^{-1} p_0 = \frac{1}{\rho} \rho_d.
+\end{equation}
+Substituting this directly into the inner product yields:
+\begin{equation}
+\langle p_0, v \rangle = \frac{1}{\rho} \langle \rho_d, r \rangle.
+\end{equation}
+This establishes the exact continuous duality between backward value functions and forward probability fluxes.
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Bellman Optimality, Banach Contractions \& Complexity Bounds [25 Points Total]}
+
+\subsection*{Part (a): Banach Contraction Mapping Proof [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Blackwell's Conditions [3 Points]:}
+\begin{itemize}
+    \item \textit{Monotonicity [1.5 Points]:} For any $u \le v$ (i.e., $u(s) \le v(s)$ for all $s$):
+    \begin{align}
+    (\mathcal{T}^* u)(s) &= \max_a \left[ r(s, a) + \gamma \sum_{s'} p(s' \mid s, a) u(s') \right] \nonumber \\
+    &\le \max_a \left[ r(s, a) + \gamma \sum_{s'} p(s' \mid s, a) v(s') \right] = (\mathcal{T}^* v)(s).
+    \end{align}
+    \item \textit{Discounting [1.5 Points]:} For any constant $c \ge 0$:
+    \begin{align}
+    (\mathcal{T}^*(u + c))(s) &= \max_a \left[ r(s, a) + \gamma \sum_{s'} p(s' \mid s, a)(u(s') + c) \right] \nonumber \\
+    &= \max_a \left[ r(s, a) + \gamma \sum_{s'} p(s' \mid s, a)u(s') \right] + \gamma c = (\mathcal{T}^* u)(s) + \gamma c.
+    \end{align}
+\end{itemize}
+
+\textbf{2. Contraction Proof under Infinity Norm [3 Points]:}
+For any $u, v \in \mathcal{B}(\mathcal{S})$, $u(s) \le v(s) + \|u - v\|_\infty$ for all $s$.
+Applying monotonicity and discounting:
+\begin{equation}
+(\mathcal{T}^* u)(s) \le (\mathcal{T}^*(v + \|u - v\|_\infty))(s) = (\mathcal{T}^* v)(s) + \gamma \|u - v\|_\infty.
+\end{equation}
+Subtracting $(\mathcal{T}^* v)(s)$:
+\begin{equation}
+(\mathcal{T}^* u)(s) - (\mathcal{T}^* v)(s) \le \gamma \|u - v\|_\infty.
+\end{equation}
+Reversing the roles of $u$ and $v$ yields $(\mathcal{T}^* v)(s) - (\mathcal{T}^* u)(s) \le \gamma \|u - v\|_\infty$.
+Taking the supremum over $s \in \mathcal{S}$:
+\begin{equation}
+\|\mathcal{T}^* u - \mathcal{T}^* v\|_\infty \le \gamma \|u - v\|_\infty.
+\end{equation}
+
+\textbf{3. Banach Fixed-Point Theorem [2 Points]:}
+Because $\gamma < 1$, $\mathcal{T}^*$ is a strict contraction on the complete Banach space $\mathcal{B}(\mathcal{S})$.
+By the Banach Fixed-Point Theorem, there exists a unique fixed point $v^* = \mathcal{T}^* v^*$.
+Value iteration $v_k = (\mathcal{T}^*)^k v_0$ converges geometrically:
+\begin{equation}
+\|v_k - v^*\|_\infty \le \sum_{j=k}^\infty \|v_{j+1} - v_j\|_\infty \le \sum_{j=k}^\infty \gamma^j \|v_1 - v_0\|_\infty = \frac{\gamma^k}{1 - \gamma} \|v_1 - v_0\|_\infty.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (b): $\epsilon$-Optimality Stopping Criterion [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Distance Between Iterate and Fixed Point [3 Points]:}
+By the triangle inequality:
+\begin{equation}
+\|v_k - v^*\|_\infty \le \|v_k - v_{k+1}\|_\infty + \|v_{k+1} - v^*\|_\infty = \|v_k - v_{k+1}\|_\infty + \|\mathcal{T}^* v_k - \mathcal{T}^* v^*\|_\infty \le \|v_{k+1} - v_k\|_\infty + \gamma \|v_k - v^*\|_\infty.
+\end{equation}
+Subtracting $\gamma \|v_k - v^*\|_\infty$:
+\begin{equation}
+(1 - \gamma) \|v_k - v^*\|_\infty \le \|v_{k+1} - v_k\|_\infty \implies \|v_k - v^*\|_\infty \le \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+Similarly:
+\begin{equation}
+\|v_{k+1} - v^*\|_\infty = \|\mathcal{T}^* v_k - \mathcal{T}^* v^*\|_\infty \le \gamma \|v_k - v^*\|_\infty \le \frac{\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+
+\textbf{2. Distance Between Greedy Policy and Value Function [3 Points]:}
+Let $\pi_k$ be the greedy policy with respect to $v_k$, so $\mathcal{T}^{\pi_k} v_k = \mathcal{T}^* v_k = v_{k+1}$.
+Notice that:
+\begin{equation}
+\|v^{\pi_k} - v_k\|_\infty \le \|v^{\pi_k} - \mathcal{T}^{\pi_k} v_k\|_\infty + \|\mathcal{T}^{\pi_k} v_k - v_k\|_\infty = \|\mathcal{T}^{\pi_k} v^{\pi_k} - \mathcal{T}^{\pi_k} v_k\|_\infty + \|v_{k+1} - v_k\|_\infty \le \gamma \|v^{\pi_k} - v_k\|_\infty + \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+Rearranging:
+\begin{equation}
+\|v^{\pi_k} - v_k\|_\infty \le \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+
+\textbf{3. Sub-Optimality Bound on the Extracted Policy [2 Points]:}
+Now bound the true policy error $\|v^{\pi_k} - v^*\|_\infty$:
+\begin{equation}
+v^* - v^{\pi_k} = \mathcal{T}^* v^* - \mathcal{T}^{\pi_k} v^{\pi_k} \le \mathcal{T}^* v^* - \mathcal{T}^{\pi_k} v_k + \mathcal{T}^{\pi_k} v_k - \mathcal{T}^{\pi_k} v^{\pi_k} = \mathcal{T}^* v^* - \mathcal{T}^* v_k + \gamma \mathbf{P}_{\pi_k} (v_k - v^{\pi_k}).
+\end{equation}
+Taking the infinity norm:
+\begin{equation}
+\|v^* - v^{\pi_k}\|_\infty \le \|\mathcal{T}^* v^* - \mathcal{T}^* v_k\|_\infty + \gamma \|v_k - v^{\pi_k}\|_\infty \le \gamma \|v^* - v_k\|_\infty + \frac{\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+Substituting $\|v_k - v^*\|_\infty \le \frac{1}{1-\gamma}\|v_{k+1} - v_k\|_\infty$:
+\begin{equation}
+\|v^* - v^{\pi_k}\|_\infty \le \frac{\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty + \frac{\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty = \frac{2\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{equation}
+If $\|v_{k+1} - v_k\|_\infty < \delta \equiv \frac{\epsilon(1 - \gamma)}{2\gamma}$, then:
+\begin{equation}
+\|v^* - v^{\pi_k}\|_\infty \le \frac{2\gamma}{1 - \gamma} \left( \frac{\epsilon(1 - \gamma)}{2\gamma} \right) = \epsilon.
+\end{equation}
+\end{proof}
+
+\subsection*{Part (c): Policy Improvement Theorem \& Yinyu Ye's Bound [9 Points Total]}
+
+\begin{proof}
+\textbf{1. Policy Improvement Theorem [4 Points]:}
+Let $q_\pi(s, \pi'(s)) \ge v_\pi(s)$ for all $s$. In operator notation, this means $(\mathcal{T}^{\pi'} v_\pi)(s) \ge v_\pi(s)$, or $\mathcal{T}^{\pi'} v_\pi \ge v_\pi$.
+Because $\mathcal{T}^{\pi'}$ is monotonic ($u \le v \implies \mathcal{T}^{\pi'} u \le \mathcal{T}^{\pi'} v$), we apply $\mathcal{T}^{\pi'}$ repeatedly $k$ times:
+\begin{equation}
+v_\pi \le \mathcal{T}^{\pi'} v_\pi \le (\mathcal{T}^{\pi'})^2 v_\pi \le (\mathcal{T}^{\pi'})^3 v_\pi \le \dots \le (\mathcal{T}^{\pi'})^k v_\pi.
+\end{equation}
+Taking the limit as $k \to \infty$, since $\mathcal{T}^{\pi'}$ is a contraction with unique fixed point $v_{\pi'}$:
+\begin{equation}
+v_\pi \le \lim_{k \to \infty} (\mathcal{T}^{\pi'})^k v_\pi = v_{\pi'}.
+\end{equation}
+Thus, $v_{\pi'}(s) \ge v_\pi(s)$ for all $s \in \mathcal{S}$. If strict inequality holds for at least one state, the policy improves strictly.
+
+\textbf{2. Yinyu Ye's Strongly Polynomial Complexity Theorem [5 Points]:}
+\begin{itemize}
+    \item \textit{Theorem Statement [2.5 Points]:} In 2011, Yinyu Ye proved that Howard's Policy Iteration (and the simplex method with Dantzig's pivot rule applied to the primal LP) terminates in at most:
+    \begin{equation}
+    \mathcal{O}\left( \frac{S^2 A}{1 - \gamma} \ln \left( \frac{S}{1 - \gamma} \right) \right)
+    \end{equation}
+    iterations.
+    \item \textit{Strongly vs. Weakly Polynomial Complexity [2.5 Points]:} An algorithm is \textbf{strongly polynomial} if the number of arithmetic operations is bounded by a polynomial in the combinatorial problem size $(S, A)$ and is completely independent of the bit-length of the input numerical data (rewards $\mathcal{R}$ and transitions $\mathcal{P}$). Standard Linear Programming (interior point methods) and Value Iteration are \textbf{weakly polynomial}: their convergence depends on the precision $\ln(1/\epsilon)$ or data bit size $L$. Ye's theorem resolved a 50-year open conjecture by proving that MDPs can be solved in strongly polynomial time for any fixed discount factor $\gamma$.
+\end{itemize}
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Policy Gradient Theorems, Information Geometry \& PPO Dynamics [25 Points Total]}
+
+\subsection*{Part (a): Policy Gradient Theorem Derivation [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Product Rule Expansion [2 Points]:}
+The value function satisfies $v_\pi(s) = \sum_a \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a)$.
+Differentiating with respect to $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} v_\pi(s) = \sum_{a \in \mathcal{A}} \left[ \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) + \pi_{\boldsymbol{\theta}}(a \mid s) \nabla_{\boldsymbol{\theta}} q_\pi(s, a) \right].
+\end{equation}
+
+\textbf{2. Vanishing of Environmental Derivatives [3 Points]:}
+Expand the action-value gradient:
+\begin{equation}
+q_\pi(s, a) = \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v_\pi(s').
+\end{equation}
+Differentiating with respect to $\boldsymbol{\theta}$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} q_\pi(s, a) = \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \nabla_{\boldsymbol{\theta}} v_\pi(s').
+\end{equation}
+Notice the physical miracle: because the physical environment's transition probabilities $\mathcal{P}(s' \mid s, a)$ are fixed laws of nature independent of the agent's policy weights $\boldsymbol{\theta}$, $\nabla_{\boldsymbol{\theta}} \mathcal{P} = \mathbf{0}$. The derivative passes directly to $\nabla_{\boldsymbol{\theta}} v_\pi(s')$ without producing any transition model derivatives!
+
+\textbf{3. Resolvent Unrolling and Occupancy Measure [3 Points]:}
+Substituting $\nabla q$ into $\nabla v$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} v_\pi(s) = \sum_a \nabla \pi(a \mid s) q_\pi(s, a) + \gamma \sum_{s'} P_\pi(s' \mid s) \nabla_{\boldsymbol{\theta}} v_\pi(s').
+\end{equation}
+In vector notation: $(\mathbf{I} - \gamma \mathbf{P}_\pi) \nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = \boldsymbol{\phi}$, where $\phi(s) = \sum_a \nabla \pi(a \mid s) q_\pi(s, a)$.
+Inverting via the resolvent:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathbf{v}_\pi = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \boldsymbol{\phi}.
+\end{equation}
+Now evaluate $\nabla J(\boldsymbol{\theta}) = \mathbf{p}_0^\top \nabla \mathbf{v}_\pi = \mathbf{p}_0^\top (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \boldsymbol{\phi} = \mathbf{d}_\pi^\top \boldsymbol{\phi}$.
+Using $\nabla \pi = \pi \nabla \ln \pi$:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \sum_s d^\pi(s) \sum_a \pi(a \mid s) \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) = \mathbb{E}_{s \sim d^\pi, a \sim \pi}\left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) q_\pi(s, a) \right].
+\end{equation}
+\end{proof}
+
+\subsection*{Part (b): Information Geometry and Natural Policy Gradients [9 Points Total]}
+
+\begin{proof}
+\textbf{1. Fisher Metric from KL Expansion [3 Points]:}
+Let $D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta}) = \mathbb{E}_{s \sim d^\pi}[\mathbb{D}_{\text{KL}}(\pi_{\boldsymbol{\theta}}(\cdot \mid s) \parallel \pi_{\boldsymbol{\theta}+\mathbf{d}\boldsymbol{\theta}}(\cdot \mid s))]$.
+Taylor expanding around $\mathbf{d}\boldsymbol{\theta} = \mathbf{0}$:
+\begin{equation}
+D_{\boldsymbol{\theta}}(\mathbf{0}) = 0, \quad \nabla_{\mathbf{d}\boldsymbol{\theta}} D_{\boldsymbol{\theta}}(\mathbf{0}) = \mathbf{0}.
+\end{equation}
+The Hessian is the Fisher Information Matrix:
+\begin{align}
+\left. \nabla_{\mathbf{d}\boldsymbol{\theta}}^2 D_{\boldsymbol{\theta}} \right|_{\mathbf{0}} &= \mathbb{E}_{s, a} \left[ -\nabla_{\boldsymbol{\theta}}^2 \ln \pi_{\boldsymbol{\theta}}(a \mid s) \right] = \mathbb{E}_{s, a} \left[ \nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s) (\nabla_{\boldsymbol{\theta}} \ln \pi_{\boldsymbol{\theta}}(a \mid s))^\top \right] \equiv \mathbf{F}(\boldsymbol{\theta}).
+\end{align}
+Thus $D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta}) = \frac{1}{2} \mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta} + \mathcal{O}(\|\mathbf{d}\boldsymbol{\theta}\|^3)$.
+
+\textbf{2. Constrained Optimization Derivation [3 Points]:}
+The Lagrangian is $\mathcal{L}(\mathbf{d}\boldsymbol{\theta}, \lambda) = \nabla J^\top \mathbf{d}\boldsymbol{\theta} - \lambda (\frac{1}{2}\mathbf{d}\boldsymbol{\theta}^\top \mathbf{F} \mathbf{d}\boldsymbol{\theta} - \epsilon)$.
+Setting $\nabla_{\mathbf{d}\boldsymbol{\theta}} \mathcal{L} = \mathbf{0}$:
+\begin{equation}
+\nabla J - \lambda \mathbf{F} \mathbf{d}\boldsymbol{\theta} = \mathbf{0} \implies \mathbf{d}\boldsymbol{\theta}^* = \frac{1}{\lambda} \mathbf{F}^{-1} \nabla J(\boldsymbol{\theta}).
+\end{equation}
+The steepest ascent direction is $\widetilde{\nabla}_{\boldsymbol{\theta}} J \equiv \mathbf{F}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})$.
+
+\textbf{3. Coordinate Invariance Proof [3 Points]:}
+Let $\boldsymbol{\phi} = \mathbf{g}(\boldsymbol{\theta})$ with Jacobian $\mathbf{J} = \frac{\partial \boldsymbol{\phi}}{\partial \boldsymbol{\theta}}$.
+The Euclidean gradient is a covariant 1-form: $\nabla_{\boldsymbol{\phi}} J = (\mathbf{J}^{-1})^\top \nabla_{\boldsymbol{\theta}} J$.
+The Fisher matrix transforms as a covariant 2-tensor: $\mathbf{F}_{\boldsymbol{\phi}} = (\mathbf{J}^{-1})^\top \mathbf{F}_{\boldsymbol{\theta}} \mathbf{J}^{-1} \implies \mathbf{F}_{\boldsymbol{\phi}}^{-1} = \mathbf{J} \mathbf{F}_{\boldsymbol{\theta}}^{-1} \mathbf{J}^\top$.
+Multiplying to obtain the natural gradient:
+\begin{equation}
+\widetilde{\nabla}_{\boldsymbol{\phi}} J = \mathbf{F}_{\boldsymbol{\phi}}^{-1} \nabla_{\boldsymbol{\phi}} J = (\mathbf{J} \mathbf{F}_{\boldsymbol{\theta}}^{-1} \mathbf{J}^\top) ((\mathbf{J}^{-1})^\top \nabla_{\boldsymbol{\theta}} J) = \mathbf{J} (\mathbf{F}_{\boldsymbol{\theta}}^{-1} \nabla_{\boldsymbol{\theta}} J) = \mathbf{J} \widetilde{\nabla}_{\boldsymbol{\theta}} J.
+\end{equation}
+The natural gradient transforms as a contravariant tangent vector. The step in probability space $\Delta \pi$ is strictly invariant to coordinate parameterization.
+\end{proof}
+
+\subsection*{Part (c): Performance Difference Lemma \& PPO Clipping [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Performance Difference Lemma Proof [4 Points]:}
+Notice that for any trajectory $\tau \sim \pi'$:
+\begin{align}
+\sum_{t=0}^\infty \gamma^t A_\pi(S_t, A_t) &= \sum_{t=0}^\infty \gamma^t (R_{t+1} + \gamma v_\pi(S_{t+1}) - v_\pi(S_t)) \nonumber \\
+&= \sum_{t=0}^\infty \gamma^t R_{t+1} + \sum_{t=0}^\infty \gamma^{t+1} v_\pi(S_{t+1}) - \sum_{t=0}^\infty \gamma^t v_\pi(S_t) = \sum_{t=0}^\infty \gamma^t R_{t+1} - v_\pi(S_0).
+\end{align}
+Taking the expectation under $\tau \sim \pi'$:
+\begin{equation}
+\mathbb{E}_{\tau \sim \pi'}\left[ \sum_{t=0}^\infty \gamma^t A_\pi(S_t, A_t) \right] = \mathbb{E}_{\pi'}\left[ \sum_{t=0}^\infty \gamma^t R_{t+1} \right] - \mathbb{E}_{S_0 \sim p_0}[v_\pi(S_0)] = J(\pi') - J(\pi).
+\end{equation}
+Expanding over state occupancy: $J(\pi') - J(\pi) = \sum_s d^{\pi'}(s) \sum_a \pi'(a \mid s) A_\pi(s, a)$.
+
+\textbf{2. PPO Clipping Phase Plane Analysis [4 Points]:}
+\begin{itemize}
+    \item \textit{Positive Advantage ($\hat{A}_t > 0$) [2 Points]:} The action was advantageous.
+    When $r_t < 1 + \epsilon$, the gradient is $\nabla_{\boldsymbol{\theta}} r_t \hat{A}_t > 0$, driving $r_t$ upward.
+    When $r_t \ge 1 + \epsilon$, the minimum selects the clipped constant $(1 + \epsilon)\hat{A}_t$.
+    The gradient vanishes identically: $\nabla_{\boldsymbol{\theta}} L^{\text{CLIP}} = \mathbf{0}$.
+    This prevents excessive updates that would destabilize the policy.
+    \item \textit{Negative Advantage ($\hat{A}_t < 0$) [2 Points]:} The action was poor.
+    When $r_t > 1 - \epsilon$, the gradient pushes $r_t$ downward.
+    When $r_t \le 1 - \epsilon$, because $\hat{A}_t < 0$, the minimum selects $(1 - \epsilon)\hat{A}_t$.
+    The gradient vanishes: $\nabla_{\boldsymbol{\theta}} L^{\text{CLIP}} = \mathbf{0}$.
+    This prevents catastrophic over-penalization if an action was disastrously poor.
+    Together, these two clipping dynamics form a thermodynamic safety barrier against policy degradation.
+\end{itemize}
+\end{proof}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Continuous Optimal Control: HJB, ARE \& Path Integrals [25 Points Total]}
+
+\subsection*{Part (a): Continuum Limit and Classical Isomorphism [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Derivation of the Continuous HJB Equation [4 Points]:}
+By Bellman's principle across infinitesimal time $\Delta t > 0$:
+\begin{equation}
+V(\mathbf{x}) = \max_{\mathbf{u}} \left\{ r(\mathbf{x}, \mathbf{u}) \Delta t + e^{-\rho \Delta t} V(\mathbf{x} + \mathbf{f}(\mathbf{x}, \mathbf{u})\Delta t) \right\} + \mathcal{O}(\Delta t^2).
+\end{equation}
+Expanding $e^{-\rho \Delta t} = 1 - \rho \Delta t$ and $V(\mathbf{x} + \mathbf{f} \Delta t) = V(\mathbf{x}) + \nabla_{\mathbf{x}} V^\top \mathbf{f} \Delta t$:
+\begin{align}
+V(\mathbf{x}) &= \max_{\mathbf{u}} \left\{ r(\mathbf{x}, \mathbf{u}) \Delta t + (1 - \rho \Delta t)(V(\mathbf{x}) + \nabla V^\top \mathbf{f} \Delta t) \right\} \nonumber \\
+&= V(\mathbf{x}) + \max_{\mathbf{u}} \left\{ r(\mathbf{x}, \mathbf{u}) - \rho V(\mathbf{x}) + \nabla V^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right\} \Delta t + \mathcal{O}(\Delta t^2).
+\end{align}
+Subtracting $V(\mathbf{x})$, dividing by $\Delta t$, and taking $\Delta t \to 0$:
+\begin{equation}
+\rho V(\mathbf{x}) = \max_{\mathbf{u}} \left[ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x})^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right].
+\end{equation}
+
+\textbf{2. Isomorphism to Classical Mechanics [4 Points]:}
+In classical mechanics, Hamilton's principal function $S(\mathbf{q}, t)$ satisfies $\partial_t S + H(\mathbf{q}, \nabla_{\mathbf{q}} S) = 0$.
+Here, the value function $V(\mathbf{x})$ corresponds to $S$, and the costate $\mathbf{p} = \nabla_{\mathbf{x}} V$ corresponds to the classical canonical momentum.
+Differentiating the costate $\mathbf{p}(t) = \nabla V(\mathbf{x}(t))$ along optimal trajectories:
+\begin{equation}
+\dot{\mathbf{p}} = \nabla_{\mathbf{x}} \dot{V} = \nabla_{\mathbf{x}} (\rho V - \mathcal{H}^*) = \rho \mathbf{p} - \nabla_{\mathbf{x}} \mathcal{H}^* - \nabla_{\mathbf{x}}^2 V \nabla_{\mathbf{p}} \mathcal{H}^* + \nabla_{\mathbf{x}}^2 V \dot{\mathbf{x}}.
+\end{equation}
+Since $\dot{\mathbf{x}} = \nabla_{\mathbf{p}} \mathcal{H}^* = \mathbf{f}(\mathbf{x}, \mathbf{u}^*)$, the second-order Hessian terms cancel out:
+\begin{equation}
+\dot{\mathbf{p}} = -\nabla_{\mathbf{x}} \mathcal{H}^* + \rho \mathbf{p}, \quad \dot{\mathbf{x}} = \nabla_{\mathbf{p}} \mathcal{H}^*.
+\end{equation}
+This is Pontryagin's Maximum Principle, exactly matching Hamilton's canonical equations with viscous momentum damping $\rho \mathbf{p}$.
+\end{proof}
+
+\subsection*{Part (b): LQR and Algebraic Riccati Equation [9 Points Total]}
+
+\begin{proof}
+\textbf{1. ARE Formulation [2 Points]:}
+With linear dynamics $\dot{\mathbf{x}} = \mathbf{A}\mathbf{x} + \mathbf{B} u$ and quadratic cost $J = \frac{1}{2}\int (\mathbf{x}^\top \mathbf{Q}\mathbf{x} + r u^2) dt$, the optimal value function is $V(\mathbf{x}) = \frac{1}{2}\mathbf{x}^\top \mathbf{P} \mathbf{x}$, where $\mathbf{P} \succ \mathbf{0}$ satisfies:
+\begin{equation}
+\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \frac{1}{r} \mathbf{P} \mathbf{B} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} = \mathbf{0}.
+\end{equation}
+
+\textbf{2. Closed-Form Radical Solution [4 Points]:}
+Substitute $\mathbf{A} = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix}$, $\mathbf{B} = \begin{pmatrix} 0 \\ 1 \end{pmatrix}$, $\mathbf{Q} = \begin{pmatrix} q & 0 \\ 0 & 0 \end{pmatrix}$, $\mathbf{P} = \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix}$:
+\begin{align}
+\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} &= \begin{pmatrix} 0 & P_{11} \\ P_{11} & 2P_{12} \end{pmatrix}, \\
+\frac{1}{r} \mathbf{P} \mathbf{B} \mathbf{B}^\top \mathbf{P} &= \frac{1}{r} \begin{pmatrix} P_{12}^2 & P_{12} P_{22} \\ P_{12} P_{22} & P_{22}^2 \end{pmatrix}.
+\end{align}
+Matching entries:
+\begin{align}
+(1, 1): \quad & -\frac{1}{r} P_{12}^2 + q = 0 \implies P_{12} = \sqrt{q r}. \\
+(2, 2): \quad & 2 P_{12} - \frac{1}{r} P_{22}^2 = 0 \implies P_{22}^2 = 2 r \sqrt{q r} \implies P_{22} = \sqrt{2} q^{1/4} r^{3/4}. \\
+(1, 2): \quad & P_{11} - \frac{1}{r} P_{12} P_{22} = 0 \implies P_{11} = \frac{1}{r} \sqrt{q r} (\sqrt{2} q^{1/4} r^{3/4}) = \sqrt{2} q^{3/4} r^{1/4}.
+\end{align}
+
+\textbf{3. Feedback Gain and Butterworth Damping [3 Points]:}
+The optimal feedback gain is:
+\begin{equation}
+\mathbf{K} = \frac{1}{r} \mathbf{B}^\top \mathbf{P} = \frac{1}{r} \begin{pmatrix} P_{12} & P_{22} \end{pmatrix} = \begin{pmatrix} \sqrt{\frac{q}{r}} & \sqrt{2}\left(\frac{q}{r}\right)^{1/4} \end{pmatrix}.
+\end{equation}
+Let $\omega_n \equiv (q/r)^{1/4}$. The gain is $\mathbf{K} = (\omega_n^2, \sqrt{2}\omega_n)$.
+The closed-loop dynamics are:
+\begin{equation}
+\ddot{x} = u^* = -\mathbf{K}\mathbf{x} = -\omega_n^2 x - \sqrt{2}\omega_n \dot{x} \implies \ddot{x} + \sqrt{2}\omega_n \dot{x} + \omega_n^2 x = 0.
+\end{equation}
+Comparing with standard oscillator $\ddot{x} + 2\zeta \omega_n \dot{x} + \omega_n^2 x = 0$:
+\begin{equation}
+2\zeta = \sqrt{2} \implies \zeta = \frac{1}{\sqrt{2}} \approx 0.7071.
+\end{equation}
+The optimal controller universally enforces the Butterworth maximally flat damping ratio!
+\end{proof}
+
+\subsection*{Part (c): Stochastic HJB, Cole-Hopf \& Path Integrals [8 Points Total]}
+
+\begin{proof}
+\textbf{1. Non-Linear Stochastic HJB [2 Points]:}
+For $d\mathbf{x} = \mathbf{f}_0 dt + \mathbf{B}(\mathbf{u} dt + \boldsymbol{\sigma} d\mathbf{W}_t)$, It\^o's lemma yields:
+\begin{equation}
+-\partial_t V = q(\mathbf{x}) + \nabla V^\top \mathbf{f}_0 + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 V) + \min_{\mathbf{u}} \left\{ \frac{1}{2}\mathbf{u}^\top \mathbf{R} \mathbf{u} + \nabla V^\top \mathbf{B} \mathbf{u} \right\}.
+\end{equation}
+Minimizing over $\mathbf{u}$: $\mathbf{u}^* = -\mathbf{R}^{-1}\mathbf{B}^\top \nabla V$.
+Substituting back:
+\begin{equation}
+-\partial_t V = q(\mathbf{x}) + \nabla V^\top \mathbf{f}_0 + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 V) - \frac{1}{2}\nabla V^\top \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top \nabla V.
+\end{equation}
+
+\textbf{2. Cole-Hopf Linearization [3 Points]:}
+Let $\psi = \exp(-V/\lambda) \iff V = -\lambda \ln \psi$. Differentiating:
+\begin{equation}
+\nabla V = -\frac{\lambda}{\psi}\nabla \psi, \quad \nabla^2 V = -\frac{\lambda}{\psi}\nabla^2 \psi + \frac{\lambda}{\psi^2}\nabla\psi (\nabla\psi)^\top.
+\end{equation}
+Substituting into HJB and multiplying by $\psi/\lambda$:
+\begin{equation}
+\partial_t \psi = \frac{q}{\lambda}\psi - \mathbf{f}_0^\top \nabla\psi - \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2\psi) + \frac{1}{2\psi}(\nabla\psi)^\top \left[ \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top - \lambda \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top \right] \nabla\psi.
+\end{equation}
+Under Todorov's matching condition $\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top = \lambda \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top$, the bracket vanishes identically!
+We obtain the linear diffusion equation $\partial_t \psi = -\mathcal{L}_{\text{free}}\psi + \frac{q(\mathbf{x})}{\lambda}\psi$.
+
+\textbf{3. Feynman-Kac and Free Energy [3 Points]:}
+By Feynman-Kac, $\psi(\mathbf{x}) = \mathbb{E}_{\text{passive}}[\exp(-\frac{1}{\lambda} S[\tau]) \mid \mathbf{x}(0) = \mathbf{x}]$.
+The value function is the thermodynamic Helmholtz free energy:
+\begin{equation}
+V(\mathbf{x}) = -\lambda \ln \psi(\mathbf{x}) = -\lambda \ln \mathbb{E}_{\text{passive}}\left[ \exp\left( -\frac{1}{\lambda} S[\tau] \right) \right] = -k_B T \ln Z.
+\end{equation}
+The optimal control is the Boltzmann-weighted expectation over passive Brownian paths:
+\begin{equation}
+\mathbf{u}^*(\mathbf{x}) = \lim_{K \to \infty} \sum_{k=1}^K \frac{e^{-S[\tau^{(k)}]/\lambda}}{\sum_j e^{-S[\tau^{(j)}]/\lambda}} \mathbf{u}_{\text{sample}}(\tau^{(k)}).
+\end{equation}
+\end{proof}
+
+\end{document}

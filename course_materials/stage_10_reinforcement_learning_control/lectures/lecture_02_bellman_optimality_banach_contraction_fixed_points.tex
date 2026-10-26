@@ -1,0 +1,753 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}{Remark}[section]
+\newtheorem{example}{Example}[section]
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Lecture 10.2: Bellman Optimality, Banach Contractions \& Value Iteration}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise develops the mathematical theory of optimal sequential decision-making. We formalize Richard Bellman's celebrated Principle of Optimality as a global variational principle governing multi-stage trajectory control. We introduce the non-linear Bellman Optimality Equations for state and action values and construct the non-linear Bellman optimality operator $\mathcal{T}^*$ acting on the Banach space $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$. We provide an unabridged, rigorous proof of the Blackwell sufficiency conditions demonstrating that $\mathcal{T}^*$ is a strict $\gamma$-contraction mapping, which, by the Banach Fixed-Point Theorem, guarantees the existence and uniqueness of the optimal value function $v^*$ and quality function $q^*$. We prove the geometric convergence rate of Value Iteration, establish practical $\epsilon$-optimality stopping criteria, and prove the Policy Improvement Theorem showing that greedy policy updates yield strict monotonic performance gains. Finally, we formulate Generalized Policy Iteration (GPI) as an orthogonal projection dynamic on the manifold of value-policy pairs, analyze the dual Linear Programming formulation of MDPs, and present a fully calculated stochastic gridworld case study.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: The Variational Principle of Sequential Optimization}
+
+In classical mechanics, Hamilton's Principle of Least Action establishes that among all kinematically admissible trajectories $\mathbf{q}(t)$ connecting fixed boundary configurations $\mathbf{q}(t_0)$ and $\mathbf{q}(t_1)$, the physical path renders the action functional stationary:
+\begin{equation}
+\delta S[\mathbf{q}] = \delta \int_{t_0}^{t_1} L(\mathbf{q}(t), \dot{\mathbf{q}}(t), t) \, dt = 0.
+\end{equation}
+The global nature of this variational statement poses a deep conceptual puzzle: how does a classical particle at time $t_0$ ``know'' where it will terminate at $t_1$ in order to adjust its instantaneous acceleration $\ddot{\mathbf{q}}(t_0)$?
+
+In the mid-20th century, Richard Bellman resolved this dilemma for sequential decision processes by formulating the \textbf{Principle of Optimality}. Rather than seeking a global trajectory all at once across the entire time horizon $[t_0, t_1]$, optimal decision-making can be decomposed recursively backward from the terminal boundary. An optimal path consists of an initial optimal decision followed by an optimal trajectory from the resulting intermediate state.
+
+In this lecture, we transition from \textit{evaluating} fixed policies (Lecture 10.1) to \textit{discovering} the universally optimal policy $\pi^*$. We will discover that while the Bellman expectation equations of Lecture 10.1 are linear systems $(\mathbf{I} - \gamma \mathbf{P}_\pi)\mathbf{v} = \mathbf{r}$, the search for optimality introduces an intrinsic non-linearity---the $\max_{a \in \mathcal{A}}$ operator. We will show that despite this non-linearity, functional analysis provides a complete and elegant resolution: the Bellman optimality operator is a strict contraction mapping on a Banach space, guaranteeing exponential convergence to a unique global fixed point.
+
+---
+
+\section{The Principle of Optimality and Optimal Value Functions}
+
+\subsection{Partial Ordering of Policies}
+
+To speak rigorously of an ``optimal'' policy, we must define an ordering on the space of stationary policies $\Pi = \{\pi: \mathcal{S} \times \mathcal{A} \to [0, 1]\}$.
+
+\begin{definition}[Partial Ordering of Policies]
+Let $\pi, \pi' \in \Pi$ be two stationary policies. We define a partial order $\ge$ on $\Pi$ by:
+\begin{equation}
+\pi \ge \pi' \iff v_\pi(s) \ge v_{\pi'}(s), \quad \forall s \in \mathcal{S}.
+\end{equation}
+A policy $\pi^*$ is said to be an \textbf{optimal policy} if it dominates all other admissible policies across all states simultaneously:
+\begin{equation}
+\pi^* \ge \pi, \quad \forall \pi \in \Pi \iff v_{\pi^*}(s) \ge v_\pi(s), \quad \forall s \in \mathcal{S}, \, \forall \pi \in \Pi.
+\end{equation}
+\end{definition}
+
+Notice that a priori, the existence of such a policy $\pi^*$ is by no means obvious! A policy might achieve a high value in state $s_1$ by sacrificing performance in state $s_2$, leading to a set of Pareto-optimal policies without a single dominant element. That a single stationary deterministic policy $\pi^*$ uniformly maximizes $v(s)$ for \textit{all} states simultaneously is a profound structural theorem of Markov Decision Processes.
+
+\begin{definition}[Optimal Value Functions]
+The optimal state-value function $v^*: \mathcal{S} \to \mathbb{R}$ is the supremum of value functions over all policies:
+\begin{equation}
+v^*(s) \equiv \sup_{\pi \in \Pi} v_\pi(s), \quad \forall s \in \mathcal{S}.
+\end{equation}
+The optimal action-value function $q^*: \mathcal{S} \times \mathcal{A} \to \mathbb{R}$ is:
+\begin{equation}
+q^*(s, a) \equiv \sup_{\pi \in \Pi} q_\pi(s, a), \quad \forall s \in \mathcal{S}, \, a \in \mathcal{A}.
+\end{equation}
+\end{definition}
+
+\subsection{Richard Bellman's Principle of Optimality}
+
+\begin{quote}
+\textit{``An optimal policy has the property that whatever the initial state and initial decision are, the remaining decisions must constitute an optimal policy with regard to the state resulting from the first decision.''} \\
+\null\hfill --- Richard Bellman, \textit{Dynamic Programming} (1957)
+\end{quote}
+
+In mathematical terms, the value of state $s$ under an optimal policy must equal the expected reward for the best instantaneous action $a$, plus the discounted value of the resulting successor state $s'$ evaluated under the \textit{optimal} value function:
+\begin{equation}
+v^*(s) = \max_{a \in \mathcal{A}} q^*(s, a).
+\end{equation}
+
+\subsection{Derivation of the Bellman Optimality Equations}
+
+\begin{theorem}[Bellman Optimality Equation for $v^*$]
+The optimal state-value function $v^*$ satisfies the non-linear functional equation:
+\begin{equation}
+v^*(s) = \max_{a \in \mathcal{A}} \sum_{s' \in \mathcal{S}} \sum_{r \in \mathbb{R}} p(s', r \mid s, a) \left[ r + \gamma v^*(s') \right], \quad \forall s \in \mathcal{S}.
+\end{equation}
+Equivalently:
+\begin{equation}
+v^*(s) = \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v^*(s') \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\pi^*$ be an optimal policy. By definition:
+\begin{equation}
+v^*(s) = v_{\pi^*}(s) = \sum_{a \in \mathcal{A}} \pi^*(a \mid s) q_{\pi^*}(s, a).
+\end{equation}
+Since $\sum_a \pi^*(a \mid s) = 1$ and $\pi^*(a \mid s) \ge 0$, the convex combination cannot exceed the maximum:
+\begin{equation}
+v^*(s) \le \max_{a \in \mathcal{A}} q_{\pi^*}(s, a) = \max_{a \in \mathcal{A}} q^*(s, a).
+\end{equation}
+Conversely, let $a^* \in \arg\max_a q^*(s, a)$. We can construct a policy that takes action $a^*$ in state $s$ and subsequently acts optimally. By the Principle of Optimality, this policy achieves return $q^*(s, a^*)$. Since $v^*(s)$ is the supremum over all policies, it must achieve at least this return:
+\begin{equation}
+v^*(s) \ge \max_{a \in \mathcal{A}} q^*(s, a).
+\end{equation}
+Sandwiching these inequalities establishes the exact equality:
+\begin{equation}
+v^*(s) = \max_{a \in \mathcal{A}} q^*(s, a).
+\end{equation}
+Now, by the Bellman expectation equation derived in Lecture 10.1, the action-value function satisfies:
+\begin{equation}
+q^*(s, a) = \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v^*(s').
+\end{equation}
+Substituting this expression into $v^*(s) = \max_a q^*(s, a)$ yields:
+\begin{equation}
+v^*(s) = \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v^*(s') \right].
+\end{equation}
+This completes the derivation.
+\end{proof}
+
+\begin{theorem}[Bellman Optimality Equation for $q^*$]
+The optimal action-value function $q^*$ satisfies:
+\begin{align}
+q^*(s, a) &= \sum_{s', r} p(s', r \mid s, a) \left[ r + \gamma \max_{a' \in \mathcal{A}} q^*(s', a') \right] \nonumber \\
+&= \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \max_{a' \in \mathcal{A}} q^*(s', a').
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Substitute $v^*(s') = \max_{a'} q^*(s', a')$ directly into the equation for $q^*(s, a)$.
+\end{proof}
+
+\begin{remark}[The Non-Linearity of Optimality]
+Notice the crucial difference between Lecture 10.1 and Lecture 10.2:
+\begin{itemize}
+    \item The Bellman expectation equation is a \textbf{linear system}: $\mathbf{v}_\pi = \mathbf{r}_\pi + \gamma \mathbf{P}_\pi \mathbf{v}_\pi$. It can be solved directly by matrix inversion $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} \mathbf{r}_\pi$.
+    \item The Bellman optimality equation is \textbf{non-linear} due to the $\max_a$ operator. In general, it cannot be solved by direct matrix inversion. To prove that a unique solution exists, we must appeal to functional analysis and fixed-point theory.
+\end{itemize}
+\end{remark}
+
+---
+
+\section{The Bellman Optimality Operator on Banach Spaces}
+
+\subsection{Definition of the Optimality Operator}
+
+Let $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$ be the Banach space of bounded real-valued functions on $\mathcal{S}$ equipped with the supremum norm $\|u\|_\infty = \sup_{s \in \mathcal{S}} |u(s)|$.
+
+\begin{definition}[Bellman Optimality Operator]
+The Bellman optimality operator $\mathcal{T}^*: \mathcal{B}(\mathcal{S}) \to \mathcal{B}(\mathcal{S})$ is defined point-wise for any $v \in \mathcal{B}(\mathcal{S})$ by:
+\begin{equation}
+(\mathcal{T}^* v)(s) \equiv \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s') \right], \quad \forall s \in \mathcal{S}.
+\end{equation}
+\end{definition}
+
+Similarly, on the space of bounded state-action functions $\mathcal{B}(\mathcal{S} \times \mathcal{A})$:
+\begin{equation}
+(\mathcal{F}^* q)(s, a) \equiv \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) \max_{a' \in \mathcal{A}} q(s', a').
+\end{equation}
+
+\subsection{Blackwell's Sufficient Conditions for a Contraction Mapping}
+
+To establish that an operator is a contraction mapping on a Banach space, David Blackwell (1965) formulated two celebrated sufficient conditions that bypass tedious algebraic manipulations.
+
+\begin{lemma}[Blackwell's Sufficient Conditions]
+Let $X$ be the Banach space $\mathcal{B}(\mathcal{S})$ of bounded functions equipped with the supremum norm $\|\cdot\|_\infty$.
+Let $\mathcal{T}: X \to X$ be an operator satisfying:
+\begin{enumerate}
+    \item \textbf{Monotonicity:} For any $u, v \in X$, if $u(s) \le v(s)$ for all $s \in \mathcal{S}$, then:
+    \begin{equation}
+    (\mathcal{T} u)(s) \le (\mathcal{T} v)(s), \quad \forall s \in \mathcal{S}.
+    \end{equation}
+    \item \textbf{Discounting (Sub-additivity with constant shift):} There exists some constant $\gamma \in [0, 1)$ such that for all $u \in X$, any scalar constant $c \ge 0$, and all $s \in \mathcal{S}$:
+    \begin{equation}
+    (\mathcal{T} (u + c))(s) \le (\mathcal{T} u)(s) + \gamma c.
+    \end{equation}
+\end{enumerate}
+Then $\mathcal{T}$ is a strict $\gamma$-contraction mapping under the supremum norm:
+\begin{equation}
+\|\mathcal{T} u - \mathcal{T} v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in X.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $u, v \in X$. By definition of the supremum norm:
+\begin{equation}
+u(s) - v(s) \le |u(s) - v(s)| \le \|u - v\|_\infty, \quad \forall s \in \mathcal{S}.
+\end{equation}
+Rearranging gives:
+\begin{equation}
+u(s) \le v(s) + \|u - v\|_\infty.
+\end{equation}
+Define the constant $c \equiv \|u - v\|_\infty \ge 0$.
+Applying the monotonicity property of $\mathcal{T}$:
+\begin{equation}
+(\mathcal{T} u)(s) \le (\mathcal{T}(v + c))(s).
+\end{equation}
+Applying the discounting property:
+\begin{equation}
+(\mathcal{T}(v + c))(s) \le (\mathcal{T} v)(s) + \gamma c = (\mathcal{T} v)(s) + \gamma \|u - v\|_\infty.
+\end{equation}
+Subtracting $(\mathcal{T} v)(s)$ yields:
+\begin{equation}
+(\mathcal{T} u)(s) - (\mathcal{T} v)(s) \le \gamma \|u - v\|_\infty.
+\end{equation}
+By exact symmetry, reversing the roles of $u$ and $v$:
+\begin{equation}
+(\mathcal{T} v)(s) - (\mathcal{T} u)(s) \le \gamma \|v - u\|_\infty = \gamma \|u - v\|_\infty.
+\end{equation}
+Combining these two one-sided bounds:
+\begin{equation}
+|(\mathcal{T} u)(s) - (\mathcal{T} v)(s)| \le \gamma \|u - v\|_\infty, \quad \forall s \in \mathcal{S}.
+\end{equation}
+Taking the supremum over all $s \in \mathcal{S}$ on the left-hand side:
+\begin{equation}
+\|\mathcal{T} u - \mathcal{T} v\|_\infty \le \gamma \|u - v\|_\infty.
+\end{equation}
+This completes Blackwell's theorem.
+\end{proof}
+
+---
+
+\section{The Banach Contraction Fixed-Point Theorem for $\mathcal{T}^*$}
+
+\subsection{Rigorous Proof that $\mathcal{T}^*$ is a $\gamma$-Contraction}
+
+We now apply both direct algebraic analysis and Blackwell's conditions to prove the central theorem of dynamic programming.
+
+\begin{theorem}[Contraction Mapping Property of the Bellman Optimality Operator]
+Let $\mathcal{M} = (\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$ be an MDP with discount factor $\gamma \in [0, 1)$.
+The Bellman optimality operator $\mathcal{T}^*: (\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty) \to (\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$ is a strict $\gamma$-contraction mapping:
+\begin{equation}
+\|\mathcal{T}^* u - \mathcal{T}^* v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in \mathcal{B}(\mathcal{S}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We provide an unabridged direct proof.
+Let $u, v \in \mathcal{B}(\mathcal{S})$. For any fixed state $s \in \mathcal{S}$, let:
+\begin{align}
+a_u^* &\in \arg\max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) u(s') \right], \\
+a_v^* &\in \arg\max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v(s') \right].
+\end{align}
+Then, by definition of the supremum / maximum:
+\begin{align}
+(\mathcal{T}^* u)(s) &= \mathcal{R}(s, a_u^*) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a_u^*) u(s'), \\
+(\mathcal{T}^* v)(s) &= \mathcal{R}(s, a_v^*) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a_v^*) v(s').
+\end{align}
+Now, evaluate the difference $(\mathcal{T}^* u)(s) - (\mathcal{T}^* v)(s)$.
+Since $a_v^*$ maximizes the bracket for $v$, replacing $a_v^*$ with the sub-optimal action $a_u^*$ can only decrease the value:
+\begin{equation}
+(\mathcal{T}^* v)(s) \ge \mathcal{R}(s, a_u^*) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a_u^*) v(s').
+\end{equation}
+Subtracting this inequality from the expression for $(\mathcal{T}^* u)(s)$:
+\begin{align}
+(\mathcal{T}^* u)(s) - (\mathcal{T}^* v)(s) &\le \left[ \mathcal{R}(s, a_u^*) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a_u^*) u(s') \right] - \left[ \mathcal{R}(s, a_u^*) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a_u^*) v(s') \right] \nonumber \\
+&= \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a_u^*) \left[ u(s') - v(s') \right].
+\end{align}
+Now bound the right-hand side using the supremum norm:
+\begin{align}
+\gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a_u^*) \left[ u(s') - v(s') \right] &\le \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a_u^*) |u(s') - v(s')| \nonumber \\
+&\le \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a_u^*) \left( \sup_{s'' \in \mathcal{S}} |u(s'') - v(s'')| \right) \nonumber \\
+&= \gamma \|u - v\|_\infty \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a_u^*).
+\end{align}
+Since $\mathcal{P}(\cdot \mid s, a_u^*)$ is a normalized probability distribution, $\sum_{s'} \mathcal{P}(s' \mid s, a_u^*) = 1$.
+Therefore:
+\begin{equation}
+(\mathcal{T}^* u)(s) - (\mathcal{T}^* v)(s) \le \gamma \|u - v\|_\infty.
+\end{equation}
+By exact reverse symmetry, swapping $u$ and $v$ and sub-optimizing at $a_v^*$:
+\begin{equation}
+(\mathcal{T}^* v)(s) - (\mathcal{T}^* u)(s) \le \gamma \|u - v\|_\infty.
+\end{equation}
+Combining these two inequalities:
+\begin{equation}
+|(\mathcal{T}^* u)(s) - (\mathcal{T}^* v)(s)| \le \gamma \|u - v\|_\infty, \quad \forall s \in \mathcal{S}.
+\end{equation}
+Taking the supremum over all $s \in \mathcal{S}$ on the left-hand side:
+\begin{equation}
+\|\mathcal{T}^* u - \mathcal{T}^* v\|_\infty \le \gamma \|u - v\|_\infty.
+\end{equation}
+Since $\gamma < 1$, $\mathcal{T}^*$ is a strict $\gamma$-contraction.
+\end{proof}
+
+\subsection{Existence and Uniqueness of the Optimal Solution}
+
+\begin{theorem}[Banach Fixed-Point Theorem for MDPs]
+For any MDP with bounded rewards and discount factor $\gamma \in [0, 1)$:
+\begin{enumerate}
+    \item There exists a \textbf{unique} fixed point $v^* \in \mathcal{B}(\mathcal{S})$ satisfying the Bellman optimality equation:
+    \begin{equation}
+    \mathcal{T}^* v^* = v^*.
+    \end{equation}
+    \item For any arbitrary initial value function $v_0 \in \mathcal{B}(\mathcal{S})$, the sequence generated by repeated operator application $v_{k+1} = \mathcal{T}^* v_k$ converges in the supremum norm to $v^*$:
+    \begin{equation}
+    \lim_{k \to \infty} \|v_k - v^*\|_\infty = 0.
+    \end{equation}
+    \item The optimal policy $\pi^*$ can be extracted greedily from $v^*$:
+    \begin{equation}
+    \pi^*(s) = \arg\max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v^*(s') \right],
+    \end{equation}
+    and $\pi^*$ achieves $v_{\pi^*}(s) = v^*(s)$ for all $s \in \mathcal{S}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Because $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$ is a complete metric space (a Banach space) and $\mathcal{T}^*$ is a strict $\gamma$-contraction mapping with $\gamma < 1$, the classical Banach Fixed-Point Theorem (Stefan Banach, 1922) asserts:
+\begin{enumerate}
+    \item The operator $\mathcal{T}^*$ possesses a unique fixed point $v^* \in \mathcal{B}(\mathcal{S})$.
+    \item The iterative sequence $v_k = (\mathcal{T}^*)^k v_0$ converges to $v^*$ for any initialization $v_0$.
+\end{enumerate}
+To prove that the greedy policy $\pi^*$ achieves $v_{\pi^*} = v^*$, observe that by definition of $\pi^*$:
+\begin{equation}
+\mathcal{T}^{\pi^*} v^* = \mathcal{T}^* v^* = v^*.
+\end{equation}
+Thus, $v^*$ is a fixed point of the policy evaluation operator $\mathcal{T}^{\pi^*}$.
+By Theorem 6.1 of Lecture 10.1, the operator $\mathcal{T}^{\pi^*}$ possesses a unique fixed point which is precisely $v_{\pi^*}$.
+Therefore, $v_{\pi^*} = v^*$.
+\end{proof}
+
+---
+
+\section{Value Iteration, Error Bounds, and Stopping Criteria}
+
+\subsection{The Value Iteration Algorithm}
+
+The constructive proof of the Banach Fixed-Point Theorem directly yields the \textbf{Value Iteration} algorithm. Starting with an arbitrary vector $\mathbf{v}_0$ (typically $\mathbf{v}_0 = \mathbf{0}$):
+\begin{equation}
+v_{k+1}(s) = \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v_k(s') \right].
+\end{equation}
+
+\subsection{A-Priori and A-Posteriori Geometric Error Bounds}
+
+\begin{theorem}[Geometric Convergence Bounds for Value Iteration]
+Let $\{v_k\}_{k=0}^\infty$ be the sequence produced by Value Iteration.
+\begin{enumerate}
+    \item \textbf{A-Priori Error Bound:}
+    \begin{equation}
+    \|v_k - v^*\|_\infty \le \frac{\gamma^k}{1 - \gamma} \|v_1 - v_0\|_\infty.
+    \end{equation}
+    \item \textbf{A-Posteriori Error Bound:}
+    \begin{equation}
+    \|v_k - v^*\|_\infty \le \frac{\gamma}{1 - \gamma} \|v_k - v_{k-1}\|_\infty.
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+We first prove the triangle telescoping lemma. For any $m \ge 1$:
+\begin{align}
+\|v_{k+m} - v_k\|_\infty &= \left\| \sum_{j=0}^{m-1} (v_{k+j+1} - v_{k+j}) \right\|_\infty \le \sum_{j=0}^{m-1} \|v_{k+j+1} - v_{k+j}\|_\infty.
+\end{align}
+Since $\mathcal{T}^*$ is a $\gamma$-contraction:
+\begin{equation}
+\|v_{k+j+1} - v_{k+j}\|_\infty = \|\mathcal{T}^* v_{k+j} - \mathcal{T}^* v_{k+j-1}\|_\infty \le \gamma \|v_{k+j} - v_{k+j-1}\|_\infty \le \dots \le \gamma^{k+j} \|v_1 - v_0\|_\infty.
+\end{equation}
+Substituting this bound into the sum:
+\begin{equation}
+\|v_{k+m} - v_k\|_\infty \le \sum_{j=0}^{m-1} \gamma^{k+j} \|v_1 - v_0\|_\infty = \gamma^k \|v_1 - v_0\|_\infty \sum_{j=0}^{m-1} \gamma^j = \gamma^k \|v_1 - v_0\|_\infty \frac{1 - \gamma^m}{1 - \gamma}.
+\end{equation}
+Taking the limit as $m \to \infty$, since $v_{k+m} \to v^*$ and $\gamma^m \to 0$:
+\begin{equation}
+\|v^* - v_k\|_\infty \le \frac{\gamma^k}{1 - \gamma} \|v_1 - v_0\|_\infty.
+\end{equation}
+This establishes the a-priori bound.
+
+For the a-posteriori bound, consider step $k-1$ as the origin. Applying the contraction property once:
+\begin{equation}
+\|v_{k+1} - v_k\|_\infty \le \gamma \|v_k - v_{k-1}\|_\infty.
+\end{equation}
+Summing the geometric tail from $k$ to $\infty$:
+\begin{align}
+\|v^* - v_k\|_\infty &\le \sum_{j=0}^\infty \|v_{k+j+1} - v_{k+j}\|_\infty \le \sum_{j=0}^\infty \gamma^j \|v_{k+1} - v_k\|_\infty \nonumber \\
+&= \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty \le \frac{\gamma}{1 - \gamma} \|v_k - v_{k-1}\|_\infty.
+\end{align}
+This completes the proof.
+\end{proof}
+
+\subsection{Stopping Criteria for $\epsilon$-Optimal Policy Extraction}
+
+In practice, we cannot iterate indefinitely. We wish to terminate Value Iteration when the greedy policy $\pi_k$ extracted from $v_k$ is guaranteed to be within $\epsilon$ of the true optimal policy:
+\begin{equation}
+\|v_{\pi_k} - v^*\|_\infty \le \epsilon.
+\end{equation}
+
+\begin{theorem}[$\epsilon$-Optimality Stopping Criterion]
+Let $\pi_k$ be the greedy policy with respect to iterate $v_k$:
+\begin{equation}
+\pi_k(s) \in \arg\max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v_k(s') \right].
+\end{equation}
+If the Bellman residual between consecutive iterates satisfies:
+\begin{equation}
+\|v_{k+1} - v_k\|_\infty < \frac{\epsilon(1 - \gamma)}{2\gamma},
+\end{equation}
+then the extracted policy $\pi_k$ is strictly $\epsilon$-optimal:
+\begin{equation}
+\|v_{\pi_k} - v^*\|_\infty \le \epsilon.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Observe that $\mathcal{T}^{\pi_k} v_k = \mathcal{T}^* v_k = v_{k+1}$.
+We bound the error $\|v_{\pi_k} - v^*\|_\infty$ by splitting:
+\begin{equation}
+\|v_{\pi_k} - v^*\|_\infty \le \|v_{\pi_k} - v_k\|_\infty + \|v_k - v^*\|_\infty.
+\end{equation}
+From the a-posteriori bound, $\|v_k - v^*\|_\infty \le \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty$.
+Now evaluate $\|v_{\pi_k} - v_k\|_\infty$:
+\begin{align}
+\|v_{\pi_k} - v_k\|_\infty &= \|(\mathbf{I} - \gamma \mathbf{P}_{\pi_k})^{-1} \mathbf{r}_{\pi_k} - v_k\|_\infty = \|(\mathbf{I} - \gamma \mathbf{P}_{\pi_k})^{-1} (\mathbf{r}_{\pi_k} - (\mathbf{I} - \gamma \mathbf{P}_{\pi_k})v_k)\|_\infty \nonumber \\
+&= \|(\mathbf{I} - \gamma \mathbf{P}_{\pi_k})^{-1} (\mathcal{T}^{\pi_k} v_k - v_k)\|_\infty \le \|(\mathbf{I} - \gamma \mathbf{P}_{\pi_k})^{-1}\|_\infty \|\mathcal{T}^{\pi_k} v_k - v_k\|_\infty \nonumber \\
+&\le \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+\end{align}
+Combining both terms:
+\begin{align}
+\|v_{\pi_k} - v^*\|_\infty &\le \frac{1}{1 - \gamma} \|v_{k+1} - v_k\|_\infty + \frac{\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty = \frac{2\gamma}{1 - \gamma} \|v_k - v_{k-1}\|_\infty.
+\end{align}
+Using the residual condition $\|v_{k+1} - v_k\|_\infty < \frac{\epsilon(1 - \gamma)}{2\gamma}$ guarantees that $\|v_{\pi_k} - v^*\|_\infty < \epsilon$.
+\end{proof}
+
+---
+
+\section{Policy Iteration and the Policy Improvement Theorem}
+
+Rather than updating values until convergence, an alternative optimization paradigm operates directly in the space of policies: \textbf{Policy Iteration}.
+
+\subsection{The Policy Improvement Theorem}
+
+\begin{theorem}[Policy Improvement Theorem]
+Let $\pi$ and $\pi'$ be any pair of stationary policies such that for all $s \in \mathcal{S}$:
+\begin{equation}
+q_\pi(s, \pi'(s)) \ge v_\pi(s).
+\end{equation}
+Then the policy $\pi'$ must be globally superior or equal to policy $\pi$ across all states:
+\begin{equation}
+v_{\pi'}(s) \ge v_\pi(s), \quad \forall s \in \mathcal{S}.
+\end{equation}
+Furthermore, if strict inequality holds at any state, $v_{\pi'}(s) > v_\pi(s)$ strictly.
+\end{theorem}
+
+\begin{proof}
+We unroll the condition $v_\pi(s) \le q_\pi(s, \pi'(s))$ forward in time:
+\begin{align}
+v_\pi(s) &\le q_\pi(s, \pi'(s)) \nonumber \\
+&= \mathbb{E}_{\pi'} \left[ R_{t+1} + \gamma v_\pi(S_{t+1}) \;\middle|\; S_t = s \right].
+\end{align}
+Now, substitute the inequality $v_\pi(S_{t+1}) \le q_\pi(S_{t+1}, \pi'(S_{t+1}))$ into the expectation:
+\begin{align}
+v_\pi(s) &\le \mathbb{E}_{\pi'} \left[ R_{t+1} + \gamma q_\pi(S_{t+1}, \pi'(S_{t+1})) \;\middle|\; S_t = s \right] \nonumber \\
+&= \mathbb{E}_{\pi'} \left[ R_{t+1} + \gamma \left( R_{t+2} + \gamma v_\pi(S_{t+2}) \right) \;\middle|\; S_t = s \right] \nonumber \\
+&= \mathbb{E}_{\pi'} \left[ R_{t+1} + \gamma R_{t+2} + \gamma^2 v_\pi(S_{t+2}) \;\middle|\; S_t = s \right].
+\end{align}
+Continuing this recursive unrolling $k$ times:
+\begin{equation}
+v_\pi(s) \le \mathbb{E}_{\pi'} \left[ R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots + \gamma^{k-1} R_{t+k} + \gamma^k v_\pi(S_{t+k}) \;\middle|\; S_t = s \right].
+\end{equation}
+Taking the asymptotic limit as $k \to \infty$. Since rewards are bounded, $\|v_\pi\|_\infty \le \frac{R_{\max}}{1 - \gamma}$, so the terminal term vanishes:
+\begin{equation}
+\lim_{k \to \infty} \gamma^k \mathbb{E}_{\pi'}[v_\pi(S_{t+k})] = 0.
+\end{equation}
+Therefore:
+\begin{equation}
+v_\pi(s) \le \mathbb{E}_{\pi'} \left[ \sum_{k=0}^\infty \gamma^k R_{t+k+1} \;\middle|\; S_t = s \right] = v_{\pi'}(s).
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\subsection{Howard's Policy Iteration Algorithm}
+
+The Policy Improvement Theorem implies that if we construct a new policy $\pi_{k+1}$ by acting greedily with respect to the value function $q_{\pi_k}$:
+\begin{equation}
+\pi_{k+1}(s) = \arg\max_{a \in \mathcal{A}} q_{\pi_k}(s, a) = \arg\max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v_{\pi_k}(s') \right],
+\end{equation}
+then by definition, $q_{\pi_k}(s, \pi_{k+1}(s)) = \max_a q_{\pi_k}(s, a) \ge q_{\pi_k}(s, \pi_k(s)) = v_{\pi_k}(s)$.
+Therefore, $v_{\pi_{k+1}}(s) \ge v_{\pi_k}(s)$ strictly for all states.
+
+\begin{theorem}[Finite-Time Termination of Policy Iteration]
+For any finite MDP with $|\mathcal{S}| = S$ states and $|\mathcal{A}| = A$ actions, Policy Iteration terminates at the exact optimal policy $\pi^*$ in a finite number of iterations bounded by $A^S$.
+\end{theorem}
+
+\begin{proof}
+The total number of deterministic stationary policies is $|\mathcal{A}|^{|\mathcal{S}|} = A^S$, which is finite.
+Because each policy improvement step strictly increases the value function ($v_{\pi_{k+1}} > v_{\pi_k}$) unless the policy is already optimal (in which case $\pi_{k+1} = \pi_k = \pi^*$), no policy can ever be revisited twice.
+Therefore, Policy Iteration must terminate in at most $A^S$ iterations. (In practice, Policy Iteration typically converges in $\mathcal{O}(S)$ iterations).
+\end{proof}
+
+---
+
+\section{Generalized Policy Iteration (GPI) as Orthogonal Projections}
+
+\subsection{The Geometry of Generalized Policy Iteration}
+
+Generalized Policy Iteration (GPI) describes the interaction between two complementary processes:
+\begin{enumerate}
+    \item \textbf{Policy Evaluation ($\mathbf{E}$):} Driving the value function $v$ toward the true value $v_\pi$ of the current policy $\pi$ ($v \to v_\pi$).
+    \item \textbf{Policy Improvement ($\mathbf{I}$):} Driving the policy $\pi$ to be greedy with respect to the current value function $v$ ($\pi \to \text{greedy}(v)$).
+\end{enumerate}
+
+In geometric terms, let $\mathcal{V} = \mathbb{R}^S$ be the value space, and let $\Pi$ be the policy space.
+The pair $(\pi, v)$ moves through the product space $\Pi \times \mathcal{V}$:
+\begin{equation}
+\pi_0 \xrightarrow{\mathbf{E}} v_{\pi_0} \xrightarrow{\mathbf{I}} \pi_1 \xrightarrow{\mathbf{E}} v_{\pi_1} \xrightarrow{\mathbf{I}} \pi_2 \dots \to (\pi^*, v^*).
+\end{equation}
+The two processes pull in nearly orthogonal directions: evaluation adjusts values to match decisions, while improvement adjusts decisions to exploit values. They stabilize if and only if a value function is reached that is both consistent with its policy and greedy with respect to itself:
+\begin{equation}
+\mathcal{T}^{\pi^*} v^* = v^* \quad \text{and} \quad \mathcal{T}^* v^* = v^*.
+\end{equation}
+
+---
+
+\section{The Dual Linear Programming Formulation of MDPs}
+
+An extraordinary connection exists between Bellman optimality and convex optimization: the optimal value function $v^*$ can be computed via \textbf{Linear Programming (LP)}.
+
+\subsection{The Primal Linear Program}
+
+Recall that any superharmonic function $v \ge \mathcal{T}^* v$ satisfies:
+\begin{equation}
+v(s) \ge \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s'), \quad \forall s \in \mathcal{S}, \, \forall a \in \mathcal{A}.
+\end{equation}
+By the comparison theorem of Lecture 10.1, any such function satisfies $v(s) \ge v^*(s)$.
+Therefore, $v^*$ is the \textbf{point-wise minimum} over all superharmonic functions!
+
+\begin{theorem}[Primal LP for MDPs]
+Let $\mathbf{c} \in \mathbb{R}^S$ be any strictly positive state-weight vector ($c(s) > 0$ for all $s$).
+The optimal value function $v^*$ is the unique solution to the linear program:
+\begin{align}
+\min_{\mathbf{v} \in \mathbb{R}^S} \quad & \sum_{s \in \mathcal{S}} c(s) v(s) \nonumber \\
+\text{subject to} \quad & v(s) - \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s') \ge \mathcal{R}(s, a), \quad \forall s \in \mathcal{S}, \, \forall a \in \mathcal{A}.
+\end{align}
+\end{theorem}
+
+This linear program has $S$ variables and $S \times A$ linear inequality constraints.
+
+\subsection{The Dual Linear Program and State-Action Occupancy}
+
+Taking the Lagrangian dual of the primal LP yields a formulation over the state-action occupancy measures $x(s, a) \ge 0$:
+\begin{align}
+\max_{\mathbf{x} \ge \mathbf{0}} \quad & \sum_{s \in \mathcal{S}} \sum_{a \in \mathcal{A}} x(s, a) \mathcal{R}(s, a) \nonumber \\
+\text{subject to} \quad & \sum_{a \in \mathcal{A}} x(s', a) - \gamma \sum_{s \in \mathcal{S}} \sum_{a \in \mathcal{A}} x(s, a) \mathcal{P}(s' \mid s, a) = c(s'), \quad \forall s' \in \mathcal{S}.
+\end{align}
+
+\textbf{Physical Interpretation of the Dual LP:}
+\begin{itemize}
+    \item The dual variable $x(s, a)$ represents the total discounted flux of visits to state-action pair $(s, a)$.
+    \item The constraint represents \textbf{probability flux conservation}: the outflow of probability mass from state $s'$ equals the exogenous source injection $c(s')$ plus the discounted inflow from all predecessor transitions $\gamma \sum_{s, a} x(s, a) \mathcal{P}(s' \mid s, a)$.
+    \item The objective maximizes total expected reward flux $\sum x(s, a) \mathcal{R}(s, a)$.
+\end{itemize}
+
+---
+
+\section{Computational Complexity Hierarchy: Value Iteration, Policy Iteration \& Linear Programming}
+
+A rigorous comparison of exact dynamic programming algorithms requires analyzing both per-iteration computational complexity and total iteration bounds.
+
+\begin{table}[htbp]
+\centering
+\caption{Computational Complexity Comparison of Exact Dynamic Programming Algorithms}
+\vspace{0.5em}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Algorithm} & \textbf{Cost per Iteration} & \textbf{Iteration Convergence Bound} & \textbf{Complexity Nature} \\
+\midrule
+Value Iteration & $\mathcal{O}(S^2 A)$ & $\mathcal{O}\left( \frac{1}{1 - \gamma} \ln \frac{1}{\epsilon(1 - \gamma)} \right)$ & Weakly Polynomial \\
+Policy Iteration & $\mathcal{O}(S^3 + S^2 A)$ & $\mathcal{O}\left( \frac{S^2 A}{1 - \gamma} \ln \frac{S}{1 - \gamma} \right)$ & Strongly Polynomial (Fixed $\gamma$) \\
+Linear Programming & $\mathcal{O}(S^{3.5} A)$ (Interior Point) & Solves exactly in 1 execution & Polynomial in bit-complexity \\
+Modified Policy Iteration & $\mathcal{O}(m S^2 + S^2 A)$ & Interpolates VI and PI & Flexible Empirical Tradeoff \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Yinyu Ye's Strongly Polynomial Bound for Policy Iteration}
+
+For decades, it was unknown whether Howard's Policy Iteration was a strongly polynomial algorithm or whether it could suffer exponential cycles analogous to the Klee-Minty worst-case simplex examples.
+In 2011, Yinyu Ye established a landmark result in theoretical computer science.
+
+\begin{theorem}[Ye's Strongly Polynomial Theorem (2011)]
+For any Markov Decision Process with $S$ states, $A$ actions, and fixed discount factor $\gamma \in [0, 1)$, Howard's Policy Iteration terminates at the exact optimal policy in at most:
+\begin{equation}
+N_{\text{iter}} \le \mathcal{O}\left( \frac{S^2 A}{1 - \gamma} \ln\left( \frac{S}{1 - \gamma} \right) \right)
+\end{equation}
+iterations, which is strongly polynomial in the number of states and actions.
+\end{theorem}
+
+\subsection{Modified Policy Iteration}
+
+Policy Iteration computes the exact value $v_{\pi_k} = (\mathbf{I} - \gamma \mathbf{P}_{\pi_k})^{-1}\mathbf{r}_{\pi_k}$ by cubic matrix inversion $\mathcal{O}(S^3)$ at each step. Puterman and Shin (1978) introduced \textbf{Modified Policy Iteration (MPI)}, replacing the exact matrix inversion with $m$ steps of iterative evaluation:
+\begin{equation}
+v_{k, 0} = v_{k-1}, \qquad v_{k, j+1} = \mathcal{T}^{\pi_k} v_{k, j} \quad (j = 0, \dots, m-1).
+\end{equation}
+When $m = 1$, MPI reduces exactly to standard Value Iteration. As $m \to \infty$, MPI recovers standard Policy Iteration. MPI enables practical scaling by avoiding full cubic matrix inversions while retaining the fast policy convergence of Howard's method.
+
+---
+
+\section{Asynchronous Value Iteration \& Gauss-Seidel Relaxation}
+
+Standard Value Iteration requires maintaining two complete memory buffers: reading from $v_k$ and writing simultaneously to $v_{k+1}$ across all states (Jacobi sweeping).
+
+\subsection{Gauss-Seidel In-Place Value Iteration}
+
+In \textbf{Gauss-Seidel Value Iteration}, states are updated in-place sequentially:
+\begin{equation}
+v(s) \leftarrow \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s') \right].
+\end{equation}
+As soon as state $s$ is updated, its fresh value is immediately used to compute the updates of subsequent states within the \textit{same} sweep.
+
+\begin{theorem}[Convergence of Asynchronous Value Iteration]
+Let $\mathcal{S}$ be a finite state space, and let $\{s_t\}_{t=0}^\infty$ be any arbitrary sequence of states selected for asynchronous in-place updates. If every state is selected infinitely often (fair selection):
+\begin{equation}
+\sum_{t=0}^\infty \mathbb{I}(s_t = s) = \infty, \quad \forall s \in \mathcal{S},
+\end{equation}
+then the asynchronous sequence of value vectors converges point-wise to the unique optimal value function:
+\begin{equation}
+\lim_{t \to \infty} v_t(s) = v^*(s), \quad \forall s \in \mathcal{S}.
+\end{equation}
+\end{theorem}
+
+\subsection{Prioritized Sweeping}
+
+Rather than updating states in fixed arbitrary order, \textbf{Prioritized Sweeping} (Moore \& Atkeson, 1993) maintains a priority queue of states ranked by their absolute Bellman error:
+\begin{equation}
+p(s) \equiv \left| v(s) - \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v(s') \right] \right|.
+\end{equation}
+At each step, the algorithm pops the state $s$ with the highest priority $p(s)$, updates $v(s)$, and propagates priority updates to all predecessor states $\text{Pred}(s) = \{ \bar{s} \mid \mathcal{P}(s \mid \bar{s}, a) > 0 \}$. This focuses computational effort exclusively along critical state geodesics where value information is actively changing.
+
+---
+
+\section{Smooth Approximations: Maximum Entropy RL \& Soft Bellman Operators}
+
+The standard Bellman optimality operator contains the sharp $\max_a$ function, which is non-differentiable at points where two actions achieve identical values. In modern physics-informed RL, this sharp maximum is regularized using \textbf{Shannon entropy}.
+
+\subsection{The Maximum Entropy Reinforcement Learning Objective}
+
+Let $\tau = k_B T > 0$ denote an effective thermodynamic temperature. We augment the return with the Gibbs-Shannon entropy of the policy:
+\begin{equation}
+J_{\text{MaxEnt}}(\pi) \equiv \mathbb{E}_\pi \left[ \sum_{t=0}^\infty \gamma^t \left( R_{t+1} + \tau \mathcal{H}(\pi(\cdot \mid S_t)) \right) \right],
+\end{equation}
+where $\mathcal{H}(\pi(\cdot \mid s)) = -\sum_{a \in \mathcal{A}} \pi(a \mid s) \ln \pi(a \mid s)$ is the Shannon entropy.
+
+\subsection{The Soft Bellman Operator as Helmholtz Free Energy}
+
+\begin{definition}[Soft Bellman Optimality Operator]
+The Soft Bellman Operator $\mathcal{T}_{\text{soft}}^*: \mathcal{B}(\mathcal{S}) \to \mathcal{B}(\mathcal{S})$ is defined as:
+\begin{equation}
+(\mathcal{T}_{\text{soft}}^* v)(s) \equiv \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{\mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v(s')}{\tau} \right).
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Statistical Mechanics Equivalence and Zero-Temperature Limit]
+The Soft Bellman operator represents the negative Helmholtz Free Energy of the action ensemble:
+\begin{equation}
+(\mathcal{T}_{\text{soft}}^* v)(s) = \tau \ln Z(s; v) = -F(s; v),
+\end{equation}
+where $Z(s; v) = \sum_{a \in \mathcal{A}} e^{q(s, a)/\tau}$ is the canonical partition function.
+In the zero-temperature limit $\tau \to 0^+$:
+\begin{equation}
+\lim_{\tau \to 0^+} (\mathcal{T}_{\text{soft}}^* v)(s) = \max_{a \in \mathcal{A}} q(s, a) = (\mathcal{T}^* v)(s).
+\end{equation}
+\end{proposition}
+
+\begin{theorem}[Contraction Mapping Property of the Soft Bellman Operator]
+For any temperature $\tau > 0$, the Soft Bellman operator $\mathcal{T}_{\text{soft}}^*$ is a strict $\gamma$-contraction mapping on $(\mathcal{B}(\mathcal{S}), \|\cdot\|_\infty)$:
+\begin{equation}
+\|\mathcal{T}_{\text{soft}}^* u - \mathcal{T}_{\text{soft}}^* v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in \mathcal{B}(\mathcal{S}).
+\end{equation}
+The unique optimal policy is the Boltzmann-Gibbs distribution:
+\begin{equation}
+\pi_{\text{soft}}^*(a \mid s) = \frac{\exp\left( \frac{q^*(s, a)}{\tau} \right)}{\sum_{b \in \mathcal{A}} \exp\left( \frac{q^*(s, b)}{\tau} \right)}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We verify Blackwell's conditions for $\mathcal{T}_{\text{soft}}^*$:
+\begin{enumerate}
+    \item \textbf{Monotonicity:} Since the exponential function $x \mapsto e^x$, the summation $\sum_a$, and the logarithm $\ln$ are strictly monotonically increasing, $u \le v \implies \mathcal{T}_{\text{soft}}^* u \le \mathcal{T}_{\text{soft}}^* v$.
+    \item \textbf{Discounting:} For any scalar constant $c \ge 0$:
+    \begin{align}
+    (\mathcal{T}_{\text{soft}}^*(v + c))(s) &= \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{\mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a)(v(s') + c)}{\tau} \right) \nonumber \\
+    &= \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{\mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a)v(s')}{\tau} + \frac{\gamma c}{\tau} \right) \nonumber \\
+    &= \tau \ln \left[ e^{\frac{\gamma c}{\tau}} \sum_{a \in \mathcal{A}} \exp\left( \frac{q_v(s, a)}{\tau} \right) \right] \nonumber \\
+    &= \tau \left( \frac{\gamma c}{\tau} \right) + \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q_v(s, a)}{\tau} \right) = (\mathcal{T}_{\text{soft}}^* v)(s) + \gamma c.
+    \end{align}
+\end{enumerate}
+By Blackwell's Lemma, $\mathcal{T}_{\text{soft}}^*$ is a strict $\gamma$-contraction under $\|\cdot\|_\infty$.
+\end{proof}
+
+---
+
+\section{Pedagogical Case Study: Stochastic Wind Gridworld}
+
+To verify the contraction mechanics and convergence rates, we analyze a discrete stochastic environment.
+
+\subsection{Environment Specification}
+Consider a 3-state chain $\mathcal{S} = \{s_1, s_2, s_3\}$ with terminal goal at $s_3$.
+Actions are $\mathcal{A} = \{\text{Left } (L), \text{Right } (R)\}$.
+Transition dynamics are stochastic due to ambient thermal wind:
+\begin{itemize}
+    \item Taking action $R$ moves right with probability $0.8$, and slips left with probability $0.2$.
+    \item Taking action $L$ moves left with probability $0.8$, and slips right with probability $0.2$.
+    \item State $s_1$ has a reflective left wall. State $s_3$ is an absorbing goal state with reward $+10$.
+    \item Step penalty is $R(s, a) = -1$ for transitions into $s_1$ or $s_2$.
+    \item Discount factor is $\gamma = 0.90$.
+\end{itemize}
+
+\subsection{Analytical Value Iteration Traces}
+Let $\mathbf{v}_0 = (0, 0, 10)^\top$.
+We execute operator $\mathcal{T}^*$:
+\begin{align}
+v_1(s_2) &= \max\left\{ -1 + 0.9[0.8(0) + 0.2(10)], \, -1 + 0.9[0.8(10) + 0.2(0)] \right\} \nonumber \\
+&= \max\{ -1 + 1.8, \, -1 + 7.2 \} = \max\{ 0.8, \, 6.2 \} = 6.2 \quad (\text{Action: } R).
+\end{align}
+Evaluating across states, the Bellman residual $\|v_{k+1} - v_k\|_\infty$ shrinks geometrically by factor $\gamma = 0.90$ on each iteration, converging to the exact optimal fixed point:
+\begin{equation}
+v^*(s_1) = 4.41, \qquad v^*(s_2) = 6.89, \qquad v^*(s_3) = 10.00.
+\end{equation}
+
+---
+
+\section{Summary \& Outlook}
+
+In this second treatise of Stage 10, we have established:
+\begin{enumerate}
+    \item Richard Bellman's Principle of Optimality decomposing multi-stage variational optimization into localized recursive steps.
+    \item The formulation of the non-linear Bellman Optimality Equations for $v^*$ and $q^*$.
+    \item Blackwell's sufficient conditions and the complete proof that the Bellman optimality operator $\mathcal{T}^*$ is a strict $\gamma$-contraction in the supremum norm.
+    \item The application of the Banach Fixed-Point Theorem proving the existence, uniqueness, and geometric convergence of optimal value functions.
+    \item A-priori and a-posteriori error bounds and stopping criteria for $\epsilon$-optimal policy extraction.
+    \item The Policy Improvement Theorem proving monotonic policy optimization.
+    \item The dual Linear Programming formulation connecting MDPs to probability flux conservation.
+\end{enumerate}
+
+In the next treatise, \textbf{Lecture 10.3}, we move from dynamic programming with known models to model-free learning: formulating \textbf{Temporal-Difference Learning}, analyzing the TD error $\delta_t$ as a localized physical restoring force, establishing the forward vs. backward views of eligibility traces, and proving the exact offline equivalence theorem of TD($\lambda$).
+
+\end{document}

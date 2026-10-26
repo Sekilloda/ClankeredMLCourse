@@ -1,0 +1,15 @@
+# Core Numerical & Scientific Computing
+numpy>=1.23.0
+scipy>=1.9.0
+matplotlib>=3.6.0
+
+# PDF Analysis & Page Verification
+pypdf>=3.0.0
+
+# Interactive Jupyter Notebook Execution
+jupyter>=1.0.0
+ipykernel>=6.0.0
+notebook>=6.5.0
+
+# Deep Learning & Automatic Differentiation (Used in Labs 8 & 9)
+torch>=2.0.0

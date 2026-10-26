@@ -1,0 +1,110 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 9: Non-Equilibrium Generative Modeling \& Diffusion SDEs} \\
+\Large Problem Set 09: Thermodynamic Foundations, Score Matching, and Reverse SDEs}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Instructions}
+This problem set is designed to test your technical mastery of non-equilibrium thermodynamics, continuous-time stochastic differential equations, score matching, and normalizing flows. Complete, rigorous mathematical derivations from first principles are required for all parts.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: Gaussian-Bernoulli Restricted Boltzmann Machines [25 Points]}
+
+In physical modeling (e.g., lattice field configurations or continuous sensor measurements), visible variables are frequently continuous real numbers $\mathbf{v} \in \mathbb{R}^D$, while latent factors remain discrete binary spins $\mathbf{h} \in \{0, 1\}^H$.
+The joint Hamiltonian of a \textbf{Gaussian-Bernoulli Restricted Boltzmann Machine (GB-RBM)} is defined by:
+\begin{equation}
+E(\mathbf{v}, \mathbf{h}) = \sum_{i=1}^D \frac{(v_i - b_i)^2}{2\sigma_i^2} - \sum_{j=1}^H c_j h_j - \sum_{i=1}^D \sum_{j=1}^H \frac{v_i}{\sigma_i^2} W_{ij} h_j,
+\end{equation}
+where $\sigma_i^2 > 0$ is the variance of visible coordinate $i$.
+
+\begin{enumerate}
+    \item[(a)] \textbf{[8 Points]} Analytically marginalize over the $2^H$ binary hidden spin configurations to derive the exact visible Free Energy $\mathcal{F}(\mathbf{v})$ such that $p(\mathbf{v}) = \frac{1}{Z} e^{-\mathcal{F}(\mathbf{v})}$. Show all algebraic steps.
+    \item[(b)] \textbf{[8 Points]} Derive the exact conditional distributions $p(\mathbf{h} \mid \mathbf{v})$ and $p(\mathbf{v} \mid \mathbf{h})$. Prove that $p(\mathbf{v} \mid \mathbf{h})$ is an isotropic Gaussian whose conditional mean is an affine function of the hidden vector $\mathbf{h}$.
+    \item[(c)] \textbf{[9 Points]} Derive the exact gradient of the log-likelihood with respect to the coupling weights $\frac{\partial \ln p(\mathbf{v})}{\partial W_{ij}}$, identifying the positive clamped phase and the negative free phase. Explain how Block Gibbs sampling is executed for continuous GB-RBMs.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Problem 2: Asymptotic Variance Scaling: Pathwise Reparameterization vs. REINFORCE [25 Points]}
+
+Consider a 1D scalar latent variable $z \sim q_\mu(z) = \mathcal{N}(\mu, \sigma^2)$ with known variance $\sigma^2 > 0$ and unknown mean $\mu \in \mathbb{R}$. We seek to minimize the expected quadratic loss:
+\begin{equation}
+\mathcal{L}(\mu) = \mathbb{E}_{z \sim q_\mu(z)} \left[ \frac{1}{2}(z - z^*)^2 \right],
+\end{equation}
+where $z^* \in \mathbb{R}$ is a fixed target coordinate.
+
+\begin{enumerate}
+    \item[(a)] \textbf{[6 Points]} Formulate the Score Function (REINFORCE) gradient estimator $\hat{g}_{\text{score}}$ using a single sample $z \sim \mathcal{N}(\mu, \sigma^2)$. Prove that $\mathbb{E}[\hat{g}_{\text{score}}] = \nabla_\mu \mathcal{L}(\mu) = \mu - z^*$.
+    \item[(b)] \textbf{[6 Points]} Formulate the Pathwise Reparameterization gradient estimator $\hat{g}_{\text{path}}$ using an independent base noise sample $\epsilon \sim \mathcal{N}(0, 1)$ where $z = \mu + \sigma \epsilon$. Prove that $\mathbb{E}[\hat{g}_{\text{path}}] = \nabla_\mu \mathcal{L}(\mu) = \mu - z^*$.
+    \item[(c)] \textbf{[8 Points]} Calculate the exact analytical variances $\operatorname{Var}(\hat{g}_{\text{score}})$ and $\operatorname{Var}(\hat{g}_{\text{path}})$.
+    \item[(d)] \textbf{[5 Points]} Compute the asymptotic variance ratio $\lim_{|z^* - \mu| \to \infty} \frac{\operatorname{Var}(\hat{g}_{\text{score}})}{\operatorname{Var}(\hat{g}_{\text{path}})}$. Explain physically why the score function estimator suffers catastrophic variance explosion in deep latent architectures.
+\end{enumerate}
+
+\newpage
+
+\section*{Problem 3: Continuous Normalizing Flows and Monge-Amp\`{e}re Optimal Transport [25 Points]}
+
+Let $p_0(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I}_2)$ be a 2D standard isotropic Gaussian base density, and let $p_1(\mathbf{x}) = \mathcal{N}\left( \mathbf{0}, \boldsymbol{\Sigma} \right)$ be an anisotropic target Gaussian density, where:
+\begin{equation}
+\boldsymbol{\Sigma} = \begin{bmatrix} \sigma_1^2 & 0 \\ 0 & \sigma_2^2 \end{bmatrix}, \quad \sigma_1 > \sigma_2 > 0.
+\end{equation}
+
+\begin{enumerate}
+    \item[(a)] \textbf{[7 Points]} According to Yann Brenier's optimal transport theorem, the optimal transport map $\mathbf{T}: \mathbb{R}^2 \to \mathbb{R}^2$ minimizing the quadratic Wasserstein distance $\mathcal{W}_2^2(p_0, p_1) = \int \frac{1}{2}\|\mathbf{z} - \mathbf{T}(\mathbf{z})\|^2 p_0(\mathbf{z}) d\mathbf{z}$ is the gradient of a strictly convex potential: $\mathbf{T}(\mathbf{z}) = \nabla \psi(\mathbf{z})$.
+    Solve the non-linear Monge-Amp\`{e}re equation:
+    \begin{equation}
+    \det\left( \nabla^2 \psi(\mathbf{z}) \right) = \frac{p_0(\mathbf{z})}{p_1(\nabla \psi(\mathbf{z}))}
+    \end{equation}
+    analytically to determine $\psi(\mathbf{z})$. Verify that $\nabla^2 \psi(\mathbf{z}) \succ \mathbf{0}$.
+    \item[(b)] \textbf{[8 Points]} Calculate the exact 2-Wasserstein distance $\mathcal{W}_2(p_0, p_1)$ between the two distributions.
+    \item[(c)] \textbf{[10 Points]} Construct the continuous-time velocity field $\mathbf{v}(\mathbf{z}, t)$ for $t \in [0, 1]$ generating the Benamou-Brenier straight-line optimal transport geodesic:
+    \begin{equation}
+    \frac{d\mathbf{z}(t)}{dt} = \mathbf{v}(\mathbf{z}(t), t), \quad \mathbf{z}(0) \sim p_0, \quad \mathbf{z}(1) \sim p_1.
+    \end{equation}
+    Verify that $\mathbf{v}(\mathbf{z}, t)$ satisfies the continuity equation $\frac{\partial p_t}{\partial t} + \nabla \cdot (p_t \mathbf{v}) = 0$.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Problem 4: Anderson Reverse-Time SDE for a Charged Brownian Particle [25 Points]}
+
+Consider a 2D charged colloidal particle of unit mass in a viscous solvent subjected to an isotropic harmonic trapping potential $U(\mathbf{x}) = \frac{1}{2}\gamma \|\mathbf{x}\|^2$ and an external perpendicular magnetic field $\mathbf{B} = B \hat{\mathbf{z}}$. In the overdamped regime, the forward It\^{o} SDE is:
+\begin{equation}
+d\mathbf{x} = -\mathbf{A} \mathbf{x} \, dt + \sigma d\mathbf{w}_t, \quad \text{where} \quad \mathbf{A} = \begin{bmatrix} \gamma & \omega \\ -\omega & \gamma \end{bmatrix},
+\end{equation}
+where $\gamma > 0$ is friction, $\omega = q B / m$ is the cyclotron frequency, and $\mathbf{w}_t$ is standard 2D Brownian motion.
+The particle is initialized at deterministic point $\mathbf{x}(0) = \mathbf{x}_0 \in \mathbb{R}^2$.
+
+\begin{enumerate}
+    \item[(a)] \textbf{[7 Points]} Derive the exact forward transition probability density $p_t(\mathbf{x} \mid \mathbf{x}_0)$. Express the time-dependent mean $\boldsymbol{\mu}(t)$ and covariance $\boldsymbol{\Sigma}(t)$ explicitly in terms of matrix exponentials.
+    \item[(b)] \textbf{[6 Points]} Compute the exact time-dependent Stein score field $\nabla_{\mathbf{x}} \ln p_t(\mathbf{x} \mid \mathbf{x}_0)$ analytically.
+    \item[(c)] \textbf{[6 Points]} Formulate Brian Anderson's continuous Reverse-Time SDE running backward from $t = T$ to $t = 0$. Identify the dissipative and non-equilibrium rotational drift terms.
+    \item[(d)] \textbf{[6 Points]} Derive the deterministic Song et al. Probability Flow ODE for this system. Prove that the Probability Flow ODE vector field has zero curl if and only if $\omega = 0$.
+\end{enumerate}
+
+\end{document}

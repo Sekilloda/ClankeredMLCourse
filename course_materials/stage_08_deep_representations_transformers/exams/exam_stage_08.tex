@@ -1,0 +1,123 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\title{\textbf{Stage 8: Deep Representation Dynamics \& Attention Algebra} \\ 
+\large \textbf{Comprehensive Doctoral Qualifying Examination}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Time Allowed: 3 Hours} \quad | \quad \textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This examination tests advanced doctoral-level competence in deep representation theory, geometric deep learning, and continuous dynamical systems. Topics include functional completeness and tropical geometry of deep ReLU networks, reverse-mode automatic differentiation and Pontryagin adjoints, group representation theory and expressivity bounds on graph isomorphism, and the statistical mechanics of attention algebra and continuous-depth Neural ODEs. Full analytical rigor and explicit step-by-step proofs are required.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Instructions to Candidates}
+\begin{itemize}
+    \item Answer \textbf{all four questions}. Each question carries 25 points. Total available marks: 100 points.
+    \item State clearly all assumptions, lemmas, and mathematical definitions.
+    \item Justify every step in derivations. Hand-waving assertions will receive zero partial credit.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 1: Universal Approximation and Tropical Region Geometry [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[7 Points]} Let $K \subset \mathbb{R}^D$ be a compact Hausdorff space, and let $\sigma: \mathbb{R} \to \mathbb{R}$ be a continuous sigmoidal activation function.
+    State the Riesz-Markov-Kakutani representation theorem for the dual space $C(K)^*$.
+    Formulate the Hahn-Banach density criterion, and prove that the density of the linear span $\Sigma_D(\sigma) = \operatorname{span}\{\sigma(\mathbf{w}^\top \mathbf{x} + b)\}$ in $C(K)$ is equivalent to proving that $\sigma$ is discriminatory with respect to finite regular signed Borel measures $\mu \in \mathcal{M}(K)$.
+    
+    \item[\textbf{(b)}] \textbf{[8 Points]} Consider the max-plus tropical semiring $(\mathbb{R}_{\text{trop}}, \oplus, \odot)$ where $x \oplus y = \max(x, y)$ and $x \odot y = x + y$.
+    Prove that any feedforward neural network with Rectified Linear Unit ($\text{ReLU}(z) = \max(0, z)$) activations can be expressed as the difference of two convex tropical polynomials $f(\mathbf{x}) = F(\mathbf{x}) - G(\mathbf{x})$.
+    
+    \item[\textbf{(c)}] \textbf{[10 Points]} Consider a deep ReLU network $f: \mathbb{R}^D \to \mathbb{R}$ with $L$ hidden layers, each of width $W \ge D$.
+    Prove that the maximal number of linear polyhedral regions $N_{\text{regions}}$ that the network can generate in $\mathbb{R}^D$ scales as:
+    \begin{equation}
+    N_{\text{regions}} = \mathcal{O}\left( \left(\frac{W}{D}\right)^{D(L-1)} W^D \right).
+    \end{equation}
+    Contrast this with a shallow 1-hidden-layer network possessing the identical total parameter count $P = L \cdot W$, and explain why depth achieves an exponential advantage over width in partitioning configuration space.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Automatic Differentiation and Pontryagin Adjoint Sensitivity [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[8 Points]} Formulate the algebra of dual numbers $\mathbb{D} = \mathbb{R}[\epsilon]/(\epsilon^2)$ where $\epsilon^2 = 0$.
+    Prove that for any real-analytic function $f: \mathbb{R}^N \to \mathbb{R}^M$, evaluating $f(\mathbf{x} + \mathbf{v}\epsilon)$ computes the exact Jacobian-Vector Product $\operatorname{JVP}(\mathbf{x}, \mathbf{v}) = \mathbf{J}_f(\mathbf{x}) \mathbf{v}$ in a single forward pass.
+    Contrast the computational complexity of Forward-Mode AD with Reverse-Mode AD for scalar loss functions $\mathcal{L}: \mathbb{R}^N \to \mathbb{R}$ where $N = 10^8$.
+    
+    \item[\textbf{(b)}] \textbf{[9 Points]} Let $\mathbf{h}(t) \in \mathbb{R}^D$ evolve under the continuous dynamical system $\dot{\mathbf{h}}(t) = f(\mathbf{h}(t), \boldsymbol{\theta})$ for $t \in [0, T]$ with loss $\mathcal{L}(\mathbf{h}(T))$.
+    Derive the continuous Pontryagin Adjoint Differential Equation:
+    \begin{equation}
+    \frac{d\mathbf{a}(t)}{dt} = -\mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \mathbf{h}(t)}, \quad \mathbf{a}(T) = \nabla_{\mathbf{h}(T)} \mathcal{L},
+    \end{equation}
+    and prove that the parameter gradient is given by the continuous integral:
+    \begin{equation}
+    \frac{\partial \mathcal{L}}{\partial \boldsymbol{\theta}} = \int_0^T \mathbf{a}(t) \frac{\partial f(\mathbf{h}(t), \boldsymbol{\theta})}{\partial \boldsymbol{\theta}} dt.
+    \end{equation}
+    
+    \item[\textbf{(c)}] \textbf{[8 Points]} Define Pearlmutter's $\mathcal{R}_{\mathbf{v}}$-operator for directional derivatives.
+    Prove that applying $\mathcal{R}_{\mathbf{v}}$ to the parameter gradient evaluates the exact Hessian-Vector Product:
+    \begin{equation}
+    \mathcal{R}_{\mathbf{v}}\{ \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) \} = \nabla_{\boldsymbol{\theta}}^2 \mathcal{L}(\boldsymbol{\theta}) \mathbf{v} = \mathbf{H} \mathbf{v},
+    \end{equation}
+    and explain how this is implemented in deep learning frameworks without constructing the full $N \times N$ Hessian matrix.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Geometric Deep Learning, Lie Groups, and 1-WL Limits [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[8 Points]} Let $G$ be a Lie group acting on Hilbert space $L^2(\mathbb{R}^D)$ via the continuous translation operator $[T_{\mathbf{t}} f](\mathbf{x}) = f(\mathbf{x} - \mathbf{t})$.
+    Prove that a bounded continuous linear operator $\mathcal{K}: L^2(\mathbb{R}^D) \to L^2(\mathbb{R}^D)$ is translation-equivariant ($\mathcal{K} \circ T_{\mathbf{t}} = T_{\mathbf{t}} \circ \mathcal{K}$ for all $\mathbf{t} \in \mathbb{R}^D$) if and only if $\mathcal{K}$ is a spatial convolution operator $[\mathcal{K} f](\mathbf{x}) = (k * f)(\mathbf{x})$.
+    
+    \item[\textbf{(b)}] \textbf{[9 Points]} In the rotation group $SO(3)$, spherical harmonics $\{Y_l^m\}_{m=-l}^l$ span the $(2l+1)$-dimensional irreducible representation $V_l$.
+    Formulate the Clebsch-Gordan tensor product decomposition $V_{l_1} \otimes V_{l_2} = \bigoplus_{L=|l_1-l_2|}^{l_1+l_2} V_L$.
+    For $l_1 = 1$ and $l_2 = 1$, explicitly compute the output features corresponding to $L = 0$ (scalar dot product), $L = 1$ (vector cross product), and $L = 2$ (traceless symmetric quadrupole tensor).
+    
+    \item[\textbf{(c)}] \textbf{[8 Points]} Formulate the 1-Weisfeiler-Lehman (1-WL) graph color refinement algorithm.
+    Prove that standard Message Passing Neural Networks (MPNNs) are strictly bounded in expressivity by 1-WL.
+    Construct a concrete counterexample demonstrating that an MPNN cannot distinguish a 6-cycle from two disjoint 3-cycles.
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Attention Algebra, RoPE, and Neural ODE Diffeomorphisms [25 Points]}
+
+\begin{enumerate}
+    \item[\textbf{(a)}] \textbf{[8 Points]} Let $\mathbf{q}, \mathbf{k} \in \mathbb{R}^{d_k}$ be independent standard normal random vectors.
+    Prove that $\mathbb{E}[\mathbf{q}^\top \mathbf{k}] = 0$ and $\operatorname{Var}(\mathbf{q}^\top \mathbf{k}) = d_k$.
+    Prove that in the absence of the $1/\sqrt{d_k}$ scaling factor, the softmax Jacobian $\mathbf{J}_{\text{softmax}} = \operatorname{diag}(\mathbf{a}) - \mathbf{a}\mathbf{a}^\top$ vanishes exponentially as $d_k \to \infty$, and explain how $1/\sqrt{d_k}$ scaling maintains stable unit gradient variance.
+    
+    \item[\textbf{(b)}] \textbf{[9 Points]} Formulate Rotary Position Embedding (RoPE) in the complex plane: $\tilde{z}_k(m) = z_k e^{i m \theta_k}$.
+    Prove from first principles that the Euclidean inner product of rotary-encoded queries and keys $\langle \mathbf{R}_m \mathbf{q}, \mathbf{R}_n \mathbf{k} \rangle$ depends strictly on the relative position offset $m - n$.
+    
+    \item[\textbf{(c)}] \textbf{[8 Points]} State the Picard-Lindelöf existence and uniqueness theorem for autonomous Neural ODEs $\dot{\mathbf{h}} = f(\mathbf{h})$.
+    Prove that continuous trajectories with distinct initial conditions cannot intersect at finite time.
+    Use this non-crossing property to prove that a standard 2D Neural ODE cannot linearly classify concentric rings in $\mathbb{R}^2$, and explain how Augmented Neural ODEs (ANODEs) resolve this dilemma.
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,680 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Lecture 5.4: Coordinate Ascent Variational Inference in Conditionally Conjugate Exponential Families}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Coordinate Ascent Variational Inference (CAVI) within conditionally conjugate exponential family models. We prove the foundational Ghahramani-Beal theorem: whenever complete conditionals belong to the exponential family, each optimal coordinate variational density belongs to the exact same parametric family, with updated natural parameters equal to the cavity-averaged conditional natural parameters. We formulate Variational Message Passing (VMP) on factor graphs, translating functional inference into local message exchanges of expected sufficient statistics. We execute complete, unabridged derivations for two landmark models: (1) Variational Bayesian Gaussian Mixture Models (VB-GMM) under Normal-Wishart and Dirichlet conjugate priors, proving how the variational objective enacts Automatic Relevance Determination (ARD) to spontaneously prune superfluous clusters; and (2) Latent Dirichlet Allocation (LDA), deriving the variational Dirichlet-Multinomial coordinate fixed points. Finally, we establish the full analytical formula for the VB-GMM Evidence Lower Bound and provide rigorous solutions for Poisson-Gamma latent rate estimation.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Chemical Potentials and Multi-Component Ensembles}
+\label{sec:physical_scaffolding}
+
+In multi-component chemical and condensed matter thermodynamics, consider an open system comprising $K$ distinct chemical species exchanging particles with a reservoir.
+The microstate of the system is described by internal configuration variables $\mathbf{x}$ and particle numbers $\mathbf{N} = (N_1, \dots, N_K)^\top$.
+The fundamental thermodynamic potential governing such systems at constant temperature $T$ and volume $V$ is the \textbf{Grand Potential} $\Phi$:
+\begin{equation}
+\label{eq:grand_potential_def}
+\Phi \triangleq U - T S - \sum_{k=1}^K \mu_k N_k = -k_B T \ln \Xi(T, V, \boldsymbol{\mu}),
+\end{equation}
+where $\mu_k \triangleq \left( \frac{\partial U}{\partial N_k} \right)_{S, V, N_{j \neq k}}$ is the \textbf{chemical potential} of species $k$, and $\Xi$ is the grand canonical partition function:
+\begin{equation}
+\label{eq:grand_partition_function}
+\Xi = \sum_{\mathbf{N}} \int d\mathbf{x} \exp\left( -\beta \left[ \mathcal{H}(\mathbf{x}, \mathbf{N}) - \sum_{k=1}^K \mu_k N_k \right] \right).
+\end{equation}
+Notice the mathematical structure: the chemical potentials $\boldsymbol{\mu} = (\mu_1, \dots, \mu_K)^\top$ enter as linear conjugate driving forces coupled to the particle number operators $N_k$.
+When the system is partitioned into macroscopic sub-volumes or interacting compartments, equilibrium is established when the chemical potentials of every species equalize across all internal interfaces:
+\begin{equation}
+\label{eq:chemical_equilibrium}
+\mu_k^{(A)} = \mu_k^{(B)} = \dots = \mu_k^{(\text{reservoir})}, \quad \forall k \in \{1, \dots, K\}.
+\end{equation}
+In Bayesian machine learning, the role of chemical potentials is played by the \textbf{natural parameters} of exponential family distributions.
+When latent variables interact, equilibrium under mean-field coordinate ascent is attained when the expected natural parameters balance across all Markov boundaries!
+
+\section{Conditionally Conjugate Exponential Families}
+\label{sec:conditionally_conjugate}
+
+We now formalize the general class of graphical models where Mean-Field Variational Inference reduces from infinite-dimensional functional optimization to closed-form algebraic updates of natural parameters.
+
+\subsection{Definition of Conditional Conjugacy}
+
+Let $\mathbf{x} = (x_1, \dots, x_N)$ denote observed data and $\mathbf{z} = (z_1, \dots, z_M)$ denote latent variables and parameters.
+\begin{definition}[Conditionally Conjugate Exponential Family]
+A joint probability distribution $p(\mathbf{x}, \mathbf{z})$ is said to be \textbf{conditionally conjugate} if the complete conditional distribution of each latent node $z_j$, given its Markov Blanket $\operatorname{MB}(z_j)$, belongs to an exponential family:
+\begin{equation}
+\label{eq:conditional_exp_family_def}
+p(z_j \mid \operatorname{MB}(z_j)) = h_j(z_j) \exp\left( \boldsymbol{\eta}_j(\operatorname{MB}(z_j))^\top \mathbf{u}_j(z_j) - A_j(\boldsymbol{\eta}_j(\operatorname{MB}(z_j))) \right),
+\end{equation}
+where:
+\begin{itemize}
+    \item $h_j(z_j)$ is the base reference measure of node $j$.
+    \item $\mathbf{u}_j(z_j) \in \mathbb{R}^{D_j}$ is the vector of sufficient statistics of $z_j$.
+    \item $\boldsymbol{\eta}_j(\operatorname{MB}(z_j)) \in \mathbb{R}^{D_j}$ is the natural parameter vector for $z_j$, which is a function of the variables in its Markov Blanket $\operatorname{MB}(z_j)$.
+    \item $A_j(\boldsymbol{\eta})$ is the log-partition function of the exponential family.
+\end{itemize}
+\end{definition}
+
+This condition is satisfied by an immense class of classical and modern Bayesian models, including Gaussian Mixture Models, Factor Analysis, Hidden Markov Models, Latent Dirichlet Allocation, Bayesian Matrix Factorization, and Hierarchical Dirichlet Processes.
+
+\subsection{The Universal CAVI Exponential Family Theorem}
+
+What happens when we apply Coordinate Ascent Variational Inference to a conditionally conjugate model?
+The answer is given by a foundational theorem due to Zoubin Ghahramani and Matthew Beal (2000):
+\begin{theorem}[Ghahramani-Beal CAVI Theorem]
+\label{thm:ghahramani_beal}
+Assume that the joint model $p(\mathbf{x}, \mathbf{z})$ is conditionally conjugate according to \eqref{eq:conditional_exp_family_def}.
+Then, under the factorized mean-field variational family $q(\mathbf{z}) = \prod_{j=1}^M q_j(z_j)$, the optimal coordinate distribution $q_j^*(z_j)$ belongs to the \textbf{exact same exponential family} as the true conditional $p(z_j \mid \operatorname{MB}(z_j))$:
+\begin{equation}
+\label{eq:optimal_qj_exp_family}
+q_j^*(z_j) = h_j(z_j) \exp\left( (\boldsymbol{\eta}_j^*)^\top \mathbf{u}_j(z_j) - A_j(\boldsymbol{\eta}_j^*) \right),
+\end{equation}
+where the updated natural parameter vector $\boldsymbol{\eta}_j^*$ is simply the expectation of the conditional natural parameter vector evaluated under the variational distribution:
+\begin{equation}
+\label{eq:cavi_natural_param_update}
+\boldsymbol{\eta}_j^* = \mathbb{E}_{q_{-j}} \left[ \boldsymbol{\eta}_j(\operatorname{MB}(z_j)) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the universal CAVI master equation (Theorem~5.2 of Lecture 5.2), the optimal coordinate log-density satisfies:
+\begin{equation}
+\label{eq:proof_cavi_step1}
+\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] + \text{const}.
+\end{equation}
+By the Markov Blanket Localization Theorem (Theorem~5.3 of Lecture 5.2):
+\begin{equation}
+\label{eq:proof_cavi_step2}
+\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}} \left[ \ln p(z_j \mid \operatorname{MB}(z_j)) \right] + \text{const}.
+\end{equation}
+Now substitute the exponential family definition \eqref{eq:conditional_exp_family_def} into \eqref{eq:proof_cavi_step2}:
+\begin{align}
+\ln q_j^*(z_j) &= \mathbb{E}_{q_{-j}} \left[ \ln h_j(z_j) + \boldsymbol{\eta}_j(\operatorname{MB}(z_j))^\top \mathbf{u}_j(z_j) - A_j(\boldsymbol{\eta}_j(\operatorname{MB}(z_j))) \right] + \text{const} \nonumber \\
+&= \ln h_j(z_j) + \left( \mathbb{E}_{q_{-j}} \left[ \boldsymbol{\eta}_j(\operatorname{MB}(z_j)) \right] \right)^\top \mathbf{u}_j(z_j) - \mathbb{E}_{q_{-j}} \left[ A_j(\boldsymbol{\eta}_j(\operatorname{MB}(z_j))) \right] + \text{const}.
+\label{eq:proof_cavi_step3}
+\end{align}
+Crucially, examine the terms in \eqref{eq:proof_cavi_step3}:
+\begin{enumerate}
+    \item The base measure $\ln h_j(z_j)$ and the sufficient statistics $\mathbf{u}_j(z_j)$ depend solely on $z_j$ and are completely independent of $\mathbf{z}_{-j}$.
+    They factor cleanly outside the expectation $\mathbb{E}_{q_{-j}}[\cdot]$.
+    \item The term $\mathbb{E}_{q_{-j}} \left[ A_j(\boldsymbol{\eta}_j(\operatorname{MB}(z_j))) \right]$ is an expectation over $\mathbf{z}_{-j}$ and contains \emph{no dependence whatsoever on $z_j$}!
+    It is a pure scalar constant with respect to $z_j$ and is absorbed directly into the additive normalization constant.
+\end{enumerate}
+Defining the updated parameter vector $\boldsymbol{\eta}_j^* \triangleq \mathbb{E}_{q_{-j}} \left[ \boldsymbol{\eta}_j(\operatorname{MB}(z_j)) \right]$, equation \eqref{eq:proof_cavi_step3} simplifies to:
+\begin{equation}
+\label{eq:proof_cavi_step4}
+\ln q_j^*(z_j) = \ln h_j(z_j) + (\boldsymbol{\eta}_j^*)^\top \mathbf{u}_j(z_j) + C.
+\end{equation}
+Exponentiating both sides:
+\begin{equation}
+q_j^*(z_j) \propto h_j(z_j) \exp\left( (\boldsymbol{\eta}_j^*)^\top \mathbf{u}_j(z_j) \right).
+\end{equation}
+Because the base measure $h_j$ and sufficient statistics $\mathbf{u}_j$ are identical to those of the conditional family, normalizing this distribution requires the identical log-partition function $A_j(\boldsymbol{\eta}_j^*)$:
+\begin{equation}
+q_j^*(z_j) = h_j(z_j) \exp\left( (\boldsymbol{\eta}_j^*)^\top \mathbf{u}_j(z_j) - A_j(\boldsymbol{\eta}_j^*) \right).
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\noindent\textbf{Implications:}\quad
+Theorem~\ref{thm:ghahramani_beal} completely demystifies Mean-Field Variational Inference.
+You never need to solve functional Euler-Lagrange equations.
+You simply identify the algebraic mapping $\operatorname{MB}(z_j) \mapsto \boldsymbol{\eta}_j$ for each node, and replace every occurrence of the neighboring variables with their expected sufficient statistics $\mathbb{E}_{q}[\mathbf{u}(\operatorname{MB})]$!
+
+\section{Variational Message Passing (VMP)}
+\label{sec:vmp}
+
+Building upon Theorem~\ref{thm:ghahramani_beal}, John Winn and Christopher Bishop (2005) developed \textbf{Variational Message Passing (VMP)}.
+In a directed acyclic graphical model (DAG), any node $z_j$ interacts only with its parents $\operatorname{pa}(z_j)$ and its children $\operatorname{ch}(z_j)$.
+
+The natural parameter vector of $z_j$ decomposes into two components:
+\begin{equation}
+\label{eq:vmp_param_split}
+\boldsymbol{\eta}_j(\operatorname{MB}(z_j)) = \boldsymbol{\eta}_{j, \text{prior}}(\operatorname{pa}(z_j)) + \sum_{k \in \operatorname{ch}(z_j)} \boldsymbol{\eta}_{j, \text{lik}}^{(k)}(z_k, \operatorname{copa}(z_k)).
+\end{equation}
+Under VMP, nodes communicate via two distinct types of messages:
+\begin{enumerate}
+    \item \textbf{Parent-to-Child Message:} Node $z_j$ sends its expected sufficient statistics $\mathbf{m}_{z_j \to k} = \mathbb{E}_{q_j}[\mathbf{u}_j(z_j)]$ down to each child $k \in \operatorname{ch}(z_j)$.
+    \item \textbf{Child-to-Parent Message:} Each child $k$ sends a natural parameter message $\mathbf{m}_{k \to z_j} = \mathbb{E}_{q}[\boldsymbol{\eta}_{j, \text{lik}}^{(k)}]$ back up to parent $z_j$.
+\end{enumerate}
+The updated natural parameter of node $z_j$ is simply the prior parameter plus the vector sum of all incoming messages from its children:
+\begin{equation}
+\label{eq:vmp_master_update}
+\boldsymbol{\eta}_j^* = \mathbb{E}[\boldsymbol{\eta}_{j, \text{prior}}] + \sum_{k \in \operatorname{ch}(z_j)} \mathbf{m}_{k \to z_j}.
+\end{equation}
+VMP provides a fully automated, modular compiler for Bayesian inference on arbitrary conjugate graphs.
+
+\section{Case Study 1: Variational Bayesian Gaussian Mixture Models (VB-GMM)}
+\label{sec:vb_gmm_full_derivation}
+
+We now execute an unabridged, first-principles mathematical derivation of Variational Bayesian Gaussian Mixture Models, highlighting its power to automatically discover the true number of clusters through Automatic Relevance Determination (ARD).
+
+\subsection{Generative Architecture and Full Conjugate Priors}
+
+Let $\mathbf{x}_1, \dots, \mathbf{x}_N \in \mathbb{R}^D$ be observed continuous vectors.
+The generative model has three levels of variables:
+\begin{enumerate}
+    \item \textbf{Mixing Proportions:} $\boldsymbol{\pi} \sim \text{Dirichlet}(\boldsymbol{\alpha}_0)$, where $\boldsymbol{\alpha}_0 = (\alpha_0, \dots, \alpha_0)^\top$:
+    \begin{equation}
+    \label{eq:prior_pi_dirichlet}
+    p(\boldsymbol{\pi}) = C(\boldsymbol{\alpha}_0) \prod_{k=1}^K \pi_k^{\alpha_0 - 1}, \quad C(\boldsymbol{\alpha}_0) \triangleq \frac{\Gamma(K \alpha_0)}{\Gamma(\alpha_0)^K}.
+    \end{equation}
+    \item \textbf{Component Gaussian Parameters:} For each cluster $k \in \{1, \dots, K\}$, the mean $\boldsymbol{\mu}_k$ and precision matrix $\boldsymbol{\Lambda}_k \triangleq \boldsymbol{\Sigma}_k^{-1}$ are governed by a conjugate \textbf{Normal-Wishart prior}:
+    \begin{equation}
+    \label{eq:prior_mu_lambda_nw}
+    p(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) = p(\boldsymbol{\mu}_k \mid \boldsymbol{\Lambda}_k) p(\boldsymbol{\Lambda}_k) = \mathcal{N}\left( \boldsymbol{\mu}_k \mid \mathbf{m}_0, (\beta_0 \boldsymbol{\Lambda}_k)^{-1} \right) \mathcal{W}\left( \boldsymbol{\Lambda}_k \mid \mathbf{W}_0, \nu_0 \right),
+    \end{equation}
+    where $\mathcal{W}$ is the Wishart distribution with $\nu_0 > D - 1$ degrees of freedom and positive definite scale matrix $\mathbf{W}_0 \succ \mathbf{0}$:
+    \begin{equation}
+    \label{eq:wishart_density_def}
+    \mathcal{W}(\boldsymbol{\Lambda} \mid \mathbf{W}_0, \nu_0) \triangleq B(\mathbf{W}_0, \nu_0) |\boldsymbol{\Lambda}|^{(\nu_0 - D - 1)/2} \exp\left( -\frac{1}{2}\operatorname{Tr}(\mathbf{W}_0^{-1} \boldsymbol{\Lambda}) \right),
+    \end{equation}
+    with normalization constant:
+    \begin{equation}
+    \label{eq:wishart_norm_const}
+    B(\mathbf{W}, \nu) \triangleq |\mathbf{W}|^{-\nu/2} \left( 2^{\nu D/2} \pi^{D(D-1)/4} \prod_{d=1}^D \Gamma\left( \frac{\nu + 1 - d}{2} \right) \right)^{-1}.
+    \end{equation}
+    \item \textbf{Latent Cluster Indicators:} For each observation $n$, $\mathbf{z}_n \sim \text{Categorical}(\boldsymbol{\pi})$:
+    \begin{equation}
+    \label{eq:prior_zn_cat}
+    p(\mathbf{Z} \mid \boldsymbol{\pi}) = \prod_{n=1}^N \prod_{k=1}^K \pi_k^{z_{nk}}.
+    \end{equation}
+    \item \textbf{Emissions:} Conditioned on $z_{nk} = 1$, $\mathbf{x}_n \sim \mathcal{N}(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k^{-1})$:
+    \begin{equation}
+    \label{eq:emission_xn_gauss}
+    p(\mathbf{X} \mid \mathbf{Z}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) = \prod_{n=1}^N \prod_{k=1}^K \left[ \left(\frac{|\boldsymbol{\Lambda}_k|}{(2\pi)^D}\right)^{1/2} \exp\left( -\frac{1}{2}(\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k) \right) \right]^{z_{nk}}.
+    \end{equation}
+\end{enumerate}
+
+\subsection{The Variational Factorization}
+
+The true posterior $p(\mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda} \mid \mathbf{X})$ couples all parameters and latent indicators.
+We assume the mean-field factorization:
+\begin{equation}
+\label{eq:vbgmm_factorization}
+q(\mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) = q(\mathbf{Z}) q(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}).
+\end{equation}
+Remarkably, we do not need to assume that $\boldsymbol{\pi}$, $\boldsymbol{\mu}$, and $\boldsymbol{\Lambda}$ factorize from each other; Theorem~\ref{thm:ghahramani_beal} will automatically prove that the optimal distribution factorizes as:
+\begin{equation}
+\label{eq:vbgmm_emergent_factorization}
+q^*(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) = q^*(\boldsymbol{\pi}) \prod_{k=1}^K q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k).
+\end{equation}
+
+\subsection{Derivation of the Optimal Latent Factor \texorpdfstring{$q^*(\mathbf{Z})$}{q*(Z)}}
+
+By Theorem~\ref{thm:ghahramani_beal}:
+\begin{equation}
+\label{eq:q_Z_vbgmm_start}
+\ln q^*(\mathbf{Z}) = \mathbb{E}_{\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}} [\ln p(\mathbf{X}, \mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda})] + \text{const}.
+\end{equation}
+Isolating terms that depend on $\mathbf{Z}$:
+\begin{align}
+\ln q^*(\mathbf{Z}) &= \mathbb{E}\left[ \ln p(\mathbf{Z} \mid \boldsymbol{\pi}) + \ln p(\mathbf{X} \mid \mathbf{Z}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) \right] + \text{const} \nonumber \\
+&= \sum_{n=1}^N \sum_{k=1}^K z_{nk} \ln \rho_{nk} + \text{const},
+\end{align}
+where we have defined the unnormalized log-responsibilities:
+\begin{equation}
+\label{eq:ln_rho_nk_def}
+\ln \rho_{nk} \triangleq \mathbb{E}[\ln \pi_k] + \frac{1}{2}\mathbb{E}[\ln|\boldsymbol{\Lambda}_k|] - \frac{D}{2}\ln(2\pi) - \frac{1}{2} \mathbb{E}_{\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k}\left[ (\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k) \right].
+\end{equation}
+Exponentiating both sides:
+\begin{equation}
+q^*(\mathbf{Z}) \propto \prod_{n=1}^N \prod_{k=1}^K \rho_{nk}^{z_{nk}}.
+\end{equation}
+Normalizing over the simplex $\sum_k z_{nk} = 1$ gives:
+\begin{equation}
+\label{eq:q_Z_normalized}
+q^*(\mathbf{Z}) = \prod_{n=1}^N \prod_{k=1}^K r_{nk}^{z_{nk}}, \quad \text{where } r_{nk} \triangleq \frac{\rho_{nk}}{\sum_{j=1}^K \rho_{nj}}.
+\end{equation}
+The scalar $r_{nk} \in [0, 1]$ is the \textbf{variational responsibility} of component $k$ for observation $n$, with $\sum_{k=1}^K r_{nk} = 1$.
+Define the component sample statistics:
+\begin{align}
+N_k &\triangleq \sum_{n=1}^N r_{nk}, \label{eq:N_k_def} \\
+\bar{\mathbf{x}}_k &\triangleq \frac{1}{N_k}\sum_{n=1}^N r_{nk} \mathbf{x}_n, \label{eq:x_bar_k_def} \\
+\mathbf{S}_k &\triangleq \frac{1}{N_k}\sum_{n=1}^N r_{nk} (\mathbf{x}_n - \bar{\mathbf{x}}_k)(\mathbf{x}_n - \bar{\mathbf{x}}_k)^\top. \label{eq:S_k_def}
+\end{align}
+
+\subsection{Derivation of the Optimal Parameter Factors}
+
+Now apply Theorem~\ref{thm:ghahramani_beal} to $q^*(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda})$:
+\begin{equation}
+\label{eq:q_params_vbgmm_start}
+\ln q^*(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) = \mathbb{E}_{\mathbf{Z}} [\ln p(\mathbf{X}, \mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda})] + \text{const}.
+\end{equation}
+Expanding the joint log-likelihood:
+\begin{align}
+\ln q^*(\boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) &= \ln p(\boldsymbol{\pi}) + \sum_{k=1}^K \ln p(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) \nonumber \\
+&\quad + \sum_{n=1}^N \sum_{k=1}^K r_{nk} \ln \pi_k + \sum_{n=1}^N \sum_{k=1}^K r_{nk} \ln \mathcal{N}(\mathbf{x}_n \mid \boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k^{-1}) + \text{const}.
+\end{align}
+Notice that the terms in $\boldsymbol{\pi}$ decouple completely from the terms in $(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$, proving the factorization \eqref{eq:vbgmm_emergent_factorization}!
+
+\subsubsection{Updating the Mixing Distribution \texorpdfstring{$q^*(\boldsymbol{\pi})$}{q*(pi)}}
+Collecting terms containing $\boldsymbol{\pi}$:
+\begin{equation}
+\ln q^*(\boldsymbol{\pi}) = \sum_{k=1}^K (\alpha_0 - 1)\ln \pi_k + \sum_{k=1}^K \left( \sum_{n=1}^N r_{nk} \right) \ln \pi_k + \text{const} = \sum_{k=1}^K (\alpha_0 + N_k - 1)\ln \pi_k + \text{const}.
+\end{equation}
+This is identically a \textbf{Dirichlet distribution}:
+\begin{equation}
+\label{eq:q_pi_solved}
+q^*(\boldsymbol{\pi}) = \text{Dirichlet}(\boldsymbol{\alpha}), \quad \text{where } \alpha_k = \alpha_0 + N_k.
+\end{equation}
+
+\subsubsection{Updating Component Parameters \texorpdfstring{$q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$}{q*(mu\_k, Lambda\_k)}}
+Collecting terms containing $(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$:
+\begin{align}
+\ln q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) &= \ln \mathcal{N}\left( \boldsymbol{\mu}_k \mid \mathbf{m}_0, (\beta_0 \boldsymbol{\Lambda}_k)^{-1} \right) + \ln \mathcal{W}\left( \boldsymbol{\Lambda}_k \mid \mathbf{W}_0, \nu_0 \right) \nonumber \\
+&\quad + \sum_{n=1}^N r_{nk} \left[ \frac{1}{2}\ln|\boldsymbol{\Lambda}_k| - \frac{1}{2}(\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k) \right] + \text{const}.
+\end{align}
+Completing the square in $\boldsymbol{\mu}_k$ and gathering precision matrix terms reveals that $q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$ is a \textbf{Normal-Wishart distribution}:
+\begin{equation}
+\label{eq:q_mu_lambda_solved}
+q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) = \mathcal{N}\left( \boldsymbol{\mu}_k \mid \mathbf{m}_k, (\beta_k \boldsymbol{\Lambda}_k)^{-1} \right) \mathcal{W}\left( \boldsymbol{\Lambda}_k \mid \mathbf{W}_k, \nu_k \right),
+\end{equation}
+with updated hyperparameters:
+\begin{align}
+\beta_k &= \beta_0 + N_k, \label{eq:beta_k_update} \\
+\mathbf{m}_k &= \frac{1}{\beta_k} \left( \beta_0 \mathbf{m}_0 + N_k \bar{\mathbf{x}}_k \right), \label{eq:m_k_update} \\
+\mathbf{W}_k^{-1} &= \mathbf{W}_0^{-1} + N_k \mathbf{S}_k + \frac{\beta_0 N_k}{\beta_0 + N_k} (\bar{\mathbf{x}}_k - \mathbf{m}_0)(\bar{\mathbf{x}}_k - \mathbf{m}_0)^\top, \label{eq:W_k_inv_update} \\
+\nu_k &= \nu_0 + N_k. \label{eq:nu_k_update}
+\end{align}
+
+\subsection{Required Variational Expectations}
+
+To evaluate $\ln \rho_{nk}$ in \eqref{eq:ln_rho_nk_def}, we evaluate the required expectations under the updated variational factors:
+\begin{enumerate}
+    \item \textbf{Expected Log Mixing Weights:}\quad
+    Under $\boldsymbol{\pi} \sim \text{Dirichlet}(\boldsymbol{\alpha})$:
+    \begin{equation}
+    \label{eq:exp_ln_pi}
+    \mathbb{E}[\ln \pi_k] = \psi(\alpha_k) - \psi\left( \sum_{j=1}^K \alpha_j \right) \equiv \ln \tilde{\pi}_k,
+    \end{equation}
+    where $\psi(\cdot)$ is the digamma function.
+    \item \textbf{Expected Log Determinant of Precision Matrix:}\quad
+    Under $\boldsymbol{\Lambda}_k \sim \mathcal{W}(\mathbf{W}_k, \nu_k)$:
+    \begin{equation}
+    \label{eq:exp_ln_det_lambda}
+    \mathbb{E}[\ln|\boldsymbol{\Lambda}_k|] = \sum_{d=1}^D \psi\left( \frac{\nu_k + 1 - d}{2} \right) + D \ln 2 + \ln|\mathbf{W}_k| \equiv \ln \tilde{\Lambda}_k.
+    \end{equation}
+    \item \textbf{Expected Mahalanobis Distance:}\quad
+    Under $q(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$:
+    \begin{align}
+    \mathbb{E}\left[ (\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k) \right] &= \mathbb{E}\left[ \operatorname{Tr}\left( \boldsymbol{\Lambda}_k (\mathbf{x}_n - \boldsymbol{\mu}_k)(\mathbf{x}_n - \boldsymbol{\mu}_k)^\top \right) \right] \nonumber \\
+    &= D \beta_k^{-1} + \nu_k (\mathbf{x}_n - \mathbf{m}_k)^\top \mathbf{W}_k (\mathbf{x}_n - \mathbf{m}_k).
+    \label{eq:exp_mahalanobis}
+    \end{align}
+\end{enumerate}
+Substituting \eqref{eq:exp_ln_pi}, \eqref{eq:exp_ln_det_lambda}, and \eqref{eq:exp_mahalanobis} into \eqref{eq:ln_rho_nk_def} yields the complete, exact closed-form responsibility formula:
+\begin{equation}
+\label{eq:vbgmm_responsibility_closed}
+\ln \rho_{nk} = \ln \tilde{\pi}_k + \frac{1}{2}\ln \tilde{\Lambda}_k - \frac{D}{2}\ln(2\pi) - \frac{D}{2\beta_k} - \frac{\nu_k}{2}(\mathbf{x}_n - \mathbf{m}_k)^\top \mathbf{W}_k (\mathbf{x}_n - \mathbf{m}_k).
+\end{equation}
+
+\subsection{Automatic Relevance Determination and Spontaneous Cluster Pruning}
+
+In classical Maximum Likelihood GMM (Lecture 5.1), setting $K$ larger than the true number of clusters leads to severe overfitting, component splitting, and numerical singularities.
+In Variational Bayesian GMM, something miraculous occurs:
+\begin{proposition}[Automatic Relevance Determination in VB-GMM]
+If the model is initialized with $K$ larger than the true number of physical clusters, and if the Dirichlet hyperparameter $\alpha_0 < 1$, the variational objective spontaneously \textbf{drives superfluous components to zero responsibility}:
+\begin{equation}
+N_k \to 0, \quad \alpha_k \to \alpha_0.
+\end{equation}
+The posterior mixing weight $\mathbb{E}[\pi_k] = \frac{\alpha_0}{K \alpha_0 + N} \to 0$, effectively deleting redundant clusters from the model without any external heuristic or cross-validation.
+\end{proposition}
+
+\begin{proof}
+Consider a cluster $k$ that receives very few data points, such that $N_k \ll 1$.
+Its Dirichlet parameter is $\alpha_k \approx \alpha_0$.
+Examine the expected log weight $\mathbb{E}[\ln \pi_k] = \psi(\alpha_k) - \psi(\sum \alpha_j)$.
+Recall the asymptotic behavior of the digamma function near the origin:
+\begin{equation}
+\lim_{\alpha \to 0^+} \psi(\alpha) = -\infty.
+\end{equation}
+For $\alpha_0 \ll 1$, $\psi(\alpha_0)$ is a massive negative number.
+Therefore:
+\begin{equation}
+\ln \tilde{\pi}_k = \mathbb{E}[\ln \pi_k] \to -\infty \implies \tilde{\pi}_k = e^{\mathbb{E}[\ln \pi_k]} \to 0.
+\end{equation}
+Looking at \eqref{eq:vbgmm_responsibility_closed}, as $\tilde{\pi}_k \to 0$, $\rho_{nk} \to 0$ for all data points $n$.
+In the next CAVI iteration, the responsibilities $r_{nk} \to 0$, which further drives $N_k \to 0$.
+The component is permanently pruned from the active mixture!
+\end{proof}
+
+\section{Case Study 2: Latent Dirichlet Allocation (LDA)}
+\label{sec:lda_derivation}
+
+We now apply conditionally conjugate CAVI to the premier model of text corpora and document semantics: \textbf{Latent Dirichlet Allocation} (Blei, Ng, Jordan, 2003).
+
+\subsection{Generative Model for Document Collections}
+
+Let $\mathcal{D} = \{\mathbf{w}_1, \dots, \mathbf{w}_D\}$ be a collection of $D$ documents.
+Each document $d$ consists of $N_d$ words $w_{dn} \in \{1, \dots, V\}$, where $V$ is the vocabulary size.
+The corpus is modeled using $K$ latent topics:
+\begin{enumerate}
+    \item \textbf{Global Topic-Word Distributions:}\quad
+    For each topic $k \in \{1, \dots, K\}$, draw a word distribution $\boldsymbol{\beta}_k \sim \text{Dirichlet}(\boldsymbol{\eta}_0)$, where $\boldsymbol{\beta}_k \in \Delta^{V-1}$.
+    \item \textbf{Document Topic Proportions:}\quad
+    For each document $d$, draw topic mixing vector $\boldsymbol{\theta}_d \sim \text{Dirichlet}(\boldsymbol{\alpha})$, where $\boldsymbol{\theta}_d \in \Delta^{K-1}$.
+    \item \textbf{Word Generation:}\quad
+    For each word token $n \in \{1, \dots, N_d\}$ in document $d$:
+    \begin{enumerate}
+        \item Draw topic assignment indicator $\mathbf{z}_{dn} \sim \text{Categorical}(\boldsymbol{\theta}_d)$.
+        \item Draw observed word $w_{dn} \sim \text{Categorical}(\boldsymbol{\beta}_{z_{dn}})$.
+    \end{enumerate}
+\end{enumerate}
+
+\subsection{The Variational Family for LDA}
+
+For a single document $d$ with observed words $\mathbf{w}_d$, the latent variables are its topic proportion $\boldsymbol{\theta}_d$ and the $N_d$ topic indicators $\mathbf{z}_d = (\mathbf{z}_{d1}, \dots, \mathbf{z}_{dN_d})$.
+The mean-field variational family is:
+\begin{equation}
+\label{eq:lda_var_family}
+q(\boldsymbol{\theta}_d, \mathbf{z}_d \mid \boldsymbol{\gamma}_d, \boldsymbol{\phi}_d) = q(\boldsymbol{\theta}_d \mid \boldsymbol{\gamma}_d) \prod_{n=1}^{N_d} q(\mathbf{z}_{dn} \mid \boldsymbol{\phi}_{dn}),
+\end{equation}
+where:
+\begin{itemize}
+    \item $q(\boldsymbol{\theta}_d \mid \boldsymbol{\gamma}_d) = \text{Dirichlet}(\boldsymbol{\theta}_d \mid \boldsymbol{\gamma}_d)$ with variational Dirichlet parameter $\boldsymbol{\gamma}_d \in \mathbb{R}_+^K$.
+    \item $q(\mathbf{z}_{dn} \mid \boldsymbol{\phi}_{dn}) = \text{Categorical}(\mathbf{z}_{dn} \mid \boldsymbol{\phi}_{dn})$ with variational probability vector $\boldsymbol{\phi}_{dn} \in \Delta^{K-1}$.
+\end{itemize}
+
+\subsection{CAVI Updates for Variational Topic Assignment \texorpdfstring{$\boldsymbol{\phi}_{dn}$}{phi\_dn}}
+
+By Theorem~\ref{thm:ghahramani_beal}, the optimal log-probability that word $n$ in document $d$ belongs to topic $k$ satisfies:
+\begin{align}
+\ln \phi_{dnk} &= \mathbb{E}_{q}[\ln p(z_{dnk} = 1 \mid \boldsymbol{\theta}_d)] + \mathbb{E}_{q}[\ln p(w_{dn} \mid z_{dnk}=1, \boldsymbol{\beta})] + \text{const} \nonumber \\
+&= \mathbb{E}_{q}[\ln \theta_{dk}] + \sum_{v=1}^V [w_{dn} = v] \ln \beta_{kv} + \text{const}.
+\end{align}
+Under the variational Dirichlet factor $q(\boldsymbol{\theta}_d \mid \boldsymbol{\gamma}_d)$:
+\begin{equation}
+\mathbb{E}_{q}[\ln \theta_{dk}] = \psi(\gamma_{dk}) - \psi\left( \sum_{j=1}^K \gamma_{dj} \right).
+\end{equation}
+Exponentiating and normalizing across topics $k \in \{1, \dots, K\}$:
+\begin{equation}
+\label{eq:lda_phi_update_solved}
+\phi_{dnk}^* \propto \beta_{k, w_{dn}} \exp\left( \psi(\gamma_{dk}) \right).
+\end{equation}
+
+\subsection{CAVI Updates for Document Topic Proportions \texorpdfstring{$\boldsymbol{\gamma}_d$}{gamma\_d}}
+
+Applying Theorem~\ref{thm:ghahramani_beal} to $\boldsymbol{\theta}_d$:
+\begin{align}
+\ln q^*(\boldsymbol{\theta}_d) &= \ln p(\boldsymbol{\theta}_d \mid \boldsymbol{\alpha}) + \sum_{n=1}^{N_d} \mathbb{E}_{q(\mathbf{z}_{dn})}[\ln p(\mathbf{z}_{dn} \mid \boldsymbol{\theta}_d)] + \text{const} \nonumber \\
+&= \sum_{k=1}^K (\alpha_k - 1)\ln \theta_{dk} + \sum_{n=1}^{N_d} \sum_{k=1}^K \phi_{dnk} \ln \theta_{dk} + \text{const} \nonumber \\
+&= \sum_{k=1}^K \left( \alpha_k + \sum_{n=1}^{N_d} \phi_{dnk} - 1 \right) \ln \theta_{dk} + \text{const}.
+\end{align}
+This is a Dirichlet distribution with parameter:
+\begin{equation}
+\label{eq:lda_gamma_update_solved}
+\gamma_{dk}^* = \alpha_k + \sum_{n=1}^{N_d} \phi_{dnk}.
+\end{equation}
+Equations \eqref{eq:lda_phi_update_solved} and \eqref{eq:lda_gamma_update_solved} form the celebrated Blei-Ng-Jordan fixed-point iteration for document inference.
+
+\section{Exact Closed-Form Evidence Lower Bound for VB-GMM}
+\label{sec:vbgmm_elbo_exact}
+
+To track numerical convergence and verify implementation correctness, we evaluate the complete closed-form ELBO for the VB-GMM:
+\begin{equation}
+\label{eq:elbo_vbgmm_master}
+\mathcal{L}(q) = \mathbb{E}_q [\ln p(\mathbf{X}, \mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda})] - \mathbb{E}_q [\ln q(\mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda})].
+\end{equation}
+Decomposing into individual terms:
+\begin{align}
+\mathcal{L}(q) &= \mathbb{E}[\ln p(\mathbf{X} \mid \mathbf{Z}, \boldsymbol{\mu}, \boldsymbol{\Lambda})] + \mathbb{E}[\ln p(\mathbf{Z} \mid \boldsymbol{\pi})] + \mathbb{E}[\ln p(\boldsymbol{\pi})] + \mathbb{E}[\ln p(\boldsymbol{\mu}, \boldsymbol{\Lambda})] \nonumber \\
+&\quad - \mathbb{E}[\ln q(\mathbf{Z})] - \mathbb{E}[\ln q(\boldsymbol{\pi})] - \mathbb{E}[\ln q(\boldsymbol{\mu}, \boldsymbol{\Lambda})].
+\end{align}
+Evaluating each expectation in closed form:
+\begin{align}
+\mathbb{E}[\ln p(\mathbf{X} \mid \mathbf{Z}, \boldsymbol{\mu}, \boldsymbol{\Lambda})] &= \frac{1}{2}\sum_{k=1}^K N_k \left( \ln \tilde{\Lambda}_k - D \beta_k^{-1} - \nu_k \operatorname{Tr}(\mathbf{S}_k \mathbf{W}_k) - \nu_k (\bar{\mathbf{x}}_k - \mathbf{m}_k)^\top \mathbf{W}_k (\bar{\mathbf{x}}_k - \mathbf{m}_k) - D\ln(2\pi) \right), \\
+\mathbb{E}[\ln p(\mathbf{Z} \mid \boldsymbol{\pi})] &= \sum_{n=1}^N \sum_{k=1}^K r_{nk} \ln \tilde{\pi}_k, \\
+\mathbb{E}[\ln p(\boldsymbol{\pi})] &= \ln C(\boldsymbol{\alpha}_0) + (\alpha_0 - 1)\sum_{k=1}^K \ln \tilde{\pi}_k, \\
+\mathbb{E}[\ln p(\boldsymbol{\mu}, \boldsymbol{\Lambda})] &= \sum_{k=1}^K \left[ \frac{1}{2}\left( D \ln\left(\frac{\beta_0}{2\pi}\right) + \ln \tilde{\Lambda}_k - \frac{D \beta_0}{\beta_k} - \beta_0 \nu_k (\mathbf{m}_k - \mathbf{m}_0)^\top \mathbf{W}_k (\mathbf{m}_k - \mathbf{m}_0) \right) \right. \nonumber \\
+&\qquad\quad \left. + \ln B(\mathbf{W}_0, \nu_0) + \frac{\nu_0 - D - 1}{2}\ln \tilde{\Lambda}_k - \frac{\nu_k}{2}\operatorname{Tr}(\mathbf{W}_0^{-1} \mathbf{W}_k) \right], \\
+\mathbb{E}[\ln q(\mathbf{Z})] &= \sum_{n=1}^N \sum_{k=1}^K r_{nk} \ln r_{nk}, \\
+\mathbb{E}[\ln q(\boldsymbol{\pi})] &= \ln C(\boldsymbol{\alpha}) + \sum_{k=1}^K (\alpha_k - 1)\ln \tilde{\pi}_k, \\
+\mathbb{E}[\ln q(\boldsymbol{\mu}, \boldsymbol{\Lambda})] &= \sum_{k=1}^K \left[ \frac{1}{2}\ln \tilde{\Lambda}_k + \frac{D}{2}\ln\left( \frac{\beta_k}{2\pi} \right) - \frac{D}{2} - \mathcal{H}[\mathcal{W}(\mathbf{W}_k, \nu_k)] \right].
+\end{align}
+Evaluating this sum after every CAVI coordinate update guarantees strict monotonic non-decrease, providing an infallible numerical invariant.
+
+\section{Analytical Exercises with Full Solutions}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Variational Bayes for Poisson Rate with Gamma Prior]
+Consider $N$ independent observations $\mathbf{x} = (x_1, \dots, x_N)$ drawn from a Poisson distribution with unknown rate parameter $\lambda > 0$:
+\begin{equation}
+p(x_i \mid \lambda) = \frac{\lambda^{x_i} e^{-\lambda}}{x_i!}.
+\end{equation}
+We assign a conjugate Gamma prior $\lambda \sim \text{Gamma}(a_0, b_0)$ with density $p(\lambda) = \frac{b_0^{a_0}}{\Gamma(a_0)} \lambda^{a_0 - 1} e^{-b_0 \lambda}$.
+Suppose we introduce a latent variable $z_i$ for each observation representing a background noise count, such that $x_i = y_i + z_i$, where $y_i \sim \text{Poisson}(\lambda)$ and $z_i \sim \text{Poisson}(\mu_0)$ with known background rate $\mu_0$.
+\begin{enumerate}
+    \item Formulate the complete-data likelihood $p(\mathbf{x}, \mathbf{z} \mid \lambda)$.
+    \item Derive the mean-field CAVI update for the latent counts $q(z_i)$ and the rate distribution $q(\lambda)$.
+    \item Prove that $q^*(\lambda)$ remains an exact Gamma distribution, and derive its updated parameters $(a_N, b_N)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Complete-Data Joint Likelihood:}\quad
+Since $x_i = y_i + z_i$, we have $y_i = x_i - z_i$.
+The support of $z_i$ is $z_i \in \{0, 1, \dots, x_i\}$.
+The joint probability of $x_i$ and latent count $z_i$ is:
+\begin{align}
+p(x_i, z_i \mid \lambda) &= p(y_i = x_i - z_i \mid \lambda) p(z_i \mid \mu_0) \nonumber \\
+&= \left( \frac{\lambda^{x_i - z_i} e^{-\lambda}}{(x_i - z_i)!} \right) \left( \frac{\mu_0^{z_i} e^{-\mu_0}}{z_i!} \right) = \frac{e^{-(\lambda + \mu_0)}}{z_i! (x_i - z_i)!} \lambda^{x_i - z_i} \mu_0^{z_i}.
+\end{align}
+Taking the logarithm:
+\begin{equation}
+\ln p(\mathbf{x}, \mathbf{z}, \lambda) = \sum_{i=1}^N \left[ (x_i - z_i)\ln \lambda - \lambda + z_i \ln \mu_0 - \mu_0 - \ln z_i! - \ln(x_i - z_i)! \right] + \ln p(\lambda).
+\end{equation}
+
+\noindent\textbf{2. CAVI Update for Latent Factor $q(z_i)$:}\quad
+By Theorem~\ref{thm:ghahramani_beal}, collecting terms containing $z_i$:
+\begin{align}
+\ln q^*(z_i) &= \mathbb{E}_{q_\lambda} \left[ -z_i \ln \lambda + z_i \ln \mu_0 - \ln z_i! - \ln(x_i - z_i)! \right] + \text{const} \nonumber \\
+&= z_i \left( \ln \mu_0 - \mathbb{E}[\ln \lambda] \right) - \ln(z_i! (x_i - z_i)!) + \text{const}.
+\end{align}
+Multiply by $x_i! / x_i!$ (which is constant in $z_i$):
+\begin{equation}
+q^*(z_i) \propto \frac{x_i!}{z_i! (x_i - z_i)!} \left( \frac{\mu_0}{e^{\mathbb{E}[\ln \lambda]}} \right)^{z_i} = \binom{x_i}{z_i} \left( \frac{\mu_0}{\tilde{\lambda}} \right)^{z_i},
+\end{equation}
+where $\tilde{\lambda} \triangleq \exp(\mathbb{E}_{q_\lambda}[\ln \lambda])$.
+This is identically a \textbf{Binomial distribution}:
+\begin{equation}
+q^*(z_i) = \text{Binomial}\left( x_i, \rho \right), \quad \text{where } \rho \triangleq \frac{\mu_0}{\mu_0 + \tilde{\lambda}}.
+\end{equation}
+The expected latent background count is $\mathbb{E}_{q}[z_i] = x_i \rho = x_i \frac{\mu_0}{\mu_0 + \tilde{\lambda}}$.
+
+\noindent\textbf{3. CAVI Update for Rate Factor $q(\lambda)$:}\quad
+Collecting terms containing $\lambda$:
+\begin{align}
+\ln q^*(\lambda) &= \sum_{i=1}^N (x_i - \mathbb{E}[z_i]) \ln \lambda - N \lambda + (a_0 - 1)\ln \lambda - b_0 \lambda + \text{const} \nonumber \\
+&= \left( a_0 + \sum_{i=1}^N (x_i - \mathbb{E}[z_i]) - 1 \right) \ln \lambda - (b_0 + N) \lambda + \text{const}.
+\end{align}
+This is identically a \textbf{Gamma distribution} $q^*(\lambda) = \text{Gamma}(a_N, b_N)$ with:
+\begin{align}
+a_N &= a_0 + \sum_{i=1}^N \left( x_i - \mathbb{E}[z_i] \right) = a_0 + (1 - \rho) \sum_{i=1}^N x_i, \\
+b_N &= b_0 + N.
+\end{align}
+Finally, under $\lambda \sim \text{Gamma}(a_N, b_N)$, the expected log rate is $\mathbb{E}[\ln \lambda] = \psi(a_N) - \ln b_N$, which completes the self-consistent CAVI cycle.
+\end{proof}
+
+\section{Stochastic Variational Inference (SVI) and Natural Gradients}
+\label{sec:svi_natural_gradients}
+
+In massive datasets where $N \sim 10^6$--$10^9$ (e.g., millions of articles or genomics sequences), batch CAVI becomes completely computationally intractable because every coordinate update of global parameters requires summing expected statistics over the entire dataset.
+Matthew Hoffman, David Blei, Chong Wang, and John Paisley (2013) solved this through \textbf{Stochastic Variational Inference (SVI)}, combining natural Riemannian gradients with stochastic approximation.
+
+\subsection{Global and Local Variable Partitioning}
+
+In hierarchical Bayesian models, latent variables divide naturally into two categories:
+\begin{enumerate}
+    \item \textbf{Local Latent Variables:} For each data point $n \in \{1, \dots, N\}$, a vector of local variables $\mathbf{z}_n$ (e.g., cluster assignment indicators $z_{nk}$ in GMMs, or topic indicators $\mathbf{z}_{dn}$ in LDA).
+    Conditional on global parameters, local variables for different data points are mutually conditionally independent.
+    \item \textbf{Global Latent Parameters:} A single macroscopic vector $\boldsymbol{\beta}$ (e.g., component means and precisions $\{\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k\}$ in GMMs, or topic word distributions in LDA) shared across all $N$ observations.
+\end{enumerate}
+The complete joint distribution factorizes as:
+\begin{equation}
+\label{eq:svi_joint_factorization}
+p(\mathbf{x}, \mathbf{z}, \boldsymbol{\beta}) = p(\boldsymbol{\beta}) \prod_{n=1}^N p(\mathbf{x}_n, \mathbf{z}_n \mid \boldsymbol{\beta}).
+\end{equation}
+Assume both prior and conditionals belong to exponential families:
+\begin{align}
+p(\boldsymbol{\beta}) &= h(\boldsymbol{\beta}) \exp\left( \boldsymbol{\eta}_0^\top \mathbf{u}(\boldsymbol{\beta}) - A_0(\boldsymbol{\eta}_0) \right), \\
+p(\mathbf{x}_n, \mathbf{z}_n \mid \boldsymbol{\beta}) &= h(\mathbf{x}_n, \mathbf{z}_n) \exp\left( \boldsymbol{\beta}^\top \mathbf{s}(\mathbf{x}_n, \mathbf{z}_n) - a(\boldsymbol{\beta}) \right).
+\end{align}
+The mean-field variational family is $q(\mathbf{z}, \boldsymbol{\beta}) = q(\boldsymbol{\beta} \mid \boldsymbol{\lambda}) \prod_{n=1}^N q(\mathbf{z}_n \mid \boldsymbol{\phi}_n)$, where $\boldsymbol{\lambda}$ is the global natural parameter.
+
+\subsection{Natural Gradient of the ELBO}
+
+Recall from Stage 4 (Lecture 4.2) that Euclidean gradients do not account for the intrinsic Riemannian curvature of statistical manifolds.
+The true steepest ascent direction on a manifold of probability distributions is given by \textbf{Amari's Natural Gradient}:
+\begin{equation}
+\label{eq:natural_gradient_amari_def}
+\tilde{\nabla}_{\boldsymbol{\lambda}} \mathcal{L} \triangleq \mathbf{G}(\boldsymbol{\lambda})^{-1} \nabla_{\boldsymbol{\lambda}} \mathcal{L},
+\end{equation}
+where $\mathbf{G}(\boldsymbol{\lambda})$ is the Fisher Information Matrix of $q(\boldsymbol{\beta} \mid \boldsymbol{\lambda})$.
+Because $q(\boldsymbol{\beta} \mid \boldsymbol{\lambda})$ belongs to an exponential family with log-partition function $A_0(\boldsymbol{\lambda})$, its Fisher metric tensor is identically the Hessian of $A_0$:
+\begin{equation}
+\label{eq:fisher_metric_exp_family}
+\mathbf{G}(\boldsymbol{\lambda}) = \nabla_{\boldsymbol{\lambda}}^2 A_0(\boldsymbol{\lambda}).
+\end{equation}
+
+Now examine the remarkable mathematical miracle of natural gradients in exponential families:
+\begin{theorem}[Hoffman et al. Natural Gradient Identity]
+\label{thm:hoffman_natural_gradient}
+The natural gradient of the Evidence Lower Bound $\mathcal{L}(\boldsymbol{\lambda}, \boldsymbol{\phi})$ with respect to the global variational parameter $\boldsymbol{\lambda}$ is given by the coordinate update displacement vector:
+\begin{equation}
+\label{eq:natural_grad_elbo_identity}
+\tilde{\nabla}_{\boldsymbol{\lambda}} \mathcal{L} = \boldsymbol{\lambda}_{\text{CAVI}}^* - \boldsymbol{\lambda},
+\end{equation}
+where $\boldsymbol{\lambda}_{\text{CAVI}}^* = \boldsymbol{\eta}_0 + \sum_{n=1}^N \mathbb{E}_{\boldsymbol{\phi}_n}[\mathbf{s}(\mathbf{x}_n, \mathbf{z}_n)]$ is the batch CAVI coordinate update.
+\end{theorem}
+
+\begin{proof}
+The ELBO as a function of $\boldsymbol{\lambda}$ is:
+\begin{align}
+\mathcal{L}(\boldsymbol{\lambda}) &= \mathbb{E}_q [\ln p(\boldsymbol{\beta})] + \sum_{n=1}^N \mathbb{E}_q [\ln p(\mathbf{x}_n, \mathbf{z}_n \mid \boldsymbol{\beta})] - \mathbb{E}_q [\ln q(\boldsymbol{\beta} \mid \boldsymbol{\lambda})] + \text{const} \nonumber \\
+&= \boldsymbol{\eta}_0^\top \mathbb{E}[\mathbf{u}(\boldsymbol{\beta})] - A_0(\boldsymbol{\eta}_0) + \sum_{n=1}^N \mathbb{E}[\boldsymbol{\beta}]^\top \mathbb{E}_{\boldsymbol{\phi}_n}[\mathbf{s}(\mathbf{x}_n, \mathbf{z}_n)] - N \mathbb{E}[a(\boldsymbol{\beta})] \nonumber \\
+&\quad - \boldsymbol{\lambda}^\top \mathbb{E}[\mathbf{u}(\boldsymbol{\beta})] + A_0(\boldsymbol{\lambda}) + \text{const}.
+\end{align}
+Recall that $\mathbb{E}_{\boldsymbol{\lambda}}[\mathbf{u}(\boldsymbol{\beta})] = \nabla A_0(\boldsymbol{\lambda})$.
+Differentiating $\mathcal{L}$ with respect to $\boldsymbol{\lambda}$ using the chain rule:
+\begin{align}
+\nabla_{\boldsymbol{\lambda}} \mathcal{L} &= \left( \nabla_{\boldsymbol{\lambda}}^2 A_0(\boldsymbol{\lambda}) \right) \boldsymbol{\eta}_0 + \left( \nabla_{\boldsymbol{\lambda}}^2 A_0(\boldsymbol{\lambda}) \right) \sum_{n=1}^N \mathbb{E}_{\boldsymbol{\phi}_n}[\mathbf{s}(\mathbf{x}_n, \mathbf{z}_n)] - \left( \nabla_{\boldsymbol{\lambda}}^2 A_0(\boldsymbol{\lambda}) \right) \boldsymbol{\lambda} \nonumber \\
+&= \left( \nabla^2 A_0(\boldsymbol{\lambda}) \right) \left[ \boldsymbol{\eta}_0 + \sum_{n=1}^N \mathbb{E}_{\boldsymbol{\phi}_n}[\mathbf{s}(\mathbf{x}_n, \mathbf{z}_n)] - \boldsymbol{\lambda} \right] \nonumber \\
+&= \mathbf{G}(\boldsymbol{\lambda}) \left( \boldsymbol{\lambda}_{\text{CAVI}}^* - \boldsymbol{\lambda} \right).
+\end{align}
+Premultiplying by $\mathbf{G}(\boldsymbol{\lambda})^{-1}$ directly proves $\tilde{\nabla}_{\boldsymbol{\lambda}} \mathcal{L} = \boldsymbol{\lambda}_{\text{CAVI}}^* - \boldsymbol{\lambda}$.
+\end{proof}
+
+\subsection{Robbins-Monro Stochastic Parameter Updates}
+
+Instead of computing the sum over all $N$ data points, sample a single observation $n \in \{1, \dots, N\}$ (or mini-batch $\mathcal{B} \subset \{1, \dots, N\}$) uniformly at random.
+The noisy, unbiased estimate of the global target is:
+\begin{equation}
+\label{eq:noisy_target_lambda}
+\hat{\boldsymbol{\lambda}}_t^* = \boldsymbol{\eta}_0 + N \mathbb{E}_{\boldsymbol{\phi}_n}[\mathbf{s}(\mathbf{x}_n, \mathbf{z}_n)].
+\end{equation}
+The stochastic natural gradient update is:
+\begin{equation}
+\label{eq:svi_update_step}
+\boldsymbol{\lambda}^{(t+1)} = \boldsymbol{\lambda}^{(t)} + \rho_t \tilde{\nabla}_{\boldsymbol{\lambda}} \mathcal{L} = (1 - \rho_t) \boldsymbol{\lambda}^{(t)} + \rho_t \hat{\boldsymbol{\lambda}}_t^*,
+\end{equation}
+where the step size $\rho_t \triangleq (t + \tau)^{-\kappa}$ satisfies the classical \textbf{Robbins-Monro conditions}:
+\begin{equation}
+\label{eq:robbins_monro_conditions}
+\sum_{t=1}^\infty \rho_t = \infty, \quad \sum_{t=1}^\infty \rho_t^2 < \infty, \quad \text{for } \kappa \in (0.5, 1], \; \tau \ge 0.
+\end{equation}
+By stochastic approximation theory, the sequence $\boldsymbol{\lambda}^{(t)}$ is guaranteed to converge almost surely to a stationary point of the true full-dataset ELBO!
+
+\section{Variational Linear Dynamical Systems (VLDS)}
+\label{sec:vlds_section}
+
+We now examine continuous dynamical systems where both states and system matrices are uncertain.
+Consider the linear Gaussian state-space model:
+\begin{align}
+\mathbf{z}_t &= \mathbf{A} \mathbf{z}_{t-1} + \mathbf{w}_t, \quad \mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{Q}), \label{eq:lds_dynamics} \\
+\mathbf{x}_t &= \mathbf{C} \mathbf{z}_t + \mathbf{v}_t, \quad \mathbf{v}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{R}), \label{eq:lds_emissions}
+\end{align}
+for $t \in \{1, \dots, T\}$, with initial state $\mathbf{z}_1 \sim \mathcal{N}(\boldsymbol{\mu}_0, \mathbf{V}_0)$.
+In classical Kalman filtering, system matrices $(\mathbf{A}, \mathbf{C}, \mathbf{Q}, \mathbf{R})$ are treated as fixed known constants.
+In \textbf{Variational LDS}, we place conjugate Matrix-Normal and Inverse-Wishart priors on all matrices:
+\begin{align}
+p(\mathbf{A}, \mathbf{Q}) &= \mathcal{MN}(\mathbf{A} \mid \mathbf{A}_0, \mathbf{Q}, \mathbf{K}_0) \mathcal{IW}(\mathbf{Q} \mid \mathbf{S}_0, \nu_0), \\
+p(\mathbf{C}, \mathbf{R}) &= \mathcal{MN}(\mathbf{C} \mid \mathbf{C}_0, \mathbf{R}, \mathbf{M}_0) \mathcal{IW}(\mathbf{R} \mid \mathbf{T}_0, \eta_0).
+\end{align}
+The mean-field variational factorization is $q(\mathbf{Z}, \mathbf{A}, \mathbf{Q}, \mathbf{C}, \mathbf{R}) = q(\mathbf{Z}) q(\mathbf{A}, \mathbf{Q}) q(\mathbf{C}, \mathbf{R})$.
+
+\subsection{CAVI Updates for State Trajectories \texorpdfstring{$q(\mathbf{Z})$}{q(Z)}}
+
+By Theorem~\ref{thm:ghahramani_beal}, the optimal distribution over the entire trajectory $\mathbf{z}_{1:T}$ is a \textbf{Gaussian distribution}:
+\begin{equation}
+\label{eq:vlds_q_Z_gaussian}
+q^*(\mathbf{Z}) = \mathcal{N}(\hat{\mathbf{z}}, \mathbf{V}_{\mathbf{Z}}).
+\end{equation}
+Evaluating $\mathbb{E}_{q}[\ln p(\mathbf{X}, \mathbf{Z} \mid \mathbf{A}, \mathbf{Q}, \mathbf{C}, \mathbf{R})]$ shows that $q^*(\mathbf{Z})$ is the posterior of a linear dynamical system with effective emission and transition matrices:
+\begin{align}
+\mathbf{A}_{\text{eff}} &= \mathbb{E}[\mathbf{A}], \quad \mathbf{Q}_{\text{eff}}^{-1} = \mathbb{E}[\mathbf{Q}^{-1}], \\
+\mathbf{C}_{\text{eff}} &= \mathbb{E}[\mathbf{C}], \quad \mathbf{R}_{\text{eff}}^{-1} = \mathbb{E}[\mathbf{R}^{-1}].
+\end{align}
+The expected smoothed marginals $\langle \mathbf{z}_t \rangle$, $\langle \mathbf{z}_t \mathbf{z}_t^\top \rangle$, and cross-lagged expectations $\langle \mathbf{z}_t \mathbf{z}_{t-1}^\top \rangle$ are evaluated in $\mathcal{O}(T D^3)$ time via the exact \textbf{Rauch-Tung-Striebel (RTS) Kalman smoother}!
+
+\subsection{CAVI Updates for Transition Matrix \texorpdfstring{$q^*(\mathbf{A}, \mathbf{Q})$}{q*(A, Q)}}
+
+Given the smoothed state covariances from the RTS smoother, the optimal parameter factors remain in the Matrix-Normal-Inverse-Wishart family:
+\begin{equation}
+q^*(\mathbf{A}, \mathbf{Q}) = \mathcal{MN}\left( \mathbf{A} \mid \mathbf{A}_T, \mathbf{Q}, \mathbf{K}_T \right) \mathcal{IW}\left( \mathbf{Q} \mid \mathbf{S}_T, \nu_T \right),
+\end{equation}
+with updated hyperparameters:
+\begin{align}
+\mathbf{K}_T &= \mathbf{K}_0 + \sum_{t=2}^T \langle \mathbf{z}_{t-1} \mathbf{z}_{t-1}^\top \rangle, \\
+\mathbf{A}_T &= \left( \mathbf{A}_0 \mathbf{K}_0 + \sum_{t=2}^T \langle \mathbf{z}_t \mathbf{z}_{t-1}^\top \rangle \right) \mathbf{K}_T^{-1}, \\
+\mathbf{S}_T &= \mathbf{S}_0 + \sum_{t=2}^T \langle \mathbf{z}_t \mathbf{z}_t^\top \rangle + \mathbf{A}_0 \mathbf{K}_0 \mathbf{A}_0^\top - \mathbf{A}_T \mathbf{K}_T \mathbf{A}_T^\top, \\
+\nu_T &= \nu_0 + T - 1.
+\end{align}
+The algorithm alternates between RTS Kalman smoothing on state space and conjugate matrix updates on parameter space, providing a fully Bayesian Kalman filtering framework.
+
+\section{Summary and Conceptual Trajectory}
+\label{sec:summary}
+
+In this lecture, we mastered Coordinate Ascent Variational Inference in conjugate exponential families:
+\begin{itemize}
+    \item \textbf{Ghahramani-Beal Theorem:} Complete conditionals in exponential families guarantee that variational factors remain in the identical family, with natural parameters updated via $\boldsymbol{\eta}_j^* = \mathbb{E}_{q_{-j}}[\boldsymbol{\eta}_j(\operatorname{MB}(z_j))]$.
+    \item \textbf{Variational Message Passing:} Translates functional inference into modular message passing of expected sufficient statistics on factor graphs.
+    \item \textbf{Automatic Relevance Determination:} In VB-GMM, Dirichlet priors with $\alpha_0 < 1$ drive superfluous cluster weights $\mathbb{E}[\pi_k] \to 0$, providing intrinsic model selection.
+    \item \textbf{Latent Dirichlet Allocation:} The document-topic and word-topic Dirichlet-Multinomial conjugate structure yields elegant fixed-point equations for text semantics.
+\end{itemize}
+
+In the next lecture, \textbf{Lecture 5.5: Black-Box Variational Inference \& Stochastic Gradient Estimators}, we confront non-conjugate models where cavity expectations cannot be evaluated analytically.
+We will derive the Score Function (REINFORCE) estimator, control variates, and the Pathwise Reparameterization Trick that powers modern Variational Autoencoders.
+
+\end{document}

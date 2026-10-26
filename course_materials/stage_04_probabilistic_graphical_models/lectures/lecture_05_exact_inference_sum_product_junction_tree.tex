@@ -1,0 +1,737 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Lecture 4.5: Exact Inference, the Sum-Product Algorithm, and the Junction Tree Framework}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the exact algorithmic theory of probabilistic inference on graphical models, unifying message passing with the transfer matrix methods of equilibrium statistical mechanics. We formulate the bipartite Factor Graph as the canonical representation subsuming both directed and undirected models. We derive the Sum-Product (Belief Propagation) algorithm from the Generalized Distributive Law and prove that a two-pass leaf-to-root message sweep computes all single-node and pairwise marginal distributions simultaneously in linear time $\mathcal{O}(|E|)$ on tree topologies. We derive the Max-Product / Max-Sum algorithm for exact maximum a posteriori (MAP) state estimation. We examine the behavior of Loopy Belief Propagation on cyclic graphs, citing the Yedidia-Freeman-Weiss theorem connecting loopy fixed points to stationary points of the Bethe Free Energy. Finally, we formulate the complete Junction Tree Algorithm for exact inference on arbitrary loopy graphs—moralization, chordal triangulation, running intersection property, and clique tree calibration—proving that exact computational complexity is bounded by $\mathcal{O}(N \cdot |\mathcal{X}|^{\operatorname{tw}(G) + 1})$, where $\operatorname{tw}(G)$ is the graph treewidth.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Transfer Matrices and Bethe Lattice Contractions}
+\label{sec:physical_scaffolding}
+
+In classical statistical mechanics, computing macroscopic thermodynamic quantities requires summing microscopic Boltzmann weights across all configurations:
+\begin{equation}
+\label{eq:partition_sum_general}
+Z = \sum_{\mathbf{s} \in \mathcal{S}} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right).
+\end{equation}
+When the system possesses continuous symmetry or low-dimensional structure, this combinatorial sum collapses into local matrix contractions.
+
+\subsection{The 1D Ising Model and Kramers-Wannier Transfer Matrices}
+
+Consider a one-dimensional chain of $N$ magnetic spins $s_i \in \{-1, +1\}$ with periodic boundary conditions ($s_{N+1} \equiv s_1$).
+The Hamiltonian with nearest-neighbor coupling $J$ and magnetic field $h$ is:
+\begin{equation}
+\label{eq:1d_ising_hamiltonian}
+\mathcal{H}(\mathbf{s}) = -J \sum_{i=1}^N s_i s_{i+1} - h \sum_{i=1}^N s_i = -\sum_{i=1}^N \left( J s_i s_{i+1} + \frac{h}{2}(s_i + s_{i+1}) \right).
+\end{equation}
+The partition function can be expressed as:
+\begin{equation}
+Z = \sum_{s_1 \in \{\pm 1\}} \cdots \sum_{s_N \in \{\pm 1\}} \prod_{i=1}^N \exp\left( \beta J s_i s_{i+1} + \frac{\beta h}{2}(s_i + s_{i+1}) \right).
+\end{equation}
+
+In 1941, Hans Kramers and Gregory Wannier introduced the \textbf{transfer matrix}:
+\begin{equation}
+\label{eq:transfer_matrix_def}
+\mathbf{T} \triangleq \begin{pmatrix} T(+, +) & T(+, -) \\ T(-, +) & T(-, -) \end{pmatrix} = \begin{pmatrix} e^{\beta J + \beta h} & e^{-\beta J} \\ e^{-\beta J} & e^{\beta J - \beta h} \end{pmatrix}.
+\end{equation}
+Using the matrix product definition $[\mathbf{A} \mathbf{B}]_{ij} = \sum_k A_{ik} B_{kj}$, the nested sum collapses into a matrix product trace:
+\begin{equation}
+Z = \sum_{s_1} \sum_{s_2} \dots \sum_{s_N} T(s_1, s_2) T(s_2, s_3) \dots T(s_N, s_1) = \operatorname{Tr}\left( \mathbf{T}^N \right).
+\end{equation}
+Let $\lambda_+$ and $\lambda_-$ be the eigenvalues of the $2 \times 2$ symmetric matrix $\mathbf{T}$, with $\lambda_+ > |\lambda_-|$:
+\begin{equation}
+\label{eq:transfer_eigenvalues}
+\lambda_{\pm} = e^{\beta J} \cosh(\beta h) \pm \sqrt{e^{2\beta J} \sinh^2(\beta h) + e^{-2\beta J}}.
+\end{equation}
+Then the exact partition function for any finite $N$ is:
+\begin{equation}
+\label{eq:exact_1d_partition}
+Z = \lambda_+^N + \lambda_-^N.
+\end{equation}
+In the thermodynamic limit $N \to \infty$, the free energy per spin depends only on the dominant eigenvalue:
+\begin{equation}
+f(\beta, h) = -\frac{1}{\beta N} \ln Z = -\frac{1}{\beta} \ln \lambda_+.
+\end{equation}
+Correlation functions between two spins separated by distance $r$ are exact matrix contractions:
+\begin{equation}
+\langle s_i s_{i+r} \rangle = \frac{\operatorname{Tr}(\mathbf{S} \mathbf{T}^r \mathbf{S} \mathbf{T}^{N-r})}{\operatorname{Tr}(\mathbf{T}^N)} \xrightarrow{N \to \infty} \left( \frac{\lambda_-}{\lambda_+} \right)^r = \exp\left( -\frac{r}{\xi} \right),
+\end{equation}
+where $\mathbf{S} = \operatorname{diag}(+1, -1)$ is the Pauli $\sigma_z$ operator and $\xi \triangleq \left( \ln(\lambda_+ / \lambda_-) \right)^{-1}$ is the correlation length.
+
+\subsection{Recursive Contractions on the Bethe Lattice}
+
+On a Cayley tree / Bethe lattice with coordination number $z$, there are no closed loops.
+The partition function and local spin expectations are evaluated by recursive message passing from the outer boundary branches inward toward the root node:
+\begin{equation}
+\label{eq:bethe_message_recurrence}
+h_{\text{eff}}^{(n+1)} = \frac{1}{\beta} \operatorname{arctanh}\left( \tanh(\beta J) \tanh\left( \beta \left( h + (z-1) h_{\text{eff}}^{(n)} \right) \right) \right).
+\end{equation}
+The \textbf{Sum-Product Algorithm} (Belief Propagation) is the exact mathematical generalization of this transfer matrix contraction to arbitrary tree-structured graphical models.
+
+\section{Factor Graphs: The Unifying Bipartite Representation}
+\label{sec:factor_graphs}
+
+To develop a universal inference algorithm that operates seamlessly on directed graphs, undirected graphs, and hybrid models, we utilize Frank Kschischang's \textbf{Factor Graph} representation (2001).
+
+\begin{definition}[Factor Graph]
+A \textbf{Factor Graph} is a bipartite graph $\mathcal{G} = (V, F, E)$ consisting of:
+\begin{enumerate}
+    \item A set of \textbf{variable nodes} $V = \{x_1, \dots, x_D\}$.
+    \item A set of \textbf{factor nodes} $F = \{f_1, \dots, f_M\}$.
+    \item An undirected edge set $E \subseteq V \times F$, where edges exist exclusively between variable nodes and factor nodes (no edges connect two variable nodes or two factor nodes).
+\end{enumerate}
+The joint probability distribution factorizes as:
+\begin{equation}
+\label{eq:factor_graph_joint}
+p(\mathbf{x}) = \frac{1}{Z} \prod_{s \in F} f_s(\mathbf{x}_{\operatorname{ne}(s)}),
+\end{equation}
+where $\operatorname{ne}(s) \triangleq \{ x \in V \mid (x, s) \in E \}$ denotes the set of variables connected to factor $s$, and $\mathbf{x}_{\operatorname{ne}(s)}$ is the tuple of these variables.
+\end{definition}
+
+\subsection{Converting DAGs and MRFs to Factor Graphs}
+
+Factor graphs eliminate all semantic ambiguity:
+\begin{enumerate}
+    \item \textbf{Converting a Directed Acyclic Graph:}\\
+    For a DAG $p(\mathbf{x}) = \prod_{i=1}^D p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)})$, create a variable node for each $x_i$, and a factor node $f_i$ for each local conditional distribution:
+    \begin{equation}
+    f_i(x_i, \mathbf{x}_{\operatorname{pa}(i)}) \triangleq p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)}).
+    \end{equation}
+    Connect factor $f_i$ to $x_i$ and to all parents $\mathbf{x}_{\operatorname{pa}(i)}$.
+    The normalizing constant is $Z = 1$.
+    \item \textbf{Converting an Undirected MRF:}\\
+    For an MRF $p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)$, create a factor node $f_C$ for each clique $C$:
+    \begin{equation}
+    f_C(\mathbf{x}_C) \triangleq \psi_C(\mathbf{x}_C).
+    \end{equation}
+    Connect factor $f_C$ to all variables in clique $C$.
+\end{enumerate}
+
+\begin{remark}[Resolving Structural Ambiguities]
+Consider three variables $x_1, x_2, x_3$ forming a triangle on an undirected graph.
+Does this graph represent pairwise interactions $\psi_{12}(x_1, x_2) \psi_{23}(x_2, x_3) \psi_{31}(x_3, x_1)$, or a single three-way interaction $\psi_{123}(x_1, x_2, x_3)$?
+In an MRF, both yield the exact same graph.
+In a factor graph, the two models are visibly distinct:
+\begin{enumerate}
+    \item Pairwise model: Three separate factor nodes $f_a, f_b, f_c$, each of degree 2.
+    \item Three-way model: A single factor node $f_{123}$ of degree 3.
+\end{enumerate}
+\end{remark}
+
+\section{The Sum-Product Algorithm (Belief Propagation on Trees)}
+\label{sec:sum_product_algorithm}
+
+\subsection{The Inference Problem}
+
+Given a joint distribution $p(\mathbf{x}) = \frac{1}{Z} \prod_{s \in F} f_s(\mathbf{x}_s)$, we seek to evaluate the exact \textbf{marginal distribution} of a single variable $x$:
+\begin{equation}
+\label{eq:marginal_definition}
+p(x) = \sum_{\mathbf{x} \setminus \{x\}} p(\mathbf{x}).
+\end{equation}
+A naive summation over $D-1$ discrete variables with $|\mathcal{X}|$ states requires $\mathcal{O}(|\mathcal{X}|^{D-1})$ operations, which is exponentially intractable.
+We now derive the algorithm that computes $p(x)$ in linear time $\mathcal{O}(D)$ on trees.
+
+\subsection{The Generalized Distributive Law}
+
+The Sum-Product algorithm is a direct manifestation of the \textbf{Generalized Distributive Law} of ring algebra:
+\begin{equation}
+\label{eq:distributive_law}
+a b + a c = a (b + c).
+\end{equation}
+By distributing summations inward past factors that do not depend on the summation variable, we replace global exponential summations with local polynomial sums.
+
+\subsection{Tree Factor Graphs and Factorization}
+
+A factor graph is a \textbf{tree} if there is a unique simple path between any pair of nodes.
+Let $x$ be an arbitrary variable node chosen as the target.
+We view the tree as rooted at $x$.
+The neighbors of $x$ are factor nodes $\operatorname{ne}(x) = \{f_1, \dots, f_M\}$.
+Deleting node $x$ partitions the factor graph into $M$ disjoint subtrees $T_{f_s \to x}$.
+The joint distribution factors into independent products over these subtrees:
+\begin{equation}
+\label{eq:tree_factor_decomposition}
+p(\mathbf{x}) = \prod_{s \in \operatorname{ne}(x)} F_s(x, \mathbf{X}_s),
+\end{equation}
+where $\mathbf{X}_s$ denotes the set of all variables in subtree $T_{f_s \to x}$ excluding $x$.
+Marginalizing over all variables other than $x$:
+\begin{align}
+p(x) &= \sum_{\mathbf{x} \setminus \{x\}} \prod_{s \in \operatorname{ne}(x)} F_s(x, \mathbf{X}_s) \nonumber \\
+&= \prod_{s \in \operatorname{ne}(x)} \left[ \sum_{\mathbf{X}_s} F_s(x, \mathbf{X}_s) \right] \triangleq \prod_{s \in \operatorname{ne}(x)} \mu_{f_s \to x}(x).
+\end{align}
+The quantity $\mu_{f_s \to x}(x) \triangleq \sum_{\mathbf{X}_s} F_s(x, \mathbf{X}_s)$ is called the \textbf{message} sent from factor node $f_s$ to variable node $x$.
+It summarizes the entire collective evidence from subtree $T_{f_s \to x}$ as a function of the shared boundary state $x$.
+
+\subsection{Derivation of the Message Passing Equations}
+
+In a bipartite factor graph, there are exactly two types of messages:
+\begin{enumerate}
+    \item Messages from variable nodes to factor nodes: $\mu_{x \to f}(x)$.
+    \item Messages from factor nodes to variable nodes: $\mu_{f \to x}(x)$.
+\end{enumerate}
+
+\subsubsection{Factor-to-Variable Message (\texorpdfstring{$\mu_{f \to x}(x)$}{mu_{f -> x}(x)})}
+
+Let factor $f$ have neighboring variables $\operatorname{ne}(f) = \{x, y_1, \dots, y_K\}$.
+The factor function $f(x, y_1, \dots, y_K)$ couples $x$ to $y_1, \dots, y_K$.
+Each neighbor $y_k$ roots an independent subtree that delivers an incoming message $\mu_{y_k \to f}(y_k)$.
+Applying the distributive law:
+\begin{equation}
+\label{eq:factor_to_var_message}
+\mu_{f \to x}(x) \triangleq \sum_{y_1} \dots \sum_{y_K} f(x, y_1, \dots, y_K) \prod_{y \in \operatorname{ne}(f) \setminus \{x\}} \mu_{y \to f}(y).
+\end{equation}
+In words:
+\textbf{A factor multiplies its local potential by all incoming variable messages from non-target neighbors, and sums out all variables except the target variable $x$.}
+
+\subsubsection{Variable-to-Factor Message (\texorpdfstring{$\mu_{x \to f}(x)$}{mu_{x -> f}(x)})}
+
+Now consider variable node $x$ sending a message to factor node $f$.
+Variable $x$ has neighboring factor nodes $\operatorname{ne}(x) = \{f, s_1, \dots, s_L\}$.
+Each non-target factor $s_l$ provides an incoming message $\mu_{s_l \to x}(x)$.
+Because variable $x$ acts as an identity junction that does not transform states:
+\begin{equation}
+\label{eq:var_to_factor_message}
+\mu_{x \to f}(x) \triangleq \prod_{s \in \operatorname{ne}(x) \setminus \{f\}} \mu_{s \to x}(x).
+\end{equation}
+In words:
+\textbf{A variable simply multiplies all incoming factor messages from all non-target neighboring factors.}
+
+\subsection{Boundary Conditions (Leaf Nodes)}
+
+The recursive message definitions terminate at the leaf nodes (nodes of degree 1):
+\begin{enumerate}
+    \item \textbf{Leaf Variable Node $x$:}
+    If $x$ is a leaf connected to a single factor $f$, it has no other incoming factors.
+    The empty product is the multiplicative identity:
+    \begin{equation}
+    \label{eq:leaf_var_message}
+    \mu_{x \to f}(x) = 1.
+    \end{equation}
+    \item \textbf{Leaf Factor Node $f$:}
+    If factor $f$ is connected to a single variable $x$, it has no other variables to sum out:
+    \begin{equation}
+    \label{eq:leaf_factor_message}
+    \mu_{f \to x}(x) = f(x).
+    \end{equation}
+    The message sent by a leaf factor is simply its local potential!
+\end{enumerate}
+
+\subsection{The Two-Pass Protocol: Computing All Marginals Simultaneously}
+
+Suppose we wish to compute the marginal distributions $p(x_i)$ for \textbf{every} variable node $i \in \{1, \dots, D\}$.
+Running a separate message pass for each node would require $\mathcal{O}(D^2)$ time.
+Remarkably, Frank Kschischang's two-pass protocol computes \textbf{all} marginals simultaneously in $\mathcal{O}(D)$ time:
+
+\begin{theorem}[Two-Pass Tree Calibration Protocol]
+\label{thm:two_pass_bp}
+On any tree factor graph $\mathcal{G} = (V, F, E)$:
+\begin{enumerate}
+    \item \textbf{Designate an arbitrary node as the root $R$.}
+    \item \textbf{Pass 1 (Collect / Upward Sweep):}\\
+    Propagate messages inward from all leaf nodes toward root $R$.
+    A node can transmit its message to its parent only after receiving all incoming messages from all its children.
+    \item \textbf{Pass 2 (Distribute / Downward Sweep):}\\
+    Once root $R$ receives all incoming messages, propagate messages outward from $R$ down toward all leaves.
+\end{enumerate}
+After these two passes, exactly two messages have been computed for every edge (one in each direction: $\mu_{x \to f}$ and $\mu_{f \to x}$).
+The total number of message evaluations is $2 |E|$.
+\end{theorem}
+
+\subsection{Computing Marginals and Normalization}
+
+Once all messages are calibrated:
+\begin{enumerate}
+    \item \textbf{Single-Variable Marginals:}
+    For any variable $x \in V$:
+    \begin{equation}
+    \label{eq:final_single_marginal}
+    p(x) = \frac{1}{Z} \prod_{s \in \operatorname{ne}(x)} \mu_{s \to x}(x).
+    \end{equation}
+    The local normalizing constant is computed by summing over the state space of $x$:
+    \begin{equation}
+    Z = \sum_{x \in \mathcal{X}} \prod_{s \in \operatorname{ne}(x)} \mu_{s \to x}(x).
+    \end{equation}
+    \item \textbf{Factor (Joint Clique) Marginals:}
+    For any factor $f_s$ with variables $\mathbf{x}_s$:
+    \begin{equation}
+    \label{eq:final_factor_marginal}
+    p(\mathbf{x}_s) = \frac{1}{Z} f_s(\mathbf{x}_s) \prod_{y \in \operatorname{ne}(f_s)} \mu_{y \to f_s}(y).
+    \end{equation}
+\end{enumerate}
+
+\section{The Max-Product and Max-Sum Algorithms (Viterbi Decoding)}
+\label{sec:max_product_algorithm}
+
+In many applications, we are not interested in the marginal probabilities, but in finding the \textbf{global state configuration} $\mathbf{x}^*$ that maximizes the joint probability:
+\begin{equation}
+\label{eq:map_problem_def}
+\mathbf{x}^* \triangleq \arg\max_{\mathbf{x} \in \mathcal{X}^D} p(\mathbf{x}) = \arg\max_{\mathbf{x}} \prod_{s \in F} f_s(\mathbf{x}_s).
+\end{equation}
+This is known as the \textbf{Maximum a Posteriori (MAP)} or Most Probable Explanation (MPE) problem.
+
+\subsection{Derivation of Max-Product}
+
+Because the $\max$ operator distributes over multiplication:
+\begin{equation}
+\max(a b, a c) = a \max(b, c) \quad (a \ge 0),
+\end{equation}
+the exact same algebraic architecture applies!
+Replacing the summation $\sum$ in~\eqref{eq:factor_to_var_message} with $\max$ yields the \textbf{Max-Product Algorithm}:
+\begin{align}
+\label{eq:max_product_factor_to_var}
+\mu_{f \to x}(x) &= \max_{\mathbf{x}_s \setminus \{x\}} \left[ f(\mathbf{x}_s) \prod_{y \in \operatorname{ne}(f) \setminus \{x\}} \mu_{y \to f}(y) \right], \\
+\mu_{x \to f}(x) &= \prod_{s \in \operatorname{ne}(x) \setminus \{f\}} \mu_{s \to x}(x).
+\end{align}
+The maximum joint probability is obtained at root $x$:
+\begin{equation}
+p_{\max} = \frac{1}{Z} \max_{x} \left[ \prod_{s \in \operatorname{ne}(x)} \mu_{s \to x}(x) \right].
+\end{equation}
+
+\subsection{The Max-Sum Transformation and Backtracking}
+
+In practice, multiplying thousands of probabilities in $[0, 1]$ causes severe numerical underflow to zero.
+We take the natural logarithm to obtain the numerically stable \textbf{Max-Sum Algorithm}:
+\begin{equation}
+\gamma_{f \to x}(x) \triangleq \ln \mu_{f \to x}(x), \quad \gamma_{x \to f}(x) \triangleq \ln \mu_{x \to f}(x).
+\end{equation}
+The message equations become:
+\begin{align}
+\label{eq:max_sum_factor_to_var}
+\gamma_{f \to x}(x) &= \max_{\mathbf{x}_s \setminus \{x\}} \left[ \ln f(\mathbf{x}_s) + \sum_{y \in \operatorname{ne}(f) \setminus \{x\}} \gamma_{y \to f}(y) \right], \\
+\gamma_{x \to f}(x) &= \sum_{s \in \operatorname{ne}(x) \setminus \{f\}} \gamma_{s \to x}(x).
+\end{align}
+
+To reconstruct the optimal configuration $\mathbf{x}^*$, we store \textbf{argmax backpointers} at each factor node:
+\begin{equation}
+\phi_{f \to x}(x) \triangleq \arg\max_{\mathbf{x}_s \setminus \{x\}} \left[ \ln f(\mathbf{x}_s) + \sum_{y \in \operatorname{ne}(f) \setminus \{x\}} \gamma_{y \to f}(y) \right].
+\end{equation}
+During the downward pass, the maximizing root state $x^* = \arg\max_x \sum_{s} \gamma_{s \to x}(x)$ is determined, and backpointers $\phi_{f \to x}(x^*)$ trace out the globally optimal configuration $\mathbf{x}^*$.
+On a 1D chain HMM, the Max-Sum algorithm is identically the classical \textbf{Viterbi Algorithm} (1967).
+
+\section{Loopy Belief Propagation and the Bethe Free Energy}
+\label{sec:loopy_bp_bethe}
+
+What happens if we apply the Sum-Product message update equations iteratively to a graph containing cycles (loops)?
+
+\subsection{Loopy Belief Propagation}
+
+In \textbf{Loopy Belief Propagation (LBP)}, messages are initialized arbitrarily (e.g., to 1), and updated repeatedly in parallel or sequentially according to~\eqref{eq:factor_to_var_message} and~\eqref{eq:var_to_factor_message}.
+Because the graph has cycles:
+\begin{enumerate}
+    \item Messages can circulate indefinitely, creating feedback loops (self-reinforcing confirmation bias).
+    \item The algorithm may fail to converge, oscillating between states.
+    \item Even when it converges, the resulting pseudo-marginals (beliefs) are approximations.
+\end{enumerate}
+
+Despite these theoretical concerns, LBP achieved astonishing empirical success in decoding Turbo codes and Low-Density Parity-Check (LDPC) codes near the Shannon channel capacity limit (Berrou et al., 1993).
+Why does Loopy BP work so well?
+
+\subsection{The Bethe Free Energy Theorem}
+
+In 2001, Jonathan Yedidia, William Freeman, and Yair Weiss unraveled the mystery by connecting Belief Propagation directly to statistical physics.
+
+\begin{definition}[Bethe Free Energy Functional]
+Let $b_i(x_i)$ denote the approximate single-node beliefs, and let $b_a(\mathbf{x}_a)$ denote the approximate factor beliefs.
+The \textbf{Bethe Free Energy} $F_{\text{Bethe}}(\mathbf{b})$ is defined as:
+\begin{equation}
+\label{eq:bethe_free_energy}
+F_{\text{Bethe}}(\mathbf{b}) \triangleq \sum_{a \in F} \sum_{\mathbf{x}_a} b_a(\mathbf{x}_a) \ln \left( \frac{b_a(\mathbf{x}_a)}{f_a(\mathbf{x}_a)} \right) - \sum_{i \in V} (d_i - 1) \sum_{x_i} b_i(x_i) \ln b_i(x_i),
+\end{equation}
+where $d_i \triangleq |\operatorname{ne}(x_i)|$ is the degree of variable node $i$.
+\end{definition}
+
+\begin{theorem}[Yedidia, Freeman, \& Weiss (2001)]
+\label{thm:yedidia_freeman_weiss}
+Let $\mathcal{G}$ be an arbitrary loopy factor graph.
+The beliefs $\mathbf{b}$ computed at any fixed point (stationary convergence) of Loopy Belief Propagation correspond \textbf{strictly and identically} to the stationary points of the Bethe Free Energy functional $F_{\text{Bethe}}(\mathbf{b})$ subject to the local marginalization constraints:
+\begin{equation}
+\sum_{x_i} b_i(x_i) = 1, \quad \sum_{\mathbf{x}_a \setminus \{x_i\}} b_a(\mathbf{x}_a) = b_i(x_i) \quad \forall a \in F, \; \forall x_i \in \operatorname{ne}(a).
+\end{equation}
+Moreover, on any tree graph, $F_{\text{Bethe}}$ is strictly convex and its unique global minimum equals the exact Helmholtz free energy $-\ln Z$.
+\end{theorem}
+
+\begin{proof}
+We construct the Lagrangian of the constrained variational problem:
+\begin{align}
+\label{eq:bethe_lagrangian}
+\mathcal{L}(\mathbf{b}, \boldsymbol{\lambda}, \boldsymbol{\gamma}) &= F_{\text{Bethe}}(\mathbf{b}) + \sum_{i \in V} \gamma_i \left( 1 - \sum_{x_i} b_i(x_i) \right) \nonumber \\
+&\quad + \sum_{a \in F} \sum_{i \in \operatorname{ne}(a)} \sum_{x_i} \lambda_{a \to i}(x_i) \left( b_i(x_i) - \sum_{\mathbf{x}_a \setminus \{x_i\}} b_a(\mathbf{x}_a) \right),
+\end{align}
+where $\gamma_i$ enforces normalization of single-node beliefs and $\lambda_{a \to i}(x_i)$ enforces local marginal consistency between factor belief $b_a$ and single-variable belief $b_i$.
+
+We take the functional derivative of $\mathcal{L}$ with respect to the factor belief $b_a(\mathbf{x}_a)$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial b_a(\mathbf{x}_a)} = \ln \left( \frac{b_a(\mathbf{x}_a)}{f_a(\mathbf{x}_a)} \right) + 1 - \sum_{i \in \operatorname{ne}(a)} \lambda_{a \to i}(x_i) = 0.
+\end{equation}
+Solving for $b_a(\mathbf{x}_a)$:
+\begin{equation}
+\label{eq:bethe_factor_belief_sol}
+b_a(\mathbf{x}_a) \propto f_a(\mathbf{x}_a) \exp\left( \sum_{i \in \operatorname{ne}(a)} \lambda_{a \to i}(x_i) \right).
+\end{equation}
+
+Next, we take the functional derivative with respect to the single-variable belief $b_i(x_i)$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial b_i(x_i)} = -(d_i - 1) (\ln b_i(x_i) + 1) - \gamma_i + \sum_{a \in \operatorname{ne}(i)} \lambda_{a \to i}(x_i) = 0.
+\end{equation}
+Rearranging:
+\begin{equation}
+(d_i - 1) \ln b_i(x_i) = \sum_{a \in \operatorname{ne}(i)} \lambda_{a \to i}(x_i) - C_i.
+\end{equation}
+Exponentiating:
+\begin{equation}
+\label{eq:bethe_single_belief_sol}
+b_i(x_i) \propto \exp\left( \frac{1}{d_i - 1} \sum_{a \in \operatorname{ne}(i)} \lambda_{a \to i}(x_i) \right).
+\end{equation}
+
+Now, identify the Lagrange multipliers $\lambda_{a \to i}(x_i)$ with the Belief Propagation messages!
+Define:
+\begin{equation}
+\ln \mu_{a \to i}(x_i) \triangleq \lambda_{a \to i}(x_i), \quad \ln \mu_{i \to a}(x_i) \triangleq \sum_{c \in \operatorname{ne}(i) \setminus \{a\}} \lambda_{c \to i}(x_i).
+\end{equation}
+Under this identification:
+\begin{enumerate}
+    \item Equation~\eqref{eq:bethe_single_belief_sol} becomes:
+    \begin{equation}
+    b_i(x_i) \propto \prod_{a \in \operatorname{ne}(i)} \mu_{a \to i}(x_i),
+    \end{equation}
+    matching the Sum-Product single-variable marginal formula~\eqref{eq:final_single_marginal}!
+    \item Equation~\eqref{eq:bethe_factor_belief_sol} becomes:
+    \begin{equation}
+    b_a(\mathbf{x}_a) \propto f_a(\mathbf{x}_a) \prod_{i \in \operatorname{ne}(a)} \mu_{i \to a}(x_i),
+    \end{equation}
+    matching the Sum-Product factor marginal formula~\eqref{eq:final_factor_marginal}!
+    \item Enforcing the marginal consistency condition $\sum_{\mathbf{x}_a \setminus \{x_i\}} b_a(\mathbf{x}_a) = b_i(x_i)$ yields:
+    \begin{align}
+    \sum_{\mathbf{x}_a \setminus \{x_i\}} f_a(\mathbf{x}_a) \prod_{j \in \operatorname{ne}(a)} \mu_{j \to a}(x_j) &\propto \prod_{c \in \operatorname{ne}(i)} \mu_{c \to i}(x_i) \nonumber \\
+    \mu_{i \to a}(x_i) \sum_{\mathbf{x}_a \setminus \{x_i\}} f_a(\mathbf{x}_a) \prod_{j \in \operatorname{ne}(a) \setminus \{i\}} \mu_{j \to a}(x_j) &\propto \mu_{a \to i}(x_i) \prod_{c \in \operatorname{ne}(i) \setminus \{a\}} \mu_{c \to i}(x_i) \nonumber \\
+    &= \mu_{a \to i}(x_i) \mu_{i \to a}(x_i).
+    \end{align}
+    Dividing both sides by $\mu_{i \to a}(x_i)$ produces:
+    \begin{equation}
+    \mu_{a \to i}(x_i) \propto \sum_{\mathbf{x}_a \setminus \{x_i\}} f_a(\mathbf{x}_a) \prod_{j \in \operatorname{ne}(a) \setminus \{i\}} \mu_{j \to a}(x_j).
+    \end{equation}
+\end{enumerate}
+This is identically the Sum-Product factor-to-variable message passing equation~\eqref{eq:factor_to_var_message}!
+Thus, stationary points of the Bethe Free Energy are in bijective correspondence with fixed points of Belief Propagation.
+\end{proof}
+
+This foundational theorem established that Belief Propagation is not a heuristic hack, but a principled \textbf{variational inference} method minimizing a thermodynamic free energy!
+
+\section{The Junction Tree Framework: Exact Inference on Loopy Graphs}
+\label{sec:junction_tree_framework}
+
+When exact inference is required on general graphs with cycles, how can we avoid the approximations of Loopy BP?
+The definitive answer is the \textbf{Junction Tree Algorithm} (Lauritzen \& Spiegelhalter, 1988; Jensen, 1996; Shafer \& Shenoy, 1990).
+The strategy is to cluster original variables into composite maximal cliques such that the resulting graph of cliques is a tree!
+
+\subsection{Step 1: Moralization}
+
+If the starting graphical model is a Directed Acyclic Graph $G = (V, E)$, we convert it to an undirected graph by:
+\begin{enumerate}
+    \item Adding an undirected edge between any pair of non-adjacent parents of every child node (``marrying the parents'').
+    \item Dropping all arrow directions to form the undirected moral graph $G^m$.
+\end{enumerate}
+Moralization guarantees that every local conditional probability distribution $p(x_i \mid \mathbf{x}_{\operatorname{pa}(i)})$ is fully contained within a clique of $G^m$.
+
+\subsection{Step 2: Triangulation (Chordal Graphs)}
+
+An undirected cycle of length $\ge 4$ without a shortcut edge (chord) is called a \textbf{chordless cycle}.
+Chordless cycles produce cycles in the clique graph, preventing exact tree message passing.
+
+\begin{definition}[Chordal / Triangulated Graph]
+An undirected graph $G$ is \textbf{chordal} (or triangulated) if every cycle of length 4 or greater contains a \textbf{chord} (an edge connecting two non-consecutive vertices on the cycle).
+\end{definition}
+
+To triangulate a graph, we add chord edges until no chordless cycles of length $\ge 4$ remain.
+Triangulation can be performed using \textbf{Maximum Cardinality Search (MCS)} or \textbf{Variable Elimination Orderings}.
+
+\subsection{Step 3: Finding Maximal Cliques and the Junction Tree Property}
+
+Let $\mathcal{C} = \{C_1, \dots, C_K\}$ be the set of all maximal cliques of the triangulated chordal graph $G_T$.
+We construct an undirected graph $\mathcal{T} = (\mathcal{C}, \mathcal{E}_T)$ whose vertices are the cliques $C_k$, and whose edges are labeled by \textbf{separator sets} $S_{ij} \triangleq C_i \cap C_j$.
+
+\begin{definition}[Junction Tree / Running Intersection Property]
+A clique tree $\mathcal{T} = (\mathcal{C}, \mathcal{E}_T)$ is a \textbf{Junction Tree} if it satisfies the \textbf{Running Intersection Property (RIP)}:
+For any two cliques $C_i, C_j \in \mathcal{C}$, all cliques on the unique simple path connecting $C_i$ and $C_j$ in $\mathcal{T}$ contain their intersection $C_i \cap C_j$:
+\begin{equation}
+C_i \cap C_j \subseteq C_k \quad \text{for all } C_k \text{ on the path between } C_i \text{ and } C_j.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Kruskal's Algorithm for Maximum Weight Spanning Tree]
+A chordal graph $G_T$ always admits a Junction Tree.
+It is constructed by forming a complete graph on maximal cliques with edge weights $W(C_i, C_j) \triangleq |C_i \cap C_j|$, and extracting the \textbf{Maximum Weight Spanning Tree} using Kruskal's or Prim's algorithm.
+\end{theorem}
+
+\subsection{Step 4: Clique Tree Calibration (Shafer-Shenoy and Hugin Architectures)}
+
+Once the Junction Tree $\mathcal{T}$ is constructed:
+\begin{enumerate}
+    \item \textbf{Potential Initialization:}\\
+    Initialize clique potentials $\psi_{C_k}(\mathbf{x}_{C_k}) = 1$ and separator potentials $\phi_{S_{ij}}(\mathbf{x}_{S_{ij}}) = 1$.
+    Assign each factor or CPD $f_a$ of the original model to a unique clique $C$ that contains its scope ($\operatorname{scope}(f_a) \subseteq C$):
+    \begin{equation}
+    \psi_C(\mathbf{x}_C) \leftarrow \psi_C(\mathbf{x}_C) \times f_a(\mathbf{x}_a).
+    \end{equation}
+    \item \textbf{Hugin Message Passing:}\\
+    When clique $C_i$ sends a message to neighboring clique $C_j$ across separator $S_{ij} = C_i \cap C_j$:
+    \begin{enumerate}
+        \item Compute the new separator marginal:
+        \begin{equation}
+        \phi_{S_{ij}}^*(\mathbf{x}_{S_{ij}}) = \sum_{\mathbf{x}_{C_i \setminus S_{ij}}} \psi_{C_i}(\mathbf{x}_{C_i}).
+        \end{equation}
+        \item Update the destination clique potential by multiplying the ratio of new to old separator potential:
+        \begin{equation}
+        \psi_{C_j}^*(\mathbf{x}_{C_j}) = \psi_{C_j}(\mathbf{x}_{C_j}) \times \frac{\phi_{S_{ij}}^*(\mathbf{x}_{S_{ij}})}{\phi_{S_{ij}}(\mathbf{x}_{S_{ij}})}.
+        \end{equation}
+        \item Update the stored separator potential: $\phi_{S_{ij}} \leftarrow \phi_{S_{ij}}^*$.
+    \end{enumerate}
+\end{enumerate}
+
+Running a two-pass sweep (Collect and Distribute) on the Junction Tree calibrates all cliques simultaneously.
+After calibration:
+\begin{equation}
+\label{eq:calibrated_clique_marginal}
+p(\mathbf{x}_{C_k}) = \frac{\psi_{C_k}^*(\mathbf{x}_{C_k})}{\sum_{\mathbf{x}_{C_k}} \psi_{C_k}^*(\mathbf{x}_{C_k})}.
+\end{equation}
+
+\subsection{Computational Complexity: Graph Treewidth}
+
+What is the computational bottleneck of the Junction Tree Algorithm?
+
+\begin{definition}[Treewidth]
+Let $G$ be a graph.
+The \textbf{treewidth} $\operatorname{tw}(G)$ is the minimum over all valid chordal triangulations $G_T$ of:
+\begin{equation}
+\label{eq:treewidth_def}
+\operatorname{tw}(G) \triangleq \min_{G_T} \left\{ \max_{C \in \mathcal{C}(G_T)} |C| - 1 \right\}.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Complexity of Exact Inference]
+The computational time and memory complexity of exact inference via the Junction Tree Algorithm on a graph $G$ with $N$ discrete variables each having $|\mathcal{X}|$ states is:
+\begin{equation}
+\label{eq:junction_tree_complexity}
+\mathcal{O}\left( N \cdot |\mathcal{X}|^{\operatorname{tw}(G) + 1} \right).
+\end{equation}
+\end{theorem}
+
+\begin{remark}[The Limits of Exact Inference]
+\begin{enumerate}
+    \item For trees and chains: $\operatorname{tw}(G) = 1$. Exact inference scales linearly $\mathcal{O}(N |\mathcal{X}|^2)$.
+    \item For a $L \times L$ 2D square lattice with $N = L^2$ nodes: $\operatorname{tw}(G) = L = \sqrt{N}$.
+    Exact inference complexity is $\mathcal{O}(N |\mathcal{X}|^{\sqrt{N}})$, which is sub-exponential but still intractable for $L \ge 30$.
+    \item For a 3D $L \times L \times L$ lattice: $\operatorname{tw}(G) = L^2 = N^{2/3}$. Complexity is $\mathcal{O}(N |\mathcal{X}|^{N^{2/3}})$.
+\end{enumerate}
+When the treewidth is large, exact inference is fundamentally computationally impossible, necessitating the variational inference and Markov Chain Monte Carlo (MCMC) approximations of Stage 5!
+\end{remark}
+
+\section{Continuous Inference: The Gaussian Sum-Product and Kalman Filtering}
+\label{sec:gaussian_sum_product}
+
+When variables are continuous vectors $\mathbf{x}_i \in \mathbb{R}^d$ and potentials are exponentiated quadratic forms, the Sum-Product algorithm operates via closed-form linear algebraic updates on Gaussian parameters.
+
+\subsection{Information Form of the Gaussian Distribution}
+
+In Section~\ref{sec:gmrf}, we introduced the precision parameterization of Gaussians.
+In graphical model message passing, it is advantageous to parameterize a Gaussian via its \textbf{information (canonical) form}:
+\begin{equation}
+\label{eq:information_form_def}
+p(\mathbf{x}) \propto \exp\left( -\frac{1}{2} \mathbf{x}^\top \mathbf{\Lambda} \mathbf{x} + \boldsymbol{\eta}^\top \mathbf{x} \right),
+\end{equation}
+where:
+\begin{enumerate}
+    \item $\mathbf{\Lambda} \triangleq \mathbf{\Sigma}^{-1} \succ \mathbf{0}$ is the \textbf{precision matrix}.
+    \item $\boldsymbol{\eta} \triangleq \mathbf{\Sigma}^{-1} \boldsymbol{\mu} = \mathbf{\Lambda} \boldsymbol{\mu}$ is the \textbf{potential vector} (information vector).
+\end{enumerate}
+The mean is recovered via $\boldsymbol{\mu} = \mathbf{\Lambda}^{-1} \boldsymbol{\eta}$.
+
+The information form possesses an invaluable property:
+The product of two independent Gaussian potentials $p_1(\mathbf{x}) p_2(\mathbf{x})$ is simply computed by adding their precision matrices and potential vectors:
+\begin{equation}
+\mathbf{\Lambda}_{\text{prod}} = \mathbf{\Lambda}_1 + \mathbf{\Lambda}_2, \quad \boldsymbol{\eta}_{\text{prod}} = \boldsymbol{\eta}_1 + \boldsymbol{\eta}_2.
+\end{equation}
+Variable-to-factor messages $\mu_{x \to f}$ (which are products of incoming factor messages) reduce to simple matrix-vector additions!
+
+\subsection{Gaussian Marginalization and Schur Complements}
+
+Factor-to-variable messages $\mu_{f \to x}$ require marginalizing out non-target variables:
+\begin{equation}
+\mu_{f \to x}(\mathbf{x}) = \int \dots \int f(\mathbf{x}, \mathbf{y}) \prod_k \mu_{y_k \to f}(\mathbf{y}_k) \, d\mathbf{y}.
+\end{equation}
+Let the joint Gaussian exponent over $(\mathbf{x}, \mathbf{y})$ be parameterized by precision blocks:
+\begin{equation}
+\mathbf{\Lambda} = \begin{pmatrix} \mathbf{\Lambda}_{xx} & \mathbf{\Lambda}_{xy} \\ \mathbf{\Lambda}_{yx} & \mathbf{\Lambda}_{yy} \end{pmatrix}, \quad \boldsymbol{\eta} = \begin{pmatrix} \boldsymbol{\eta}_x \\ \boldsymbol{\eta}_y \end{pmatrix}.
+\end{equation}
+Integrating out $\mathbf{y}$ using the Gaussian integral $\int \exp(-\frac{1}{2} \mathbf{y}^\top \mathbf{A} \mathbf{y} + \mathbf{b}^\top \mathbf{y}) d\mathbf{y} = \sqrt{\frac{(2\pi)^d}{|\mathbf{A}|}} \exp(\frac{1}{2} \mathbf{b}^\top \mathbf{A}^{-1} \mathbf{b})$ yields the marginal parameters on $\mathbf{x}$:
+\begin{align}
+\label{eq:schur_precision_update}
+\mathbf{\Lambda}_x^* &= \mathbf{\Lambda}_{xx} - \mathbf{\Lambda}_{xy} \mathbf{\Lambda}_{yy}^{-1} \mathbf{\Lambda}_{yx}, \\
+\label{eq:schur_potential_update}
+\boldsymbol{\eta}_x^* &= \boldsymbol{\eta}_x - \mathbf{\Lambda}_{xy} \mathbf{\Lambda}_{yy}^{-1} \boldsymbol{\eta}_y.
+\end{align}
+The matrix $\mathbf{\Lambda}_x^*$ is the celebrated \textbf{Schur complement} of $\mathbf{\Lambda}_{yy}$ in $\mathbf{\Lambda}$.
+Factor-to-variable message passing in Gaussian graphical models reduces to Schur complement updates!
+
+\subsection{Equivalence to the Kalman Filter and RTS Smoother}
+
+Consider a Linear Dynamical System (LDS) / State Space Model:
+\begin{align}
+\mathbf{z}_t &= \mathbf{A} \mathbf{z}_{t-1} + \mathbf{w}_t, \quad \mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{\Gamma}), \\
+\mathbf{x}_t &= \mathbf{C} \mathbf{z}_t + \mathbf{v}_t, \quad \mathbf{v}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{\Sigma}).
+\end{align}
+This model is a directed linear chain factor graph over latent states $\mathbf{z}_1, \dots, \mathbf{z}_T$ and observations $\mathbf{x}_1, \dots, \mathbf{x}_T$.
+When all observations $\mathbf{x}_1, \dots, \mathbf{x}_T$ are conditioned as evidence:
+\begin{enumerate}
+    \item The forward pass of the Sum-Product algorithm from $t = 1$ to $T$ computes the filtered marginals $p(\mathbf{z}_t \mid \mathbf{x}_1, \dots, \mathbf{x}_t)$.
+    This forward sweep is \textbf{identically the Kalman Filter} (Kalman, 1960).
+    \item The backward pass of the Sum-Product algorithm from $t = T$ down to $1$ distributes information from future observations, computing the full smoothed marginals $p(\mathbf{z}_t \mid \mathbf{x}_1, \dots, \mathbf{x}_T)$.
+    This backward sweep is \textbf{identically the Rauch-Tung-Striebel (RTS) Smoother} (1965).
+\end{enumerate}
+The celebrated Kalman-Bucy filter is not an ad-hoc tracking heuristic; it is the exact execution of the Sum-Product algorithm on a linear-chain Gaussian graphical model!
+
+\section{Variable Elimination and the Bucket Architecture}
+\label{sec:variable_elimination}
+
+Before the Junction Tree algorithm was standardized, exact inference was formulated through \textbf{Variable Elimination} (Rina Dechter, 1999).
+
+\subsection{The Bucket Elimination Algorithm}
+
+Let $p(\mathbf{x}) \propto \prod_{s \in F} f_s(\mathbf{x}_s)$.
+Suppose we wish to compute the marginal $p(x_1)$ by eliminating variables in the order $\pi = (x_D, x_{D-1}, \dots, x_2)$.
+\begin{enumerate}
+    \item For each variable $x_i$ (from $i = D$ down to $2$):
+    \begin{enumerate}
+        \item Collect all factors currently containing $x_i$ in their scope into a ``bucket'' $B_i$.
+        \item Multiply all factors in $B_i$:
+        \begin{equation}
+        \psi_i(\mathbf{x}_{S_i}) \triangleq \prod_{f \in B_i} f.
+        \end{equation}
+        \item Sum out $x_i$ to produce an intermediate factor:
+        \begin{equation}
+        \tau_i(\mathbf{x}_{S_i \setminus \{x_i\}}) \triangleq \sum_{x_i} \psi_i(\mathbf{x}_{S_i}).
+        \end{equation}
+        \item Place the new factor $\tau_i$ into the bucket of the earliest remaining variable in its scope.
+    \end{enumerate}
+    \item Multiply the remaining factors in bucket $B_1$ to obtain the unnormalized marginal $p(x_1)$.
+\end{enumerate}
+
+\subsection{Induced Graphs and Elimination Width}
+
+The computational cost of eliminating $x_i$ is determined by the number of variables in its combined scope $|S_i|$, requiring $\mathcal{O}(|\mathcal{X}|^{|S_i|})$ operations.
+When variables in $S_i \setminus \{x_i\}$ are coupled through $\tau_i$, new edges called \textbf{fill edges} are added between all previously unconnected variables in $S_i \setminus \{x_i\}$.
+
+\begin{definition}[Induced Graph and Elimination Width]
+The \textbf{induced graph} $G_\pi^*$ of graph $G$ under elimination ordering $\pi$ is obtained by connecting all pairs of non-adjacent neighbors of each eliminated node.
+The \textbf{induced width} $w(\pi)$ is the maximum clique size minus 1 in $G_\pi^*$.
+\end{definition}
+
+\begin{theorem}
+The induced graph $G_\pi^*$ is always a \textbf{chordal graph}.
+The minimal induced width over all elimination orderings is identically the \textbf{treewidth}:
+\begin{equation}
+\operatorname{tw}(G) = \min_\pi w(\pi).
+\end{equation}
+\end{theorem}
+Finding the optimal elimination ordering $\pi$ that minimizes the treewidth is NP-hard.
+In practice, greedy heuristics such as \textbf{Min-Degree} (eliminate the node with fewest neighbors) or \textbf{Min-Fill} (eliminate the node that introduces the fewest fill edges) provide near-optimal triangulations.
+
+\section{Analytical Exercises and Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Sum-Product Verification on a 3-Node Tree]
+Consider three binary variables $x_1, x_2, x_3 \in \{0, 1\}$ connected as a chain factor graph:
+\begin{equation}
+x_1 - [f_a] - x_2 - [f_b] - x_3.
+\end{equation}
+Let potentials be:
+\begin{equation}
+f_a(x_1, x_2) = \begin{pmatrix} 3 & 1 \\ 1 & 2 \end{pmatrix}, \quad f_b(x_2, x_3) = \begin{pmatrix} 2 & 1 \\ 1 & 4 \end{pmatrix}.
+\end{equation}
+\begin{enumerate}
+    \item Designate $x_2$ as the root.
+    Compute the upward messages $\mu_{f_a \to x_2}(x_2)$ and $\mu_{f_b \to x_2}(x_2)$ using boundary conditions.
+    \item Evaluate the exact unnormalized marginal $p(x_2)$ and find its normalizing constant $Z$.
+    \item Perform the downward sweep to compute $\mu_{x_2 \to f_a}(x_2)$ and $\mu_{f_a \to x_1}(x_1)$, and evaluate the exact marginal $p(x_1)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Triangulation and Junction Tree for the 4-Cycle]
+Let $G = (V, E)$ be a 4-cycle MRF with $V = \{1, 2, 3, 4\}$ and edges $\{1, 2\}, \{2, 3\}, \{3, 4\}, \{4, 1\}$.
+\begin{enumerate}
+    \item Verify that $G$ is not chordal.
+    Identify a minimal chord to triangulate the graph into $G_T$.
+    \item List all maximal cliques of $G_T$. What is the treewidth of $G$?
+    \item Construct the Junction Tree $\mathcal{T}$ and identify the separator set.
+    \item Verify that the Running Intersection Property holds.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Exact Ising Magnetization via Transfer Matrix]
+Consider the 1D Ising model with $N$ spins and zero magnetic field ($h = 0$).
+\begin{enumerate}
+    \item Evaluate the transfer matrix eigenvalues $\lambda_+$ and $\lambda_-$ explicitly from~\eqref{eq:transfer_matrix_def}.
+    \item Compute the spin-spin correlation function $\langle s_i s_{i+r} \rangle$ for finite $N$ with periodic boundary conditions.
+    \item Show that $\lim_{N \to \infty} \langle s_i s_{i+r} \rangle = (\tanh(\beta J))^r$.
+    \item Explain why the 1D Ising model has zero spontaneous magnetization ($\langle s_i \rangle = 0$) at any non-zero temperature $T > 0$.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 8.4 (\textit{Inference in Graphical Models}), pp. 393--418 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp}). Comprehensive derivations of factor graphs, Sum-Product, Max-Sum, and Junction Trees.
+    \end{itemize}
+    \item \textbf{Murphy, Kevin P.} (\textit{Machine Learning: A Probabilistic Perspective}), MIT Press 2012:
+    \begin{itemize}
+        \item Chapter 20 (\textit{Exact Inference for Graphical Models}), pp. 687--730 (\texttt{adaptive\_computation\_and\_machine\_learning\_kevin\_p\_}).
+    \end{itemize}
+    \item \textbf{Kschischang, Frank R.; Frey, Brendan J.; Loeliger, Hans-Andrea} (\textit{Factor Graphs and the Sum-Product Algorithm}), IEEE Transactions on Information Theory 2001:
+    \begin{itemize}
+        \item The seminal paper defining factor graphs and the universal sum-product message passing architecture.
+    \end{itemize}
+    \item \textbf{Yedidia, Jonathan S.; Freeman, William T.; Weiss, Yair} (\textit{Constructing Free-Energy Approximations and Generalized Belief Propagation Algorithms}), IEEE Transactions on Information Theory 2005:
+    \begin{itemize}
+        \item Foundational treatise establishing the rigorous equivalence between Loopy Belief Propagation and Bethe Free Energy stationary points.
+    \end{itemize}
+    \item \textbf{Lauritzen, Steffen L.; Spiegelhalter, David J.} (\textit{Local Computations with Probabilities on Graphical Structures and Their Application to Expert Systems}), Journal of the Royal Statistical Society B 1988:
+    \begin{itemize}
+        \item The landmark paper introducing the Junction Tree algorithm for exact probabilistic inference on chordal graphs.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

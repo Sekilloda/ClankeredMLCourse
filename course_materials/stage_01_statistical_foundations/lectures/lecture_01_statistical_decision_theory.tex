@@ -1,0 +1,808 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{counterexample}[theorem]{Counterexample}
+\newtheorem{exercise}[theorem]{Derivation Checkpoint}
+
+\title{\textbf{Stage 1: Statistical Foundations of Machine Learning} \\ 
+\large \textbf{Lecture 1: Statistical Decision Theory, Bayes Risk, and Loss Geometry}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous mathematical foundations of Statistical Decision Theory, the formal axiomatic framework governing optimal inference under uncertainty. Drawing analogies to quantum measurement theory and the Helstrom bound, we formulate the decision-theoretic triply: the parameter state space, the observation space, and the action space. We formalize loss functions, frequentist risk, prior distributions, and Bayes risk. We provide unabridged variational proofs of the Bayes optimal predictor under $L_2$ squared error (conditional mean), $L_1$ absolute error (conditional median), asymmetric pinball loss (quantile regression), and $0$-$1$ classification loss (maximum a posteriori rule). We analyze asymmetric misclassification cost matrices, Chow's reject option rule, and the minimax decision criterion. Finally, we establish the theory of convex surrogate losses, prove Zhang and Bartlett's theorem on classification calibration (Fisher consistency), and provide complete derivation checkpoints with step-by-step guidance.
+\end{abstract}
+
+\tableofcontents
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section{Introduction and Physical Motivation: Optimal Action Under Uncertainty}
+
+In classical physics, perfect knowledge of a system's initial coordinates $(\mathbf{q}_0, \mathbf{p}_0)$ and governing Hamiltonian $H$ determines its entire future trajectory via deterministic equations of motion. 
+In real-world experimental physics, statistical mechanics, and machine learning, however, an observer never possesses complete microscopic information. We observe noisy, partial measurements $\mathbf{x} \in \mathcal{X}$ and must choose an optimal physical action, parameter estimate, or discrete decision $\hat{y} \in \mathcal{A}$.
+
+\paragraph{Physical Analogy 1: Quantum Measurement and the Helstrom Bound.}
+In quantum information theory and quantum optics, suppose a source prepares a quantum system in one of two non-orthogonal density operators, $\hat{\rho}_0$ or $\hat{\rho}_1$, with prior probabilities $\pi_0$ and $\pi_1$. An experimentalist performs a Positive Operator-Valued Measure (POVM) $\{\hat{E}_0, \hat{E}_1\}$ to infer the source state. Because $[\hat{\rho}_0, \hat{\rho}_1] \neq 0$, the states cannot be distinguished with certainty. 
+The \textbf{Helstrom bound} (Helstrom, 1967) establishes the minimum probability of error:
+\begin{equation}
+P_{\text{error}} = \frac{1}{2} \left( 1 - \|\pi_1 \hat{\rho}_1 - \pi_0 \hat{\rho}_0\|_1 \right),
+\end{equation}
+achieved by projecting onto the positive eigenspace of the Helstrom operator $\hat{\Lambda} = \pi_1 \hat{\rho}_1 - \pi_0 \hat{\rho}_0$.
+Statistical decision theory is the macroscopic, classical generalization of this principle: it formalizes the mathematical limits of extracting true signal from noisy observations under defined penalty metrics.
+
+\paragraph{Physical Analogy 2: Equilibrium Free Energy and Variational Risk.}
+In statistical thermodynamics, an unconstrained physical system at temperature $T$ minimizes its Helmholtz Free Energy $F = U - TS$. Minimizing internal energy $U$ forces the system into low-energy ground states, while maximizing entropy $S$ spreads the probability over all accessible microstates.
+In statistical decision theory, expected loss (Bayes risk) plays the role of thermodynamic internal energy. Finding the optimal decision rule $\delta^*(\mathbf{x})$ is a functional variational problem: we minimize the expected cost averaged over all possible observations. When penalties are asymmetric (e.g., classifying a malignant tumor as benign is far more dangerous than the reverse), the optimal decision boundary shifts away from high-density contours to balance expected thermodynamic cost.
+
+---
+
+\section{The Formal Architecture of Statistical Decision Theory}
+
+Statistical decision theory was axiomatized by Abraham Wald (1950), synthesizing Neyman-Pearson hypothesis testing and Fisherian estimation into a unified geometric framework.
+
+\subsection{The Primitives of Decision Theory}
+
+A formal statistical decision problem is specified by five mathematical objects:
+\begin{enumerate}
+    \item \textbf{Sample / Observation Space $(\mathcal{X}, \mathcal{B}_{\mathcal{X}})$:} A measurable space from which input data $\mathbf{x} \in \mathcal{X}$ are drawn.
+    \item \textbf{State of Nature / Target Space $(\mathcal{Y}, \mathcal{B}_{\mathcal{Y}})$:} A measurable space of true underlying states or target variables $y \in \mathcal{Y}$.
+    \item \textbf{Statistical Model $\mathcal{P}$:} A family of joint probability measures on $\mathcal{X} \times \mathcal{Y}$ with density $p(\mathbf{x}, y) = p(y \mid \mathbf{x}) p(\mathbf{x})$ with respect to a base measure $\mu$.
+    \item \textbf{Action Space $\mathcal{A}$:} The set of allowed decisions or predictions available to the agent.
+    \begin{itemize}
+        \item In point regression: $\mathcal{A} = \mathbb{R}$.
+        \item In $K$-class classification: $\mathcal{A} = \{1, 2, \dots, K\}$.
+        \item In classification with a reject/abstain option: $\mathcal{A} = \{1, \dots, K\} \cup \{\text{reject}\}$.
+        \item In probabilistic forecasting: $\mathcal{A} = \mathcal{P}(\mathcal{Y})$ (the space of probability measures).
+    \end{itemize}
+    \item \textbf{Loss Function $L: \mathcal{Y} \times \mathcal{A} \to [0, \infty)$:} A measurable function where $L(y, a)$ quantifies the real-valued penalty incurred by taking action $a \in \mathcal{A}$ when the true state of nature is $y \in \mathcal{Y}$.
+\end{enumerate}
+
+\begin{definition}[Decision Rule / Predictor]
+A \textbf{deterministic decision rule} (or hypothesis) is a measurable mapping:
+\begin{equation}
+\delta: \mathcal{X} \to \mathcal{A},
+\end{equation}
+assigning an action $a = \delta(\mathbf{x})$ to every possible observation $\mathbf{x} \in \mathcal{X}$.
+\end{definition}
+
+\subsection{Frequentist Risk versus Bayes Risk}
+
+How do we quantify the performance of a decision rule $\delta$? There are two foundational perspectives in statistical theory:
+
+\begin{definition}[Frequentist Risk]
+In the frequentist setting, the true data-generating process is parameterized by an unknown fixed parameter $\theta \in \Theta$. The \textbf{Frequentist Risk} $R(\theta, \delta)$ is the expected loss conditioned on $\theta$:
+\begin{equation}
+R(\theta, \delta) = \mathbb{E}_{\mathbf{x} \sim p(\cdot \mid \theta)} \left[ L(\theta, \delta(\mathbf{x})) \right] = \int_{\mathcal{X}} L(\theta, \delta(\mathbf{x})) p(\mathbf{x} \mid \theta) \, d\mu(\mathbf{x}).
+\end{equation}
+Notice that $R(\theta, \delta)$ is a \textbf{function of $\theta$}. Because $\theta$ is unknown, a decision rule $\delta_1$ may have lower risk than $\delta_2$ for some values of $\theta$, but higher risk for others. In general, there exists no uniformly best decision rule for all $\theta$.
+\end{definition}
+
+\begin{definition}[Bayes Risk]
+In the Bayesian setting, uncertainty over nature is encoded by a prior probability distribution $\pi(\theta)$ (or a joint distribution $p(\mathbf{x}, y)$).
+The \textbf{Bayes Risk} $r(\pi, \delta)$ is the total expected loss integrated over both data and parameter:
+\begin{align}
+r(\pi, \delta) &= \mathbb{E}_{\theta \sim \pi} \left[ R(\theta, \delta) \right] = \int_{\Theta} R(\theta, \delta) \pi(\theta) \, d\theta \nonumber \\
+&= \int_{\mathcal{X} \times \mathcal{Y}} L(y, \delta(\mathbf{x})) p(\mathbf{x}, y) \, d\mathbf{x} \, dy.
+\end{align}
+The Bayes risk is a \textbf{single scalar}.
+The \textbf{Bayes Optimal Decision Rule} $\delta^*$ is the rule that minimizes the Bayes risk over all measurable functions:
+\begin{equation}
+\delta^* = \arg\min_{\delta} r(\pi, \delta).
+\end{equation}
+\end{definition}
+
+\begin{definition}[Minimax Decision Rule]
+In the absence of a trusted prior distribution $\pi$, the conservative Wald decision criterion seeks the rule that minimizes the worst-case frequentist risk:
+\begin{equation}
+\delta_{\text{minimax}} = \arg\min_\delta \sup_{\theta \in \Theta} R(\theta, \delta).
+\end{equation}
+\end{definition}
+
+---
+
+\section{The Bayes Optimal Predictor under Canonical Losses}
+
+We now derive the exact mathematical form of the Bayes optimal predictor for the most fundamental loss functions in statistics and machine learning.
+
+\subsection{Pointwise Minimization Principle}
+
+\begin{theorem}[Pointwise Minimization Principle]
+The functional optimization problem $\min_\delta r(\pi, \delta)$ over all functions $\delta: \mathcal{X} \to \mathcal{A}$ decomposes into independent pointwise minimization problems for each individual input $\mathbf{x} \in \mathcal{X}$.
+Specifically:
+\begin{equation}
+\label{eq:pointwise_bayes}
+\delta^*(\mathbf{x}) = \arg\min_{a \in \mathcal{A}} \mathbb{E}_{y \sim p(\cdot \mid \mathbf{x})} \left[ L(y, a) \;\middle|\; \mathbf{x} \right] = \arg\min_{a \in \mathcal{A}} \int_{\mathcal{Y}} L(y, a) p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Fubini-Tonelli's theorem, factor the joint probability density $p(\mathbf{x}, y) = p(y \mid \mathbf{x}) p(\mathbf{x})$:
+\begin{align}
+r(\pi, \delta) &= \int_{\mathcal{X}} \left[ \int_{\mathcal{Y}} L(y, \delta(\mathbf{x})) p(y \mid \mathbf{x}) \, dy \right] p(\mathbf{x}) \, d\mathbf{x} \nonumber \\
+&= \int_{\mathcal{X}} \rho(\delta(\mathbf{x}), \mathbf{x}) \, p(\mathbf{x}) \, d\mathbf{x},
+\end{align}
+where $\rho(a, \mathbf{x}) = \int_{\mathcal{Y}} L(y, a) p(y \mid \mathbf{x}) dy$ is the \textbf{conditional risk} of choosing action $a$ given observation $\mathbf{x}$.
+Because the marginal probability density $p(\mathbf{x}) \ge 0$ is non-negative everywhere, the integral $\int_{\mathcal{X}} \rho(\delta(\mathbf{x}), \mathbf{x}) p(\mathbf{x}) d\mathbf{x}$ is minimized if and only if the integrand $\rho(\delta(\mathbf{x}), \mathbf{x})$ is minimized pointwise for every $\mathbf{x}$ for which $p(\mathbf{x}) > 0$.
+Thus, choosing $\delta^*(\mathbf{x}) = \arg\min_{a \in \mathcal{A}} \rho(a, \mathbf{x})$ pointwise achieves the global infimum of the functional $r(\pi, \delta)$.
+\end{proof}
+
+\subsection{$L_2$ Squared Error Loss: The Conditional Expectation}
+
+Let $\mathcal{Y} = \mathcal{A} = \mathbb{R}$. The squared error loss is:
+\begin{equation}
+L(y, a) = (y - a)^2.
+\end{equation}
+
+\begin{theorem}[Bayes Optimal Predictor for $L_2$ Loss]
+Under squared error loss, the Bayes optimal prediction $\delta^*(\mathbf{x})$ is the \textbf{conditional expectation} (the regression function):
+\begin{equation}
+\label{eq:bayes_l2}
+\delta^*(\mathbf{x}) = \mathbb{E}[y \mid \mathbf{x}] = \int_{\mathcal{Y}} y \, p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the Pointwise Minimization Principle, for any fixed $\mathbf{x}$, we seek $a \in \mathbb{R}$ minimizing the conditional risk:
+\begin{equation}
+\rho(a, \mathbf{x}) = \mathbb{E}\left[ (y - a)^2 \;\middle|\; \mathbf{x} \right] = \int_{\mathcal{Y}} (y - a)^2 p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+Differentiate $\rho(a, \mathbf{x})$ with respect to $a$:
+\begin{equation}
+\frac{d}{da} \rho(a, \mathbf{x}) = \frac{d}{da} \int_{\mathcal{Y}} (y^2 - 2 a y + a^2) p(y \mid \mathbf{x}) \, dy = \int_{\mathcal{Y}} (-2y + 2a) p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+Setting the derivative to zero:
+\begin{equation}
+-2 \int_{\mathcal{Y}} y \, p(y \mid \mathbf{x}) \, dy + 2a \int_{\mathcal{Y}} p(y \mid \mathbf{x}) \, dy = 0.
+\end{equation}
+Because the conditional distribution is normalized ($\int_{\mathcal{Y}} p(y \mid \mathbf{x}) dy = 1$):
+\begin{equation}
+-2 \mathbb{E}[y \mid \mathbf{x}] + 2a(1) = 0 \implies a^* = \mathbb{E}[y \mid \mathbf{x}].
+\end{equation}
+Check the second derivative:
+\begin{equation}
+\frac{d^2 \rho}{da^2} = 2 > 0.
+\end{equation}
+The critical point is strictly a unique global minimum.
+\end{proof}
+
+\paragraph{Hilbert Space Projection Interpretation.}
+In Lecture 2, we proved that in a Hilbert space $\mathcal{H} = L^2(\Omega, \mathcal{F}, \mathbb{P})$, the orthogonal projection of an element $y \in L^2$ onto a closed subspace $\mathcal{M} = L^2(\mathcal{X}, \sigma(\mathbf{x}), \mathbb{P})$ minimizes Euclidean distance $\|y - f(\mathbf{x})\|_{\mathcal{H}}^2$.
+The conditional expectation $\mathbb{E}[y \mid \mathbf{x}]$ is precisely the \textbf{orthogonal projection operator} in the Hilbert space $L^2$:
+\begin{equation}
+\mathbb{E}[y \mid \mathbf{x}] = \Pi_{L^2(\sigma(\mathbf{x}))}(y).
+\end{equation}
+
+\subsection{$L_1$ Absolute Error Loss: The Conditional Median}
+
+Let $\mathcal{Y} = \mathcal{A} = \mathbb{R}$. The absolute error loss (Laplace loss) is:
+\begin{equation}
+L(y, a) = |y - a|.
+\end{equation}
+
+\begin{theorem}[Bayes Optimal Predictor for $L_1$ Loss]
+Under absolute error loss, the Bayes optimal prediction $\delta^*(\mathbf{x})$ is the \textbf{conditional median} of $y$ given $\mathbf{x}$:
+\begin{equation}
+\label{eq:bayes_l1}
+\delta^*(\mathbf{x}) = \operatorname{median}(y \mid \mathbf{x}) \iff \mathbb{P}(y \le \delta^*(\mathbf{x}) \mid \mathbf{x}) = \frac{1}{2}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For fixed $\mathbf{x}$, write the conditional risk $\rho(a, \mathbf{x})$ by splitting the integral at $y = a$:
+\begin{align}
+\rho(a, \mathbf{x}) &= \int_{-\infty}^\infty |y - a| p(y \mid \mathbf{x}) \, dy \nonumber \\
+&= \int_{-\infty}^a (a - y) p(y \mid \mathbf{x}) \, dy + \int_a^\infty (y - a) p(y \mid \mathbf{x}) \, dy.
+\end{align}
+Differentiate $\rho(a, \mathbf{x})$ with respect to $a$ using the Leibniz integral rule:
+\begin{align}
+\frac{d\rho}{da} &= \left( (a - a) p(a \mid \mathbf{x}) + \int_{-\infty}^a 1 \cdot p(y \mid \mathbf{x}) \, dy \right) + \left( -(a - a) p(a \mid \mathbf{x}) + \int_a^\infty (-1) \cdot p(y \mid \mathbf{x}) \, dy \right) \nonumber \\
+&= \int_{-\infty}^a p(y \mid \mathbf{x}) \, dy - \int_a^\infty p(y \mid \mathbf{x}) \, dy \nonumber \\
+&= \mathbb{P}(y \le a \mid \mathbf{x}) - \mathbb{P}(y > a \mid \mathbf{x}).
+\end{align}
+Setting the derivative to zero:
+\begin{equation}
+\mathbb{P}(y \le a^* \mid \mathbf{x}) - \mathbb{P}(y > a^* \mid \mathbf{x}) = 0.
+\end{equation}
+Using the total probability identity $\mathbb{P}(y > a \mid \mathbf{x}) = 1 - \mathbb{P}(y \le a \mid \mathbf{x})$:
+\begin{equation}
+\mathbb{P}(y \le a^* \mid \mathbf{x}) - \left( 1 - \mathbb{P}(y \le a^* \mid \mathbf{x}) \right) = 0 \implies 2 \mathbb{P}(y \le a^* \mid \mathbf{x}) = 1 \implies \mathbb{P}(y \le a^* \mid \mathbf{x}) = \frac{1}{2}.
+\end{equation}
+The optimal prediction is strictly the conditional median.
+\end{proof}
+
+\paragraph{Physical Insight: Center of Mass vs. Median.}
+\begin{itemize}
+    \item The conditional mean $\mathbb{E}[y \mid \mathbf{x}]$ represents the \textbf{center of mass} of the posterior distribution. It is highly sensitive to extreme outliers (heavy tails), because a distant point at $y = 10^6$ exerts massive torque $(y - a)^2$.
+    \item The conditional median $\operatorname{median}(y \mid \mathbf{x})$ depends only on the rank order of points. Moving an outlier from $y = 10$ to $y = 10^6$ changes the loss by $|y - a|$ with constant derivative $\pm 1$, leaving the median completely unaltered. $L_1$ regression is therefore intrinsically \textbf{robust to heavy-tailed noise}.
+\end{itemize}
+
+\subsection{Asymmetric Pinball Loss: Quantile Regression}
+
+What if our physical penalty is asymmetric? For example, in electrical power grid management, underestimating electricity demand causes catastrophic blackouts (huge penalty), while overestimating demand causes minor fuel storage costs.
+
+\begin{definition}[Pinball / Check Loss]
+For a target quantile level $\tau \in (0, 1)$, the \textbf{pinball loss} $L_\tau: \mathbb{R} \times \mathbb{R} \to [0, \infty)$ is defined by:
+\begin{equation}
+\label{eq:pinball_loss}
+L_\tau(y, a) = (y - a) \left( \tau - \mathbf{1}_{\{y < a\}} \right) = \begin{cases} \tau (y - a) & \text{if } y \ge a, \\ (1 - \tau) (a - y) & \text{if } y < a. \end{cases}
+\end{equation}
+Notice that for $\tau = 1/2$, $L_{1/2}(y, a) = \frac{1}{2}|y - a|$, recovering the symmetric $L_1$ loss.
+\end{definition}
+
+\begin{theorem}[Bayes Optimal Predictor for Pinball Loss]
+Under pinball loss $L_\tau$, the Bayes optimal prediction $\delta^*(\mathbf{x})$ is the \textbf{$\tau$-th conditional quantile} $q_\tau(y \mid \mathbf{x})$:
+\begin{equation}
+\label{eq:bayes_quantile}
+\delta^*(\mathbf{x}) = q_\tau(y \mid \mathbf{x}) \iff \mathbb{P}(y \le \delta^*(\mathbf{x}) \mid \mathbf{x}) = \tau.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For fixed $\mathbf{x}$, decompose the conditional risk:
+\begin{align}
+\rho(a, \mathbf{x}) &= \int_{-\infty}^\infty L_\tau(y, a) p(y \mid \mathbf{x}) \, dy \nonumber \\
+&= (1 - \tau) \int_{-\infty}^a (a - y) p(y \mid \mathbf{x}) \, dy + \tau \int_a^\infty (y - a) p(y \mid \mathbf{x}) \, dy.
+\end{align}
+Differentiating with respect to $a$ via Leibniz rule:
+\begin{align}
+\frac{d\rho}{da} &= (1 - \tau) \int_{-\infty}^a p(y \mid \mathbf{x}) \, dy - \tau \int_a^\infty p(y \mid \mathbf{x}) \, dy \nonumber \\
+&= (1 - \tau) \mathbb{P}(y \le a \mid \mathbf{x}) - \tau \left( 1 - \mathbb{P}(y \le a \mid \mathbf{x}) \right) \nonumber \\
+&= (1 - \tau) \mathbb{P}(y \le a \mid \mathbf{x}) - \tau + \tau \mathbb{P}(y \le a \mid \mathbf{x}) \nonumber \\
+&= \mathbb{P}(y \le a \mid \mathbf{x}) - \tau.
+\end{align}
+Setting the derivative to zero:
+\begin{equation}
+\mathbb{P}(y \le a^* \mid \mathbf{x}) - \tau = 0 \implies \mathbb{P}(y \le a^* \mid \mathbf{x}) = \tau.
+\end{equation}
+Thus, the Bayes optimal decision is the conditional $\tau$-quantile $a^* = q_\tau(y \mid \mathbf{x})$.
+\end{proof}
+
+\subsection{$0$-$1$ Loss: The Bayes Classifier}
+
+Now consider the discrete classification setting where $\mathcal{Y} = \mathcal{A} = \{1, 2, \dots, K\}$.
+
+\begin{definition}[$0$-$1$ Misclassification Loss]
+The $0$-$1$ loss assigns zero penalty to correct classification and unit penalty to any error:
+\begin{equation}
+L_{0\text{-}1}(y, a) = 1 - \delta_{y, a} = \begin{cases} 0 & \text{if } a = y, \\ 1 & \text{if } a \neq y. \end{cases}
+\end{equation}
+\end{definition}
+
+\begin{theorem}[The Bayes Optimal Classifier]
+Under $0$-$1$ loss, the Bayes optimal decision rule $\delta^*(\mathbf{x})$ is the \textbf{Maximum A Posteriori (MAP)} classifier:
+\begin{equation}
+\label{eq:bayes_classifier}
+\delta^*(\mathbf{x}) = \arg\max_{k \in \{1, \dots, K\}} p(y = k \mid \mathbf{x}).
+\end{equation}
+The minimal achieved risk is the \textbf{Bayes Error Rate}:
+\begin{equation}
+R^* = 1 - \mathbb{E}_{\mathbf{x}} \left[ \max_{k \in \{1, \dots, K\}} p(y = k \mid \mathbf{x}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For any observation $\mathbf{x}$, the conditional risk of predicting action $a = k$ is:
+\begin{align}
+\rho(k, \mathbf{x}) &= \sum_{j=1}^K L_{0\text{-}1}(j, k) \, p(y = j \mid \mathbf{x}) = \sum_{j \neq k} p(y = j \mid \mathbf{x}) \nonumber \\
+&= \left( \sum_{j=1}^K p(y = j \mid \mathbf{x}) \right) - p(y = k \mid \mathbf{x}) = 1 - p(y = k \mid \mathbf{x}).
+\end{align}
+To minimize the conditional risk $\rho(k, \mathbf{x})$, we must maximize $p(y = k \mid \mathbf{x})$:
+\begin{equation}
+\delta^*(\mathbf{x}) = \arg\min_{k \in \{1, \dots, K\}} [1 - p(y = k \mid \mathbf{x})] = \arg\max_{k \in \{1, \dots, K\}} p(y = k \mid \mathbf{x}).
+\end{equation}
+The minimal conditional risk at $\mathbf{x}$ is $1 - \max_k p(y = k \mid \mathbf{x})$.
+Integrating over $\mathbf{x}$ yields the Bayes error rate $R^* = 1 - \mathbb{E}[\max_k p(y = k \mid \mathbf{x})]$.
+\end{proof}
+
+---
+
+\section{Asymmetric Cost Matrices and the Reject Option}
+
+In practical engineering and clinical applications, different misclassification errors carry drastically different consequences.
+
+\subsection{Asymmetric Loss Matrices in Binary Classification}
+
+Consider binary classification with labels $\mathcal{Y} = \{0, 1\}$ and actions $\mathcal{A} = \{0, 1\}$.
+Let the misclassification penalties be defined by the cost matrix $\mathbf{C} = [C_{jk}]_{j,k=0}^1$, where $C_{jk} = L(y = k, a = j)$ is the cost of predicting class $j$ when the true class is $k$:
+\begin{equation}
+\mathbf{C} = \begin{pmatrix} C_{00} & C_{01} \\ C_{10} & C_{11} \end{pmatrix}.
+\end{equation}
+In realistic settings, correct decisions carry less cost than errors: $C_{00} < C_{10}$ (False Positive penalty) and $C_{11} < C_{01}$ (False Negative penalty).
+
+\begin{theorem}[Asymmetric Bayes Decision Threshold]
+Under an asymmetric cost matrix $\mathbf{C}$, the Bayes optimal decision rule predicts class $1$ if and only if the posterior probability exceeds an asymmetric threshold $\theta^*$:
+\begin{equation}
+\label{eq:asymmetric_bayes}
+\delta^*(\mathbf{x}) = 1 \iff p(y = 1 \mid \mathbf{x}) \ge \theta^* \equiv \frac{C_{10} - C_{00}}{(C_{10} - C_{00}) + (C_{01} - C_{11})}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Compute the conditional risk of predicting action $a = 0$ versus action $a = 1$:
+\begin{align}
+\rho(0, \mathbf{x}) &= C_{00} p(y = 0 \mid \mathbf{x}) + C_{01} p(y = 1 \mid \mathbf{x}), \\
+\rho(1, \mathbf{x}) &= C_{10} p(y = 0 \mid \mathbf{x}) + C_{11} p(y = 1 \mid \mathbf{x}).
+\end{align}
+The optimal decision rule chooses action $a = 1$ if and only if $\rho(1, \mathbf{x}) \le \rho(0, \mathbf{x})$:
+\begin{equation}
+C_{10} p(y = 0 \mid \mathbf{x}) + C_{11} p(y = 1 \mid \mathbf{x}) \le C_{00} p(y = 0 \mid \mathbf{x}) + C_{01} p(y = 1 \mid \mathbf{x}).
+\end{equation}
+Substitute $p(y = 0 \mid \mathbf{x}) = 1 - p(y = 1 \mid \mathbf{x})$:
+\begin{equation}
+C_{10} (1 - p(y = 1 \mid \mathbf{x})) + C_{11} p(y = 1 \mid \mathbf{x}) \le C_{00} (1 - p(y = 1 \mid \mathbf{x})) + C_{01} p(y = 1 \mid \mathbf{x}).
+\end{equation}
+Group terms with $p(y = 1 \mid \mathbf{x})$ on the left:
+\begin{equation}
+(C_{01} - C_{11} + C_{10} - C_{00}) p(y = 1 \mid \mathbf{x}) \ge C_{10} - C_{00}.
+\end{equation}
+Dividing by the positive denominator $(C_{10} - C_{00}) + (C_{01} - C_{11}) > 0$ yields:
+\begin{equation}
+p(y = 1 \mid \mathbf{x}) \ge \frac{C_{10} - C_{00}}{(C_{10} - C_{00}) + (C_{01} - C_{11})} \equiv \theta^*.
+\end{equation}
+\end{proof}
+
+\begin{example}[Medical Diagnosis]
+Suppose $y = 1$ denotes a malignant condition and $y = 0$ denotes healthy.
+Let $C_{00} = C_{11} = 0$.
+A false positive (predicting disease when healthy) incurs mild re-testing cost $C_{10} = 1$.
+A false negative (missing disease) incurs catastrophic cost $C_{01} = 99$.
+The optimal Bayes threshold is:
+\begin{equation}
+\theta^* = \frac{1 - 0}{(1 - 0) + (99 - 0)} = \frac{1}{100} = 0.01.
+\end{equation}
+The optimal policy flags the patient if there is even a $1\%$ posterior chance of malignancy! Using the standard $0.5$ threshold would be lethal.
+\end{example}
+
+\subsection{Chow's Classification with a Reject Option}
+
+In high-stakes automation (autonomous vehicles, surgical robotics), it is often preferable for an algorithm to \textbf{abstain (reject)} and hand control to a human expert whenever classification confidence is ambiguous.
+
+Let $\mathcal{Y} = \{1, \dots, K\}$ and let the action space include an explicit reject action:
+\begin{equation}
+\mathcal{A} = \{1, 2, \dots, K\} \cup \{\text{reject}\}.
+\end{equation}
+The loss function is:
+\begin{equation}
+L(y, a) = \begin{cases} 0 & \text{if } a = y, \\ 1 & \text{if } a \in \{1,\dots,K\} \text{ and } a \neq y, \\ d & \text{if } a = \text{reject}, \end{cases}
+\end{equation}
+where $d \in (0, 1)$ is the cost of rejection (if $d \ge 1$, the model would never reject; if $d \le 0$, it would always reject).
+
+\begin{theorem}[Chow's Optimal Rejection Rule (Chow, 1970)]
+Under rejection cost $d$, the Bayes optimal decision rule is:
+\begin{equation}
+\label{eq:chow_rule}
+\delta^*(\mathbf{x}) = \begin{cases} \arg\max_{k} p(y = k \mid \mathbf{x}) & \text{if } \max_k p(y = k \mid \mathbf{x}) \ge 1 - d, \\ \text{reject} & \text{if } \max_k p(y = k \mid \mathbf{x}) < 1 - d. \end{cases}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For any observation $\mathbf{x}$, compare the conditional risk of each action:
+\begin{itemize}
+    \item If the agent classifies $a = k$, the conditional risk is $\rho(k, \mathbf{x}) = 1 - p(y = k \mid \mathbf{x})$.
+    The best classification decision achieves risk $\min_{k} \rho(k, \mathbf{x}) = 1 - \max_k p(y = k \mid \mathbf{x})$.
+    \item If the agent rejects $a = \text{reject}$, the conditional risk is identically $\rho(\text{reject}, \mathbf{x}) = d$.
+\end{itemize}
+The agent should classify rather than reject if and only if the best classification risk is less than the rejection cost:
+\begin{equation}
+1 - \max_k p(y = k \mid \mathbf{x}) \le d \iff \max_k p(y = k \mid \mathbf{x}) \ge 1 - d.
+\end{equation}
+If $\max_k p(y = k \mid \mathbf{x}) < 1 - d$, rejection achieves strictly lower expected loss.
+\end{proof}
+
+---
+
+\section{Convex Surrogate Losses and Classification Calibration (Fisher Consistency)}
+
+In empirical risk minimization for binary classification ($\mathcal{Y} = \{-1, +1\}$), our true objective is to minimize the empirical $0$-$1$ risk:
+\begin{equation}
+R_{0\text{-}1}(f) = \frac{1}{N} \sum_{i=1}^N \mathbf{1}_{\{y_i f(\mathbf{x}_i) \le 0\}}.
+\end{equation}
+However, the $0$-$1$ loss $L_{0\text{-}1}(y, f) = \mathbf{1}_{\{y f \le 0\}}$ is a discontinuous step function. Its gradient is zero almost everywhere and undefined at $y f = 0$. Minimizing empirical $0$-$1$ loss over linear half-spaces is known to be \textbf{NP-hard} (Arora et al., 1997).
+
+Machine learning circumvents this intractability by replacing the non-convex $0$-$1$ loss with a continuous, convex \textbf{surrogate loss function} $\phi(y f(\mathbf{x}))$, where $\alpha = y f(\mathbf{x})$ is called the \textbf{margin}.
+
+\begin{definition}[Canonical Convex Surrogate Losses]
+\begin{enumerate}
+    \item \textbf{Hinge Loss (Support Vector Machines):}
+    \begin{equation}
+    \phi_{\text{hinge}}(\alpha) = \max(0, \; 1 - \alpha).
+    \end{equation}
+    \item \textbf{Logistic Loss (Logistic Regression):}
+    \begin{equation}
+    \phi_{\text{log}}(\alpha) = \ln\left( 1 + e^{-\alpha} \right).
+    \end{equation}
+    \item \textbf{Exponential Loss (AdaBoost):}
+    \begin{equation}
+    \phi_{\text{exp}}(\alpha) = e^{-\alpha}.
+    \end{equation}
+    \item \textbf{Squared Error Loss (Least Squares Classifier):}
+    \begin{equation}
+    \phi_{\text{sq}}(\alpha) = (1 - \alpha)^2.
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\subsection{Classification Calibration (Fisher Consistency)}
+
+If we train a model by minimizing a convex surrogate loss $\phi$, under what conditions does the resulting classifier converge to the true Bayes optimal classifier $\operatorname{sign}(p(y=1 \mid \mathbf{x}) - 1/2)$?
+This fundamental property is called \textbf{Classification Calibration} or \textbf{Fisher Consistency}.
+
+Let $\eta(\mathbf{x}) = \mathbb{P}(y = +1 \mid \mathbf{x})$.
+The conditional $\phi$-risk for a real prediction $f \in \mathbb{R}$ is:
+\begin{equation}
+\mathcal{C}_\eta(f) = \eta \, \phi(f) + (1 - \eta) \, \phi(-f).
+\end{equation}
+
+\begin{definition}[Classification Calibration (Bartlett, Jordan, \& McAuliffe, 2006)]
+A surrogate loss function $\phi: \mathbb{R} \to [0, \infty)$ is called \textbf{classification calibrated} (or Fisher consistent) if for every $\eta \in [0, 1] \setminus \{1/2\}$:
+\begin{equation}
+\inf_{f: f(2\eta - 1) \le 0} \mathcal{C}_\eta(f) > \inf_{f \in \mathbb{R}} \mathcal{C}_\eta(f).
+\end{equation}
+That is, any sequence of predictions $\{f_n\}$ that approaches the infimum of the surrogate risk must have the same sign as the Bayes decision $(2\eta - 1)$:
+\begin{equation}
+\operatorname{sign}(f_n) = \operatorname{sign}\left( \eta - \frac{1}{2} \right).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Characterization of Fisher Consistency (Bartlett et al., 2006)]
+Let $\phi$ be a convex surrogate loss. Then $\phi$ is classification calibrated if and only if $\phi$ is differentiable at zero and:
+\begin{equation}
+\phi'(0) < 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Verification for Standard Surrogates]
+We compute $\phi'(0)$ for each canonical loss:
+\begin{enumerate}
+    \item \textbf{Hinge Loss:} $\phi(\alpha) = \max(0, 1 - \alpha)$.
+    Subdifferential at zero: $\phi'(0) = -1 < 0$.
+    Compute the minimizer of $\mathcal{C}_\eta(f) = \eta \max(0, 1 - f) + (1 - \eta) \max(0, 1 + f)$:
+    \begin{itemize}
+        \item If $\eta > 1/2$, $\mathcal{C}_\eta(f)$ is minimized at $f^* = +1 > 0$.
+        \item If $\eta < 1/2$, $\mathcal{C}_\eta(f)$ is minimized at $f^* = -1 < 0$.
+    \end{itemize}
+    Thus $\operatorname{sign}(f^*(\mathbf{x})) = \operatorname{sign}(\eta(\mathbf{x}) - 1/2)$. SVM hinge loss is strictly Fisher consistent!
+    \item \textbf{Logistic Loss:} $\phi(\alpha) = \ln(1 + e^{-\alpha}) \implies \phi'(0) = -\frac{1}{1 + e^0} = -\frac{1}{2} < 0$.
+    Compute the unconstrained minimizer of $\mathcal{C}_\eta(f) = \eta \ln(1 + e^{-f}) + (1 - \eta) \ln(1 + e^f)$:
+    \begin{equation}
+    \frac{d\mathcal{C}_\eta}{df} = -\eta \frac{e^{-f}}{1 + e^{-f}} + (1 - \eta) \frac{e^f}{1 + e^f} = -\frac{\eta}{1 + e^f} + \frac{(1 - \eta) e^f}{1 + e^f} = 0.
+    \end{equation}
+    \begin{equation}
+    (1 - \eta) e^f = \eta \implies e^f = \frac{\eta}{1 - \eta} \implies f^*(\mathbf{x}) = \ln\left( \frac{\eta(\mathbf{x})}{1 - \eta(\mathbf{x})} \right).
+    \end{equation}
+    The optimal prediction $f^*(\mathbf{x})$ is the \textbf{exact log-odds (logit)} of the posterior distribution!
+    Since $\ln(\frac{\eta}{1 - \eta}) > 0 \iff \eta > 1/2$, logistic loss is strictly Fisher consistent.
+    \item \textbf{Exponential Loss:} $\phi(\alpha) = e^{-\alpha} \implies \phi'(0) = -1 < 0$.
+    Setting $\frac{d}{df} [ \eta e^{-f} + (1 - \eta) e^f ] = -\eta e^{-f} + (1 - \eta) e^f = 0 \implies e^{2f} = \frac{\eta}{1 - \eta}$:
+    \begin{equation}
+    f^*(\mathbf{x}) = \frac{1}{2} \ln\left( \frac{\eta(\mathbf{x})}{1 - \eta(\mathbf{x})} \right).
+    \end{equation}
+    AdaBoost exponential loss recovers half the log-odds, confirming Fisher consistency.
+\end{enumerate}
+\end{proof}
+
+---
+
+\section{The Minimax Principle and Adversarial Robustness}
+
+When an engineer faces an adversary or lacks any prior knowledge over the state of nature $\theta$, the Bayesian criterion cannot be applied.
+
+\begin{definition}[Minimax Risk and Equalizer Rules]
+Let $\Theta$ be the parameter space and let $R(\theta, \delta)$ be the frequentist risk.
+\begin{enumerate}
+    \item The \textbf{Minimax Risk} $R_{\text{minimax}}$ is:
+    \begin{equation}
+    R_{\text{minimax}} = \inf_\delta \sup_{\theta \in \Theta} R(\theta, \delta).
+    \end{equation}
+    \item A decision rule $\delta$ is called an \textbf{equalizer rule} if its frequentist risk is strictly constant across all parameters:
+    \begin{equation}
+    R(\theta, \delta) = c, \quad \forall \theta \in \Theta.
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Minimaxity of Equalizer Bayes Rules]
+If a decision rule $\delta^*$ is a Bayes rule with respect to some prior $\pi^*$ (i.e., $r(\pi^*, \delta^*) = \inf_\delta r(\pi^*, \delta)$), and if $\delta^*$ is an \textbf{equalizer rule}:
+\begin{equation}
+R(\theta, \delta^*) = C, \quad \forall \theta \in \Theta,
+\end{equation}
+then $\delta^*$ is \textbf{strictly a minimax decision rule}, and $\pi^*$ is the \textbf{least favorable prior}.
+\end{theorem}
+
+\begin{proof}
+Let $\delta$ be any arbitrary decision rule.
+Because $\delta^*$ is the Bayes rule for prior $\pi^*$:
+\begin{equation}
+r(\pi^*, \delta^*) \le r(\pi^*, \delta).
+\end{equation}
+Evaluate the left-hand side using the equalizer property $R(\theta, \delta^*) = C$:
+\begin{equation}
+r(\pi^*, \delta^*) = \int_{\Theta} R(\theta, \delta^*) \pi^*(\theta) \, d\theta = C \int_{\Theta} \pi^*(\theta) \, d\theta = C = \sup_{\theta \in \Theta} R(\theta, \delta^*).
+\end{equation}
+For the right-hand side:
+\begin{equation}
+r(\pi^*, \delta) = \int_{\Theta} R(\theta, \delta) \pi^*(\theta) \, d\theta \le \sup_{\theta \in \Theta} R(\theta, \delta) \int_{\Theta} \pi^*(\theta) \, d\theta = \sup_{\theta \in \Theta} R(\theta, \delta).
+\end{equation}
+Combining the inequalities:
+\begin{equation}
+\sup_{\theta \in \Theta} R(\theta, \delta^*) = r(\pi^*, \delta^*) \le r(\pi^*, \delta) \le \sup_{\theta \in \Theta} R(\theta, \delta).
+\end{equation}
+Since this holds for all decision rules $\delta$:
+\begin{equation}
+\sup_{\theta \in \Theta} R(\theta, \delta^*) \le \inf_\delta \sup_{\theta \in \Theta} R(\theta, \delta).
+\end{equation}
+Thus $\delta^*$ achieves the minimax risk: $\sup_\theta R(\theta, \delta^*) = \inf_\delta \sup_\theta R(\theta, \delta)$.
+\end{proof}
+
+\subsection{Le Cam's Two-Point Method and Information-Theoretic Lower Bounds}
+
+How do we prove lower bounds on what \textit{any} statistical algorithm can possibly achieve?
+In statistical learning theory, minimax lower bounds establish the fundamental information-theoretic limits of learning, asserting that no estimator, regardless of computational power, can achieve risk below a certain threshold.
+
+The simplest and most elegant foundation is \textbf{Le Cam's Two-Point Method} (Le Cam, 1973).
+
+\begin{theorem}[Le Cam's Minimax Lower Bound]
+Let $\theta_0, \theta_1 \in \Theta$ be two hypotheses in the parameter space, with corresponding data distributions $\mathbb{P}_0 = \mathbb{P}_{\theta_0}$ and $\mathbb{P}_1 = \mathbb{P}_{\theta_1}$ over $\mathcal{X}$.
+Consider the semi-metric $d(\theta, \theta')$ on $\Theta$ and loss $L(\theta, a) = \Phi(d(\theta, a))$ where $\Phi$ is non-decreasing.
+Suppose $d(\theta_0, \theta_1) \ge 2s > 0$. Then for any estimator $\hat{\theta}$:
+\begin{equation}
+\label{eq:le_cam_bound}
+\inf_{\hat{\theta}} \sup_{\theta \in \Theta} \mathbb{E}_\theta [\Phi(d(\hat{\theta}, \theta))] \ge \Phi(s) \cdot \inf_{\psi} \frac{1}{2} \left( \mathbb{P}_0(\psi \neq 0) + \mathbb{P}_1(\psi \neq 1) \right),
+\end{equation}
+where $\psi: \mathcal{X} \to \{0, 1\}$ is any test function distinguishing $\mathbb{P}_0$ from $\mathbb{P}_1$.
+Furthermore, the optimal test risk is given exactly by the Total Variation distance:
+\begin{equation}
+\inf_{\psi} \frac{1}{2} \left( \mathbb{P}_0(\psi \neq 0) + \mathbb{P}_1(\psi \neq 1) \right) = \frac{1}{2} \left( 1 - \|\mathbb{P}_0 - \mathbb{P}_1\|_{\mathrm{TV}} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\hat{\theta}$ be an arbitrary estimator. Construct a test function $\psi$ by minimum distance decoding:
+\begin{equation}
+\psi(\mathbf{x}) = \begin{cases} 0 & \text{if } d(\hat{\theta}(\mathbf{x}), \theta_0) < d(\hat{\theta}(\mathbf{x}), \theta_1), \\ 1 & \text{if } d(\hat{\theta}(\mathbf{x}), \theta_0) \ge d(\hat{\theta}(\mathbf{x}), \theta_1). \end{cases}
+\end{equation}
+By the triangle inequality, if $\psi(\mathbf{x}) = 1$, then:
+\begin{equation}
+2s \le d(\theta_0, \theta_1) \le d(\hat{\theta}, \theta_0) + d(\hat{\theta}, \theta_1) \le 2 d(\hat{\theta}, \theta_0) \implies d(\hat{\theta}, \theta_0) \ge s.
+\end{equation}
+Similarly, if $\psi(\mathbf{x}) = 0$, then $d(\hat{\theta}, \theta_1) \ge s$.
+By Markov's inequality:
+\begin{equation}
+\mathbb{E}_{\theta_0}[\Phi(d(\hat{\theta}, \theta_0))] \ge \Phi(s) \mathbb{P}_0(d(\hat{\theta}, \theta_0) \ge s) \ge \Phi(s) \mathbb{P}_0(\psi = 1) = \Phi(s) \mathbb{P}_0(\psi \neq 0),
+\end{equation}
+and similarly for $\theta_1$. Averaging over both states:
+\begin{align}
+\sup_{\theta \in \{\theta_0, \theta_1\}} \mathbb{E}_\theta [\Phi(d(\hat{\theta}, \theta))] &\ge \frac{1}{2} \mathbb{E}_{\theta_0}[\Phi(d(\hat{\theta}, \theta_0))] + \frac{1}{2} \mathbb{E}_{\theta_1}[\Phi(d(\hat{\theta}, \theta_1))] \nonumber \\
+&\ge \Phi(s) \cdot \frac{1}{2} \left( \mathbb{P}_0(\psi \neq 0) + \mathbb{P}_1(\psi \neq 1) \right).
+\end{align}
+Now, minimize the test error over all possible tests $\psi: \mathcal{X} \to \{0, 1\}$:
+\begin{equation}
+\frac{1}{2} \left( \mathbb{P}_0(\psi = 1) + \mathbb{P}_1(\psi = 0) \right) = \frac{1}{2} \int_{\mathcal{X}} \left( \psi(\mathbf{x}) p_0(\mathbf{x}) + (1 - \psi(\mathbf{x})) p_1(\mathbf{x}) \right) d\mu(\mathbf{x}).
+\end{equation}
+The integrand is minimized pointwise by setting $\psi(\mathbf{x}) = 1$ when $p_1(\mathbf{x}) \ge p_0(\mathbf{x})$ and $\psi(\mathbf{x}) = 0$ when $p_0(\mathbf{x}) > p_1(\mathbf{x})$ (the likelihood ratio test / Bayes classifier).
+The minimum value is:
+\begin{align}
+\frac{1}{2} \int_{\mathcal{X}} \min(p_0(\mathbf{x}), p_1(\mathbf{x})) \, d\mu(\mathbf{x}) &= \frac{1}{2} \int_{\mathcal{X}} \frac{p_0(\mathbf{x}) + p_1(\mathbf{x}) - |p_0(\mathbf{x}) - p_1(\mathbf{x})|}{2} \, d\mu(\mathbf{x}) \nonumber \\
+&= \frac{1}{2} \left( 1 - \frac{1}{2} \int_{\mathcal{X}} |p_0(\mathbf{x}) - p_1(\mathbf{x})| \, d\mu(\mathbf{x}) \right) \nonumber \\
+&= \frac{1}{2} \left( 1 - \|\mathbb{P}_0 - \mathbb{P}_1\|_{\mathrm{TV}} \right).
+\end{align}
+This completes the proof.
+\end{proof}
+
+\begin{corollary}[Pinsker's Inequality and Information Divergence]
+By Pinsker's inequality, the Total Variation distance is upper-bounded by the relative entropy (Kullback-Leibler divergence):
+\begin{equation}
+\|\mathbb{P}_0 - \mathbb{P}_1\|_{\mathrm{TV}} \le \sqrt{\frac{1}{2} D_{\mathrm{KL}}(\mathbb{P}_0 \parallel \mathbb{P}_1)}.
+\end{equation}
+Consequently, Le Cam's minimax lower bound becomes:
+\begin{equation}
+\inf_{\hat{\theta}} \sup_{\theta \in \Theta} \mathbb{E}_\theta [d(\hat{\theta}, \theta)^2] \ge \frac{s^2}{2} \left( 1 - \sqrt{\frac{1}{2} D_{\mathrm{KL}}(\mathbb{P}_0 \parallel \mathbb{P}_1)} \right).
+\end{equation}
+Whenever the statistical distance $D_{\mathrm{KL}}(\mathbb{P}_0 \parallel \mathbb{P}_1) < 2$, no algorithm can reliably distinguish the two hypotheses, establishing a hard statistical wall.
+\end{corollary}
+
+---
+
+\section{Physical Analogy: Quantum Binary State Discrimination and the Helstrom Bound}
+
+For a physics student, classical statistical decision theory has a striking and elegant counterpart in quantum mechanics: \textbf{Quantum Hypothesis Testing} and the \textbf{Helstrom Bound} (Helstrom, 1969).
+
+In quantum mechanics, the state of a physical system is not a probability density $p(\mathbf{x})$, but a self-adjoint, positive semi-definite \textbf{density operator} $\rho$ acting on a complex Hilbert space $\mathcal{H}$, satisfying $\operatorname{Tr}(\rho) = 1$.
+
+\subsection{Formulation of the Quantum Decision Problem}
+
+Suppose nature prepares a quantum system in one of two states:
+\begin{itemize}
+    \item State $\rho_0$ with prior probability $\pi_0 \in (0, 1)$,
+    \item State $\rho_1$ with prior probability $\pi_1 = 1 - \pi_0$.
+\end{itemize}
+An observer must perform a generalized quantum measurement, described mathematically by a \textbf{Positive Operator-Valued Measure (POVM)}. For binary classification, a POVM consists of two positive semi-definite operators $\{E_0, E_1\}$ satisfying:
+\begin{equation}
+E_0 \ge 0, \quad E_1 \ge 0, \quad E_0 + E_1 = \mathbf{I}_{\mathcal{H}}.
+\end{equation}
+By Born's rule, if the true state is $\rho_i$, the probability of observing outcome $j \in \{0, 1\}$ (and deciding hypothesis $j$) is:
+\begin{equation}
+\mathbb{P}(\text{decide } j \mid \text{state is } \rho_i) = \operatorname{Tr}(\rho_i E_j).
+\end{equation}
+
+The average probability of misclassification (analogous to the Bayes risk under $0$-$1$ loss) is:
+\begin{equation}
+P_e(E_0, E_1) = \pi_0 \operatorname{Tr}(\rho_0 E_1) + \pi_1 \operatorname{Tr}(\rho_1 E_0).
+\end{equation}
+
+\subsection{Derivation of the Helstrom Bound}
+
+\begin{theorem}[Helstrom Minimum Error Bound (1969)]
+The minimum probability of error attainable by any physically realizable quantum measurement is given by:
+\begin{equation}
+\label{eq:helstrom_bound}
+P_e^* = \inf_{\{E_0, E_1\}} P_e(E_0, E_1) = \frac{1}{2} \left( 1 - \|\pi_0 \rho_0 - \pi_1 \rho_1\|_1 \right),
+\end{equation}
+where $\|\mathbf{A}\|_1 = \operatorname{Tr}\sqrt{\mathbf{A}^\dagger \mathbf{A}} = \sum_k |\lambda_k|$ is the \textbf{trace norm} (Schatten 1-norm) of operator $\mathbf{A}$.
+\end{theorem}
+
+\begin{proof}
+Using the identity $E_1 = \mathbf{I} - E_0$, rewrite the error probability:
+\begin{align}
+P_e &= \pi_0 \operatorname{Tr}(\rho_0 (\mathbf{I} - E_0)) + \pi_1 \operatorname{Tr}(\rho_1 E_0) \nonumber \\
+&= \pi_0 \operatorname{Tr}(\rho_0) - \operatorname{Tr}\left( (\pi_0 \rho_0 - \pi_1 \rho_1) E_0 \right) \nonumber \\
+&= \pi_0 - \operatorname{Tr}(\boldsymbol{\Lambda} E_0),
+\end{align}
+where we have defined the Hermitian operator $\boldsymbol{\Lambda} = \pi_0 \rho_0 - \pi_1 \rho_1$.
+To minimize $P_e$, we must maximize $\operatorname{Tr}(\boldsymbol{\Lambda} E_0)$ subject to $0 \le E_0 \le \mathbf{I}$.
+
+Since $\boldsymbol{\Lambda}$ is Hermitian, it admits a spectral decomposition in an orthonormal eigenbasis $\{|\psi_k\rangle\}$:
+\begin{equation}
+\boldsymbol{\Lambda} = \sum_{k} \lambda_k |\psi_k\rangle \langle \psi_k|, \quad \lambda_k \in \mathbb{R}.
+\end{equation}
+We can decompose $\boldsymbol{\Lambda}$ into its positive and negative parts:
+\begin{equation}
+\boldsymbol{\Lambda} = \boldsymbol{\Lambda}_+ - \boldsymbol{\Lambda}_-,
+\end{equation}
+where $\boldsymbol{\Lambda}_+ = \sum_{\lambda_k > 0} \lambda_k |\psi_k\rangle \langle \psi_k|$ and $\boldsymbol{\Lambda}_- = \sum_{\lambda_k < 0} (-\lambda_k) |\psi_k\rangle \langle \psi_k|$.
+Then:
+\begin{equation}
+\operatorname{Tr}(\boldsymbol{\Lambda} E_0) = \sum_k \lambda_k \langle \psi_k | E_0 | \psi_k \rangle.
+\end{equation}
+Since $0 \le \langle \psi_k | E_0 | \psi_k \rangle \le 1$, the linear functional $\operatorname{Tr}(\boldsymbol{\Lambda} E_0)$ is maximized by setting:
+\begin{equation}
+\langle \psi_k | E_0^* | \psi_k \rangle = \begin{cases} 1 & \text{if } \lambda_k > 0, \\ 0 & \text{if } \lambda_k \le 0. \end{cases}
+\end{equation}
+That is, the optimal measurement operator $E_0^*$ is the \textbf{spectral projection onto the positive eigenspace} of $\boldsymbol{\Lambda}$:
+\begin{equation}
+E_0^* = \sum_{\lambda_k > 0} |\psi_k\rangle \langle \psi_k| = \Pi_{\boldsymbol{\Lambda} > 0}.
+\end{equation}
+The maximum value of the trace is:
+\begin{equation}
+\operatorname{Tr}(\boldsymbol{\Lambda} E_0^*) = \operatorname{Tr}(\boldsymbol{\Lambda}_+).
+\end{equation}
+Now, notice the trace identity:
+\begin{equation}
+\operatorname{Tr}(\boldsymbol{\Lambda}_+) - \operatorname{Tr}(\boldsymbol{\Lambda}_-) = \operatorname{Tr}(\boldsymbol{\Lambda}) = \pi_0 \operatorname{Tr}(\rho_0) - \pi_1 \operatorname{Tr}(\rho_1) = \pi_0 - \pi_1.
+\end{equation}
+Furthermore, the trace norm of $\boldsymbol{\Lambda}$ is the sum of absolute values of eigenvalues:
+\begin{equation}
+\|\boldsymbol{\Lambda}\|_1 = \operatorname{Tr}(\boldsymbol{\Lambda}_+) + \operatorname{Tr}(\boldsymbol{\Lambda}_-).
+\end{equation}
+Adding these two equations:
+\begin{equation}
+2 \operatorname{Tr}(\boldsymbol{\Lambda}_+) = \pi_0 - \pi_1 + \|\boldsymbol{\Lambda}\|_1 \implies \operatorname{Tr}(\boldsymbol{\Lambda}_+) = \frac{\pi_0 - \pi_1 + \|\pi_0 \rho_0 - \pi_1 \rho_1\|_1}{2}.
+\end{equation}
+Substituting this back into the error expression:
+\begin{align}
+P_e^* &= \pi_0 - \operatorname{Tr}(\boldsymbol{\Lambda}_+) \nonumber \\
+&= \pi_0 - \frac{\pi_0 - \pi_1 + \|\pi_0 \rho_0 - \pi_1 \rho_1\|_1}{2} \nonumber \\
+&= \frac{\pi_0 + \pi_1 - \|\pi_0 \rho_0 - \pi_1 \rho_1\|_1}{2} \nonumber \\
+&= \frac{1}{2} \left( 1 - \|\pi_0 \rho_0 - \pi_1 \rho_1\|_1 \right).
+\end{align}
+This completes the exact derivation of the Helstrom bound.
+\end{proof}
+
+\begin{remark}[Equivalence to Classical Total Variation]
+If the quantum states $\rho_0$ and $\rho_1$ commute ($[\rho_0, \rho_1] = 0$), they can be simultaneously diagonalized in a common eigenbasis $\{|x\rangle\}$.
+In this basis:
+\begin{equation}
+\rho_0 = \sum_x p_0(x) |x\rangle \langle x|, \qquad \rho_1 = \sum_x p_1(x) |x\rangle \langle x|.
+\end{equation}
+The trace norm reduces to the classical $L_1$ norm of the difference:
+\begin{equation}
+\|\pi_0 \rho_0 - \pi_1 \rho_1\|_1 = \sum_x |\pi_0 p_0(x) - \pi_1 p_1(x)|.
+\end{equation}
+For equal priors $\pi_0 = \pi_1 = 1/2$:
+\begin{equation}
+P_e^* = \frac{1}{2} \left( 1 - \frac{1}{2} \sum_x |p_0(x) - p_1(x)| \right) = \frac{1}{2} \left( 1 - \|\mathbb{P}_0 - \mathbb{P}_1\|_{\mathrm{TV}} \right),
+\end{equation}
+which is identically the classical Bayes classification error (and Le Cam's optimal testing risk)!
+Classical statistical decision theory is therefore the abelian (commuting) sub-algebra of quantum decision theory, where the classical likelihood ratio test $\mathbf{1}_{\{p_1(\mathbf{x}) > p_0(\mathbf{x})\}}$ is generalized to the non-commuting spectral projection $\Pi_{\boldsymbol{\Lambda} > 0}$.
+\end{remark}
+
+---
+
+\section{Derivation Checkpoints and Analytical Problems}
+
+\begin{exercise}[Minimax Estimator of a Bernoulli Success Probability]
+Let $X \sim \operatorname{Binomial}(n, \theta)$ with unknown success probability $\theta \in [0, 1]$. We estimate $\theta$ under squared error loss $L(\theta, a) = (\theta - a)^2$.
+Consider estimators of the linear form:
+\begin{equation}
+\delta_c(X) = \frac{X + c \sqrt{n}}{n + 2 c \sqrt{n}}, \quad \text{where } c > 0 \text{ is a constant.}
+\end{equation}
+\begin{enumerate}
+    \item Compute the frequentist risk $R(\theta, \delta_c) = \mathbb{E}[(\delta_c(X) - \theta)^2]$ as an explicit function of $\theta, n$, and $c$.
+    \item Find the unique value $c^*$ such that the coefficient of $\theta^2$ and the coefficient of $\theta$ in $R(\theta, \delta_{c^*})$ both vanish, making $\delta_{c^*}$ an \textbf{equalizer rule}.
+    \item Show that $c^* = 1/2$, yielding the estimator:
+    \begin{equation}
+    \delta_{\text{minimax}}(X) = \frac{X + \frac{\sqrt{n}}{2}}{n + \sqrt{n}}, \quad \text{with constant risk } R(\theta, \delta) = \frac{1}{4(1 + \sqrt{n})^2}.
+    \end{equation}
+    \item Show that $\delta_{\text{minimax}}$ is the exact Bayes estimator under a symmetric Beta prior $\operatorname{Beta}(\alpha, \beta)$ with $\alpha = \beta = \frac{\sqrt{n}}{2}$, proving that it is the unique minimax estimator!
+\end{enumerate}
+
+\paragraph{Guided Steps / Hints:}
+\begin{itemize}
+    \item Recall $\mathbb{E}[X] = n\theta$ and $\operatorname{Var}(X) = n\theta(1 - \theta)$.
+    \item Use the bias-variance decomposition: $R(\theta, \delta) = \operatorname{Var}(\delta) + \operatorname{Bias}(\theta, \delta)^2$.
+    \item $\mathbb{E}[\delta_c(X)] = \frac{n\theta + c\sqrt{n}}{n + 2c\sqrt{n}} \implies \operatorname{Bias} = \frac{c\sqrt{n}(1 - 2\theta)}{n + 2c\sqrt{n}}$.
+    \item $\operatorname{Var}(\delta_c(X)) = \frac{n\theta(1 - \theta)}{(n + 2c\sqrt{n})^2}$.
+    \item Sum the terms and expand in powers of $\theta$: setting the $\theta(1 - \theta)$ and $(1 - 2\theta)^2$ coefficients to match forces $c = 1/2$.
+\end{itemize}
+\end{exercise}
+
+\begin{exercise}[Gaussian Binary Classification and Quadratic Discriminants]
+Let $y \in \{0, 1\}$ with equal priors $\mathbb{P}(y = 0) = \mathbb{P}(y = 1) = 1/2$.
+Suppose the class-conditional distributions are multivariate normal:
+\begin{equation}
+\mathbf{x} \mid (y = 0) \sim \mathcal{N}(\boldsymbol{\mu}_0, \boldsymbol{\Sigma}_0), \qquad \mathbf{x} \mid (y = 1) \sim \mathcal{N}(\boldsymbol{\mu}_1, \boldsymbol{\Sigma}_1).
+\end{equation}
+\begin{enumerate}
+    \item Derive the exact log-posterior ratio $\ln \frac{p(y = 1 \mid \mathbf{x})}{p(y = 0 \mid \mathbf{x})}$.
+    \item Show that when $\boldsymbol{\Sigma}_0 = \boldsymbol{\Sigma}_1 = \boldsymbol{\Sigma}$ (homoscedasticity), the Bayes decision boundary is a \textbf{linear hyperplane} in $\mathbf{x}$.
+    \item Show that when $\boldsymbol{\Sigma}_0 \neq \boldsymbol{\Sigma}_1$ (heteroscedasticity), the Bayes decision boundary is a \textbf{quadratic hypersurface} (Quadratic Discriminant Analysis, QDA).
+\end{enumerate}
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 1.5 (\textit{Decision Theory: Minimizing Misclassification Rate, Expected Loss, and Reject Option}), pp. 38–46 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0038}, \texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0042}).
+    \end{itemize}
+    \item \textbf{Hastie, Trevor; Tibshirani, Robert; Friedman, Jerome} (\textit{The Elements of Statistical Learning}), 2nd ed., Springer 2009:
+    \begin{itemize}
+        \item Chapter 2.4 (\textit{Statistical Decision Theory}), pp. 18–22 (\texttt{trevor\_hastie\_robert\_tibshirani\_jerome\_friedman\_th\_p0018}). Complete derivation of the conditional expectation and $0$-$1$ loss.
+        \item Chapter 7.2–7.3 (\textit{Model Assessment and Loss Functions}), pp. 219–223.
+    \end{itemize}
+    \item \textbf{Berger, James O.} (\textit{Statistical Decision Theory and Bayesian Analysis}), 2nd ed., Springer 1985:
+    \begin{itemize}
+        \item Chapter 1–2 (\textit{Basic Concepts, Minimaxity, and Bayes Rules}), pp. 1–115. Formal proof of equalizer minimaxity.
+    \end{itemize}
+    \item \textbf{Bartlett, Peter L.; Jordan, Michael I.; McAuliffe, Jon D.} (\textit{Convexity, Classification, and Risk Bounds}), JASA 2006:
+    \begin{itemize}
+        \item Sections 1–3. Theorem on classification calibration and Fisher consistency of surrogate losses.
+    \end{itemize}
+    \item \textbf{Devroye, Luc; Gy\"orfi, L\'aszl\'o; Lugosi, G\'abor} (\textit{A Probabilistic Theory of Pattern Recognition}), Springer 1996:
+    \begin{itemize}
+        \item Chapter 2 (\textit{The Bayes Error and Decision Rules}), pp. 10–25.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

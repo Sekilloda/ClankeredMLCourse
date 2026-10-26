@@ -1,0 +1,847 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Lecture 6.2: Gibbs Sampling as Coordinate Relaxation and Heat Bath Kinetics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Gibbs sampling, formulated as exact coordinate relaxation and heat bath kinetics. We ground the algorithm in the physical paradigm of Glauber spin-flip dynamics on Ising lattice models, where microscopic degrees of freedom equilibrate locally with thermal cavities. We present a formal, unabridged proof that univariate full conditional sampling identically satisfies the detailed balance condition with an acceptance probability of unity ($\alpha \equiv 1$). We analyze the algebraic and operator-theoretic distinction between systematic-scan and random-scan Gibbs sampling, establishing why deterministic composition preserves target invariance despite sacrificing overall time-reversibility. We connect the computational structure of Gibbs updates to the Hammersley-Clifford theorem on Markov Random Fields, proving that local updates depend strictly on Markov Blankets. We explore variance reduction via Blocked and Collapsed Gibbs sampling (Rao-Blackwellization), proving the Liu-Wong-Kong spectral gap expansion theorem. Finally, we dissect the catastrophic failure modes of coordinate relaxation on ill-conditioned ridges and multimodal energy barriers, and provide complete first-principles derivations for Bayesian Linear Regression, Gaussian Mixture Models, and 2D Ising lattice systems.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Glauber Dynamics and Thermal Heat Baths}
+\label{sec:physical_scaffolding}
+
+In condensed matter physics and statistical mechanics, one of the most celebrated archetypes of collective behavior is the \textbf{Ising model of ferromagnetism}.
+Consider a $D$-dimensional lattice $\Lambda \subset \mathbb{Z}^D$ comprising $N$ discrete spin variables $s_i \in \{-1, +1\}$ for $i \in \{1, \dots, N\}$.
+The microstate configuration $\mathbf{s} = (s_1, \dots, s_N)$ has total energy governed by the Ising Hamiltonian:
+\begin{equation}
+\label{eq:ising_hamiltonian}
+\mathcal{H}(\mathbf{s}) = -J \sum_{\langle i, j \rangle} s_i s_j - h \sum_{i=1}^N s_i,
+\end{equation}
+where $J > 0$ denotes the ferromagnetic nearest-neighbor exchange coupling, $\langle i, j \rangle$ indicates pairs of adjacent lattice sites, and $h$ is an external magnetic field.
+At thermal equilibrium with an external reservoir at inverse temperature $\beta = \frac{1}{k_B T}$, the microstate probability distribution is the Gibbs-Boltzmann measure:
+\begin{equation}
+\label{eq:ising_boltzmann}
+p(\mathbf{s}) = \frac{1}{Z(\beta)} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right), \quad Z(\beta) = \sum_{\mathbf{s} \in \{-1, +1\}^N} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right).
+\end{equation}
+
+\subsection{Glauber Spin-Flip Kinetics}
+
+In 1963, Roy J.~Glauber introduced a dynamical model of time-dependent statistics for the Ising system, known as \textbf{Glauber dynamics} (or the \textbf{Heat Bath algorithm} in lattice gauge theory).
+Suppose the system interacts with a massive heat reservoir that selectively exchanges energy with individual spins one at a time.
+At each discrete time step, a lattice site $i$ is chosen.
+The local microscopic environment of spin $s_i$ is determined by its nearest neighbors $\mathcal{N}(i)$.
+The interaction energy involving spin $s_i$ can be isolated from the total Hamiltonian:
+\begin{equation}
+\label{eq:local_cavity_energy}
+\mathcal{H}(\mathbf{s}) = -s_i \left( J \sum_{j \in \mathcal{N}(i)} s_j + h \right) + \mathcal{H}_{\setminus i}(\mathbf{s}_{\setminus i}) \triangleq -s_i B_{\text{local}}(i) + \mathcal{H}_{\setminus i}(\mathbf{s}_{\setminus i}),
+\end{equation}
+where $B_{\text{local}}(i) \triangleq J \sum_{j \in \mathcal{N}(i)} s_j + h$ represents the effective \textbf{local cavity magnetic field} exerted on site $i$ by its neighbors and external bias, and $\mathcal{H}_{\setminus i}(\mathbf{s}_{\setminus i})$ is completely independent of $s_i$.
+
+When site $i$ thermalizes with the heat bath while holding the rest of the lattice $\mathbf{s}_{\setminus i}$ fixed, its new state $s_i' \in \{-1, +1\}$ is chosen according to the exact local conditional equilibrium distribution:
+\begin{align}
+p(s_i' = +1 \mid \mathbf{s}_{\setminus i}) &= \frac{e^{+\beta B_{\text{local}}(i)}}{e^{+\beta B_{\text{local}}(i)} + e^{-\beta B_{\text{local}}(i)}} = \frac{1}{1 + e^{-2\beta B_{\text{local}}(i)}} = \sigma\left( 2\beta B_{\text{local}}(i) \right), \label{eq:glauber_up_prob} \\
+p(s_i' = -1 \mid \mathbf{s}_{\setminus i}) &= \frac{e^{-\beta B_{\text{local}}(i)}}{e^{+\beta B_{\text{local}}(i)} + e^{-\beta B_{\text{local}}(i)}} = \frac{1}{1 + e^{+2\beta B_{\text{local}}(i)}} = 1 - \sigma\left( 2\beta B_{\text{local}}(i) \right), \label{eq:glauber_down_prob}
+\end{align}
+where $\sigma(z) \triangleq \frac{1}{1 + e^{-z}}$ is the logistic sigmoid function.
+Notice that the partition function $Z(\beta)$ of the entire macroscopic lattice is never computed; only the elementary local two-state partition function $Z_{\text{local}} = 2 \cosh(\beta B_{\text{local}}(i))$ is required!
+
+In 1984, Stuart and Donald Geman recognized that Glauber's local heat bath mechanism could be generalized to arbitrary multidimensional random fields for Bayesian image restoration.
+In homage to Josiah Willard Gibbs, they baptized this procedure the \textbf{Gibbs Sampler}.
+
+---
+
+\section{The Gibbs Sampling Algorithm as Coordinate Relaxation}
+\label{sec:gibbs_algorithm}
+
+Let $\mathbf{x} = (x_1, x_2, \dots, x_D)^\top \in \mathcal{X} \subseteq \mathbb{R}^D$ be a high-dimensional random vector governed by an unnormalized joint probability density $\tilde{p}(\mathbf{x}) = Z p(\mathbf{x})$.
+Direct joint sampling from $p(\mathbf{x})$ is intractable.
+However, suppose that for each coordinate $i \in \{1, \dots, D\}$, the 1D \textbf{full conditional distribution}:
+\begin{equation}
+\label{eq:full_conditional_def}
+p(x_i \mid \mathbf{x}_{-i}) \triangleq p(x_i \mid x_1, \dots, x_{i-1}, x_{i+1}, \dots, x_D) = \frac{p(x_1, \dots, x_D)}{\int_{\mathcal{X}_i} p(x_1, \dots, x_i', \dots, x_D) \, dx_i'}
+\end{equation}
+belongs to a standard, analytically tractable univariate distribution family (e.g., Gaussian, Gamma, Dirichlet, or categorical) from which exact pseudo-random draws can be generated efficiently.
+
+\subsection{Algorithmic Formalization}
+
+The standard \textbf{Systematic-Scan Gibbs Sampler} initializes the system at an arbitrary configuration $\mathbf{x}^{(0)}$ and executes sequential 1D coordinate relaxations:
+
+\begin{center}
+\begin{minipage}{0.9\textwidth}
+\hrule \vspace{0.5em}
+\textbf{Algorithm: Systematic-Scan Gibbs Sampling}
+\vspace{0.5em} \hrule \vspace{0.5em}
+\textbf{Initialize:} Choose initial vector $\mathbf{x}^{(0)} = (x_1^{(0)}, x_2^{(0)}, \dots, x_D^{(0)})^\top$. \\
+\textbf{For} sweep $t = 0, 1, 2, \dots, T-1$:
+\begin{enumerate}
+    \item Sample $x_1^{(t+1)} \sim p\left(x_1 \mid x_2^{(t)}, x_3^{(t)}, \dots, x_D^{(t)}\right)$.
+    \item Sample $x_2^{(t+1)} \sim p\left(x_2 \mid x_1^{(t+1)}, x_3^{(t)}, \dots, x_D^{(t)}\right)$.
+    \item[] $\quad \vdots$
+    \item Sample $x_i^{(t+1)} \sim p\left(x_i \mid x_1^{(t+1)}, \dots, x_{i-1}^{(t+1)}, x_{i+1}^{(t)}, \dots, x_D^{(t)}\right)$.
+    \item[] $\quad \vdots$
+    \item Sample $x_D^{(t+1)} \sim p\left(x_D \mid x_1^{(t+1)}, x_2^{(t+1)}, \dots, x_{D-1}^{(t+1)}\right)$.
+\end{enumerate}
+\textbf{Output:} Sequence of states $\mathbf{x}^{(1)}, \mathbf{x}^{(2)}, \dots, \mathbf{x}^{(T)}$.
+\vspace{0.5em} \hrule
+\end{minipage}
+\end{center}
+
+In an alternative formulation known as the \textbf{Random-Scan Gibbs Sampler}, rather than sweeping through coordinates $1$ to $D$ deterministically, an index $i \in \{1, \dots, D\}$ is selected uniformly at random with probability $\frac{1}{D}$ at each step, and only coordinate $x_i$ is updated while leaving all other $D-1$ coordinates unchanged.
+
+---
+
+\section{First-Principles Proof of Detailed Balance and Stationarity}
+\label{sec:gibbs_proofs}
+
+Why does sequentially drawing from 1D full conditional distributions guarantee that the joint distribution $\mathbf{x}^{(t)}$ converges to the true target $p(\mathbf{x})$?
+We answer this question by casting Gibbs sampling as an exact special case of the Metropolis-Hastings framework.
+
+\subsection{Gibbs as Metropolis-Hastings with 100\% Acceptance}
+
+Consider a single coordinate update step along dimension $i$.
+Let $\mathbf{x} = (x_i, \mathbf{x}_{-i})$ be the current configuration, and let $\mathbf{y} = (x_i^*, \mathbf{x}_{-i})$ be a candidate configuration that differs from $\mathbf{x}$ strictly along coordinate $i$.
+
+We define a Metropolis-Hastings proposal kernel $q_i(\mathbf{y} \mid \mathbf{x})$ that proposes updating only the $i$-th coordinate according to its exact full conditional distribution under the target:
+\begin{equation}
+\label{eq:gibbs_proposal_def}
+q_i(\mathbf{y} \mid \mathbf{x}) \triangleq p\left(x_i^* \mid \mathbf{x}_{-i}\right) \prod_{j \neq i} \delta(y_j - x_j) = p\left(x_i^* \mid \mathbf{x}_{-i}\right) \delta(\mathbf{y}_{-i} - \mathbf{x}_{-i}).
+\end{equation}
+Similarly, the reverse proposal that returns from $\mathbf{y}$ to $\mathbf{x}$ along coordinate $i$ is:
+\begin{equation}
+\label{eq:gibbs_reverse_proposal}
+q_i(\mathbf{x} \mid \mathbf{y}) = p\left(x_i \mid \mathbf{y}_{-i}\right) \delta(\mathbf{x}_{-i} - \mathbf{y}_{-i}) = p\left(x_i \mid \mathbf{x}_{-i}\right) \delta(\mathbf{x}_{-i} - \mathbf{y}_{-i}),
+\end{equation}
+since $\mathbf{y}_{-i} = \mathbf{x}_{-i}$ along the non-updated coordinates.
+
+\begin{theorem}[Exact Unit Acceptance of Gibbs Sampling]
+\label{thm:unit_acceptance_gibbs}
+The Metropolis-Hastings acceptance probability for the full conditional coordinate proposal $q_i(\mathbf{y} \mid \mathbf{x})$ is identically equal to unity:
+\begin{equation}
+\label{eq:alpha_gibbs_one}
+\alpha_i(\mathbf{x}, \mathbf{y}) \equiv 1.0, \quad \forall \mathbf{x}, \mathbf{y} \text{ such that } \mathbf{x}_{-i} = \mathbf{y}_{-i}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Recall the definition of the Metropolis-Hastings acceptance ratio:
+\begin{equation}
+\label{eq:mh_ratio_review}
+\alpha_i(\mathbf{x}, \mathbf{y}) = \min\left( 1, \frac{p(\mathbf{y}) \, q_i(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) \, q_i(\mathbf{y} \mid \mathbf{x})} \right).
+\end{equation}
+By the basic axioms of probability, the joint probability density $p(\mathbf{x})$ decomposes into the product of the conditional density of $x_i$ and the marginal density of the remaining coordinates $\mathbf{x}_{-i}$:
+\begin{align}
+p(\mathbf{x}) &= p(x_i, \mathbf{x}_{-i}) = p(x_i \mid \mathbf{x}_{-i}) \, p(\mathbf{x}_{-i}), \label{eq:decomp_px} \\
+p(\mathbf{y}) &= p(x_i^*, \mathbf{y}_{-i}) = p(x_i^* \mid \mathbf{y}_{-i}) \, p(\mathbf{y}_{-i}) = p(x_i^* \mid \mathbf{x}_{-i}) \, p(\mathbf{x}_{-i}), \label{eq:decomp_py}
+\end{align}
+where we used $\mathbf{y}_{-i} = \mathbf{x}_{-i}$.
+Now, compute the ratio of target densities:
+\begin{equation}
+\label{eq:target_ratio_gibbs}
+\frac{p(\mathbf{y})}{p(\mathbf{x})} = \frac{p(x_i^* \mid \mathbf{x}_{-i}) \, p(\mathbf{x}_{-i})}{p(x_i \mid \mathbf{x}_{-i}) \, p(\mathbf{x}_{-i})} = \frac{p(x_i^* \mid \mathbf{x}_{-i})}{p(x_i \mid \mathbf{x}_{-i})}.
+\end{equation}
+Next, compute the ratio of proposal densities from Equations~\eqref{eq:gibbs_proposal_def} and \eqref{eq:gibbs_reverse_proposal}:
+\begin{equation}
+\label{eq:prop_ratio_gibbs}
+\frac{q_i(\mathbf{x} \mid \mathbf{y})}{q_i(\mathbf{y} \mid \mathbf{x})} = \frac{p(x_i \mid \mathbf{x}_{-i})}{p(x_i^* \mid \mathbf{x}_{-i})}.
+\end{equation}
+Multiplying Equation~\eqref{eq:target_ratio_gibbs} by Equation~\eqref{eq:prop_ratio_gibbs}:
+\begin{equation}
+\label{eq:product_gibbs_one}
+\frac{p(\mathbf{y}) \, q_i(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) \, q_i(\mathbf{y} \mid \mathbf{x})} = \left( \frac{p(x_i^* \mid \mathbf{x}_{-i})}{p(x_i \mid \mathbf{x}_{-i})} \right) \cdot \left( \frac{p(x_i \mid \mathbf{x}_{-i})}{p(x_i^* \mid \mathbf{x}_{-i})} \right) = 1.
+\end{equation}
+Substituting this result into the acceptance formula:
+\begin{equation}
+\label{eq:alpha_gibbs_eval}
+\alpha_i(\mathbf{x}, \mathbf{y}) = \min(1, 1) = 1.0.
+\end{equation}
+Every proposed full-conditional state is accepted unconditionally with zero probability of rejection.
+\end{proof}
+
+\subsection{Systematic Scan vs. Random Scan: Reversibility and Invariance}
+
+Because each coordinate sub-transition kernel $T_i$ satisfies detailed balance with respect to $p(\mathbf{x})$:
+\begin{equation}
+\label{eq:ti_detailed_balance}
+p(\mathbf{x}) T_i(\mathbf{x}, \mathbf{y}) = p(\mathbf{y}) T_i(\mathbf{y}, \mathbf{x}),
+\end{equation}
+it immediately follows that $p$ is invariant under each coordinate operator:
+\begin{equation}
+\label{eq:ti_invariance}
+\int_{\mathcal{X}} p(\mathbf{x}) T_i(\mathbf{x}, \mathbf{y}) \, d\mathbf{x} = p(\mathbf{y}), \quad \forall i \in \{1, \dots, D\}.
+\end{equation}
+
+\subsubsection{Random-Scan Invariance and Reversibility}
+In Random-Scan Gibbs, the overall transition kernel is an equal convex mixture of the coordinate kernels:
+\begin{equation}
+\label{eq:random_scan_kernel}
+T_{\text{RS}}(\mathbf{x}, \mathbf{y}) \triangleq \frac{1}{D} \sum_{i=1}^D T_i(\mathbf{x}, \mathbf{y}).
+\end{equation}
+Multiplying by $p(\mathbf{x})$:
+\begin{equation}
+\label{eq:rs_detailed_balance_proof}
+p(\mathbf{x}) T_{\text{RS}}(\mathbf{x}, \mathbf{y}) = \frac{1}{D} \sum_{i=1}^D p(\mathbf{x}) T_i(\mathbf{x}, \mathbf{y}) = \frac{1}{D} \sum_{i=1}^D p(\mathbf{y}) T_i(\mathbf{y}, \mathbf{x}) = p(\mathbf{y}) T_{\text{RSMouse}}(\mathbf{y}, \mathbf{x}).
+\end{equation}
+Thus, \textbf{Random-Scan Gibbs satisfies detailed balance and is fully time-reversible}.
+
+\subsubsection{Systematic-Scan Invariance and Non-Reversibility}
+In Systematic-Scan Gibbs, a full iteration constitutes the ordered composition of all $D$ coordinate updates:
+\begin{equation}
+\label{eq:systematic_scan_operator}
+T_{\text{SS}} \triangleq T_D \circ T_{D-1} \circ \dots \circ T_1.
+\end{equation}
+We verify that $p$ is an invariant distribution under $T_{\text{SS}}$:
+\begin{equation}
+\label{eq:ss_invariance_proof}
+p T_{\text{SS}} = p (T_D T_{D-1} \dots T_1) = ((p T_1) T_2 \dots T_D) = (p T_2 \dots T_D) = \dots = p T_D = p.
+\end{equation}
+Hence, \textbf{Systematic-Scan Gibbs preserves the target distribution $p$}.
+
+However, does $T_{\text{SS}}$ satisfy detailed balance?
+Recall that in operator algebra, the adjoint of an operator product reverses the order of factors:
+\begin{equation}
+\label{eq:adjoint_product_reversal}
+T_{\text{SS}}^* = (T_D T_{D-1} \dots T_1)^* = T_1^* T_2^* \dots T_D^* = T_1 T_2 \dots T_D,
+\end{equation}
+since each individual $T_i$ is self-adjoint ($T_i^* = T_i$).
+In general, $T_1 T_2 \dots T_D \neq T_D \dots T_2 T_1$ because coordinate transition operators do not commute ($[T_i, T_j] \neq 0$).
+Consequently:
+\begin{equation}
+\label{eq:ss_non_reversible}
+T_{\text{SS}}^* \neq T_{\text{SS}}.
+\end{equation}
+\textbf{Systematic-Scan Gibbs is a non-reversible Markov chain!}
+It preserves the stationary distribution $p$ while driving a non-zero probability current curl ($\nabla \times \mathbf{J} \neq \mathbf{0}$) through coordinate space.
+In practice, this non-reversibility is often beneficial: systematic directional scanning prevents the particle from repeatedly backtracking along recently updated dimensions, frequently yielding faster mixing than random scanning.
+
+---
+
+\section{Markov Random Fields and Markov Blanket Localization}
+\label{sec:mrf_markov_blanket}
+
+The practical scalability of Gibbs sampling in high dimensions relies on the topological structure of the probabilistic graphical model representing $p(\mathbf{x})$.
+
+\begin{definition}[Markov Blanket]
+In a Probabilistic Graphical Model (directed or undirected) over variables $\mathbf{x} = (x_1, \dots, x_D)$, the \textbf{Markov Blanket} of node $x_i$, denoted $\operatorname{MB}(x_i)$, is the minimal subset of variables conditioned on which $x_i$ is conditionally independent of all remaining variables in the network:
+\begin{equation}
+\label{eq:markov_blanket_ci}
+x_i \perp\!\!\!\perp \left( \mathbf{x} \setminus \{x_i \cup \operatorname{MB}(x_i)\} \right) \mid \operatorname{MB}(x_i).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Markov Blanket Reduction of Full Conditionals]
+\label{thm:mb_reduction}
+For any variable $x_i$, the full conditional distribution $p(x_i \mid \mathbf{x}_{-i})$ simplifies to a function depending solely on its Markov Blanket:
+\begin{equation}
+\label{eq:mb_full_conditional_equality}
+p(x_i \mid \mathbf{x}_{-i}) = p\left(x_i \mid \operatorname{MB}(x_i)\right).
+\end{equation}
+\end{theorem}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1, >=latex]
+    % Central node
+    \node[circle, draw=red!80, fill=red!15, very thick, minimum size=1.1cm] (X) at (0, 0) {$x_i$};
+
+    % Markov blanket nodes
+    \node[circle, draw=blue!70, fill=blue!10, thick, minimum size=0.9cm] (MB1) at (-1.8, 1.2) {$z_1$};
+    \node[circle, draw=blue!70, fill=blue!10, thick, minimum size=0.9cm] (MB2) at (0, 1.8) {$z_2$};
+    \node[circle, draw=blue!70, fill=blue!10, thick, minimum size=0.9cm] (MB3) at (1.8, 1.2) {$z_3$};
+    \node[circle, draw=blue!70, fill=blue!10, thick, minimum size=0.9cm] (MB4) at (-1.5, -1.2) {$z_4$};
+    \node[circle, draw=blue!70, fill=blue!10, thick, minimum size=0.9cm] (MB5) at (1.5, -1.2) {$z_5$};
+
+    % Outer nodes
+    \node[circle, draw=gray!50, fill=gray!5, thick, minimum size=0.8cm] (OUT1) at (-3.5, 1.5) {$w_1$};
+    \node[circle, draw=gray!50, fill=gray!5, thick, minimum size=0.8cm] (OUT2) at (-3.2, -1.5) {$w_2$};
+    \node[circle, draw=gray!50, fill=gray!5, thick, minimum size=0.8cm] (OUT3) at (3.5, 1.5) {$w_3$};
+    \node[circle, draw=gray!50, fill=gray!5, thick, minimum size=0.8cm] (OUT4) at (3.2, -1.5) {$w_4$};
+
+    % Blanket edges
+    \draw[thick] (X) -- (MB1);
+    \draw[thick] (X) -- (MB2);
+    \draw[thick] (X) -- (MB3);
+    \draw[thick] (X) -- (MB4);
+    \draw[thick] (X) -- (MB5);
+
+    % Outer edges
+    \draw[dashed, gray] (MB1) -- (OUT1);
+    \draw[dashed, gray] (MB4) -- (OUT2);
+    \draw[dashed, gray] (MB3) -- (OUT3);
+    \draw[dashed, gray] (MB5) -- (OUT4);
+    \draw[dashed, gray] (OUT1) -- (OUT2);
+
+    % Enclosing boundary
+    \draw[blue!60, very thick, dashed] (0, 0.1) ellipse (2.6cm and 2.1cm);
+    \node[blue!80] at (0, -2.4) {\textbf{Markov Blanket $\operatorname{MB}(x_i)$}};
+\end{tikzpicture}
+\caption{Markov Blanket localization for Gibbs sampling. Conditioned on its Markov blanket $\operatorname{MB}(x_i)$ (blue boundary), node $x_i$ is conditionally independent of all remote nodes $w_k$ in the rest of the graph.}
+\label{fig:markov_blanket_gibbs}
+\end{figure}
+
+The graphical rules for identifying $\operatorname{MB}(x_i)$ depend on the model formalism:
+\begin{enumerate}
+    \item \textbf{Markov Random Fields (MRFs):} By the Hammersley-Clifford theorem, $p(\mathbf{x}) \propto \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)$.
+    The Markov blanket consists solely of the immediate \textbf{graphical neighbors} of $x_i$:
+    \begin{equation}
+    \label{eq:mrf_mb_rule}
+    \operatorname{MB}_{\text{MRF}}(x_i) = \mathcal{N}(i) \triangleq \{j \in V \mid (i, j) \in E\}.
+    \end{equation}
+    \item \textbf{Bayesian Networks (Directed Acyclic Graphs):} The Markov blanket comprises $x_i$'s \textbf{parents}, $x_i$'s \textbf{children}, and all \textbf{co-parents} (other parents of $x_i$'s children):
+    \begin{equation}
+    \label{eq:dag_mb_rule}
+    \operatorname{MB}_{\text{DAG}}(x_i) = \operatorname{Parents}(x_i) \cup \operatorname{Children}(x_i) \cup \operatorname{CoParents}(x_i).
+    \end{equation}
+\end{enumerate}
+
+---
+
+\section{Accelerated Gibbs: Blocked and Collapsed Samplers}
+\label{sec:blocked_collapsed}
+
+Standard univariate Gibbs sampling updates one single scalar dimension at a time.
+When variables exhibit severe mutual correlations, univariate updates stagnate.
+Two rigorous techniques resolve this bottleneck: \textbf{Blocked Gibbs} and \textbf{Collapsed Gibbs} (Rao-Blackwellization).
+
+\subsection{Blocked Gibbs Sampling}
+
+In \textbf{Blocked Gibbs Sampling}, the dimension set $\{1, \dots, D\}$ is partitioned into $B$ disjoint sub-blocks:
+\begin{equation}
+\label{eq:block_partition}
+\mathbf{x} = (\mathbf{x}_{B_1}, \mathbf{x}_{B_2}, \dots, \mathbf{x}_{B_B}), \quad \bigcup_{b=1}^B B_b = \{1, \dots, D\}.
+\end{equation}
+Each step samples an entire block jointly from its multivariate conditional distribution:
+\begin{equation}
+\label{eq:blocked_gibbs_update}
+\mathbf{x}_{B_b}^{(t+1)} \sim p\left(\mathbf{x}_{B_b} \mid \mathbf{x}_{\setminus B_b}\right).
+\end{equation}
+
+\begin{theorem}[Liu-Wong-Kong Spectral Gap Expansion (1994)]
+\label{thm:liu_wong_kong}
+Let $\mathcal{T}_{\text{std}}$ be the standard Gibbs operator and $\mathcal{T}_{\text{block}}$ be the blocked Gibbs operator formed by grouping variables into larger blocks.
+Then:
+\begin{equation}
+\label{eq:spectral_gap_expansion}
+\|\mathcal{T}_{\text{block}}\|_{L_0^2(\pi)} \le \|\mathcal{T}_{\text{std}}\|_{L_0^2(\pi)} \iff \gamma_{\text{block}} \ge \gamma_{\text{std}}.
+\end{equation}
+Furthermore, for any observable $f \in L^2(\pi)$, the asymptotic variance under Blocked Gibbs is strictly bounded by the variance under Standard Gibbs:
+\begin{equation}
+\label{eq:blocked_variance_reduction}
+\sigma_{\text{asymp}}^2(f, \mathcal{T}_{\text{block}}) \le \sigma_{\text{asymp}}^2(f, \mathcal{T}_{\text{std}}).
+\end{equation}
+\end{theorem}
+
+Grouping correlated variables into joint blocks eliminates intra-block correlation from the Markov chain's transition dynamics, allowing the chain to take large, unconstrained diagonal leaps across correlated probability ridges.
+
+\subsection{Collapsed Gibbs Sampling and Rao-Blackwellization}
+
+Suppose the state space decomposes into variables of interest $\mathbf{x}$ and nuisance latent variables $\mathbf{z}$: $p(\mathbf{x}, \mathbf{z} \mid \mathcal{D})$.
+If the conditional distribution $p(\mathbf{z} \mid \mathbf{x}, \mathcal{D})$ is analytically conjugate, we can integrate out (collapse) $\mathbf{z}$ in closed form:
+\begin{equation}
+\label{eq:marginal_collapsed_p}
+p(\mathbf{x} \mid \mathcal{D}) = \int_{\mathcal{Z}} p(\mathbf{x}, \mathbf{z} \mid \mathcal{D}) \, d\mathbf{z}.
+\end{equation}
+A \textbf{Collapsed Gibbs Sampler} runs on the marginalized state space $\mathcal{X}$, updating $\mathbf{x}$ according to $p(x_i \mid \mathbf{x}_{-i}, \mathcal{D})$.
+
+\begin{theorem}[Rao-Blackwellization of MCMC Estimators]
+\label{thm:rao_blackwell_mcmc}
+Let $f(\mathbf{x})$ be an observable depending only on $\mathbf{x}$.
+Consider two estimators of $\mu_f = \mathbb{E}[f(\mathbf{x})]$:
+\begin{enumerate}
+    \item The joint estimator $\hat{\mu}_{\text{joint}} \triangleq \frac{1}{N} \sum_{t=1}^N f(\mathbf{x}^{(t)})$ from a joint chain $(\mathbf{x}^{(t)}, \mathbf{z}^{(t)})$.
+    \item The collapsed estimator $\hat{\mu}_{\text{collapsed}} \triangleq \frac{1}{N} \sum_{t=1}^N f(\mathbf{x}^{(t)})$ from the marginal chain $\mathbf{x}^{(t)}$.
+\end{enumerate}
+By the law of total variance:
+\begin{equation}
+\label{eq:rao_blackwell_ineq}
+\operatorname{Var}\left( \mathbb{E}[f(\mathbf{x}) \mid \mathbf{z}] \right) \le \operatorname{Var}(f(\mathbf{x})).
+\end{equation}
+Integrating out $\mathbf{z}$ contracts the state space volume, strictly increases the spectral gap, and reduces the integrated autocorrelation time $\tau_{\text{int}}$.
+\end{theorem}
+
+---
+
+\section{Pathologies and Failure Modes of Coordinate Relaxation}
+\label{sec:gibbs_pathologies}
+
+While Gibbs sampling requires no proposal tuning and achieves 100\% acceptance, it suffers from severe structural vulnerabilities in non-ideal geometries.
+
+\subsection{Ill-Conditioned Gaussian Ridges and Correlation Paralysis}
+
+Consider a bivariate normal target distribution $\mathbf{x} = (x_1, x_2)^\top \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ with unit variances and intense correlation $\rho \in (-1, 1)$:
+\begin{equation}
+\label{eq:bivariate_gaussian_cov}
+\boldsymbol{\Sigma} = \begin{pmatrix} 1 & \rho \\ \rho & 1 \end{pmatrix}, \quad \boldsymbol{\Sigma}^{-1} = \frac{1}{1 - \rho^2} \begin{pmatrix} 1 & -\rho \\ -\rho & 1 \end{pmatrix}.
+\end{equation}
+The 1D full conditional distributions are:
+\begin{align}
+p(x_1 \mid x_2) &= \mathcal{N}\left( \rho x_2, \; 1 - \rho^2 \right), \label{eq:bivariate_cond_x1} \\
+p(x_2 \mid x_1) &= \mathcal{N}\left( \rho x_1, \; 1 - \rho^2 \right). \label{eq:bivariate_cond_x2}
+\end{align}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Rotated ellipse for ill-conditioned ridge
+    \draw[thick, gray!40, rotate around={45:(0,0)}] (0,0) ellipse (4.2cm and 0.6cm);
+    \draw[thick, gray!70, rotate around={45:(0,0)}] (0,0) ellipse (2.8cm and 0.4cm);
+    \draw[thick, gray!90, rotate around={45:(0,0)}] (0,0) ellipse (1.4cm and 0.2cm);
+
+    % Axes
+    \draw[->, thick] (-3.2, 0) -- (3.2, 0) node[right] {$x_1$};
+    \draw[->, thick] (0, -3.2) -- (0, 3.2) node[above] {$x_2$};
+
+    % Gibbs staircase trajectory
+    \draw[very thick, red!80] (-2.2, -2.0) -- (-1.8, -2.0) -- (-1.8, -1.6) -- (-1.4, -1.6) -- (-1.4, -1.2)
+        -- (-1.0, -1.2) -- (-1.0, -0.8) -- (-0.6, -0.8) -- (-0.6, -0.4) -- (-0.2, -0.4) -- (-0.2, 0.0)
+        -- (0.2, 0.0) -- (0.2, 0.4) -- (0.6, 0.4) -- (0.6, 0.8) -- (1.0, 0.8) -- (1.0, 1.2)
+        -- (1.4, 1.2) -- (1.4, 1.6) -- (1.8, 1.6) -- (1.8, 2.0);
+
+    % Annotations
+    \node[red!80] at (1.5, 0.2) {\textbf{Gibbs Staircase ($\Delta x \sim \sqrt{1 - \rho^2}$)}};
+    \node at (0, -2.7) {As $\rho \to 1$, orthogonal steps are pinned inside a narrow canyon.};
+\end{tikzpicture}
+\caption{The Gibbs staircase pathology on an ill-conditioned correlation ridge ($\rho = 0.98$). Because proposals are restricted to coordinate axes, step sizes are constrained to the canyon width $\mathcal{O}(\sqrt{1-\rho^2})$, requiring $\mathcal{O}((1-\rho^2)^{-1})$ steps to traverse the ridge.}
+\label{fig:gibbs_staircase}
+\end{figure}
+
+Notice that the conditional variance is $\sigma_{\text{cond}}^2 = 1 - \rho^2$.
+As $\rho \to 1$, the conditional variance vanishes ($\sigma_{\text{cond}} \to 0$), and the conditional mean locks onto the diagonal: $\mathbb{E}[x_1 \mid x_2] \to x_2$.
+Each coordinate step is restricted to take an orthogonal jump of size $\Delta x \sim \sqrt{1 - \rho^2}$.
+To traverse a distance $R$ along the major eigenvector $\mathbf{v}_1 = \frac{1}{\sqrt{2}}(1, 1)^\top$, the chain must execute a microscopic ``staircase'' trajectory.
+As derived in Section~\ref{sec:analytical_exercises}, the autocorrelation of the chain is $\rho^2$, yielding an integrated autocorrelation time:
+\begin{equation}
+\label{eq:gibbs_ridge_tau_int}
+\tau_{\text{int}} = \frac{1 + \rho^2}{1 - \rho^2} \xrightarrow{\rho \to 1} \frac{2}{1 - \rho^2} \to \infty.
+\end{equation}
+For $\rho = 0.999$, $\tau_{\text{int}} \approx 1{,}000$: the sampler takes one thousand coordinate updates to generate the statistical equivalent of a single independent sample!
+
+\subsection{Multimodal Landscapes and Energy Barriers}
+
+Consider a bimodal distribution where probability mass resides in two distinct modes separated by an energy barrier of height $\Delta U$:
+\begin{equation}
+\label{eq:bimodal_barrier}
+p(x_1, x_2) \propto \exp\left( -U(x_1, x_2) \right).
+\end{equation}
+To transition from Mode A to Mode B via coordinate updates, the chain must pass through intermediate states along coordinate axes.
+If the ridge separating the modes is diagonal, an axis-aligned cut passes directly through the high-energy saddle point:
+\begin{equation}
+\label{eq:barrier_transition_rate}
+\mathbb{P}(\text{Transition } A \to B) \propto \exp(-\Delta U).
+\end{equation}
+For barrier heights $\Delta U \ge 10$, the probability of a coordinate step traversing the barrier drops below $e^{-10} \approx 4.5 \times 10^{-5}$.
+The Gibbs sampler becomes completely trapped in a single local mode, fatally violating ergodicity within any realistic computational budget.
+
+---
+
+\section{First-Principles Model Derivations}
+\label{sec:first_principles_derivations}
+
+We now execute complete, step-by-step mathematical derivations of full conditional distributions for three canonical probabilistic models.
+
+\subsection{Bayesian Linear Regression with Conjugate Priors}
+
+Let $\mathbf{y} \in \mathbb{R}^N$ be observed target labels, $\mathbf{X} \in \mathbb{R}^{N \times D}$ be the design matrix, $\mathbf{w} \in \mathbb{R}^D$ be regression coefficients, and $\tau \triangleq \sigma^{-2} > 0$ be the noise precision:
+\begin{equation}
+\label{eq:bayes_reg_likelihood}
+p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}, \tau) = \mathcal{N}\left(\mathbf{y} \mid \mathbf{X}\mathbf{w}, \; \tau^{-1}\mathbf{I}_N\right) = \left(\frac{\tau}{2\pi}\right)^{N/2} \exp\left( -\frac{\tau}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|^2 \right).
+\end{equation}
+We assign conjugate priors:
+\begin{align}
+p(\mathbf{w}) &= \mathcal{N}\left(\mathbf{w} \mid \mathbf{0}, \; \tau_0^{-1} \mathbf{I}_D\right) \propto \exp\left( -\frac{\tau_0}{2} \mathbf{w}^\top \mathbf{w} \right), \label{eq:prior_w} \\
+p(\tau) &= \operatorname{Gamma}\left(\tau \mid a_0, b_0\right) = \frac{b_0^{a_0}}{\Gamma(a_0)} \tau^{a_0 - 1} \exp(-b_0 \tau). \label{eq:prior_tau}
+\end{align}
+
+\subsubsection{Derivation of Full Conditional for Regression Weights}
+Holding $\tau$ fixed, the conditional log-density with respect to $\mathbf{w}$ is:
+\begin{align}
+\ln p(\mathbf{w} \mid \mathbf{y}, \mathbf{X}, \tau) &= -\frac{\tau}{2} (\mathbf{y} - \mathbf{X}\mathbf{w})^\top (\mathbf{y} - \mathbf{X}\mathbf{w}) - \frac{\tau_0}{2} \mathbf{w}^\top \mathbf{w} + \text{const} \nonumber \\
+&= -\frac{1}{2} \left[ \mathbf{w}^\top \left( \tau \mathbf{X}^\top \mathbf{X} + \tau_0 \mathbf{I}_D \right) \mathbf{w} - 2 \tau \mathbf{y}^\top \mathbf{X} \mathbf{w} \right] + \text{const}. \label{eq:w_conditional_quad}
+\end{align}
+Completing the square, this is a multivariate Gaussian $\mathcal{N}(\boldsymbol{\mu}_N, \boldsymbol{\Sigma}_N)$ with:
+\begin{align}
+\boldsymbol{\Sigma}_N &= \left( \tau \mathbf{X}^\top \mathbf{X} + \tau_0 \mathbf{I}_D \right)^{-1}, \label{eq:sigma_n_reg} \\
+\boldsymbol{\mu}_N &= \tau \boldsymbol{\Sigma}_N \mathbf{X}^\top \mathbf{y}. \label{eq:mu_n_reg}
+\end{align}
+
+\subsubsection{Derivation of Full Conditional for Noise Precision}
+Holding $\mathbf{w}$ fixed, collecting all terms containing $\tau$:
+\begin{align}
+p(\tau \mid \mathbf{y}, \mathbf{X}, \mathbf{w}) &\propto p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}, \tau) \, p(\tau) \nonumber \\
+&\propto \tau^{N/2} \exp\left( -\frac{\tau}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|^2 \right) \cdot \tau^{a_0 - 1} \exp(-b_0 \tau) \nonumber \\
+&= \tau^{\left(a_0 + \frac{N}{2}\right) - 1} \exp\left( -\tau \left[ b_0 + \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|^2 \right] \right). \label{eq:tau_conditional_gamma}
+\end{align}
+This is an exact Gamma distribution:
+\begin{equation}
+\label{eq:tau_full_cond_final}
+p(\tau \mid \mathbf{y}, \mathbf{X}, \mathbf{w}) = \operatorname{Gamma}\left( \tau \mid a_0 + \frac{N}{2}, \; b_0 + \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}\|^2 \right).
+\end{equation}
+The Gibbs sampler alternates between drawing $\mathbf{w}^{(t+1)} \sim \mathcal{N}(\boldsymbol{\mu}_N, \boldsymbol{\Sigma}_N)$ and $\tau^{(t+1)} \sim \operatorname{Gamma}\left(a_0 + \frac{N}{2}, b_0 + \frac{1}{2} \|\mathbf{y} - \mathbf{X}\mathbf{w}^{(t+1)}\|^2\right)$.
+
+---
+
+\subsection{Gaussian Mixture Models (GMMs) with Conjugate Priors}
+
+Let $\mathbf{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$ be observations in $\mathbb{R}^D$ from a $K$-component mixture.
+For each observation $n$, introduce a 1-of-$K$ discrete latent indicator vector $\mathbf{z}_n \in \{0, 1\}^K$ with $\sum_{k=1}^K z_{nk} = 1$:
+\begin{align}
+p(\mathbf{z}_n \mid \boldsymbol{\pi}) &= \prod_{k=1}^K \pi_k^{z_{nk}}, \quad \boldsymbol{\pi} \sim \operatorname{Dirichlet}(\boldsymbol{\alpha}_0), \label{eq:gmm_z_prior} \\
+p(\mathbf{x}_n \mid \mathbf{z}_n, \{\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k\}) &= \prod_{k=1}^K \mathcal{N}\left(\mathbf{x}_n \mid \boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k^{-1}\right)^{z_{nk}}, \label{eq:gmm_x_likelihood} \\
+p(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k) &= \mathcal{N}\left(\boldsymbol{\mu}_k \mid \mathbf{m}_0, (\beta_0 \boldsymbol{\Lambda}_k)^{-1}\right) \mathcal{W}\left(\boldsymbol{\Lambda}_k \mid \mathbf{W}_0, \nu_0\right). \label{eq:gmm_niw_prior}
+\end{align}
+
+\subsubsection{1. Full Conditional for Latent Responsibilities}
+For each observation $n \in \{1, \dots, N\}$, the conditional distribution over cluster assignment is categorical:
+\begin{equation}
+\label{eq:gmm_gibbs_zn}
+p(z_{nk} = 1 \mid \mathbf{x}_n, \boldsymbol{\pi}, \{\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k\}) = \frac{\pi_k \mathcal{N}\left(\mathbf{x}_n \mid \boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k^{-1}\right)}{\sum_{j=1}^K \pi_j \mathcal{N}\left(\mathbf{x}_n \mid \boldsymbol{\mu}_j, \boldsymbol{\Lambda}_j^{-1}\right)} \triangleq \gamma_{nk}.
+\end{equation}
+We sample $\mathbf{z}_n \sim \operatorname{Categorical}(\gamma_{n1}, \dots, \gamma_{nK})$.
+
+\subsubsection{2. Full Conditional for Mixing Weights}
+Let $N_k \triangleq \sum_{n=1}^N z_{nk}$ be the effective count of points assigned to cluster $k$.
+By Dirichlet-Multinomial conjugacy:
+\begin{equation}
+\label{eq:gmm_gibbs_pi}
+p(\boldsymbol{\pi} \mid \mathbf{Z}) = \operatorname{Dirichlet}\left( \alpha_{0, 1} + N_1, \; \dots, \; \alpha_{0, K} + N_K \right).
+\end{equation}
+
+\subsubsection{3. Full Conditional for Cluster Parameters}
+Conditioned on assignments $\mathbf{Z}$, the data points partition into $K$ independent subsets.
+Define cluster sample statistics:
+\begin{equation}
+\label{eq:cluster_stats_gibbs}
+\bar{\mathbf{x}}_k \triangleq \frac{1}{N_k} \sum_{n: z_{nk}=1} \mathbf{x}_n, \quad \mathbf{S}_k \triangleq \sum_{n: z_{nk}=1} (\mathbf{x}_n - \bar{\mathbf{x}}_k)(\mathbf{x}_n - \bar{\mathbf{x}}_k)^\top.
+\end{equation}
+By Normal-Inverse-Wishart conjugacy, the joint conditional remains Normal-Wishart:
+\begin{equation}
+\label{eq:gmm_gibbs_niw}
+p(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k \mid \mathbf{X}, \mathbf{Z}) = \mathcal{N}\left(\boldsymbol{\mu}_k \mid \mathbf{m}_k, (\beta_k \boldsymbol{\Lambda}_k)^{-1}\right) \mathcal{W}\left(\boldsymbol{\Lambda}_k \mid \mathbf{W}_k, \nu_k\right),
+\end{equation}
+with updated hyper-parameters:
+\begin{align}
+\beta_k &= \beta_0 + N_k, \label{eq:beta_k_up} \\
+\mathbf{m}_k &= \frac{\beta_0 \mathbf{m}_0 + N_k \bar{\mathbf{x}}_k}{\beta_0 + N_k}, \label{eq:m_k_up} \\
+\nu_k &= \nu_0 + N_k, \label{eq:nu_k_up} \\
+\mathbf{W}_k^{-1} &= \mathbf{W}_0^{-1} + \mathbf{S}_k + \frac{\beta_0 N_k}{\beta_0 + N_k} (\bar{\mathbf{x}}_k - \mathbf{m}_0)(\bar{\mathbf{x}}_k - \mathbf{m}_0)^\top. \label{eq:w_k_up}
+\end{align}
+Each Gibbs sweep draws $\mathbf{Z}^{(t+1)}$, then $\boldsymbol{\pi}^{(t+1)}$, and finally $\{(\boldsymbol{\mu}_k^{(t+1)}, \boldsymbol{\Lambda}_k^{(t+1)})\}_{k=1}^K$ in closed form!
+
+---
+
+
+\subsection{The 2D Ising Lattice Ferromagnet and Critical Slowing Down}
+\label{subsec:2d_ising_critical}
+
+The two-dimensional Ising model on a square lattice $\Lambda = \{1, \dots, L\} \times \{1, \dots, L\}$ with periodic toroidal boundary conditions provides the archetypal physical testbed for Gibbs sampling.
+The total number of spins is $N = L^2$.
+The nearest-neighbor Hamiltonian with zero external field is:
+\begin{equation}
+\label{eq:ising_2d_ham}
+\mathcal{H}(\mathbf{s}) = -J \sum_{i=1}^L \sum_{j=1}^L \left( s_{i, j} s_{i+1, j} + s_{i, j} s_{i, j+1} \right), \quad s_{i, j} \in \{-1, +1\},
+\end{equation}
+with periodic boundary conditions $s_{L+1, j} \equiv s_{1, j}$ and $s_{i, L+1} \equiv s_{i, 1}$.
+
+\subsubsection{Checkerboard Sublattice Decomposition and Parallel Sampling}
+Notice that the square lattice graph is \textbf{bipartite}: each site $(i, j)$ interacts strictly with its four nearest neighbors $(i\pm 1, j)$ and $(i, j\pm 1)$.
+We partition the lattice into two disjoint interpenetrating sublattices based on coordinate parity:
+\begin{align}
+\Lambda_{\text{even}} &\triangleq \left\{ (i, j) \in \Lambda \mid (i + j) \equiv 0 \pmod 2 \right\} \quad (\text{``White'' sites}), \label{eq:even_sublattice} \\
+\Lambda_{\text{odd}} &\triangleq \left\{ (i, j) \in \Lambda \mid (i + j) \equiv 1 \pmod 2 \right\} \quad (\text{``Black'' sites}). \label{eq:odd_sublattice}
+\end{align}
+Because all neighbors of any even site are odd sites, the full conditional distributions of all even spins are \textit{mutually conditionally independent} given the odd spins:
+\begin{equation}
+\label{eq:even_conditional_fact}
+p\left( \mathbf{s}_{\text{even}} \mid \mathbf{s}_{\text{odd}} \right) = \prod_{(i, j) \in \Lambda_{\text{even}}} p\left( s_{i, j} \mid \mathbf{s}_{\mathcal{N}(i, j)} \right).
+\end{equation}
+This bipartite factorization enables \textbf{Checkerboard Blocked Gibbs Sampling} (the red-black Gauss-Seidel algorithm):
+\begin{enumerate}
+    \item Sample all $N/2$ even spins $\mathbf{s}_{\text{even}}^{(t+1)}$ in parallel conditioned on $\mathbf{s}_{\text{odd}}^{(t)}$.
+    \item Sample all $N/2$ odd spins $\mathbf{s}_{\text{odd}}^{(t+1)}$ in parallel conditioned on $\mathbf{s}_{\text{even}}^{(t+1)}$.
+\end{enumerate}
+This formulation allows Gibbs sampling of millions of lattice spins to execute at massive throughput on vectorized GPU hardware.
+
+\subsubsection{Onsager's Exact Solution and Spontaneous Symmetry Breaking}
+In 1944, Lars Onsager achieved one of the greatest feats in mathematical physics by solving the 2D Ising model exactly in the thermodynamic limit $L \to \infty$.
+Onsager proved that the system undergoes a continuous, second-order phase transition at an exact critical temperature $T_c$:
+\begin{equation}
+\label{eq:onsager_critical_temp}
+\sinh\left( \frac{2J}{k_B T_c} \right) = 1 \implies \beta_c J = \frac{1}{2} \ln\left(1 + \sqrt{2}\right) \approx 0.4406868.
+\end{equation}
+For $T > T_c$ ($\beta < \beta_c$), thermal fluctuations dominate exchange coupling, and the average magnetization vanishes: $M \triangleq \frac{1}{N} \sum_{i} s_i = 0$.
+For $T < T_c$ ($\beta > \beta_c$), the $\mathbb{Z}_2$ spin-inversion symmetry $\mathbf{s} \mapsto -\mathbf{s}$ is spontaneously broken, and the system develops a spontaneous non-zero magnetization given by the Yang-Onsager formula:
+\begin{equation}
+\label{eq:yang_onsager_mag}
+M(T) = \left( 1 - \left[ \sinh\left( \frac{2J}{k_B T} \right) \right]^{-4} \right)^{1/8}, \quad \text{for } T < T_c.
+\end{equation}
+
+\subsubsection{Critical Slowing Down and Dynamical Scaling}
+As the temperature approaches the critical point from above ($T \to T_c^+$), the spatial spin-spin correlation function exhibits power-law decay over an infinite correlation length:
+\begin{equation}
+\label{eq:correlation_length_div}
+\xi(T) \propto |T - T_c|^{-\nu}, \quad \nu = 1.
+\end{equation}
+In this critical regime, local coordinate relaxation suffers from the catastrophic phenomenon of \textbf{Critical Slowing Down}.
+Because standard Gibbs updates modify spins one at a time, propagating statistical information across a correlated domain of linear size $\xi$ requires diffusive random-walk transport.
+The integrated autocorrelation time $\tau_{\text{int}}$ of the order parameter (the magnetization) diverges with the system size $L$ according to a dynamical critical scaling power law:
+\begin{equation}
+\label{eq:critical_slowing_down}
+\tau_{\text{int}} \sim L^z,
+\end{equation}
+where $z$ is the \textbf{dynamical critical exponent}.
+For local single-spin-flip Glauber/Gibbs dynamics, numerical and renormalization group analyses establish $z \approx 2.167$.
+On a modest $128 \times 128$ lattice ($N \approx 16{,}000$), $\tau_{\text{int}} \sim 128^{2.17} \approx 36{,}000$ sweeps!
+
+\subsubsection{Cluster Algorithms as Non-Local Gibbs Accelerators}
+To overcome critical slowing down, Robert Swendsen and Jian-Sheng Wang (1987) introduced the \textbf{Swendsen-Wang algorithm}, based on the Fortuin-Kasteleyn (FK) random cluster representation.
+Rather than relaxing individual spins, the algorithm constructs dynamic clusters of aligned spins by introducing fictitious bond variables $b_{ij} \in \{0, 1\}$ on nearest-neighbor edges with bond activation probability:
+\begin{equation}
+\label{eq:swendsen_wang_bond_prob}
+p_{\text{bond}} \triangleq \begin{cases}
+1 - e^{-2\beta J}, & \text{if } s_i = s_j, \\
+0, & \text{if } s_i \neq s_j.
+\end{cases}
+\end{equation}
+Connected components of active bonds define macroscopic clusters.
+Each cluster is then flipped as an entire collective unit with probability $1/2$.
+Ulli Wolff (1989) simplified this to a \textbf{single-cluster algorithm}, which grows and inverts a single cluster containing a randomly chosen seed spin.
+By updating entire correlated domains of scale $\xi$ simultaneously in a single step, the Swendsen-Wang and Wolff cluster algorithms collapse the dynamical critical exponent from $z \approx 2.17$ down to $z \approx 0.25$, accelerating mixing by thousands of times!
+
+---
+
+\subsection{Collapsed Gibbs Sampling for Latent Dirichlet Allocation (LDA)}
+\label{subsec:collapsed_gibbs_lda}
+
+Latent Dirichlet Allocation (Blei, Ng, \& Jordan, 2003) is a foundational probabilistic topic model for discrete text corpora.
+Consider a corpus of $M$ documents, where document $d \in \{1, \dots, M\}$ contains $N_d$ observed words $w_{d, 1}, \dots, w_{d, N_d}$ drawn from a vocabulary of size $V$.
+Each word token $w_{dn}$ is assigned a latent topic index $z_{dn} \in \{1, \dots, K\}$.
+
+The generative model is:
+\begin{enumerate}
+    \item For each topic $k \in \{1, \dots, K\}$, draw topic-word distribution $\boldsymbol{\phi}_k \sim \operatorname{Dirichlet}(\boldsymbol{\beta})$, where $\boldsymbol{\beta} \in \mathbb{R}^V$.
+    \item For each document $d \in \{1, \dots, M\}$, draw document-topic mixture $\boldsymbol{\theta}_d \sim \operatorname{Dirichlet}(\boldsymbol{\alpha})$, where $\boldsymbol{\alpha} \in \mathbb{R}^K$.
+    \item For each word token $n \in \{1, \dots, N_d\}$ in document $d$:
+    \begin{align}
+    z_{dn} &\sim \operatorname{Categorical}(\boldsymbol{\theta}_d), \label{eq:lda_z_prior} \\
+    w_{dn} &\sim \operatorname{Categorical}(\boldsymbol{\phi}_{z_{dn}}). \label{eq:lda_w_lik}
+    \end{align}
+\end{enumerate}
+
+\subsubsection{Analytical Marginalization over Continuous Parameters}
+In a standard uncollapsed Gibbs sampler, one would alternate between sampling latent topic indicators $\mathbf{z}$, document topic mixtures $\boldsymbol{\theta}$, and topic word distributions $\boldsymbol{\phi}$.
+However, Thomas Griffiths and Mark Steyvers (2004) proved that by exploiting Dirichlet-Multinomial conjugacy, both continuous parameter sets $\boldsymbol{\Theta} = \{\boldsymbol{\theta}_d\}_{d=1}^M$ and $\boldsymbol{\Phi} = \{\boldsymbol{\phi}_k\}_{k=1}^K$ can be integrated out analytically in closed form!
+
+Let $\mathbf{w}$ denote all observed tokens and $\mathbf{z}$ denote all latent topic assignments.
+Integrating out $\boldsymbol{\Theta}$:
+\begin{equation}
+\label{eq:integrate_theta_lda}
+p(\mathbf{z} \mid \boldsymbol{\alpha}) = \prod_{d=1}^M \int_{\Delta^{K-1}} p(\mathbf{z}_d \mid \boldsymbol{\theta}_d) \, p(\boldsymbol{\theta}_d \mid \boldsymbol{\alpha}) \, d\boldsymbol{\theta}_d = \prod_{d=1}^M \frac{\Gamma\left( \sum_{k=1}^K \alpha_k \right)}{\prod_{k=1}^K \Gamma(\alpha_k)} \frac{\prod_{k=1}^K \Gamma\left( n_{d}^{(\cdot, k)} + \alpha_k \right)}{\Gamma\left( \sum_{k=1}^K (n_{d}^{(\cdot, k)} + \alpha_k) \right)},
+\end{equation}
+where $n_d^{(\cdot, k)}$ denotes the number of words in document $d$ assigned to topic $k$.
+Similarly, integrating out $\boldsymbol{\Phi}$:
+\begin{equation}
+\label{eq:integrate_phi_lda}
+p(\mathbf{w} \mid \mathbf{z}, \boldsymbol{\beta}) = \prod_{k=1}^K \int_{\Delta^{V-1}} p(\mathbf{w}_k \mid \boldsymbol{\phi}_k) \, p(\boldsymbol{\phi}_k \mid \boldsymbol{\beta}) \, d\boldsymbol{\phi}_k = \prod_{k=1}^K \frac{\Gamma\left( \sum_{v=1}^V \beta_v \right)}{\prod_{v=1}^V \Gamma(\beta_v)} \frac{\prod_{v=1}^V \Gamma\left( n_{k}^{(v, \cdot)} + \beta_v \right)}{\Gamma\left( \sum_{v=1}^V (n_{k}^{(v, \cdot)} + \beta_v) \right)},
+\end{equation}
+where $n_k^{(v, \cdot)}$ is the total number of times vocabulary word $v$ is assigned to topic $k$ across the entire corpus.
+
+\subsubsection{The Collapsed Full Conditional Update Rule}
+Let $\mathbf{z}_{\setminus di}$ denote all topic assignments excluding the single token $i$ in document $d$, and let $w_{di} = v$.
+The conditional distribution for $z_{di}$ given all other assignments and observed words is:
+\begin{align}
+p(z_{di} = k \mid \mathbf{z}_{\setminus di}, \mathbf{w}, \boldsymbol{\alpha}, \boldsymbol{\beta}) &\propto \frac{p(\mathbf{w}, \mathbf{z} \mid \boldsymbol{\alpha}, \boldsymbol{\beta})}{p(\mathbf{w}_{\setminus di}, \mathbf{z}_{\setminus di} \mid \boldsymbol{\alpha}, \boldsymbol{\beta})} \nonumber \\
+&= \frac{p(\mathbf{w} \mid \mathbf{z}, \boldsymbol{\beta})}{p(\mathbf{w}_{\setminus di} \mid \mathbf{z}_{\setminus di}, \boldsymbol{\beta})} \cdot \frac{p(\mathbf{z} \mid \boldsymbol{\alpha})}{p(\mathbf{z}_{\setminus di} \mid \boldsymbol{\alpha})}. \label{eq:collapsed_ratio_lda}
+\end{align}
+Using the identity $\Gamma(x + 1) = x \, \Gamma(x)$, all Gamma functions cancel except for the incremented counts:
+\begin{equation}
+\label{eq:collapsed_lda_master}
+p\left(z_{di} = k \mid \mathbf{z}_{\setminus di}, \mathbf{w}, \boldsymbol{\alpha}, \boldsymbol{\beta}\right) \propto \underbrace{\frac{n_{k, \setminus di}^{(v)} + \beta_v}{\sum_{v'=1}^V \left( n_{k, \setminus di}^{(v')} + \beta_{v'} \right)}}_{\text{Likelihood: Word } v \text{ under Topic } k} \times \underbrace{\frac{n_{d, \setminus di}^{(k)} + \alpha_k}{\sum_{k'=1}^K \left( n_{d, \setminus di}^{(k')} + \alpha_{k'} \right)}}_{\text{Prior: Topic } k \text{ in Document } d},
+\end{equation}
+where $n_{\setminus di}$ indicates counts calculated excluding the current token.
+
+Equation~\eqref{eq:collapsed_lda_master} is the celebrated \textbf{Griffiths-Steyvers Collapsed Gibbs Sampler}.
+Its beauty lies in its sheer simplicity:
+The probability of assigning word $w_{di}$ to topic $k$ is simply proportional to how often word $v$ appears in topic $k$ multiplied by how prevalent topic $k$ is in document $d$.
+By collapsing out continuous variables $\boldsymbol{\Theta}$ and $\boldsymbol{\Phi}$, the sampler runs in a compact discrete space $\{1, \dots, K\}^{\sum N_d}$, completely eliminating continuous parameter drift and achieving dramatically superior mixing!
+
+---
+\section{Detailed Analytical Exercises with Complete Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Spectral Radius and Autocorrelation of Bivariate Gaussian Gibbs]
+Consider the standard bivariate Gaussian target $\mathbf{x} = (x_1, x_2)^\top \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ with covariance $\boldsymbol{\Sigma} = \begin{pmatrix} 1 & \rho \\ \rho & 1 \end{pmatrix}$.
+A systematic-scan Gibbs sampler executes:
+\begin{align}
+x_1^{(t+1)} &= \rho x_2^{(t)} + \sqrt{1 - \rho^2} \, \epsilon_1^{(t+1)}, \label{eq:ex_gibbs_x1} \\
+x_2^{(t+1)} &= \rho x_1^{(t+1)} + \sqrt{1 - \rho^2} \, \epsilon_2^{(t+1)}, \label{eq:ex_gibbs_x2}
+\end{align}
+where $\epsilon_1^{(t+1)}, \epsilon_2^{(t+1)} \overset{\text{i.i.d.}}{\sim} \mathcal{N}(0, 1)$.
+\begin{enumerate}
+    \item Express the marginal update of $x_1^{(t+1)}$ in terms of $x_1^{(t)}$ and noise terms as an AR(1) process.
+    \item Derive the autoregressive coefficient $\rho_{\text{eff}}$ and compute the lag-1 autocorrelation of $x_1$.
+    \item Compute the exact integrated autocorrelation time $\tau_{\text{int}}$.
+    \item Calculate the spectral radius of the forward transition operator on $L_0^2(\pi)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Formulating the Marginal Process for $x_1$:}\quad
+Substitute the update for $x_2^{(t)}$ (which was generated from $x_1^{(t)}$ during sweep $t$) into the update for $x_1^{(t+1)}$:
+\begin{equation}
+x_2^{(t)} = \rho x_1^{(t)} + \sqrt{1 - \rho^2} \, \epsilon_2^{(t)}.
+\end{equation}
+Substituting this directly into Equation~\eqref{eq:ex_gibbs_x1}:
+\begin{align}
+x_1^{(t+1)} &= \rho \left( \rho x_1^{(t)} + \sqrt{1 - \rho^2} \, \epsilon_2^{(t)} \right) + \sqrt{1 - \rho^2} \, \epsilon_1^{(t+1)} \nonumber \\
+&= \rho^2 x_1^{(t)} + \rho \sqrt{1 - \rho^2} \, \epsilon_2^{(t)} + \sqrt{1 - \rho^2} \, \epsilon_1^{(t+1)}. \label{eq:ar1_marginal_x1}
+\end{align}
+
+\noindent\textbf{2. Autoregressive Coefficient and Autocorrelation:}\quad
+Equation~\eqref{eq:ar1_marginal_x1} is an exact AR(1) autoregressive process:
+\begin{equation}
+x_1^{(t+1)} = \lambda x_1^{(t)} + \eta^{(t+1)}, \quad \lambda \triangleq \rho^2,
+\end{equation}
+where $\eta^{(t+1)} \triangleq \rho \sqrt{1 - \rho^2} \, \epsilon_2^{(t)} + \sqrt{1 - \rho^2} \, \epsilon_1^{(t+1)}$.
+Let us compute the variance of the innovation $\eta^{(t+1)}$:
+\begin{align}
+\operatorname{Var}\left(\eta^{(t+1)}\right) &= \rho^2 (1 - \rho^2) \operatorname{Var}\left(\epsilon_2^{(t)}\right) + (1 - \rho^2) \operatorname{Var}\left(\epsilon_1^{(t+1)}\right) \nonumber \\
+&= \rho^2 (1 - \rho^2) (1) + (1 - \rho^2) (1) = (1 - \rho^2)(\rho^2 + 1) = 1 - \rho^4.
+\end{align}
+Notice that the stationary variance of $x_1$ satisfies:
+\begin{equation}
+\operatorname{Var}(x_1) = \frac{\operatorname{Var}(\eta)}{1 - \lambda^2} = \frac{1 - \rho^4}{1 - (\rho^2)^2} = \frac{1 - \rho^4}{1 - \rho^4} = 1.
+\end{equation}
+This perfectly preserves the true marginal variance $\operatorname{Var}(x_1) = 1$!
+The lag-$k$ autocorrelation is:
+\begin{equation}
+\rho_k(x_1) = \lambda^k = (\rho^2)^k = \rho^{2k}.
+\end{equation}
+
+\noindent\textbf{3. Integrated Autocorrelation Time:}\quad
+Using the formula for an AR(1) process with parameter $\lambda = \rho^2$:
+\begin{equation}
+\tau_{\text{int}} = \frac{1 + \lambda}{1 - \lambda} = \frac{1 + \rho^2}{1 - \rho^2}.
+\end{equation}
+
+\noindent\textbf{4. Spectral Radius:}\quad
+The transition operator $\mathcal{T}_{\text{SS}}$ maps the linear observable $f(x_1) = x_1$ to:
+\begin{equation}
+(\mathcal{T}_{\text{SS}} f)(x_1) = \mathbb{E}\left[ x_1^{(t+1)} \mid x_1^{(t)} = x_1 \right] = \rho^2 x_1.
+\end{equation}
+Thus, $f(x_1) = x_1$ is an exact eigenfunction with eigenvalue $\lambda_1 = \rho^2$.
+Because the Hermite polynomials $H_n(x_1)$ form an orthogonal eigenbasis on Gaussian Hilbert spaces, the entire spectrum is given by $\lambda_n = (\rho^2)^n$ for $n \in \{0, 1, 2, \dots\}$.
+The non-trivial spectral radius on $L_0^2(\pi)$ is:
+\begin{equation}
+r(\mathcal{T}_{\text{SS}}) = \sup_{n \ge 1} |\lambda_n| = \lambda_1 = \boldsymbol{\rho^2}.
+\end{equation}
+The spectral gap is $\gamma = 1 - \rho^2$, which vanishes quadratically as $\rho \to 1$.
+\end{proof}
+
+\vspace{1em}
+
+\begin{exercise}[Full Conditional Derivations for Bayesian Poisson-Gamma Regression]
+Consider count data $y_i \in \{0, 1, 2, \dots\}$ for $i \in \{1, \dots, N\}$ modeled by a Poisson distribution with individual latent rate parameters $\lambda_i > 0$:
+\begin{equation}
+y_i \sim \operatorname{Poisson}(\lambda_i) \implies p(y_i \mid \lambda_i) = \frac{\lambda_i^{y_i} e^{-\lambda_i}}{y_i!}.
+\end{equation}
+To capture overdispersion and sharing of statistical strength, we introduce a hierarchical Gamma prior:
+\begin{equation}
+\lambda_i \sim \operatorname{Gamma}(\alpha, \beta) \implies p(\lambda_i \mid \alpha, \beta) = \frac{\beta^\alpha}{\Gamma(\alpha)} \lambda_i^{\alpha - 1} e^{-\beta \lambda_i}.
+\end{equation}
+The rate hyper-parameter $\beta$ is assigned a conjugate Gamma hyper-prior:
+\begin{equation}
+\beta \sim \operatorname{Gamma}(a_0, b_0) \implies p(\beta) = \frac{b_0^{a_0}}{\Gamma(a_0)} \beta^{a_0 - 1} e^{-b_0 \beta},
+\end{equation}
+while the shape parameter $\alpha > 0$ is fixed.
+\begin{enumerate}
+    \item Derive the full conditional distribution $p(\lambda_i \mid y_i, \beta, \alpha)$.
+    \item Derive the full conditional distribution $p(\beta \mid \boldsymbol{\lambda}, a_0, b_0)$.
+    \item State the complete Gibbs sampling update cycle.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Full Conditional for Latent Rates $\lambda_i$:}\quad
+Collecting terms in the joint density that depend on $\lambda_i$:
+\begin{align}
+p(\lambda_i \mid y_i, \beta, \alpha) &\propto p(y_i \mid \lambda_i) \, p(\lambda_i \mid \alpha, \beta) \nonumber \\
+&\propto \left( \lambda_i^{y_i} e^{-\lambda_i} \right) \cdot \left( \lambda_i^{\alpha - 1} e^{-\beta \lambda_i} \right) \nonumber \\
+&= \lambda_i^{(y_i + \alpha) - 1} \exp\left( - (1 + \beta) \lambda_i \right).
+\end{align}
+This is immediately recognized as a Gamma density:
+\begin{equation}
+\lambda_i \mid y_i, \beta, \alpha \sim \operatorname{Gamma}\left( \alpha + y_i, \; \beta + 1 \right).
+\end{equation}
+Notice that conditioned on $\beta$, all $N$ latent rates $\lambda_1, \dots, \lambda_N$ are mutually independent and can be sampled completely in parallel!
+
+\noindent\textbf{2. Full Conditional for Global Hyper-Parameter $\beta$:}\quad
+Collecting terms that depend on $\beta$:
+\begin{align}
+p(\beta \mid \boldsymbol{\lambda}, a_0, b_0) &\propto p(\beta) \prod_{i=1}^N p(\lambda_i \mid \alpha, \beta) \nonumber \\
+&\propto \left( \beta^{a_0 - 1} e^{-b_0 \beta} \right) \prod_{i=1}^N \left( \beta^\alpha e^{-\beta \lambda_i} \right) \nonumber \\
+&= \beta^{a_0 - 1} e^{-b_0 \beta} \cdot \beta^{N \alpha} \exp\left( -\beta \sum_{i=1}^N \lambda_i \right) \nonumber \\
+&= \beta^{\left(a_0 + N \alpha\right) - 1} \exp\left( -\beta \left[ b_0 + \sum_{i=1}^N \lambda_i \right] \right).
+\end{align}
+This is an exact Gamma distribution:
+\begin{equation}
+\beta \mid \boldsymbol{\lambda}, a_0, b_0 \sim \operatorname{Gamma}\left( a_0 + N \alpha, \; b_0 + \sum_{i=1}^N \lambda_i \right).
+\end{equation}
+
+\noindent\textbf{3. Complete Gibbs Update Cycle:}\quad
+At sweep $t+1$:
+\begin{enumerate}
+    \item For each $i \in \{1, \dots, N\}$, sample:
+    $$\lambda_i^{(t+1)} \sim \operatorname{Gamma}\left( \alpha + y_i, \; \beta^{(t)} + 1 \right).$$
+    \item Sample global hyper-parameter:
+    $$\beta^{(t+1)} \sim \operatorname{Gamma}\left( a_0 + N \alpha, \; b_0 + \sum_{i=1}^N \lambda_i^{(t+1)} \right).$$
+\end{enumerate}
+All draws are exact, closed-form, and accept with 100\% efficiency.
+\end{proof}
+
+---
+
+\section{Historical and Literature Grounding}
+\label{sec:historical_grounding}
+
+The foundational literature underpinning this module includes:
+\begin{itemize}
+    \item \textbf{Glauber (1963):} \textit{Time-Dependent Statistics of the Ising Model}, Journal of Mathematical Physics. Formulated local stochastic spin-flip kinetics satisfying detailed balance for physical lattices.
+    \item \textbf{Geman \& Geman (1984):} \textit{Stochastic Relaxation, Gibbs Distributions, and the Bayesian Restoration of Images}, IEEE TPAMI. Introduced the Gibbs sampler to statistics and computer vision.
+    \item \textbf{Gelfand \& Smith (1990):} \textit{Sampling-Based Approaches to Calculating Marginal Densities}, JASA. Popularized Gibbs sampling as the dominant paradigm for Bayesian statistical computation.
+    \item \textbf{Liu, Wong, \& Kong (1994):} \textit{Covariance Structure of the Gibbs Sampler with Applications to the Comparison of Estimators and Augmentation Schemes}, Biometrika. Established the spectral gap expansion and variance reduction of blocked and collapsed Gibbs samplers.
+    \item \textbf{Bishop (PRML, Chapter 11.3):} Formalizes Gibbs sampling, Markov blankets, and conjugate exponential families.
+    \item \textbf{Murphy (MLaPP, Chapter 24.2):} Details blocked Gibbs, collapsed Gibbs, and applications to topic models.
+\end{itemize}
+
+\end{document}

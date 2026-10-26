@@ -1,0 +1,867 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Lecture 6.3: Hamiltonian Monte Carlo (HMC) and Auxiliary Phase Space Dynamics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Hamiltonian Monte Carlo (HMC), establishing how the symplectic geometry of classical mechanics resolves the diffusive pathology of high-dimensional MCMC. We formulate the core conceptual innovation: lifting configuration space $\mathbb{R}^D$ to a $2D$-dimensional cotangent bundle (phase space) by introducing physical auxiliary momentum variables distributed according to a Gaussian heat bath. We prove from first principles that the joint canonical Gibbs measure factorizes into the target posterior and momentum distributions, guaranteeing exact marginal invariance. We derive Hamilton's canonical equations of motion, proving energy conservation via Poisson bracket invariance ($\{H, H\} = 0$), phase space volume preservation via Liouville's theorem ($|\det \mathbf{J}| = 1$), and time-reversibility under momentum inversion. We analyze the high-dimensional concentration of measure, demonstrating how Hamiltonian orbits traverse narrow typical sets in ballistic $\mathcal{O}(D^{1/4})$ time compared to the diffusive $\mathcal{O}(D^2)$ crawl of random-walk proposals. We establish the complete theory of metric preconditioning via the mass matrix $\mathbf{M}$, and conclude with exact analytical solutions for harmonic oscillators and coupled Gaussian systems.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Classical Mechanics and the Cotangent Bundle}
+\label{sec:physical_scaffolding}
+
+In classical Newtonian mechanics, the state of a system of particles moving in a physical potential $V(\mathbf{q})$ is described by their coordinates $\mathbf{q} \in \mathbb{R}^D$ and velocities $\dot{\mathbf{q}} \in \mathbb{R}^D$, with equations of motion given by Newton's second law:
+\begin{equation}
+\label{eq:newton_second_law}
+\mathbf{M} \ddot{\mathbf{q}} = -\nabla V(\mathbf{q}),
+\end{equation}
+where $\mathbf{M}$ is the diagonal inertia tensor (mass matrix).
+In 1834, Sir William Rowan Hamilton discovered a profoundly more powerful and geometrically elegant formulation.
+Rather than working on the tangent bundle $T\mathcal{M}$ parameterized by positions and velocities $(\mathbf{q}, \dot{\mathbf{q}})$, Hamilton lifted mechanics to the \textbf{cotangent bundle} (or \textbf{Phase Space}) $T^*\mathcal{M}$, parameterized by generalized coordinates $\mathbf{q} = (q_1, \dots, q_D)^\top \in \mathbb{R}^D$ and \textbf{conjugate canonical momenta}:
+\begin{equation}
+\label{eq:canonical_momentum_def}
+\mathbf{p} = (p_1, \dots, p_D)^\top \triangleq \frac{\partial \mathcal{L}}{\partial \dot{\mathbf{q}}} = \mathbf{M} \dot{\mathbf{q}} \in \mathbb{R}^D,
+\end{equation}
+where $\mathcal{L}(\mathbf{q}, \dot{\mathbf{q}}) \triangleq \frac{1}{2} \dot{\mathbf{q}}^\top \mathbf{M} \dot{\mathbf{q}} - V(\mathbf{q})$ is the Lagrangian.
+
+The total mechanical energy of the system is the \textbf{Hamiltonian functional} $H(\mathbf{q}, \mathbf{p})$, obtained via the Legendre transform of the Lagrangian:
+\begin{equation}
+\label{eq:legendre_transform_hamiltonian}
+H(\mathbf{q}, \mathbf{p}) \triangleq \mathbf{p}^\top \dot{\mathbf{q}} - \mathcal{L}(\mathbf{q}, \dot{\mathbf{q}}) = \frac{1}{2} \mathbf{p}^\top \mathbf{M}^{-1} \mathbf{p} + V(\mathbf{q}) \triangleq K(\mathbf{p}) + U(\mathbf{q}),
+\end{equation}
+where $K(\mathbf{p}) \triangleq \frac{1}{2} \mathbf{p}^\top \mathbf{M}^{-1} \mathbf{p}$ is the \textbf{kinetic energy} and $U(\mathbf{q}) \triangleq V(\mathbf{q})$ is the \textbf{potential energy}.
+
+\subsection{Hamilton's Canonical Equations of Motion}
+
+The deterministic continuous-time trajectory of the system through $2D$-dimensional phase space $\mathbf{z}(t) = (\mathbf{q}(t), \mathbf{p}(t)) \in \mathbb{R}^{2D}$ is governed by \textbf{Hamilton's canonical equations}:
+\begin{align}
+\frac{d\mathbf{q}}{dt} &= +\frac{\partial H}{\partial \mathbf{p}} = \mathbf{M}^{-1} \mathbf{p}, \label{eq:hamilton_q_dot} \\
+\frac{d\mathbf{p}}{dt} &= -\frac{\partial H}{\partial \mathbf{q}} = -\nabla U(\mathbf{q}). \label{eq:hamilton_p_dot}
+\end{align}
+Hamilton's equations transform Newton's system of $D$ second-order differential equations into a symmetrical, first-order dynamical system in $2D$ variables.
+
+\subsection{The Poisson Bracket Formalism}
+
+The geometric structure of Hamiltonian mechanics is expressed through the \textbf{Poisson bracket}.
+For any two smooth observables $f, g: \mathbb{R}^{2D} \to \mathbb{R}$ on phase space:
+\begin{equation}
+\label{eq:poisson_bracket_def}
+\{f, g\} \triangleq \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i} \frac{\partial g}{\partial p_i} - \frac{\partial f}{\partial p_i} \frac{\partial g}{\partial q_i} \right) = \left( \nabla_{\mathbf{q}} f \right)^\top \nabla_{\mathbf{p}} g - \left( \nabla_{\mathbf{p}} f \right)^\top \nabla_{\mathbf{q}} g.
+\end{equation}
+
+\begin{proposition}[Fundamental Properties of the Poisson Bracket]
+For all smooth functions $f, g, h$:
+\begin{enumerate}
+    \item \textbf{Antisymmetry:} $\{f, g\} = -\{g, f\}$, which implies $\{f, f\} = 0$.
+    \item \textbf{Bilinearity:} $\{a f + b g, h\} = a \{f, h\} + b \{g, h\}$ for $a, b \in \mathbb{R}$.
+    \item \textbf{Leibniz Product Rule:} $\{f g, h\} = f \{g, h\} + g \{f, h\}$.
+    \item \textbf{Jacobi Identity:} $\{f, \{g, h\}\} + \{g, \{h, f\}\} + \{h, \{f, g\}\} = 0$.
+\end{enumerate}
+\end{proposition}
+
+Using the Poisson bracket, the time evolution of any arbitrary phase space observable $f(\mathbf{q}(t), \mathbf{p}(t))$ along a Hamiltonian trajectory is given compactly by:
+\begin{equation}
+\label{eq:observable_time_evolution}
+\frac{df}{dt} = \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i} \dot{q}_i + \frac{\partial f}{\partial p_i} \dot{p}_i \right) = \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i} \frac{\partial H}{\partial p_i} - \frac{\partial f}{\partial p_i} \frac{\partial H}{\partial q_i} \right) = \{f, H\}.
+\end{equation}
+
+---
+
+\section{The Statistical Bridge: Phase Space Augmentation and Canonical Ensembles}
+\label{sec:phase_space_augmentation}
+
+Let $\mathbf{q} \in \mathbb{R}^D$ be continuous parameters or latent variables in a machine learning model, with target posterior density:
+\begin{equation}
+\label{eq:target_posterior_q}
+p(\mathbf{q}) = \frac{\tilde{p}(\mathbf{q})}{Z_U}, \quad Z_U \triangleq \int_{\mathbb{R}^D} \tilde{p}(\mathbf{q}) \, d\mathbf{q}.
+\end{equation}
+We define the physical \textbf{Potential Energy} of configuration $\mathbf{q}$ as the negative unnormalized log-posterior:
+\begin{equation}
+\label{eq:potential_energy_def}
+U(\mathbf{q}) \triangleq -\ln \tilde{p}(\mathbf{q}) \iff \tilde{p}(\mathbf{q}) = \exp\left( -U(\mathbf{q}) \right).
+\end{equation}
+Regions of high posterior probability density correspond precisely to deep potential wells of low energy $U(\mathbf{q})$.
+The force vector driving the particle is the negative gradient of potential energy, which is identically the score function (gradient of the log-posterior):
+\begin{equation}
+\label{eq:force_score_identity}
+\mathbf{F}(\mathbf{q}) \triangleq -\nabla U(\mathbf{q}) = \nabla_{\mathbf{q}} \ln \tilde{p}(\mathbf{q}).
+\end{equation}
+
+\subsection{Introducing Auxiliary Momenta and the Joint Canonical Measure}
+
+We now execute the central construction of Hamiltonian Monte Carlo (Duane et al., 1987; Neal, 1996, 2011):
+We introduce $D$ fictitious \textbf{auxiliary momentum variables} $\mathbf{p} = (p_1, \dots, p_D)^\top \in \mathbb{R}^D$, completely uncoupled from the data, distributed according to a zero-mean multivariate Gaussian distribution with covariance matrix $\mathbf{M}$:
+\begin{equation}
+\label{eq:momentum_distribution_gaussian}
+p(\mathbf{p}) = \mathcal{N}\left(\mathbf{p} \;\middle|\; \mathbf{0}, \; \mathbf{M}\right) = \frac{1}{(2\pi)^{D/2} (\det \mathbf{M})^{1/2}} \exp\left( -\frac{1}{2} \mathbf{p}^\top \mathbf{M}^{-1} \mathbf{p} \right).
+\end{equation}
+Here, the symmetric positive-definite covariance matrix $\mathbf{M} \succ \mathbf{0}$ plays the exact role of the physical \textbf{Mass Matrix}.
+The negative log-density of momentum defines the physical \textbf{Kinetic Energy}:
+\begin{equation}
+\label{eq:kinetic_energy_def}
+K(\mathbf{p}) \triangleq \frac{1}{2} \mathbf{p}^\top \mathbf{M}^{-1} \mathbf{p} \iff p(\mathbf{p}) = \frac{1}{Z_K} \exp\left( -K(\mathbf{p}) \right),
+\end{equation}
+where $Z_K \triangleq (2\pi)^{D/2} (\det \mathbf{M})^{1/2}$.
+
+We now define the total Hamiltonian on the augmented phase space $\mathbb{R}^{2D}$:
+\begin{equation}
+\label{eq:total_augmented_hamiltonian}
+H(\mathbf{q}, \mathbf{p}) \triangleq U(\mathbf{q}) + K(\mathbf{p}) = -\ln \tilde{p}(\mathbf{q}) + \frac{1}{2} \mathbf{p}^\top \mathbf{M}^{-1} \mathbf{p}.
+\end{equation}
+Consider the joint canonical Gibbs-Boltzmann distribution on phase space at natural temperature $\beta = 1$:
+\begin{equation}
+\label{eq:joint_phase_space_dist}
+p(\mathbf{q}, \mathbf{p}) \triangleq \frac{1}{Z_H} \exp\left( -H(\mathbf{q}, \mathbf{p}) \right), \quad Z_H \triangleq \int_{\mathbb{R}^D} \int_{\mathbb{R}^D} \exp\left( -H(\mathbf{q}, \mathbf{p}) \right) d\mathbf{q} \, d\mathbf{p}.
+\end{equation}
+
+\begin{theorem}[Exact Marginal Invariance of Position Space]
+\label{thm:marginal_invariance_phase_space}
+The joint phase space distribution factorizes identically into the product of the target position distribution and the auxiliary momentum distribution:
+\begin{equation}
+\label{eq:joint_factorization_proof}
+p(\mathbf{q}, \mathbf{p}) = p(\mathbf{q}) \, p(\mathbf{p}).
+\end{equation}
+Consequently, marginalizing out the auxiliary momentum variables $\mathbf{p}$ recovers the exact target posterior distribution $p(\mathbf{q})$:
+\begin{equation}
+\label{eq:marginal_recovery_target}
+\int_{\mathbb{R}^D} p(\mathbf{q}, \mathbf{p}) \, d\mathbf{p} = p(\mathbf{q}) \int_{\mathbb{R}^D} p(\mathbf{p}) \, d\mathbf{p} = p(\mathbf{q}) \cdot 1 = p(\mathbf{q}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Substituting $H(\mathbf{q}, \mathbf{p}) = U(\mathbf{q}) + K(\mathbf{p})$ into Equation~\eqref{eq:joint_phase_space_dist}:
+\begin{align}
+p(\mathbf{q}, \mathbf{p}) &= \frac{1}{Z_H} \exp\left( -\left[ U(\mathbf{q}) + K(\mathbf{p}) \right] \right) = \frac{1}{Z_H} e^{-U(\mathbf{q})} e^{-K(\mathbf{p})} \nonumber \\
+&= \frac{1}{\left( \int e^{-U(\mathbf{q}')} d\mathbf{q}' \right) \left( \int e^{-K(\mathbf{p}')} d\mathbf{p}' \right)} e^{-U(\mathbf{q})} e^{-K(\mathbf{p})} \nonumber \\
+&= \left( \frac{e^{-U(\mathbf{q})}}{Z_U} \right) \left( \frac{e^{-K(\mathbf{p})}}{Z_K} \right) = p(\mathbf{q}) \, p(\mathbf{p}). \label{eq:factorization_algebra}
+\end{align}
+Integrating over $\mathbb{R}^D$ with respect to $\mathbf{p}$ yields $\int p(\mathbf{q}, \mathbf{p}) d\mathbf{p} = p(\mathbf{q}) \int p(\mathbf{p}) d\mathbf{p} = p(\mathbf{q})$.
+\end{proof}
+
+The foundational implication of Theorem~\ref{thm:marginal_invariance_phase_space} is profound:
+If we can construct a Markov chain whose stationary distribution is the joint phase space density $p(\mathbf{q}, \mathbf{p})$, then simply discarding the auxiliary momentum $\mathbf{p}$ and keeping only the position coordinates $\mathbf{q}$ yields an \textbf{exact, unbiased sample from the target posterior distribution $p(\mathbf{q})$}!
+
+---
+
+\section{Fundamental Invariant Theorems of Hamiltonian Flows}
+\label{sec:hamiltonian_invariants}
+
+Let $\Phi_t: \mathbb{R}^{2D} \to \mathbb{R}^{2D}$ denote the continuous-time Hamiltonian flow operator that maps an initial phase space state $\mathbf{z}(0) = (\mathbf{q}(0), \mathbf{p}(0))$ to its position $\mathbf{z}(t) = (\mathbf{q}(t), \mathbf{p}(t))$ at time $t$ under Hamilton's equations~\eqref{eq:hamilton_q_dot}--\eqref{eq:hamilton_p_dot}:
+\begin{equation}
+\label{eq:flow_operator_def}
+\Phi_t(\mathbf{q}(0), \mathbf{p}(0)) \triangleq (\mathbf{q}(t), \mathbf{p}(t)).
+\end{equation}
+Hamiltonian flows possess three foundational mathematical properties that make them uniquely suited for MCMC sampling.
+
+\subsection{Property 1: Exact Conservation of Total Energy}
+
+\begin{theorem}[Energy Conservation]
+\label{thm:energy_conservation}
+Along any solution trajectory of Hamilton's equations, the total Hamiltonian $H(\mathbf{q}(t), \mathbf{p}(t))$ is a strict invariant of motion:
+\begin{equation}
+\label{eq:energy_conservation_equality}
+\frac{d}{dt} H(\mathbf{q}(t), \mathbf{p}(t)) = 0 \implies H(\mathbf{q}(t), \mathbf{p}(t)) = H(\mathbf{q}(0), \mathbf{p}(0)), \quad \forall t \in \mathbb{R}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Applying Equation~\eqref{eq:observable_time_evolution} with observable $f = H$:
+\begin{equation}
+\label{eq:proof_energy_cons}
+\frac{dH}{dt} = \{H, H\} = \left( \nabla_{\mathbf{q}} H \right)^\top \nabla_{\mathbf{p}} H - \left( \nabla_{\mathbf{p}} H \right)^\top \nabla_{\mathbf{q}} H = 0.
+\end{equation}
+Alternatively, using the multivariable chain rule directly:
+\begin{equation}
+\label{eq:chain_rule_energy}
+\frac{dH}{dt} = \sum_{i=1}^D \left( \frac{\partial H}{\partial q_i} \dot{q}_i + \frac{\partial H}{\partial p_i} \dot{p}_i \right) = \sum_{i=1}^D \left( \frac{\partial H}{\partial q_i} \left(\frac{\partial H}{\partial p_i}\right) + \frac{\partial H}{\partial p_i} \left(-\frac{\partial H}{\partial q_i}\right) \right) = 0.
+\end{equation}
+\end{proof}
+
+Physical interpretation: The phase space particle moves continuously along an \textbf{iso-energy hypersurface} (manifold of constant energy) $\mathcal{S}_E \triangleq \{(\mathbf{q}, \mathbf{p}) \mid H(\mathbf{q}, \mathbf{p}) = E_0\}$.
+As the particle climbs a steep potential gradient (entering an improbable region where $U(\mathbf{q})$ is high), its kinetic energy $K(\mathbf{p})$ is systematically converted into potential energy, causing it to decelerate and smoothly turn around without crashing.
+Conversely, as it descends into deep potential wells, it accelerates, converting potential energy into kinetic energy to rapidly traverse high-density regions.
+
+\subsection{Property 2: Phase Space Volume Preservation (Liouville's Theorem)}
+
+\begin{theorem}[Liouville's Theorem]
+\label{thm:liouvilles_theorem}
+The Hamiltonian phase flow $\Phi_t$ preserves the differential volume element $d\mathbf{q} \, d\mathbf{p}$ on phase space.
+Equivalently, the Jacobian matrix $\mathbf{J}_t \triangleq \frac{\partial(\mathbf{q}(t), \mathbf{p}(t))}{\partial(\mathbf{q}(0), \mathbf{p}(0))}$ has a determinant identically equal to unity:
+\begin{equation}
+\label{eq:jacobian_determinant_unity}
+\left| \det \mathbf{J}_t \right| = 1, \quad \forall t \in \mathbb{R}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\mathbf{v}(\mathbf{z}) \triangleq (\dot{\mathbf{q}}, \dot{\mathbf{p}}) = \left( \frac{\partial H}{\partial \mathbf{p}}, -\frac{\partial H}{\partial \mathbf{q}} \right)$ be the phase space velocity vector field.
+By Jacobi's formula for the derivative of a determinant:
+\begin{equation}
+\label{eq:jacobi_det_formula}
+\frac{d}{dt} \det \mathbf{J}_t = (\det \mathbf{J}_t) \operatorname{Tr}\left( \mathbf{J}_t^{-1} \frac{d\mathbf{J}_t}{dt} \right) = (\det \mathbf{J}_t) \left( \nabla_{\mathbf{z}} \cdot \mathbf{v} \right).
+\end{equation}
+We evaluate the phase space divergence of the Hamiltonian vector field $\mathbf{v}$:
+\begin{equation}
+\label{eq:divergence_hamiltonian_vector_field}
+\nabla_{\mathbf{z}} \cdot \mathbf{v} = \sum_{i=1}^D \left( \frac{\partial \dot{q}_i}{\partial q_i} + \frac{\partial \dot{p}_i}{\partial p_i} \right) = \sum_{i=1}^D \left( \frac{\partial}{\partial q_i}\left(\frac{\partial H}{\partial p_i}\right) + \frac{\partial}{\partial p_i}\left(-\frac{\partial H}{\partial q_i}\right) \right).
+\end{equation}
+By Schwarz's theorem on the equality of mixed partial derivatives for smooth potentials:
+\begin{equation}
+\label{eq:schwarz_mixed_partials}
+\frac{\partial^2 H}{\partial q_i \partial p_i} = \frac{\partial^2 H}{\partial p_i \partial q_i}.
+\end{equation}
+Substituting Equation~\eqref{eq:schwarz_mixed_partials} into Equation~\eqref{eq:divergence_hamiltonian_vector_field}:
+\begin{equation}
+\label{eq:divergence_zero_result}
+\nabla_{\mathbf{z}} \cdot \mathbf{v} = \sum_{i=1}^D \left( \frac{\partial^2 H}{\partial q_i \partial p_i} - \frac{\partial^2 H}{\partial q_i \partial p_i} \right) = 0.
+\end{equation}
+The Hamiltonian vector field is strictly \textbf{divergence-free} (incompressible flow)!
+Substituting $\nabla_{\mathbf{z}} \cdot \mathbf{v} = 0$ into Equation~\eqref{eq:jacobi_det_formula}:
+\begin{equation}
+\label{eq:det_constant_proof}
+\frac{d}{dt} \det \mathbf{J}_t = 0 \implies \det \mathbf{J}_t = \det \mathbf{J}_0 = \det \mathbf{I}_{2D} = 1.
+\end{equation}
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Initial phase space volume (circle)
+    \draw[fill=blue!20, draw=blue!80, thick] (-3, 0) ellipse (1.0cm and 1.0cm);
+    \node at (-3, 0) {\small Area $= V_0$};
+    \node at (-3, -1.5) {\textbf{Initial Ensemble $\Omega_0$}};
+
+    % Trajectory arrows
+    \draw[->, very thick, gray!70] (-1.5, 0.3) to[bend left=15] node[midway, above] {\small Hamiltonian Flow $\Phi_t$} (1.5, 0.3);
+    \node[gray!70] at (0, -0.2) {\small Incompressible Phase Flow};
+
+    % Deformed phase space volume (stretched ellipse)
+    \draw[fill=red!20, draw=red!80, thick, rotate around={35:(3.2, 0)}] (3.2, 0) ellipse (2.0cm and 0.5cm);
+    \node at (3.2, 0) {\small Area $= V_0$};
+    \node at (3.2, -1.5) {\textbf{Evolved Ensemble $\Omega_t$}};
+
+    % Annotation
+    \node at (0, -2.3) {Liouville's Theorem: Shape deforms, but total phase space volume is strictly conserved ($|\det \mathbf{J}_t| = 1$).};
+\end{tikzpicture}
+\caption{Geometric visualization of Liouville's Theorem on phase space. Under Hamiltonian flow, an initial phase space volume element $\Omega_0$ may become dramatically stretched, sheared, or curved, but its total volume $V_0 = \int_{\Omega} d\mathbf{q} d\mathbf{p}$ remains strictly invariant.}
+\label{fig:liouville_volume_preservation}
+\end{figure}
+
+The profound computational significance of Liouville's theorem for MCMC is that \textbf{the Jacobian determinant in the Metropolis-Hastings acceptance ratio is identically one}:
+\begin{equation}
+\label{eq:jacobian_factor_cancels}
+\left| \det \frac{\partial(\mathbf{q}(t), \mathbf{p}(t))}{\partial(\mathbf{q}(0), \mathbf{p}(0))} \right| = 1.
+\end{equation}
+No complex Jacobian calculation is required when mapping proposals through deterministic Hamiltonian trajectories!
+
+\subsection{Property 3: Time-Reversibility}
+
+Define the canonical \textbf{Momentum Negation Operator} $\mathcal{R}: \mathbb{R}^{2D} \to \mathbb{R}^{2D}$:
+\begin{equation}
+\label{eq:momentum_inversion_def}
+\mathcal{R}(\mathbf{q}, \mathbf{p}) \triangleq (\mathbf{q}, -\mathbf{p}).
+\end{equation}
+Notice that $\mathcal{R}$ is an involution: $\mathcal{R} \circ \mathcal{R} = \operatorname{Id}$, and it preserves the kinetic energy since $K(-\mathbf{p}) = \frac{1}{2} (-\mathbf{p})^\top \mathbf{M}^{-1} (-\mathbf{p}) = K(\mathbf{p})$.
+
+\begin{theorem}[Time-Reversibility of Hamiltonian Dynamics]
+\label{thm:time_reversibility}
+Let $\Phi_t$ be the flow operator for duration $t$.
+Negating momentum, evolving forward for time $t$, and negating momentum again returns the system exactly to its initial state:
+\begin{equation}
+\label{eq:time_reversibility_identity}
+\mathcal{R} \circ \Phi_t \circ \mathcal{R} \circ \Phi_t = \operatorname{Id}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Under the time reversal transformation $t \mapsto -t$ and momentum inversion $\mathbf{p} \mapsto -\mathbf{p}$:
+\begin{align}
+\frac{d\mathbf{q}}{d(-t)} &= -\frac{d\mathbf{q}}{dt} = -\mathbf{M}^{-1}\mathbf{p} = \mathbf{M}^{-1}(-\mathbf{p}), \label{eq:tr_proof_1} \\
+\frac{d(-\mathbf{p})}{d(-t)} &= +\frac{d\mathbf{p}}{dt} = -\nabla U(\mathbf{q}). \label{eq:tr_proof_2}
+\end{align}
+Equations~\eqref{eq:tr_proof_1} and \eqref{eq:tr_proof_2} are formally identical to Hamilton's equations~\eqref{eq:hamilton_q_dot} and \eqref{eq:hamilton_p_dot}!
+Thus, if $(\mathbf{q}(t), \mathbf{p}(t))$ is an orbit running forward in time, then $(\mathbf{q}(t), -\mathbf{p}(t))$ traces the exact same geometric orbit backward in time.
+\end{proof}
+
+Time-reversibility guarantees that the proposal probability of moving from state $A$ to state $B$ under Hamiltonian flow equals the probability of the reverse transition from $B$ to $A$, which is indispensable for satisfying detailed balance.
+
+---
+
+\section{Overcoming the Diffusive Curse: Ballistic Exploration of Typical Sets}
+\label{sec:ballistic_exploration}
+
+In Lecture~6.1, we established that standard Random-Walk Metropolis-Hastings (RWMH) moves diffusively: traversing a distance $R$ requires $\mathcal{O}(R^2 / \sigma^2)$ steps.
+In high dimensions, the problem is compounded:
+To keep proposals within the typical set of width $\mathcal{O}(1)$, the step size must be shrunk to $\sigma \sim D^{-1/2}$, causing RWMH to require:
+\begin{equation}
+\label{eq:rwmh_high_dim_scaling}
+N_{\text{steps}}^{\text{RWMH}} \sim \mathcal{O}\left( D^2 \right) \text{ or } \mathcal{O}(D)
+\end{equation}
+steps to generate a single statistically independent sample!
+
+\subsection{Why HMC Truncates Diffusive Random Walks}
+
+Hamiltonian Monte Carlo replaces diffusive Brownian motion with \textbf{frictionless ballistic motion}.
+Instead of randomly guessing directions:
+\begin{enumerate}
+    \item The particle utilizes the exact vector gradient $\nabla U(\mathbf{q})$ to compute physical forces.
+    \item Auxiliary momentum $\mathbf{p}$ acts as physical inertia: the particle accelerates through low-energy regions and coasts uphill through high-energy barriers, maintaining forward momentum instead of immediately bouncing backward.
+    \item Because total energy $H$ is conserved, the particle does not wander off the narrow typical set into outer space; rather, it orbits \textit{along} the typical set contour.
+\end{enumerate}
+
+To traverse a typical set of diameter $R \approx \sqrt{D}$, a particle moving ballistically with average velocity $v \sim \mathcal{O}(1)$ requires a continuous integration time of:
+\begin{equation}
+\label{eq:ballistic_time_scaling}
+\tau_{\text{traverse}} = \frac{R}{v} \sim \mathcal{O}\left( \sqrt{D} \right).
+\end{equation}
+When discretized using numerical leapfrog integration (as derived in Lecture~6.4), the stability limit demands step size $\epsilon \sim D^{-1/4}$, resulting in an overall computational complexity scaling of:
+\begin{equation}
+\label{eq:hmc_dimension_scaling}
+N_{\text{evals}}^{\text{HMC}} \sim \mathcal{O}\left( D^{1/4} \right).
+\end{equation}
+Moving from $\mathcal{O}(D^2)$ to $\mathcal{O}(D^{1/4})$ represents an astronomical acceleration: for $D = 10{,}000$, $D^2 = 10^8$, whereas $D^{1/4} = 10$!
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0]
+    % Target contours (banana / funnel)
+    \draw[thick, gray!50] plot[smooth, tension=0.7] coordinates {(-4, 2.5) (-2, 0.5) (0, 0) (2, 0.5) (4, 2.5)};
+    \draw[thick, gray!70] plot[smooth, tension=0.7] coordinates {(-3.5, 2.2) (-1.8, 0.7) (0, 0.3) (1.8, 0.7) (3.5, 2.2)};
+    \draw[thick, gray!90] plot[smooth, tension=0.7] coordinates {(-3.0, 1.9) (-1.5, 0.9) (0, 0.6) (1.5, 0.9) (3.0, 1.9)};
+
+    % RWMH diffusive crawl
+    \draw[thick, red!80, dashed] (-3, 2.2) -- (-2.8, 2.0) -- (-2.9, 1.8) -- (-2.7, 1.9) -- (-2.8, 2.1)
+        -- (-2.6, 2.0) -- (-2.5, 1.7) -- (-2.3, 1.8) -- (-2.4, 2.0) -- (-2.2, 1.9) -- (-2.1, 1.7)
+        -- (-2.0, 1.5) -- (-1.9, 1.7) -- (-1.7, 1.6) -- (-1.8, 1.4) -- (-1.6, 1.5);
+    \node[red!80] at (-2.4, 2.6) {\textbf{RWMH Diffusive Crawl ($\mathcal{O}(R^2)$)}};
+
+    % HMC ballistic trajectory
+    \draw[very thick, blue!80, ->] (-3, 2.2) to[out=-45, in=195] (0, 0.3) to[out=15, in=-135] (3.2, 2.1);
+    \node[blue!80] at (0, -0.4) {\textbf{HMC Frictionless Ballistic Orbit ($\mathcal{O}(R)$)}};
+\end{tikzpicture}
+\caption{Comparison of exploration dynamics. Random-Walk Metropolis (red dashed) executes a slow, backtracking diffusive random walk. Hamiltonian Monte Carlo (blue solid) integrates continuous Hamilton dynamics, sweeping smoothly across the entire typical set in a single coherent trajectory.}
+\label{fig:hmc_vs_rwmh_trajectories}
+\end{figure}
+
+---
+
+\section{The Continuous-Time Ideal HMC Algorithm}
+\label{sec:ideal_hmc}
+
+We can now define the ideal, continuous-time HMC algorithm (assuming exact integration of Hamilton's equations).
+The algorithm alternates between two distinct operations:
+\begin{enumerate}
+    \item \textbf{Momentum Refreshment (Heat Bath Coupling):}
+    Sample an entirely new momentum vector $\mathbf{p} \sim \mathcal{N}(\mathbf{0}, \mathbf{M})$ from the thermal reservoir.
+    This injects random kinetic energy, moving the system to a new energy surface $H = U(\mathbf{q}) + K(\mathbf{p})$.
+    \item \textbf{Hamiltonian Trajectory Simulation:}
+    Starting from $(\mathbf{q}, \mathbf{p})$, integrate Hamilton's equations for a fixed duration $\tau > 0$, arriving at proposed state $(\mathbf{q}^*, \mathbf{p}^*) = \Phi_\tau(\mathbf{q}, \mathbf{p})$.
+    \item \textbf{Momentum Negation:} Negate momentum: $\mathbf{p}^* \mapsto -\mathbf{p}^*$ (to ensure exact mathematical involution).
+\end{enumerate}
+
+\begin{theorem}[Exact Invariance of Ideal Continuous-Time HMC]
+\label{thm:ideal_hmc_invariance}
+Under exact continuous-time Hamiltonian integration, every proposed state $(\mathbf{q}^*, \mathbf{p}^*)$ is accepted with probability identically equal to one:
+\begin{equation}
+\label{eq:ideal_hmc_alpha_one}
+\alpha_{\text{ideal}} = 1.0.
+\end{equation}
+Furthermore, the target distribution $p(\mathbf{q})$ is the exact stationary distribution of the Markov chain.
+\end{theorem}
+
+\begin{proof}
+Consider the transition from state $\mathbf{z} = (\mathbf{q}, \mathbf{p})$ to candidate state $\mathbf{z}^* = (\mathbf{q}^*, \mathbf{p}^*) = (\mathcal{R} \circ \Phi_\tau)(\mathbf{z})$.
+The Metropolis-Hastings acceptance ratio on phase space is:
+\begin{equation}
+\label{eq:mh_phase_space_ratio}
+\alpha(\mathbf{z}, \mathbf{z}^*) = \min\left( 1, \frac{p(\mathbf{z}^*)}{p(\mathbf{z})} \left| \det \frac{\partial \mathbf{z}^*}{\partial \mathbf{z}} \right|^{-1} \right).
+\end{equation}
+By Theorem~\ref{thm:liouvilles_theorem} (Liouville's theorem) and the fact that $|\det \mathcal{R}| = |-1|^D = 1$:
+\begin{equation}
+\label{eq:jacobian_unity_proof}
+\left| \det \frac{\partial \mathbf{z}^*}{\partial \mathbf{z}} \right| = |\det \mathcal{R}| \cdot \left| \det \mathbf{J}_\tau \right| = 1 \cdot 1 = 1.
+\end{equation}
+Next, evaluate the ratio of canonical probabilities:
+\begin{equation}
+\label{eq:prob_ratio_hamiltonian}
+\frac{p(\mathbf{z}^*)}{p(\mathbf{z})} = \frac{\frac{1}{Z_H} \exp\left( -H(\mathbf{q}^*, \mathbf{p}^*) \right)}{\frac{1}{Z_H} \exp\left( -H(\mathbf{q}, \mathbf{p}) \right)} = \exp\left( -\left[ H(\mathbf{q}^*, \mathbf{p}^*) - H(\mathbf{q}, \mathbf{p}) \right] \right) = \exp(-\Delta H).
+\end{equation}
+By Theorem~\ref{thm:energy_conservation} (Energy conservation) and the symmetry of kinetic energy under momentum negation ($K(-\mathbf{p}^*) = K(\mathbf{p}^*)$):
+\begin{equation}
+\label{eq:delta_h_zero_ideal}
+H(\mathbf{q}^*, \mathbf{p}^*) = H(\mathbf{q}(\tau), -\mathbf{p}(\tau)) = H(\mathbf{q}(\tau), \mathbf{p}(\tau)) = H(\mathbf{q}(0), \mathbf{p}(0)) = H(\mathbf{q}, \mathbf{p}).
+\end{equation}
+Therefore, $\Delta H = 0$ identically!
+Substituting this into Equation~\eqref{eq:prob_ratio_hamiltonian}:
+\begin{equation}
+\label{eq:alpha_eval_one_ideal}
+\alpha(\mathbf{z}, \mathbf{z}^*) = \min(1, \exp(0)) = \min(1, 1) = 1.0.
+\end{equation}
+Every proposed phase space trajectory is accepted with 100\% certainty!
+Finally, by Theorem~\ref{thm:marginal_invariance_phase_space}, marginalizing over $\mathbf{p}$ preserves $p(\mathbf{q})$.
+\end{proof}
+
+---
+
+\section{Metric Geometry and Preconditioning via the Mass Matrix $\mathbf{M}$}
+\label{sec:mass_matrix_preconditioning}
+
+In standard HMC, the mass matrix is often set to the identity: $\mathbf{M} = \mathbf{I}_D$.
+However, if the target posterior exhibits extreme anisotropy (e.g., highly correlated variables with disparate variances), identity mass matrix HMC will be severely throttled by the stiffest dimension.
+
+\subsection{Coordinate Rescaling via Diagonal Mass Matrices}
+
+Suppose the variables have vastly different posterior standard deviations $\sigma_1, \sigma_2, \dots, \sigma_D$.
+If we choose a diagonal mass matrix:
+\begin{equation}
+\label{eq:diag_mass_matrix}
+\mathbf{M} = \operatorname{diag}\left( m_1, m_2, \dots, m_D \right), \quad m_i \triangleq \frac{1}{\sigma_i^2},
+\end{equation}
+the kinetic energy decouples into coordinate-specific quadratic terms:
+\begin{equation}
+\label{eq:decoupled_kinetic}
+K(\mathbf{p}) = \frac{1}{2} \sum_{i=1}^D \frac{p_i^2}{m_i} = \frac{1}{2} \sum_{i=1}^D \sigma_i^2 p_i^2.
+\end{equation}
+The momentum update equation~\eqref{eq:hamilton_q_dot} becomes:
+\begin{equation}
+\label{eq:scaled_q_dot}
+\dot{q}_i = \frac{p_i}{m_i} = \sigma_i^2 p_i.
+\end{equation}
+Variables with large posterior scale $\sigma_i$ receive larger velocity components $\dot{q}_i$, allowing the sampler to travel proportional distances across all dimensions simultaneously.
+
+\subsection{Optimal Preconditioning via Target Covariance}
+
+Consider a multivariate Gaussian target $\mathbf{q} \sim \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$.
+The potential energy and its gradient are:
+\begin{align}
+U(\mathbf{q}) &= \frac{1}{2} (\mathbf{q} - \boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{q} - \boldsymbol{\mu}), \label{eq:gaussian_target_u} \\
+\nabla U(\mathbf{q}) &= \boldsymbol{\Sigma}^{-1} (\mathbf{q} - \boldsymbol{\mu}). \label{eq:gaussian_target_grad_u}
+\end{align}
+If we choose the mass matrix to match the target precision (inverse covariance):
+\begin{equation}
+\label{eq:optimal_mass_matrix_cov}
+\mathbf{M} = \boldsymbol{\Sigma}^{-1} \iff \mathbf{M}^{-1} = \boldsymbol{\Sigma}.
+\end{equation}
+Differentiating $\dot{\mathbf{q}} = \mathbf{M}^{-1} \mathbf{p} = \boldsymbol{\Sigma} \mathbf{p}$ with respect to time:
+\begin{equation}
+\label{eq:second_order_preconditioned}
+\ddot{\mathbf{q}} = \boldsymbol{\Sigma} \dot{\mathbf{p}} = -\boldsymbol{\Sigma} \nabla U(\mathbf{q}) = -\boldsymbol{\Sigma} \left( \boldsymbol{\Sigma}^{-1} (\mathbf{q} - \boldsymbol{\mu}) \right) = -(\mathbf{q} - \boldsymbol{\mu}).
+\end{equation}
+Equation~\eqref{eq:second_order_preconditioned} is an isotropic harmonic oscillator where \textbf{every single normal mode oscillates at the exact same frequency $\omega = 1$}!
+Setting $\mathbf{M} = \boldsymbol{\Sigma}^{-1}$ completely eliminates all correlation anisotropy, rotating and sphereing the target distribution into an isotropic standard normal in phase space.
+
+---
+
+
+\section{Differential Geometry of Phase Space: Symplectic Manifolds and Invariant 2-Forms}
+\label{sec:symplectic_geometry_phase_space}
+
+To understand the mathematical infallibility of Hamiltonian dynamics, we must transcend elementary multivariable calculus and examine the intrinsic \textbf{differential geometry of the cotangent bundle} $T^*\mathcal{M}$.
+
+Let $\mathcal{M} = \mathbb{R}^D$ be the configuration manifold.
+The cotangent bundle $T^*\mathcal{M}$ is a $2D$-dimensional smooth manifold equipped with a natural canonical differential structure.
+
+\subsection{The Canonical 1-Form and the Symplectic 2-Form}
+
+On $T^*\mathcal{M}$, there exists a coordinate-independent differential 1-form known as the \textbf{tautological 1-form} (or Poincaré-Cartan 1-form) $\theta$:
+\begin{equation}
+\label{eq:canonical_one_form}
+\theta \triangleq \sum_{i=1}^D p_i \, dq_i = \mathbf{p}^\top d\mathbf{q}.
+\end{equation}
+The exterior derivative of $\theta$ defines the \textbf{canonical symplectic 2-form} $\omega$:
+\begin{equation}
+\label{eq:canonical_symplectic_two_form}
+\omega \triangleq -d\theta = -\sum_{i=1}^D d(p_i \wedge dq_i) = \sum_{i=1}^D dq_i \wedge dp_i,
+\end{equation}
+where $\wedge$ denotes the antisymmetric exterior wedge product ($dq_i \wedge dp_i = -dp_i \wedge dq_i$).
+
+\begin{definition}[Symplectic Manifold]
+A pair $(\mathcal{P}, \omega)$ is a \textbf{symplectic manifold} if $\mathcal{P}$ is an even-dimensional smooth manifold and $\omega$ is a differential 2-form that is:
+\begin{enumerate}
+    \item \textbf{Closed:} $d\omega = 0$. (Notice $d\omega = -d(d\theta) = 0$ by the nilpotency of the exterior derivative $d^2 \equiv 0$).
+    \item \textbf{Non-degenerate:} For each point $\mathbf{z} \in \mathcal{P}$, if $\omega(\mathbf{u}, \mathbf{v}) = 0$ for all tangent vectors $\mathbf{v} \in T_{\mathbf{z}}\mathcal{P}$, then $\mathbf{u} = \mathbf{0}$.
+\end{enumerate}
+\end{definition}
+
+In coordinate matrix form, letting $\mathbf{z} = (\mathbf{q}, \mathbf{p})^\top \in \mathbb{R}^{2D}$, the symplectic form evaluates on two tangent vectors $\mathbf{u} = (\mathbf{u}_q, \mathbf{u}_p)^\top$ and $\mathbf{v} = (\mathbf{v}_q, \mathbf{v}_p)^\top$ as:
+\begin{equation}
+\label{eq:symplectic_matrix_bilinear}
+\omega(\mathbf{u}, \mathbf{v}) = \mathbf{u}^\top \mathbf{J} \, \mathbf{v}, \quad \mathbf{J} \triangleq \begin{pmatrix} \mathbf{0} & \mathbf{I}_D \\ -\mathbf{I}_D & \mathbf{0} \end{pmatrix}.
+\end{equation}
+The matrix $\mathbf{J}$ is skew-symmetric ($\mathbf{J}^\top = -\mathbf{J}$) and satisfies $\mathbf{J}^2 = -\mathbf{I}_{2D}$.
+
+\subsection{Hamiltonian Vector Fields and Cartan's Magic Formula}
+
+Given any smooth Hamiltonian function $H: \mathcal{P} \to \mathbb{R}$, its exterior differential $dH = \sum_i \frac{\partial H}{\partial q_i} dq_i + \sum_i \frac{\partial H}{\partial p_i} dp_i$ is a 1-form.
+By the non-degeneracy of $\omega$, there exists a unique vector field $X_H$ on $\mathcal{P}$, termed the \textbf{Hamiltonian vector field}, satisfying:
+\begin{equation}
+\label{eq:hamiltonian_vector_field_eq}
+\iota_{X_H} \omega = -dH,
+\end{equation}
+where $\iota_X$ denotes interior contraction.
+In local coordinates:
+\begin{equation}
+X_H = \sum_{i=1}^D \left( \frac{\partial H}{\partial p_i} \frac{\partial}{\partial q_i} - \frac{\partial H}{\partial q_i} \frac{\partial}{\partial p_i} \right) = \dot{\mathbf{q}} \frac{\partial}{\partial \mathbf{q}} + \dot{\mathbf{p}} \frac{\partial}{\partial \mathbf{p}}.
+\end{equation}
+
+\begin{theorem}[Conservation of the Symplectic Form]
+\label{thm:conservation_symplectic_form}
+The Hamiltonian flow $\Phi_t$ preserves the canonical symplectic 2-form $\omega$ strictly:
+\begin{equation}
+\label{eq:lie_derivative_symplectic_zero}
+\mathcal{L}_{X_H} \omega = 0 \iff \Phi_t^* \omega = \omega, \quad \forall t \in \mathbb{R},
+\end{equation}
+where $\mathcal{L}_{X_H}$ denotes the Lie derivative along vector field $X_H$.
+\end{theorem}
+
+\begin{proof}
+Applying \textbf{Cartan's Magic Formula} (the homotopy formula for Lie derivatives):
+\begin{equation}
+\label{eq:cartan_magic_formula}
+\mathcal{L}_{X_H} \omega = \iota_{X_H} (d\omega) + d(\iota_{X_H} \omega).
+\end{equation}
+Because $\omega$ is closed, $d\omega = 0$, so the first term vanishes identically: $\iota_{X_H}(0) = 0$.
+Using the defining relation~\eqref{eq:hamiltonian_vector_field_eq} for the second term:
+\begin{equation}
+\label{eq:cartan_second_term}
+d(\iota_{X_H} \omega) = d(-dH) = -d^2 H = 0,
+\end{equation}
+since the exterior derivative of any exact differential is zero ($d^2 \equiv 0$).
+Therefore:
+\begin{equation}
+\label{eq:cartan_zero_result}
+\mathcal{L}_{X_H} \omega = 0 + 0 = 0.
+\end{equation}
+The symplectic 2-form $\omega$ is strictly invariant under the flow.
+\end{proof}
+
+\begin{corollary}[Poincaré Integral Invariants]
+Because the exterior product commutes with pullbacks ($\Phi_t^*(\alpha \wedge \beta) = \Phi_t^*\alpha \wedge \Phi_t^*\beta$), the invariance of $\omega$ implies that the top exterior power (the Liouville volume form $\Omega \triangleq \frac{1}{D!} \omega^{\wedge D} = dq_1 \wedge \dots \wedge dq_D \wedge dp_1 \wedge \dots \wedge dp_D$) is strictly preserved:
+\begin{equation}
+\label{eq:liouville_from_symplectic}
+\Phi_t^* \Omega = \Omega.
+\end{equation}
+Liouville's theorem (volume preservation) is merely the shadow of an infinitely richer geometric invariant: the strict preservation of the entire symplectic 2-form $\omega$!
+\end{corollary}
+
+---
+
+\section{Partial Momentum Refreshment and Underdamped Langevin SDEs}
+\label{sec:partial_refreshment_langevin}
+
+In standard HMC, each iteration fully discards the momentum vector $\mathbf{p}$ and draws a completely independent replacement $\mathbf{p} \sim \mathcal{N}(\mathbf{0}, \mathbf{M})$.
+While this guarantees ergodicity, resetting momentum from scratch loses all physical inertial memory.
+
+\subsection{Partial Momentum Refreshment (Horowitz's Scheme)}
+
+In 1991, Alan M.~Horowitz introduced \textbf{Partial Momentum Refreshment}.
+Instead of complete resampling, the momentum is updated via an autoregressive Ornstein-Uhlenbeck mixing step:
+\begin{equation}
+\label{eq:partial_refreshment_step}
+\mathbf{p}' = \alpha \, \mathbf{p} + \sqrt{1 - \alpha^2} \, \boldsymbol{\xi}, \quad \boldsymbol{\xi} \sim \mathcal{N}(\mathbf{0}, \mathbf{M}),
+\end{equation}
+where $\alpha \in [0, 1)$ is the momentum persistence parameter.
+If $\alpha = 0$, we recover standard full refreshment.
+If $\alpha \to 1$, the particle retains almost all of its prior momentum.
+
+\begin{proposition}[Stationary Invariance of Partial Refreshment]
+If $\mathbf{p} \sim \mathcal{N}(\mathbf{0}, \mathbf{M})$, then $\mathbf{p}' \sim \mathcal{N}(\mathbf{0}, \mathbf{M})$.
+\end{proposition}
+
+\begin{proof}
+Since $\mathbf{p}$ and $\boldsymbol{\xi}$ are independent Gaussians:
+\begin{align}
+\mathbb{E}[\mathbf{p}'] &= \alpha \mathbb{E}[\mathbf{p}] + \sqrt{1 - \alpha^2} \mathbb{E}[\boldsymbol{\xi}] = \mathbf{0}, \\
+\operatorname{Cov}(\mathbf{p}') &= \alpha^2 \operatorname{Cov}(\mathbf{p}) + (1 - \alpha^2) \operatorname{Cov}(\boldsymbol{\xi}) = \alpha^2 \mathbf{M} + (1 - \alpha^2) \mathbf{M} = \mathbf{M}.
+\end{align}
+Because linear combinations of Gaussians remain Gaussian, the target momentum distribution $\mathcal{N}(\mathbf{0}, \mathbf{M})$ is strictly invariant.
+\end{proof}
+
+\subsection{The Continuous Diffusion Limit: Underdamped Langevin Dynamics}
+
+Let the trajectory duration $\delta t \to 0$, and parameterize the persistence parameter as $\alpha = e^{-\gamma \, \delta t} \approx 1 - \gamma \, \delta t$, where $\gamma > 0$ represents physical \textbf{friction (dissipation)}.
+In this continuous-time limit, the discrete alternating HMC cycle of partial refreshment and Hamiltonian flow converges weakly to the \textbf{Underdamped Langevin Stochastic Differential Equation (SDE)}:
+\begin{align}
+d\mathbf{q}_t &= \mathbf{M}^{-1} \mathbf{p}_t \, dt, \label{eq:underdamped_langevin_q} \\
+d\mathbf{p}_t &= -\nabla U(\mathbf{q}_t) \, dt - \gamma \mathbf{p}_t \, dt + \sqrt{2 \gamma \mathbf{M}} \, d\mathbf{W}_t, \label{eq:underdamped_langevin_p}
+\end{align}
+where $\mathbf{W}_t$ is standard $D$-dimensional Brownian motion ($d\mathbf{W}_t \sim \mathcal{N}(\mathbf{0}, dt \mathbf{I})$).
+
+Compare Equation~\eqref{eq:underdamped_langevin_p} with the \textbf{Overdamped Langevin SDE} (which ignores momentum and inertia):
+\begin{equation}
+\label{eq:overdamped_langevin}
+d\mathbf{q}_t = -\nabla U(\mathbf{q}_t) \, dt + \sqrt{2} \, d\mathbf{W}_t.
+\end{equation}
+Under Overdamped Langevin (which underlies the Metropolis-Adjusted Langevin Algorithm, MALA), the particle behaves as a colloidal particle in viscous molasses: it has zero inertia and immediately diffuses randomly.
+In contrast, Underdamped Langevin (which underlies HMC) possesses physical inertia:
+The particle can coast through flat plateaus and punch through shallow potential saddles without losing its forward direction, dramatically improving mixing in non-convex landscapes!
+
+---
+
+\section{Pathologies of High Curvature: Neal's Funnel Distribution}
+\label{sec:neals_funnel}
+
+Although HMC vastly outperforms random-walk sampling on smooth Gaussian manifolds, it encounters severe topological obstacles when the target potential exhibits \textbf{spatially varying curvature}.
+The canonical illustration in Bayesian statistics is \textbf{Neal's Funnel} (Radford Neal, 2003).
+
+\subsection{Mathematical Specification of the Funnel}
+
+Neal's Funnel is a hierarchical Bayesian model in $D$ dimensions:
+\begin{align}
+y &\sim \mathcal{N}\left(0, \sigma_y^2\right), \quad \sigma_y = 3, \label{eq:funnel_y_prior} \\
+x_i &\sim \mathcal{N}\left(0, \exp(y)\right), \quad i = 1, \dots, D-1. \label{eq:funnel_x_cond}
+\end{align}
+The joint potential energy is:
+\begin{equation}
+\label{eq:funnel_potential_energy}
+U(y, \mathbf{x}) = \frac{y^2}{2\sigma_y^2} + \frac{D-1}{2} y + \frac{1}{2} e^{-y} \sum_{i=1}^{D-1} x_i^2.
+\end{equation}
+Let us evaluate the Hessian matrix of second derivatives:
+\begin{align}
+\frac{\partial^2 U}{\partial x_i^2} &= e^{-y}, \label{eq:funnel_hessian_x} \\
+\frac{\partial^2 U}{\partial y^2} &= \frac{1}{\sigma_y^2} + \frac{1}{2} e^{-y} \sum_{i=1}^{D-1} x_i^2, \label{eq:funnel_hessian_y} \\
+\frac{\partial^2 U}{\partial x_i \partial y} &= -e^{-y} x_i. \label{eq:funnel_hessian_cross}
+\end{align}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Wide mouth (top)
+    \draw[fill=blue!10, draw=blue!60, thick] plot[smooth, tension=0.8] coordinates {(-3, 3) (-1.5, 1) (-0.4, -1) (-0.05, -3) (0.05, -3) (0.4, -1) (1.5, 1) (3, 3)};
+
+    % Axes
+    \draw[->, thick] (-3.5, 0) -- (3.5, 0) node[right] {$x$};
+    \draw[->, thick] (0, -3.3) -- (0, 3.5) node[above] {$y$};
+
+    % Annotations
+    \node[blue!80] at (2.2, 2.5) {\textbf{Wide Mouth ($y > 0$)}};
+    \node at (2.2, 2.1) {\small Low Curvature: $\lambda \approx e^{-y} \ll 1$};
+    \node at (2.2, 1.7) {\small Large Step Size Allowed};
+
+    \node[red!80] at (1.8, -2.5) {\textbf{Narrow Neck ($y < 0$)}};
+    \node at (1.8, -2.9) {\small High Curvature: $\lambda \approx e^{-y} \gg 1$};
+
+    % Divergent leapfrog trajectory
+    \draw[->, very thick, red!80] (-0.8, -0.8) to[out=-60, in=120] (-0.2, -1.8) to[out=-60, in=170] (0.8, -2.1) to[out=-10, in=-110] (2.8, -0.5);
+    \node[red!80] at (2.4, -0.2) {\textbf{Numerical Divergence!}};
+\end{tikzpicture}
+\caption{The geometry of Neal's Funnel. In the wide mouth ($y > 0$), curvature is nearly zero and trajectories move smoothly. In the narrow neck ($y < 0$), curvature explodes exponentially as $e^{-y}$, causing fixed-step leapfrog trajectories to violently diverge and reject.}
+\label{fig:neals_funnel_geometry}
+\end{figure}
+
+\subsection{The Failure of Fixed-Step HMC in Funnels}
+
+The local eigenvalues of the Hessian represent the local curvature of the energy surface.
+Along the $x_i$ coordinates, the curvature is $\lambda_x(y) = e^{-y}$.
+As analyzed in Lecture~6.4, numerical leapfrog integration is stable if and only if the step size satisfies:
+\begin{equation}
+\label{eq:leapfrog_stability_funnel}
+\epsilon < \frac{2}{\sqrt{\lambda_{\max}}} \approx \frac{2}{\sqrt{e^{-y}}} = 2 e^{y/2}.
+\end{equation}
+\begin{itemize}
+    \item When $y = +4$ (the wide mouth), $\lambda_x = e^{-4} \approx 0.018$, permitting a huge stable step size $\epsilon < 2 e^2 \approx 14.8$.
+    \item When $y = -6$ (the narrow neck), $\lambda_x = e^{+6} \approx 403.4$, requiring an infinitesimal step size $\epsilon < 2 e^{-3} \approx 0.099$.
+\end{itemize}
+If the practitioner chooses a uniform step size $\epsilon = 0.5$ tuned for the average volume of the funnel, the particle entering the neck ($y < -3$) encounters curvature far exceeding the stability threshold.
+The leapfrog integrator violently destabilizes: energy error $\Delta H$ skyrockets to $+10{,}000$, and the proposal is rejected ($e^{-\Delta H} \approx 0$).
+Consequently, standard HMC \textbf{completely fails to sample the narrow neck of hierarchical funnels}, producing severe estimation bias.
+This critical pathology necessitates adaptive variable-metric methods: \textbf{Riemannian Manifold HMC (RMHMC)}, derived in Lecture~6.5!
+
+---
+\section{Detailed Analytical Exercises with Complete Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Exact Phase Space Orbits of the 1D Harmonic Oscillator]
+Consider a 1D target distribution $p(q) = \mathcal{N}(0, \sigma^2)$, with potential energy $U(q) = \frac{q^2}{2\sigma^2}$.
+Let the mass matrix be a scalar $m > 0$, so $K(p) = \frac{p^2}{2m}$.
+The Hamiltonian is:
+\begin{equation}
+\label{eq:ex_harmonic_hamiltonian}
+H(q, p) = \frac{q^2}{2\sigma^2} + \frac{p^2}{2m}.
+\end{equation}
+\begin{enumerate}
+    \item Derive Hamilton's canonical equations of motion and identify the natural angular frequency $\omega$.
+    \item Solve the system of differential equations analytically for general initial conditions $(q_0, p_0)$ at $t = 0$.
+    \item Verify explicitly that $H(q(t), p(t)) = H(q_0, p_0)$ for all $t$.
+    \item Compute the Jacobian matrix $\mathbf{J}_t$ of the flow and prove that $\det \mathbf{J}_t = 1$.
+    \item Determine the trajectory duration $\tau$ that maximizes exploration distance from $q_0$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Canonical Equations and Natural Frequency:}\quad
+From Hamilton's equations:
+\begin{align}
+\dot{q} &= \frac{\partial H}{\partial p} = \frac{p}{m}, \label{eq:ex_q_dot} \\
+\dot{p} &= -\frac{\partial H}{\partial q} = -\frac{q}{\sigma^2}. \label{eq:ex_p_dot}
+\end{align}
+Differentiating Equation~\eqref{eq:ex_q_dot} with respect to $t$ and substituting Equation~\eqref{eq:ex_p_dot}:
+\begin{equation}
+\ddot{q} = \frac{\dot{p}}{m} = -\frac{q}{m \sigma^2} \triangleq -\omega^2 q, \quad \omega \triangleq \frac{1}{\sigma \sqrt{m}}.
+\end{equation}
+The natural angular frequency of the phase space orbit is $\omega = \frac{1}{\sigma \sqrt{m}}$.
+
+\noindent\textbf{2. Analytical Solution of Trajectory:}\quad
+The second-order linear differential equation $\ddot{q} + \omega^2 q = 0$ has general solution:
+\begin{equation}
+q(t) = A \cos(\omega t) + B \sin(\omega t).
+\end{equation}
+Matching initial conditions:
+\begin{align}
+q(0) &= A = q_0, \\
+\dot{q}(0) &= \omega B = \frac{p_0}{m} \implies B = \frac{p_0}{m \omega} = \frac{p_0 \sigma}{\sqrt{m}}.
+\end{align}
+Thus:
+\begin{align}
+q(t) &= q_0 \cos(\omega t) + \frac{p_0}{m \omega} \sin(\omega t), \label{eq:ex_q_sol} \\
+p(t) &= m \dot{q}(t) = -m \omega q_0 \sin(\omega t) + p_0 \cos(\omega t). \label{eq:ex_p_sol}
+\end{align}
+
+\noindent\textbf{3. Verification of Energy Conservation:}\quad
+We substitute $q(t)$ and $p(t)$ into $H(q, p)$:
+\begin{align}
+\frac{q(t)^2}{2\sigma^2} &= \frac{1}{2\sigma^2} \left[ q_0^2 \cos^2(\omega t) + \frac{p_0^2}{m^2 \omega^2} \sin^2(\omega t) + \frac{2 q_0 p_0}{m \omega} \cos(\omega t) \sin(\omega t) \right] \nonumber \\
+&= \frac{q_0^2}{2\sigma^2} \cos^2(\omega t) + \frac{p_0^2}{2m} \sin^2(\omega t) + \frac{q_0 p_0}{2\sigma \sqrt{m}} \sin(2\omega t), \label{eq:ex_u_term} \\
+\frac{p(t)^2}{2m} &= \frac{1}{2m} \left[ m^2 \omega^2 q_0^2 \sin^2(\omega t) + p_0^2 \cos^2(\omega t) - 2 m \omega q_0 p_0 \sin(\omega t) \cos(\omega t) \right] \nonumber \\
+&= \frac{q_0^2}{2\sigma^2} \sin^2(\omega t) + \frac{p_0^2}{2m} \cos^2(\omega t) - \frac{q_0 p_0}{2\sigma \sqrt{m}} \sin(2\omega t). \label{eq:ex_k_term}
+\end{align}
+Summing Equations~\eqref{eq:ex_u_term} and \eqref{eq:ex_k_term}:
+\begin{align}
+H(q(t), p(t)) &= \frac{q_0^2}{2\sigma^2} \left( \cos^2(\omega t) + \sin^2(\omega t) \right) + \frac{p_0^2}{2m} \left( \sin^2(\omega t) + \cos^2(\omega t) \right) + 0 \nonumber \\
+&= \frac{q_0^2}{2\sigma^2} + \frac{p_0^2}{2m} = H(q_0, p_0).
+\end{align}
+Energy is strictly conserved for all $t \in \mathbb{R}$.
+
+\noindent\textbf{4. Jacobian and Liouville Determinant:}\quad
+The transformation matrix $\mathbf{J}_t = \begin{pmatrix} \frac{\partial q(t)}{\partial q_0} & \frac{\partial q(t)}{\partial p_0} \\ \frac{\partial p(t)}{\partial q_0} & \frac{\partial p(t)}{\partial p_0} \end{pmatrix}$ is:
+\begin{equation}
+\mathbf{J}_t = \begin{pmatrix}
+\cos(\omega t) & \frac{1}{m\omega} \sin(\omega t) \\
+-m\omega \sin(\omega t) & \cos(\omega t)
+\end{pmatrix}.
+\end{equation}
+Computing the determinant:
+\begin{equation}
+\det \mathbf{J}_t = (\cos(\omega t))(\cos(\omega t)) - \left( \frac{1}{m\omega} \sin(\omega t) \right) \left( -m\omega \sin(\omega t) \right) = \cos^2(\omega t) + \sin^2(\omega t) = \mathbf{1}.
+\end{equation}
+Phase space area is strictly preserved.
+
+\noindent\textbf{5. Optimal Trajectory Duration:}\quad
+From Equation~\eqref{eq:ex_q_sol}, when initial position is at the mode ($q_0 = 0$), $q(t) = \frac{p_0}{m\omega} \sin(\omega t)$.
+The displacement is maximized when $\sin(\omega t) = \pm 1$, corresponding to:
+\begin{equation}
+\omega \tau = \frac{\pi}{2} \implies \tau^* = \frac{\pi}{2\omega} = \frac{\pi}{2} \sigma \sqrt{m}.
+\end{equation}
+If the trajectory is extended beyond $\tau^*$, the particle reverses direction and heads back toward the origin (a U-turn!), wasting computation.
+This exact physical phenomenon motivates the No-U-Turn Sampler (NUTS) analyzed in Lecture~6.5!
+\end{proof}
+
+\vspace{1em}
+
+\begin{exercise}[Decoupled Normal Modes for Coupled Multivariate Gaussians]
+Consider a 2D Gaussian target distribution $\mathbf{q} = (q_1, q_2)^\top \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ with precision matrix:
+\begin{equation}
+\label{eq:ex2_precision}
+\boldsymbol{\Lambda} = \boldsymbol{\Sigma}^{-1} = \begin{pmatrix} 5 & 4 \\ 4 & 5 \end{pmatrix}.
+\end{equation}
+Let the mass matrix be isotropic: $\mathbf{M} = \mathbf{I}_2$.
+\begin{enumerate}
+    \item Derive the eigenvalues and orthonormal eigenvectors of the potential Hessian $\boldsymbol{\Lambda}$.
+    \item Transform phase space into normal mode coordinates $\tilde{\mathbf{q}} = \mathbf{Q}^\top \mathbf{q}$ and $\tilde{\mathbf{p}} = \mathbf{Q}^\top \mathbf{p}$.
+    \item Calculate the distinct oscillation frequencies $\omega_1$ and $\omega_2$ of the two normal modes.
+    \item Explain why an identity mass matrix causes destructive interference and inefficient exploration, and show how choosing $\mathbf{M} = \boldsymbol{\Lambda}$ resolves this.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Eigen-decomposition of Hessian $\boldsymbol{\Lambda}$:}\quad
+The characteristic equation is:
+\begin{equation}
+\det(\boldsymbol{\Lambda} - \lambda \mathbf{I}) = (5 - \lambda)^2 - 16 = 0 \implies 5 - \lambda = \pm 4 \implies \lambda_1 = 9, \quad \lambda_2 = 1.
+\end{equation}
+The normalized eigenvectors are:
+\begin{align}
+\lambda_1 = 9 &\implies (\boldsymbol{\Lambda} - 9\mathbf{I})\mathbf{v}_1 = \begin{pmatrix} -4 & 4 \\ 4 & -4 \end{pmatrix} \mathbf{v}_1 = \mathbf{0} \implies \mathbf{v}_1 = \frac{1}{\sqrt{2}}\begin{pmatrix} 1 \\ 1 \end{pmatrix}, \\
+\lambda_2 = 1 &\implies (\boldsymbol{\Lambda} - 1\mathbf{I})\mathbf{v}_2 = \begin{pmatrix} 4 & 4 \\ 4 & 4 \end{pmatrix} \mathbf{v}_2 = \mathbf{0} \implies \mathbf{v}_2 = \frac{1}{\sqrt{2}}\begin{pmatrix} -1 \\ 1 \end{pmatrix}.
+\end{align}
+The orthogonal modal matrix is $\mathbf{Q} = [\mathbf{v}_1, \mathbf{v}_2] = \frac{1}{\sqrt{2}}\begin{pmatrix} 1 & -1 \\ 1 & 1 \end{pmatrix}$.
+
+\noindent\textbf{2. Transformation to Normal Mode Coordinates:}\quad
+Define transformed coordinates $\tilde{\mathbf{q}} \triangleq \mathbf{Q}^\top \mathbf{q}$ and $\tilde{\mathbf{p}} \triangleq \mathbf{Q}^\top \mathbf{p}$.
+Since $\mathbf{Q}^\top \mathbf{Q} = \mathbf{I}$, the kinetic energy is invariant:
+\begin{equation}
+K(\tilde{\mathbf{p}}) = \frac{1}{2} \tilde{\mathbf{p}}^\top \tilde{\mathbf{p}} = \frac{1}{2} \mathbf{p}^\top \mathbf{Q} \mathbf{Q}^\top \mathbf{p} = \frac{1}{2} \mathbf{p}^\top \mathbf{p} = K(\mathbf{p}).
+\end{equation}
+The potential energy diagonalizes into uncoupled quadratic wells:
+\begin{equation}
+U(\tilde{\mathbf{q}}) = \frac{1}{2} \tilde{\mathbf{q}}^\top (\mathbf{Q}^\top \boldsymbol{\Lambda} \mathbf{Q}) \tilde{\mathbf{q}} = \frac{1}{2} \tilde{\mathbf{q}}^\top \operatorname{diag}(\lambda_1, \lambda_2) \tilde{\mathbf{q}} = \frac{9}{2} \tilde{q}_1^2 + \frac{1}{2} \tilde{q}_2^2.
+\end{equation}
+
+\noindent\textbf{3. Normal Mode Frequencies:}\quad
+In normal mode coordinates, the equations of motion completely decouple:
+\begin{align}
+\ddot{\tilde{q}}_1 + \lambda_1 \tilde{q}_1 = 0 \implies \ddot{\tilde{q}}_1 + 9 \tilde{q}_1 = 0 \implies \omega_1 = \sqrt{9} = \mathbf{3}, \\
+\ddot{\tilde{q}}_2 + \lambda_2 \tilde{q}_2 = 0 \implies \ddot{\tilde{q}}_2 + 1 \tilde{q}_2 = 0 \implies \omega_2 = \sqrt{1} = \mathbf{1}.
+\end{align}
+Mode 1 oscillates three times faster than Mode 2!
+
+\noindent\textbf{4. Consequence of Unequal Frequencies and Preconditioning:}\quad
+Because $\omega_1 = 3$ and $\omega_2 = 1$, the trajectory traces a Lissajous curve in configuration space.
+To explore the slow Mode 2 over a quarter-period ($\tau_2 = \frac{\pi}{2\omega_2} = \frac{\pi}{2} \approx 1.57$), the fast Mode 1 will have undergone $\frac{\omega_1 \tau_2}{2\pi} = \frac{3(\pi/2)}{2\pi} = \frac{3}{4}$ of a full cycle, executing a complete U-turn and returning to where it started!
+This disparity causes severe destructive interference: one mode is perpetually over-integrated or under-integrated.
+
+Now suppose we precondition with the Hessian mass matrix $\mathbf{M} = \boldsymbol{\Lambda}$:
+\begin{equation}
+\ddot{\mathbf{q}} = -\mathbf{M}^{-1} \nabla U(\mathbf{q}) = -\boldsymbol{\Lambda}^{-1} (\boldsymbol{\Lambda} \mathbf{q}) = -\mathbf{q}.
+\end{equation}
+In this preconditioned phase space, $\omega_1 = \omega_2 = 1.0$ identically!
+Both modes oscillate in perfect synchrony, allowing a single trajectory length $\tau^* = \pi / 2$ to maximally explore all dimensions simultaneously.
+\end{proof}
+
+---
+
+\section{Historical and Literature Grounding}
+\label{sec:historical_grounding}
+
+The core corpus literature grounding Hamiltonian Monte Carlo spans lattice gauge theory, computational chemistry, and machine learning:
+\begin{itemize}
+    \item \textbf{Duane, Kennedy, Pendleton, \& Roweth (1987):} \textit{Hybrid Monte Carlo}, Physics Letters B. Invented HMC to simulate non-perturbative dynamical fermion fields in lattice Quantum Chromodynamics (QCD).
+    \item \textbf{Neal (1996, 2011):} \textit{MCMC Using Hamiltonian Dynamics}, Handbook of Markov Chain Monte Carlo. Introduced HMC to statistics and machine learning, establishing the canonical framework for Bayesian neural networks.
+    \item \textbf{Betancourt (2017):} \textit{A Conceptual Introduction to Hamiltonian Monte Carlo}, arXiv:1701.02434. Formulates HMC from modern differential geometry, phase space fiber bundles, and typical set thermodynamics.
+    \item \textbf{Bishop (PRML, Chapter 11.5):} Connects Hybrid Monte Carlo to continuous energy landscapes and neural networks.
+    \item \textbf{Murphy (MLaPP, Chapter 24.5):} Comprehensive exposition of HMC algorithms and high-dimensional parameter spaces.
+\end{itemize}
+
+\end{document}

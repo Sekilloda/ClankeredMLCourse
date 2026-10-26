@@ -1,0 +1,125 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{examproblem}{Problem}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Qualifying Examination 4: 3-Hour Comprehensive Exam}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\textbf{Time Allowed: 3 Hours} \quad | \quad \textbf{Total Marks: 100 Points} \\
+\textit{Instructions: This is a closed-book, rigorous examination. Answer all five problems. Show all intermediate mathematical steps, proofs, and physical justifications. Full credit requires complete algebraic precision.}
+\end{center}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{examproblem}[The Wishart Distribution as a Matrix-Valued Exponential Family (20 Points)]
+Let $\mathbf{X} \in \mathbb{S}_{++}^d$ be a $d \times d$ symmetric positive definite random matrix following the Wishart distribution $\mathcal{W}_d(\nu, \mathbf{\Sigma})$ with degrees of freedom $\nu > d - 1$ and scale matrix $\mathbf{\Sigma} \in \mathbb{S}_{++}^d$:
+\begin{equation}
+p(\mathbf{X} \mid \nu, \mathbf{\Sigma}) = \frac{|\mathbf{X}|^{(\nu - d - 1)/2}}{2^{\nu d / 2} |\mathbf{\Sigma}|^{\nu / 2} \Gamma_d(\nu / 2)} \exp\left( -\frac{1}{2} \operatorname{Tr}\left( \mathbf{\Sigma}^{-1} \mathbf{X} \right) \right),
+\end{equation}
+where $\Gamma_d(a) \triangleq \pi^{d(d-1)/4} \prod_{j=1}^d \Gamma(a - \frac{j-1}{2})$ is the multivariate gamma function.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Express $p(\mathbf{X} \mid \nu, \mathbf{\Sigma})$ in canonical exponential family form with respect to the Lebesgue measure $d\mathbf{X} = \prod_{i \le j} dX_{ij}$ on $\mathbb{S}_{++}^d$.
+    Identify the matrix natural parameter $\mathbf{\Theta} \in \mathbb{S}^d$, the matrix sufficient statistic $\mathbf{U}(\mathbf{X})$, and the log-partition function $A(\mathbf{\Theta})$.
+    \item \textbf{[5 pts]} State the open natural parameter domain $\Omega \subset \mathbb{S}^d$ and prove that $\Omega$ is a convex set.
+    \item \textbf{[5 pts]} Using matrix differential calculus, compute the matrix gradient $\nabla_{\mathbf{\Theta}} A(\mathbf{\Theta})$ and prove that $\mathbb{E}[\mathbf{X}] = \nu \mathbf{\Sigma}$.
+    \item \textbf{[5 pts]} Evaluate the Hessian tensor of $A(\mathbf{\Theta})$ and prove that the Fisher Information Matrix of the Wishart family is strictly positive definite on $\mathbb{S}_{++}^d$.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Differential and Riemannian Geometry of the Gaussian Statistical Manifold (20 Points)]
+Consider the 2D statistical manifold of univariate Gaussian distributions $\mathcal{S} = \{ p(x \mid \mu, \sigma) = \frac{1}{\sqrt{2\pi}\sigma} e^{-(x - \mu)^2 / 2\sigma^2} \mid \mu \in \mathbb{R}, \; \sigma > 0 \}$.
+Let coordinates be $\theta^1 \triangleq \mu$ and $\theta^2 \triangleq \sigma$.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Prove that the Fisher-Rao metric tensor on $\mathcal{S}$ is given by:
+    \begin{equation}
+    g_{ij}(\mu, \sigma) = \begin{pmatrix} \frac{1}{\sigma^2} & 0 \\ 0 & \frac{2}{\sigma^2} \end{pmatrix}.
+    \end{equation}
+    \item \textbf{[5 pts]} Compute all eight Christoffel symbols of the Levi-Civita connection:
+    \begin{equation}
+    \Gamma_{ij}^k \triangleq \frac{1}{2} \sum_{l=1}^2 g^{kl} \left( \frac{\partial g_{il}}{\partial \theta^j} + \frac{\partial g_{jl}}{\partial \theta^i} - \frac{\partial g_{ij}}{\partial \theta^l} \right).
+    \end{equation}
+    \item \textbf{[5 pts]} Compute the components of the Riemann curvature tensor $R^i{}_{jkl}$, the Ricci tensor $R_{ij}$, and the scalar curvature $R \triangleq \sum_{i,j} g^{ij} R_{ij}$.
+    Confirm that $\mathcal{S}$ is a Riemannian manifold of constant negative Gaussian curvature.
+    \item \textbf{[5 pts]} Write down the geodesic differential equations:
+    \begin{equation}
+    \frac{d^2 \theta^k}{dt^2} + \sum_{i,j=1}^2 \Gamma_{ij}^k \frac{d\theta^i}{dt} \frac{d\theta^j}{dt} = 0.
+    \end{equation}
+    Prove that the geodesics in $(\mu, \sigma)$ space are semi-ellipses centered on the boundary line $\sigma = 0$.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Equivalence of Pairwise and Global Markov Properties via Intersection (20 Points)]
+Let $G = (V, E)$ be an undirected graph, and let $p(\mathbf{x}) > 0$ be a strictly positive probability distribution on $\mathcal{X}^V$.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} State the definition of the \textbf{Intersection Property} of conditional independence:
+    \begin{equation}
+    (X \perp Y \mid Z \cup W) \quad \text{and} \quad (X \perp Z \mid Y \cup W) \implies X \perp (Y \cup Z) \mid W.
+    \end{equation}
+    Prove the Intersection Property rigorously from the definition of conditional probability, showing explicitly where the condition $p(\mathbf{x}) > 0$ is required.
+    \item \textbf{[10 pts]} Using the Intersection Property, prove by backwards induction on the size of the conditioning set that the \textbf{Pairwise Markov Property implies the Global Markov Property}:
+    \begin{equation}
+    (\text{Pairwise Markov}) \implies (\text{Global Markov}).
+    \end{equation}
+    \item \textbf{[5 pts]} Provide an explicit counterexample demonstrating that if $p(\mathbf{x})$ is permitted to equal 0, the Intersection Property fails and $(\text{Pairwise Markov}) \not\implies (\text{Global Markov})$.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[The Tree-Reweighted Bethe Free Energy and Convex Upper Bounds (20 Points)]
+Standard Loopy Belief Propagation optimizes the Bethe Free Energy, which is non-convex and provides no guarantees on the true partition function $Z$.
+Martin Wainwright, Tommi Jaakkola, and Alan Willsky (2005) introduced \textbf{Tree-Reweighted Belief Propagation (TRW-BP)} to solve this.
+Let $G = (V, E)$ be an undirected graph with pairwise potentials $\psi_e(\mathbf{x}_e)$ and node potentials $\psi_i(x_i)$.
+Let $\mathcal{T}$ denote a collection of spanning trees $T \subseteq E$ of $G$, and let $\boldsymbol{\rho} = \{ \rho_e \mid e \in E \}$ be a probability distribution over spanning trees such that $\rho_e \in (0, 1]$ is the marginal probability that edge $e$ appears in a randomly chosen spanning tree.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Define the \textbf{Tree-Reweighted Free Energy functional} $F_{\text{TRW}}(\mathbf{b})$ over pseudo-beliefs $\{b_i(x_i)\}$ and edge beliefs $\{b_e(\mathbf{x}_e)\}$.
+    \item \textbf{[5 pts]} Compute the Hessian of $F_{\text{TRW}}(\mathbf{b})$ with respect to the beliefs and prove that for any valid spanning tree distribution $\boldsymbol{\rho}$, $F_{\text{TRW}}(\mathbf{b})$ is \textbf{strictly convex} on the local marginal polytope.
+    \item \textbf{[5 pts]} Using Jensen's inequality and convexity of the log-partition function on trees, prove that the global minimum of $F_{\text{TRW}}(\mathbf{b})$ provides a rigorous mathematical \textbf{upper bound} on the true log-partition function:
+    \begin{equation}
+    \ln Z \le -\min_{\mathbf{b} \in \mathbb{L}(G)} F_{\text{TRW}}(\mathbf{b}).
+    \end{equation}
+    \item \textbf{[5 pts]} Derive the TRW message passing equations that solve for this global minimum.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Gaussian Belief Propagation and the Algebraic Riccati Equation (20 Points)]
+Consider a scalar linear-Gaussian state-space model over $T$ time steps:
+\begin{align}
+z_1 &= w_1, \quad w_1 \sim \mathcal{N}(0, \sigma_0^2), \\
+z_t &= a z_{t-1} + w_t, \quad w_t \sim \mathcal{N}(0, \sigma_w^2) \quad (t = 2, \dots, T), \\
+x_t &= c z_t + v_t, \quad v_t \sim \mathcal{N}(0, \sigma_v^2) \quad (t = 1, \dots, T),
+\end{align}
+where $a, c \in \mathbb{R} \setminus \{0\}$ are scalar system coefficients.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Formulate this model as a factor graph over continuous variables $z_1, \dots, z_T$, identifying all factor potentials in information form.
+    \item \textbf{[5 pts]} Derive the forward factor-to-variable message $\mu_{f_t \to z_t}(z_t) \propto \exp\left( -\frac{1}{2 v_t} (z_t - m_t)^2 \right)$, giving explicit recursive formulas for the message variance $v_t$ and mean $m_t$ in terms of $v_{t-1}, m_{t-1}$, and observation $x_{t-1}$.
+    \item \textbf{[5 pts]} In the steady-state limit $T \to \infty$, assume $v_t \to v_\infty$.
+    Derive the quadratic equation satisfied by $v_\infty$ and prove that it is identically the \textbf{Discrete-Time Algebraic Riccati Equation (DARE)} of steady-state Kalman filtering.
+    \item \textbf{[5 pts]} Derive the backward message pass from $T$ down to 1 and prove that combining forward and backward messages reproduces the exact Rauch-Tung-Striebel (RTS) smoothing marginals.
+\end{enumerate}
+\end{examproblem}
+
+\end{document}

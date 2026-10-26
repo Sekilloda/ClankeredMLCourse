@@ -1,0 +1,652 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{cite}
+
+% Theorem environments
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 9: Non-Equilibrium Generative Modeling \& Diffusion SDEs} \\
+\Large Lecture 03: Normalizing Flows, Invertible Diffeomorphisms, and Conservation of Probability Measure}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous mathematical foundations of Normalizing Flows, establishing an exact generative framework based on the conservation of probability measure under smooth invertible diffeomorphisms. Unlike Energy-Based Models, which require intractable partition functions, and Variational Autoencoders, which rely on variational lower bounds, Normalizing Flows compute exact likelihoods and generate exact samples via deterministic coordinate transformations $\mathbf{x} = \mathbf{f}(\mathbf{z})$. We formulate the multidimensional Change of Variables theorem from differential geometry, interpreting the Jacobian determinant through the lens of continuum fluid mechanics, local volume expansion, and the continuity equation $\frac{\partial \rho}{\partial t} + \nabla \cdot (\rho \mathbf{v}) = 0$. We analyze the cubic $\mathcal{O}(D^3)$ determinant bottleneck and systematically explore triangular coupling architectures, providing complete step-by-step derivations for RealNVP affine coupling layers, Masked Autoregressive Flows (MAF), Inverse Autoregressive Flows (IAF), and GLOW invertible $1 \times 1$ convolutions via LU factorization. We then transition to Continuous Normalizing Flows (CNFs), deriving the Instantaneous Change of Variables theorem $\frac{d \ln p}{dt} = -\operatorname{div}(\mathbf{f}) = -\operatorname{tr}(\mathbf{J})$ and demonstrating how Hutchinson's stochastic trace estimator unchains flow architectures from triangular constraints. Finally, we establish the profound connection connecting continuous normalizing flows to Monge-Kantorovich optimal transport, Yann Brenier's polar factorization theorem, and the non-linear Monge-Amp\`{e}re partial differential equation.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: The Fluid Mechanics of Generative Modeling}
+
+In continuum mechanics, consider an incompressible or compressible fluid flowing through an ambient spatial domain $\mathbb{R}^D$ under a time-dependent Eulerian velocity field $\mathbf{v}(\mathbf{x}, t)$. The macroscopic mass density of the fluid $\rho(\mathbf{x}, t)$ evolves in space and time according to the fundamental \textbf{continuity equation}:
+\begin{equation}
+\frac{\partial \rho(\mathbf{x}, t)}{\partial t} + \nabla \cdot \left( \rho(\mathbf{x}, t) \mathbf{v}(\mathbf{x}, t) \right) = 0.
+\end{equation}
+This partial differential equation expresses a conservation law: fluid mass cannot appear or vanish spontaneously; any local change in density must be balanced by an incoming or outgoing mass flux $\mathbf{j} = \rho \mathbf{v}$.
+
+Now consider a Lagrangian fluid particle whose trajectory $\mathbf{x}(t)$ is governed by the characteristic ordinary differential equation $\dot{\mathbf{x}}(t) = \mathbf{v}(\mathbf{x}(t), t)$, initialized at base coordinate $\mathbf{x}(0) = \mathbf{z} \in \mathbb{R}^D$. Over a finite time duration $T$, the fluid flow defines a smooth, bijective mapping across phase space:
+\begin{equation}
+\mathbf{f}: \mathbb{R}^D \to \mathbb{R}^D, \quad \mathbf{x} = \mathbf{f}(\mathbf{z}).
+\end{equation}
+An infinitesimal volume element $d\mathbf{z}$ around the initial position is advected and deformed into a distorted volume element $d\mathbf{x}$ around the final position. The ratio between the deformed volume and the initial volume is precisely the absolute determinant of the \textbf{deformation gradient tensor} (the Jacobian matrix):
+\begin{equation}
+d\mathbf{x} = \left| \det \mathbf{J}_{\mathbf{f}}(\mathbf{z}) \right| d\mathbf{z}.
+\end{equation}
+Because the total probability (mass) contained within the fluid parcel must be preserved:
+\begin{equation}
+p_X(\mathbf{x}) \, |d\mathbf{x}| = p_Z(\mathbf{z}) \, |d\mathbf{z}| \implies p_X(\mathbf{x}) = p_Z(\mathbf{f}^{-1}(\mathbf{x})) \cdot \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right|.
+\end{equation}
+
+This hydrodynamic conservation principle forms the physical foundation of \textbf{Normalizing Flows}. 
+
+In conventional generative models, we confronted severe mathematical compromises:
+\begin{itemize}
+    \item \textbf{Energy-Based Models (Lecture 01):} Capable of modeling arbitrary unnormalized densities $p(\mathbf{x}) \propto e^{-E(\mathbf{x})}$, but evaluating exact probabilities requires an intractable partition function $Z(\boldsymbol{\theta}) = \int e^{-E} d\mathbf{x}$.
+    \item \textbf{Variational Autoencoders (Lecture 02):} Tractable to train via stochastic reparameterization, but optimize only a lower bound (ELBO) on the log-likelihood, often suffering from posterior collapse and blurry reconstructions.
+\end{itemize}
+
+Normalizing Flows eliminate both compromises. By restricting the generative mapping $\mathbf{x} = \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{z})$ to be a smooth, invertible \textbf{diffeomorphism}, normalizing flows provide:
+\begin{enumerate}
+    \item \textbf{Exact Log-Likelihood Evaluation:} $\ln p_{\boldsymbol{\theta}}(\mathbf{x})$ can be evaluated analytically in closed form without partition functions or variational approximations.
+    \item \textbf{Exact Latent Inference:} Given any physical observation $\mathbf{x}$, the exact latent representation is recovered deterministically via $\mathbf{z} = \mathbf{f}_{\boldsymbol{\theta}}^{-1}(\mathbf{x})$.
+    \item \textbf{Exact Ancestral Sampling:} New physical configurations are generated in a single feedforward pass by sampling $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ and computing $\mathbf{x} = \mathbf{f}_{\boldsymbol{\theta}}(\mathbf{z})$.
+\end{enumerate}
+
+\newpage
+\section{The Differential Geometry of Change of Variables}
+
+\subsection{Pushforwards, Pullbacks, and Volume Elements}
+
+Let $\mathcal{Z} \subseteq \mathbb{R}^D$ and $\mathcal{X} \subseteq \mathbb{R}^D$ be smooth orientable Riemannian manifolds.
+
+\begin{definition}[Diffeomorphism]
+A mapping $\mathbf{f}: \mathcal{Z} \to \mathcal{X}$ is a \textbf{diffeomorphism} if $\mathbf{f}$ is a bijection, $\mathbf{f}$ is infinitely differentiable ($\mathbf{f} \in C^\infty$), and its inverse $\mathbf{f}^{-1}: \mathcal{X} \to \mathcal{Z}$ is infinitely differentiable ($\mathbf{f}^{-1} \in C^\infty$).
+\end{definition}
+
+Let $p_Z$ be a probability density defined on $\mathcal{Z}$ with associated Borel probability measure $\mu_Z(A) = \int_A p_Z(\mathbf{z}) d\mathbf{z}$. The diffeomorphism $\mathbf{f}$ induces a \textbf{pushforward measure} $\mathbf{f}_* \mu_Z$ on $\mathcal{X}$, defined for any Borel set $B \subseteq \mathcal{X}$ by:
+\begin{equation}
+(\mathbf{f}_* \mu_Z)(B) \equiv \mu_Z\left( \mathbf{f}^{-1}(B) \right) = \int_{\mathbf{f}^{-1}(B)} p_Z(\mathbf{z}) d\mathbf{z}.
+\end{equation}
+
+In the language of differential forms, let $\omega_X = dx^1 \wedge dx^2 \wedge \dots \wedge dx^D$ be the canonical volume top-form on $\mathcal{X}$. The pullback of $\omega_X$ under $\mathbf{f}$ is:
+\begin{equation}
+\mathbf{f}^* \omega_X = \det\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}) \right) dz^1 \wedge dz^2 \wedge \dots \wedge dz^D = \det\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}) \right) \omega_Z,
+\end{equation}
+where $\mathbf{J}_{\mathbf{f}}(\mathbf{z}) \in \mathbb{R}^{D \times D}$ is the Jacobian matrix whose $(i, j)$-th entry is $\frac{\partial f_i}{\partial z_j}$.
+
+\begin{theorem}[Multivariate Change of Variables Theorem]
+Let $\mathbf{f}: \mathcal{Z} \to \mathcal{X}$ be a diffeomorphism between open subsets of $\mathbb{R}^D$, and let $\mathbf{z} \sim p_Z(\mathbf{z})$. Then the random variable $\mathbf{x} = \mathbf{f}(\mathbf{z})$ possesses a continuous probability density $p_X(\mathbf{x})$ given by:
+\begin{equation}
+p_X(\mathbf{x}) = p_Z\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \cdot \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right| = p_Z\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \cdot \left| \det \mathbf{J}_{\mathbf{f}}\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \right|^{-1}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $h: \mathcal{X} \to \mathbb{R}$ be an arbitrary continuous test function with compact support. By definition of expectation under the pushforward distribution:
+\begin{equation}
+\mathbb{E}_{\mathbf{x} \sim p_X}[h(\mathbf{x})] = \int_{\mathcal{X}} h(\mathbf{x}) p_X(\mathbf{x}) d\mathbf{x}.
+\end{equation}
+On the other hand, expressing $\mathbf{x}$ as $\mathbf{f}(\mathbf{z})$ where $\mathbf{z} \sim p_Z(\mathbf{z})$:
+\begin{equation}
+\mathbb{E}_{\mathbf{x} \sim p_X}[h(\mathbf{x})] = \mathbb{E}_{\mathbf{z} \sim p_Z}[h(\mathbf{f}(\mathbf{z}))] = \int_{\mathcal{Z}} h(\mathbf{f}(\mathbf{z})) p_Z(\mathbf{z}) d\mathbf{z}.
+\end{equation}
+Now, apply the change of integration variables $\mathbf{z} = \mathbf{f}^{-1}(\mathbf{x})$ to the integral over $\mathcal{Z}$. The standard Jacobian rule for multiple integrals yields:
+\begin{equation}
+d\mathbf{z} = \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right| d\mathbf{x}.
+\end{equation}
+Substituting $\mathbf{z} = \mathbf{f}^{-1}(\mathbf{x})$ and $d\mathbf{z}$ into the integral:
+\begin{equation}
+\int_{\mathcal{Z}} h(\mathbf{f}(\mathbf{z})) p_Z(\mathbf{z}) d\mathbf{z} = \int_{\mathcal{X}} h(\mathbf{x}) p_Z\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right| d\mathbf{x}.
+\end{equation}
+Equating this with $\int_{\mathcal{X}} h(\mathbf{x}) p_X(\mathbf{x}) d\mathbf{x}$ for all test functions $h$:
+\begin{equation}
+p_X(\mathbf{x}) = p_Z\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \cdot \left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right|.
+\end{equation}
+Finally, by the Inverse Function Theorem, for any invertible mapping:
+\begin{equation}
+\mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) = \left( \mathbf{J}_{\mathbf{f}}\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \right)^{-1}.
+\end{equation}
+Because the determinant of an inverse matrix is the reciprocal of the determinant ($\det(\mathbf{A}^{-1}) = (\det \mathbf{A})^{-1}$):
+\begin{equation}
+\left| \det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x}) \right| = \left| \det \left( \mathbf{J}_{\mathbf{f}}\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \right)^{-1} \right| = \left| \det \mathbf{J}_{\mathbf{f}}\left( \mathbf{f}^{-1}(\mathbf{x}) \right) \right|^{-1}.
+\end{equation}
+This completes the unabridged proof.
+\end{proof}
+
+\subsection{Composition of Diffeomorphisms: Telescoping Log-Likelihoods}
+
+A single simple diffeomorphism cannot transform a unimodal Gaussian base measure into a complex, multimodal data distribution. However, diffeomorphisms form a \textbf{Lie group} under composition: if $\mathbf{f}_1$ and $\mathbf{f}_2$ are diffeomorphisms, their composition $\mathbf{f} = \mathbf{f}_2 \circ \mathbf{f}_1$ is also a diffeomorphism.
+
+We construct deep normalizing flows by chaining $K$ successive invertible layers:
+\begin{equation}
+\mathbf{z}_0 \xrightarrow{\mathbf{f}_1} \mathbf{z}_1 \xrightarrow{\mathbf{f}_2} \mathbf{z}_2 \xrightarrow{\mathbf{f}_3} \dots \xrightarrow{\mathbf{f}_K} \mathbf{z}_K \equiv \mathbf{x}.
+\end{equation}
+The forward generation pass is $\mathbf{x} = \mathbf{f}_K(\mathbf{f}_{K-1}(\dots \mathbf{f}_1(\mathbf{z}_0)))$, and the inverse inference pass is $\mathbf{z}_0 = \mathbf{f}_1^{-1}(\mathbf{f}_2^{-1}(\dots \mathbf{f}_K^{-1}(\mathbf{x})))$.
+
+\begin{theorem}[Telescoping Log-Likelihood of Deep Flows]
+Let $\mathbf{f} = \mathbf{f}_K \circ \mathbf{f}_{K-1} \circ \dots \circ \mathbf{f}_1$. The exact log-likelihood of observation $\mathbf{x} \in \mathbb{R}^D$ is given by:
+\begin{equation}
+\ln p_X(\mathbf{x}) = \ln p_{Z_0}(\mathbf{z}_0) - \sum_{k=1}^K \ln \left| \det \mathbf{J}_{\mathbf{f}_k}(\mathbf{z}_{k-1}) \right| = \ln p_{Z_0}(\mathbf{z}_0) + \sum_{k=1}^K \ln \left| \det \mathbf{J}_{\mathbf{f}_k^{-1}}(\mathbf{z}_k) \right|,
+\end{equation}
+where $\mathbf{z}_{k-1} = \mathbf{f}_k^{-1}(\mathbf{z}_k)$.
+\end{theorem}
+
+\begin{proof}
+By the multivariable chain rule of differential calculus, the Jacobian of a composite mapping is the product of the layer Jacobians:
+\begin{equation}
+\mathbf{J}_{\mathbf{f}}(\mathbf{z}_0) = \mathbf{J}_{\mathbf{f}_K}(\mathbf{z}_{K-1}) \cdot \mathbf{J}_{\mathbf{f}_{K-1}}(\mathbf{z}_{K-2}) \cdots \mathbf{J}_{\mathbf{f}_1}(\mathbf{z}_0).
+\end{equation}
+Applying the multiplicativity of the determinant ($\det(\mathbf{A} \mathbf{B}) = \det(\mathbf{A}) \det(\mathbf{B})$):
+\begin{equation}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}_0) = \prod_{k=1}^K \det \mathbf{J}_{\mathbf{f}_k}(\mathbf{z}_{k-1}).
+\end{equation}
+Taking the absolute value and the natural logarithm:
+\begin{equation}
+\ln \left| \det \mathbf{J}_{\mathbf{f}}(\mathbf{z}_0) \right| = \sum_{k=1}^K \ln \left| \det \mathbf{J}_{\mathbf{f}_k}(\mathbf{z}_{k-1}) \right|.
+\end{equation}
+Substituting this into the single-layer Change of Variables formula $\ln p_X(\mathbf{x}) = \ln p_{Z_0}(\mathbf{z}_0) - \ln |\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}_0)|$ yields the telescoping sum.
+\end{proof}
+
+\newpage
+\section{The Computational Bottleneck: $\mathcal{O}(D^3)$ vs. $\mathcal{O}(D)$ Jacobians}
+
+The Change of Variables theorem reveals the central engineering challenge of normalizing flows: \textbf{the Jacobian determinant bottleneck}.
+
+For an unconstrained, dense neural network layer $\mathbf{f}: \mathbb{R}^D \to \mathbb{R}^D$:
+\begin{enumerate}
+    \item Computing the full $D \times D$ Jacobian matrix $\mathbf{J}_{\mathbf{f}} = \left( \frac{\partial f_i}{\partial z_j} \right)$ requires evaluating $D$ separate backward autodiff passes (one for each output coordinate), scaling as $\mathcal{O}(D \cdot \operatorname{Cost}(\mathbf{f}))$.
+    \item Computing the determinant of an arbitrary dense $D \times D$ matrix via Gaussian elimination, LU decomposition, or QR factorization requires:
+    \begin{equation}
+    \text{Computational Complexity} = \mathcal{O}(D^3).
+    \end{equation}
+\end{enumerate}
+
+In modern deep learning applications:
+\begin{itemize}
+    \item For a small $32 \times 32 \times 3$ image (CIFAR-10), $D = 3072$. A single determinant evaluation requires $\sim (3072)^3 \approx 2.9 \times 10^{10}$ floating-point operations.
+    \item For a $512 \times 512 \times 3$ image, $D = 786,432$. The determinant requires $(7.86 \times 10^5)^3 \approx 4.8 \times 10^{17}$ FLOPs per sample, rendering gradient descent utterly impossible.
+\end{itemize}
+
+\subsection{The Triangular Solution}
+
+How can we bypass the $\mathcal{O}(D^3)$ cubic barrier? Linear algebra provides a profound structural shortcut: \textbf{triangular matrices}.
+
+\begin{proposition}[Determinant of a Triangular Matrix]
+Let $\mathbf{T} \in \mathbb{R}^{D \times D}$ be a lower triangular (or upper triangular) matrix, such that $T_{ij} = 0$ for all $j > i$. Then the determinant is the simple product of its diagonal elements:
+\begin{equation}
+\det \mathbf{T} = \prod_{i=1}^D T_{ii} \implies \ln \left| \det \mathbf{T} \right| = \sum_{i=1}^D \ln \left| T_{ii} \right|.
+\end{equation}
+The computational complexity collapses from $\mathcal{O}(D^3)$ to $\mathcal{O}(D)$!
+\end{proposition}
+
+Consequently, the history of discrete normalizing flows is the history of designing highly expressive neural architectures whose Jacobian matrices are \textbf{triangular by construction}.
+
+\newpage
+\section{Architectural Taxonomy of Discrete Normalizing Flows}
+
+\subsection{Coupling Layer Architectures: RealNVP}
+
+The breakthrough architecture that enabled scalable, bidirectional normalizing flows was the \textbf{Real-valued Non-Volume Preserving (RealNVP)} flow, introduced by Laurent Dinh, Jascha Sohl-Dickstein, and Samy Bengio (2016).
+
+\subsubsection{The Affine Coupling Mechanism}
+
+Let $\mathbf{x} \in \mathbb{R}^D$. Partition the coordinates into two disjoint subsets: $\mathbf{x}_{1:d}$ (the first $d$ dimensions) and $\mathbf{x}_{d+1:D}$ (the remaining $D - d$ dimensions).
+
+\begin{definition}[RealNVP Forward Coupling Layer]
+The forward transformation $\mathbf{x} \to \mathbf{y}$ is defined by:
+\begin{align}
+\mathbf{y}_{1:d} &= \mathbf{x}_{1:d}, \\
+\mathbf{y}_{d+1:D} &= \mathbf{x}_{d+1:D} \odot \exp\left( \mathbf{s}(\mathbf{x}_{1:d}) \right) + \mathbf{t}(\mathbf{x}_{1:d}),
+\end{align}
+where $\odot$ denotes element-wise (Hadamard) multiplication, and:
+\begin{equation}
+\mathbf{s}, \mathbf{t}: \mathbb{R}^d \to \mathbb{R}^{D - d}
+\end{equation}
+are arbitrary, unconstrained deep neural networks (e.g., deep ResNets with ReLU activations, convolutions, and batch normalization).
+\end{definition}
+
+Notice a fundamental architectural beauty: \textbf{$\mathbf{s}$ and $\mathbf{t}$ do not need to be invertible!} They can be arbitrary black-box neural networks of arbitrary depth and complexity.
+
+\begin{theorem}[Exact Invertibility of RealNVP Coupling Layers]
+The affine coupling transformation is analytically invertible. Its inverse $\mathbf{y} \to \mathbf{x}$ is computed in a single feedforward pass:
+\begin{align}
+\mathbf{x}_{1:d} &= \mathbf{y}_{1:d}, \\
+\mathbf{x}_{d+1:D} &= \left( \mathbf{y}_{d+1:D} - \mathbf{t}(\mathbf{y}_{1:d}) \right) \odot \exp\left( -\mathbf{s}(\mathbf{y}_{1:d}) \right).
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Because $\mathbf{y}_{1:d} = \mathbf{x}_{1:d}$, we have $\mathbf{s}(\mathbf{x}_{1:d}) = \mathbf{s}(\mathbf{y}_{1:d})$ and $\mathbf{t}(\mathbf{x}_{1:d}) = \mathbf{t}(\mathbf{y}_{1:d})$.
+Subtracting $\mathbf{t}(\mathbf{y}_{1:d})$ from the second equation:
+\begin{equation}
+\mathbf{y}_{d+1:D} - \mathbf{t}(\mathbf{y}_{1:d}) = \mathbf{x}_{d+1:D} \odot \exp\left( \mathbf{s}(\mathbf{y}_{1:d}) \right).
+\end{equation}
+Multiplying both sides element-wise by $\exp(-\mathbf{s}(\mathbf{y}_{1:d}))$ solves explicitly for $\mathbf{x}_{d+1:D}$ without inverting the neural networks $\mathbf{s}$ or $\mathbf{t}$.
+\end{proof}
+
+\begin{theorem}[Block Triangular Jacobian of RealNVP]
+The Jacobian matrix of the RealNVP forward transformation is block lower triangular:
+\begin{equation}
+\mathbf{J}_{\mathbf{f}}(\mathbf{x}) = \begin{bmatrix}
+\frac{\partial \mathbf{y}_{1:d}}{\partial \mathbf{x}_{1:d}} & \frac{\partial \mathbf{y}_{1:d}}{\partial \mathbf{x}_{d+1:D}} \\
+\frac{\partial \mathbf{y}_{d+1:D}}{\partial \mathbf{x}_{1:d}} & \frac{\partial \mathbf{y}_{d+1:D}}{\partial \mathbf{x}_{d+1:D}}
+\end{bmatrix} = \begin{bmatrix}
+\mathbf{I}_d & \mathbf{0}_{d \times (D-d)} \\
+\frac{\partial \mathbf{y}_{d+1:D}}{\partial \mathbf{x}_{1:d}} & \operatorname{diag}\left( \exp(\mathbf{s}(\mathbf{x}_{1:d})) \right)
+\end{bmatrix}.
+\end{equation}
+Its absolute determinant evaluates in $\mathcal{O}(D)$ operations to:
+\begin{equation}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{x}) = \exp\left( \sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d}) \right) \implies \ln \left| \det \mathbf{J}_{\mathbf{f}}(\mathbf{x}) \right| = \sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating the coupling equations with respect to $\mathbf{x}$:
+\begin{enumerate}
+    \item $\frac{\partial \mathbf{y}_{1:d}}{\partial \mathbf{x}_{1:d}} = \mathbf{I}_d$ (the $d \times d$ identity matrix).
+    \item $\frac{\partial \mathbf{y}_{1:d}}{\partial \mathbf{x}_{d+1:D}} = \mathbf{0}_{d \times (D-d)}$ (since $\mathbf{y}_{1:d}$ has no dependence on $\mathbf{x}_{d+1:D}$).
+    \item $\frac{\partial \mathbf{y}_{d+1:D}}{\partial \mathbf{x}_{d+1:D}} = \operatorname{diag}(\exp(\mathbf{s}(\mathbf{x}_{1:d})))$ (since each $y_i$ depends linearly on $x_i$ with slope $\exp(s_i)$).
+\end{enumerate}
+The upper-right block is identically zero, proving that $\mathbf{J}_{\mathbf{f}}$ is block lower triangular. The determinant of a block triangular matrix is the product of the determinants of its diagonal blocks:
+\begin{align}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{x}) &= \det(\mathbf{I}_d) \cdot \det\left( \operatorname{diag}\left( \exp(\mathbf{s}(\mathbf{x}_{1:d})) \right) \right) \nonumber \\
+&= 1 \cdot \prod_{j=1}^{D-d} \exp\left( s_j(\mathbf{x}_{1:d}) \right) = \exp\left( \sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d}) \right).
+\end{align}
+Taking the natural logarithm yields $\sum_{j=1}^{D-d} s_j(\mathbf{x}_{1:d})$.
+\end{proof}
+
+To ensure all coordinates are transformed, layers are composed with alternating permutation or checkerboard channel-splitting masks: layer $k$ modifies the second half of coordinates conditioned on the first, while layer $k+1$ modifies the first half conditioned on the second.
+
+\newpage
+\subsection{Autoregressive Flows: MAF vs. IAF}
+
+An alternative paradigm constructs triangular Jacobians by parameterizing the transformation as an \textbf{autoregressive sequence}:
+\begin{equation}
+x_i = f_i(z_i; \mathbf{x}_{<i}) = z_i \exp\left( s_i(\mathbf{x}_{<i}) \right) + t_i(\mathbf{x}_{<i}), \quad i = 1, 2, \dots, D.
+\end{equation}
+Because each $x_i$ depends strictly on $z_i$ and the preceding coordinates $\mathbf{x}_{<i}$, the Jacobian matrix is strictly lower triangular, with diagonal elements $J_{ii} = \frac{\partial x_i}{\partial z_i} = \exp(s_i)$.
+
+This framework exposes an unavoidable trade-off known as the \textbf{Autoregressive Flow Duality}:
+
+\begin{enumerate}
+    \item \textbf{Masked Autoregressive Flow (MAF, Papamakarios et al. 2017):}
+    \begin{itemize}
+        \item \textit{Inference / Likelihood ($\mathbf{x} \to \mathbf{z}$):} Given $\mathbf{x}$, all conditionings $\mathbf{x}_{<i}$ are known simultaneously. Using a Masked Autoencoder for Distribution Estimation (MADE), all scale and translation vectors $s_i(\mathbf{x}_{<i})$ and $t_i(\mathbf{x}_{<i})$ are evaluated in a \textbf{single forward pass} ($\mathcal{O}(1)$ sequential depth).
+        \item \textit{Sampling / Generation ($\mathbf{z} \to \mathbf{x}$):} Generating $\mathbf{x}$ from $\mathbf{z}$ requires sequential evaluation: $x_1$ must be computed before $x_2$ can be conditioned on it. Sampling requires \textbf{$D$ sequential neural network passes} ($\mathcal{O}(D)$ bottleneck).
+    \end{itemize}
+
+    \item \textbf{Inverse Autoregressive Flow (IAF, Kingma et al. 2016):}
+    \begin{itemize}
+        \item Swaps the direction of conditioning:
+        \begin{equation}
+        x_i = z_i \exp\left( s_i(\mathbf{z}_{<i}) \right) + t_i(\mathbf{z}_{<i}).
+        \end{equation}
+        \item \textit{Sampling / Generation ($\mathbf{z} \to \mathbf{x}$):} Given $\mathbf{z} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$, all latent conditionings $\mathbf{z}_{<i}$ are known in advance! Sampling executes in a \textbf{single forward pass} ($\mathcal{O}(1)$ sequential depth).
+        \item \textit{Inference / Likelihood ($\mathbf{x} \to \mathbf{z}$):} Evaluating $\mathbf{z}$ from $\mathbf{x}$ requires sequential inversion: $z_1 = (x_1 - t_1)/e^{s_1}$, then $z_2$, requiring \textbf{$D$ sequential passes}.
+    \end{itemize}
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Architecture} & \textbf{Likelihood Evaluation ($\mathbf{x} \to \mathbf{z}$)} & \textbf{Sampling ($\mathbf{z} \to \mathbf{x}$)} & \textbf{Best Suited For} \\
+\midrule
+\textbf{RealNVP} & Fast ($\mathcal{O}(1)$ forward pass) & Fast ($\mathcal{O}(1)$ forward pass) & Bidirectional vision modeling \\
+\textbf{MAF} & Fast ($\mathcal{O}(1)$ forward pass) & Slow ($\mathcal{O}(D)$ sequential passes) & Density estimation \\
+\textbf{IAF} & Slow ($\mathcal{O}(D)$ sequential passes) & Fast ($\mathcal{O}(1)$ forward pass) & Fast generative decoding \\
+\bottomrule
+\end{tabular}
+\caption{The computational trade-offs of autoregressive and coupling flow families.}
+\end{table}
+
+\subsection{GLOW: Invertible $1 \times 1$ Convolutions}
+
+In convolutional architectures, fixed spatial channel permutations limit expressivity. In \textbf{GLOW} (Kingma \& Dhariwal 2018), channel permutations are generalized to learnable linear transformations:
+\begin{equation}
+\mathbf{y} = \mathbf{x} \mathbf{W}, \quad \text{where} \quad \mathbf{W} \in \mathbb{R}^{C \times C}.
+\end{equation}
+For an input tensor of spatial dimensions $H \times W$ and $C$ channels, the log-determinant is:
+\begin{equation}
+\ln \left| \det \mathbf{J}_{\mathbf{f}} \right| = H \cdot W \cdot \ln \left| \det \mathbf{W} \right|.
+\end{equation}
+
+Evaluating $\det \mathbf{W}$ for an arbitrary $C \times C$ matrix costs $\mathcal{O}(C^3)$. Kingma and Dhariwal parameterized $\mathbf{W}$ via the \textbf{LU decomposition}:
+\begin{equation}
+\mathbf{W} = \mathbf{P} \, \mathbf{L} \, (\mathbf{U} + \operatorname{diag}(\mathbf{s})),
+\end{equation}
+where $\mathbf{P}$ is a fixed permutation matrix, $\mathbf{L}$ is unit lower triangular (with ones on the diagonal), $\mathbf{U}$ is strictly upper triangular (with zeros on the diagonal), and $\mathbf{s} \in \mathbb{R}^C$ is a learned diagonal vector.
+Because $\det \mathbf{P} = \pm 1$ and $\det \mathbf{L} = 1$:
+\begin{equation}
+\det \mathbf{W} = \det(\mathbf{P}) \cdot \det(\mathbf{L}) \cdot \prod_{c=1}^C s_c = \pm \prod_{c=1}^C s_c \implies \ln \left| \det \mathbf{W} \right| = \sum_{c=1}^C \ln \left| s_c \right|.
+\end{equation}
+The log-determinant of the learnable channel mixer evaluates in $\mathcal{O}(C)$ operations.
+
+\newpage
+\section{Continuous Normalizing Flows (CNFs) \& The Instantaneous Change of Variables}
+
+Discrete normalizing flows achieve computational tractability by restricting neural layer architectures to triangular blocks. Can we construct normalizing flows with \textbf{completely arbitrary, unconstrained neural networks}?
+
+The affirmative answer lies in the \textbf{continuous-depth limit} $\Delta t \to 0$, transforming discrete layer compositions into continuous dynamical systems: \textbf{Continuous Normalizing Flows (CNFs)} (Chen et al. 2018; Grathwohl et al. 2019).
+
+\subsection{Derivation of the Instantaneous Change of Variables Theorem}
+
+Let $\mathbf{z}(t) \in \mathbb{R}^D$ evolve from $t = t_0$ to $t = t_1$ under the vector field defined by an ordinary differential equation:
+\begin{equation}
+\frac{d\mathbf{z}(t)}{dt} = \mathbf{f}(\mathbf{z}(t), t, \boldsymbol{\theta}), \quad \mathbf{z}(t_0) = \mathbf{z}_0, \quad \mathbf{z}(t_1) = \mathbf{x}.
+\end{equation}
+
+\begin{theorem}[Instantaneous Change of Variables Theorem]
+Let $\mathbf{z}(t)$ evolve according to $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z}, t)$. If $\mathbf{f}$ is Lipschitz continuous, the total time derivative of the log-probability density along the trajectory is the negative divergence of the vector field:
+\begin{equation}
+\frac{d \ln p(\mathbf{z}(t))}{dt} = -\nabla_{\mathbf{z}} \cdot \mathbf{f}(\mathbf{z}(t), t) = -\operatorname{tr}\left( \frac{\partial \mathbf{f}(\mathbf{z}(t), t)}{\partial \mathbf{z}(t)} \right).
+\end{equation}
+Consequently, the total change in log-likelihood from $t_0$ to $t_1$ is:
+\begin{equation}
+\ln p_X(\mathbf{x}) = \ln p_{Z_0}(\mathbf{z}(t_0)) - \int_{t_0}^{t_1} \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t), t) \right) dt.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider an infinitesimal time step $\epsilon > 0$. Under Forward Euler discretization:
+\begin{equation}
+\mathbf{z}(t + \epsilon) = \mathbf{z}(t) + \epsilon \, \mathbf{f}(\mathbf{z}(t), t) + \mathcal{O}(\epsilon^2).
+\end{equation}
+The Jacobian of this infinitesimal transformation $\mathbf{g}_\epsilon(\mathbf{z}) = \mathbf{z} + \epsilon \mathbf{f}(\mathbf{z})$ is:
+\begin{equation}
+\mathbf{J}_{\mathbf{g}_\epsilon}(\mathbf{z}) = \mathbf{I}_D + \epsilon \, \mathbf{J}_{\mathbf{f}}(\mathbf{z}) + \mathcal{O}(\epsilon^2).
+\end{equation}
+We now invoke Jacobi's formula for the derivative of a matrix determinant:
+\begin{equation}
+\det(\mathbf{I} + \epsilon \mathbf{A}) = 1 + \epsilon \operatorname{tr}(\mathbf{A}) + \mathcal{O}(\epsilon^2).
+\end{equation}
+Applying the discrete Change of Variables formula over the interval $[t, t + \epsilon]$:
+\begin{align}
+p(\mathbf{z}(t + \epsilon)) &= p(\mathbf{z}(t)) \cdot \left| \det \mathbf{J}_{\mathbf{g}_\epsilon}(\mathbf{z}(t)) \right|^{-1} \nonumber \\
+&= p(\mathbf{z}(t)) \cdot \left( 1 + \epsilon \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t)) \right) + \mathcal{O}(\epsilon^2) \right)^{-1} \nonumber \\
+&= p(\mathbf{z}(t)) \left( 1 - \epsilon \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t)) \right) + \mathcal{O}(\epsilon^2) \right).
+\end{align}
+Taking the natural logarithm of both sides and using the Taylor expansion $\ln(1 - u) = -u + \mathcal{O}(u^2)$:
+\begin{align}
+\ln p(\mathbf{z}(t + \epsilon)) &= \ln p(\mathbf{z}(t)) + \ln\left( 1 - \epsilon \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t)) \right) + \mathcal{O}(\epsilon^2) \right) \nonumber \\
+&= \ln p(\mathbf{z}(t)) - \epsilon \operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t)) \right) + \mathcal{O}(\epsilon^2).
+\end{align}
+Rearranging and forming the difference quotient:
+\begin{equation}
+\frac{\ln p(\mathbf{z}(t + \epsilon)) - \ln p(\mathbf{z}(t))}{\epsilon} = -\operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t)) \right) + \mathcal{O}(\epsilon).
+\end{equation}
+Taking the continuous limit $\epsilon \to 0$ yields:
+\begin{equation}
+\frac{d \ln p(\mathbf{z}(t))}{dt} = -\operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}(t), t) \right) = -\sum_{i=1}^D \frac{\partial f_i}{\partial z_i} = -\nabla_{\mathbf{z}} \cdot \mathbf{f}(\mathbf{z}(t), t).
+\end{equation}
+Integrating both sides from $t_0$ to $t_1$ establishes the continuous log-likelihood formula.
+\end{proof}
+
+\subsection{Hutchinson's Trace Estimator: Unchaining Flow Architectures}
+
+Notice a mathematical triumph: in the continuous limit, the matrix determinant $\det(\mathbf{J})$ has completely vanished! It is replaced by the \textbf{matrix trace} $\operatorname{tr}(\mathbf{J}) = \sum_{i=1}^D \frac{\partial f_i}{\partial z_i}$.
+
+Evaluating the trace of an arbitrary $D \times D$ Jacobian still requires $D$ separate autodiff passes to compute all diagonal entries $\frac{\partial f_i}{\partial z_i}$. In 2019, Will Grathwohl et al. introduced \textbf{FFJORD} (Free-form Jacobian of Reversible Dynamics), applying \textbf{Hutchinson's Stochastic Trace Estimator} (1990):
+
+\begin{theorem}[Hutchinson's Trace Estimator]
+Let $\mathbf{A} \in \mathbb{R}^{D \times D}$ be any square matrix, and let $\boldsymbol{\epsilon} \in \mathbb{R}^D$ be a random vector with mean $\mathbf{0}$ and covariance $\mathbf{I}_D$ (e.g., standard Gaussian $\mathcal{N}(\mathbf{0}, \mathbf{I})$ or Rademacher signs $\pm 1$ with probability $1/2$). Then:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\epsilon}} \left[ \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right] = \operatorname{tr}(\mathbf{A}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Using the cyclic permutation property of the matrix trace:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\epsilon}}\left[ \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right] = \mathbb{E}_{\boldsymbol{\epsilon}}\left[ \operatorname{tr}\left( \boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon} \right) \right] = \mathbb{E}_{\boldsymbol{\epsilon}}\left[ \operatorname{tr}\left( \mathbf{A} \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right) \right] = \operatorname{tr}\left( \mathbf{A} \, \mathbb{E}_{\boldsymbol{\epsilon}}\left[ \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top \right] \right) = \operatorname{tr}(\mathbf{A} \mathbf{I}_D) = \operatorname{tr}(\mathbf{A}).
+\end{equation}
+\end{proof}
+
+Applying Hutchinson's estimator to the Jacobian trace:
+\begin{equation}
+\operatorname{tr}\left( \mathbf{J}_{\mathbf{f}}(\mathbf{z}) \right) = \mathbb{E}_{\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})} \left[ \boldsymbol{\epsilon}^\top \left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right) \boldsymbol{\epsilon} \right] = \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \boldsymbol{\epsilon}^\top \operatorname{JVP}(\mathbf{f}, \mathbf{z}, \boldsymbol{\epsilon}) \right] = \mathbb{E}_{\boldsymbol{\epsilon}} \left[ \operatorname{VJP}(\mathbf{f}, \mathbf{z}, \boldsymbol{\epsilon})^\top \boldsymbol{\epsilon} \right].
+\end{equation}
+Evaluating the vector-Jacobian product $\operatorname{VJP}(\mathbf{f}, \mathbf{z}, \boldsymbol{\epsilon})$ requires only a \textbf{single backward autodiff pass}, regardless of dimension $D$! Continuous Normalizing Flows can utilize completely arbitrary neural architectures (standard MLPs, ConvNets, or Transformers) without any coupling masks or triangular constraints.
+
+\newpage
+\section{Optimal Transport and the Monge-Amp\`{e}re Equation}
+
+To a physicist, a continuous normalizing flow is an active velocity field transporting a probability measure $p_0$ to $p_1$. Among the infinite number of possible velocity fields $\mathbf{f}(\mathbf{z}, t)$ that achieve this transport, which one is physically optimal?
+
+\subsection{The Monge-Kantorovich Problem and Wasserstein Metric}
+
+Let $c(\mathbf{x}, \mathbf{y}) = \frac{1}{2}\|\mathbf{x} - \mathbf{y}\|_2^2$ be the quadratic kinetic transport cost. The \textbf{2-Wasserstein distance} between probability measures $p_0$ and $p_1$ is:
+\begin{equation}
+\mathcal{W}_2^2(p_0, p_1) \equiv \inf_{\mathbf{T}: \mathbf{T}_* p_0 = p_1} \int_{\mathbb{R}^D} \frac{1}{2}\|\mathbf{x} - \mathbf{T}(\mathbf{x})\|_2^2 \, p_0(\mathbf{x}) d\mathbf{x}.
+\end{equation}
+
+In 1991, French mathematician Yann Brenier proved a monumental theorem in geometric analysis:
+
+\begin{theorem}[Brenier's Optimal Transport Theorem]
+Let $p_0$ and $p_1$ be Borel probability measures on $\mathbb{R}^D$ with finite second moments, and assume $p_0$ is absolutely continuous with respect to Lebesgue measure. Then there exists a $\mu$-almost everywhere unique optimal transport map $\mathbf{T}^*$ transporting $p_0$ to $p_1$. Furthermore, $\mathbf{T}^*$ is the gradient of a strictly convex potential function $\psi: \mathbb{R}^D \to \mathbb{R}$:
+\begin{equation}
+\mathbf{T}^*(\mathbf{x}) = \nabla \psi(\mathbf{x}), \quad \text{where} \quad \nabla^2 \psi(\mathbf{x}) \succ \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\subsection{The Monge-Amp\`{e}re Partial Differential Equation}
+
+Substituting Brenier's optimal transport map $\mathbf{T}(\mathbf{x}) = \nabla \psi(\mathbf{x})$ into the Change of Variables theorem yields the Jacobian $\mathbf{J}_{\mathbf{T}}(\mathbf{x}) = \nabla^2 \psi(\mathbf{x})$ (the Hessian matrix of the convex potential $\psi$).
+
+\begin{theorem}[The Non-Linear Monge-Amp\`{e}re Equation]
+The convex potential $\psi(\mathbf{x})$ generating the optimal transport map between densities $p_0(\mathbf{x})$ and $p_1(\mathbf{y})$ satisfies the non-linear second-order elliptic partial differential equation:
+\begin{equation}
+\det\left( \nabla^2 \psi(\mathbf{x}) \right) = \frac{p_0(\mathbf{x})}{p_1(\nabla \psi(\mathbf{x}))}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the Change of Variables formula:
+\begin{equation}
+p_0(\mathbf{x}) = p_1(\mathbf{T}(\mathbf{x})) \cdot \left| \det \mathbf{J}_{\mathbf{T}}(\mathbf{x}) \right|.
+\end{equation}
+Substituting $\mathbf{T}(\mathbf{x}) = \nabla \psi(\mathbf{x})$:
+\begin{equation}
+\mathbf{J}_{\mathbf{T}}(\mathbf{x}) = \frac{\partial}{\partial \mathbf{x}} (\nabla \psi(\mathbf{x})) = \nabla^2 \psi(\mathbf{x}).
+\end{equation}
+Because $\psi$ is strictly convex, its Hessian matrix $\nabla^2 \psi(\mathbf{x})$ is symmetric positive-definite. All its eigenvalues are strictly positive, so $\det(\nabla^2 \psi(\mathbf{x})) > 0$, eliminating the absolute value. Dividing by $p_1(\nabla \psi(\mathbf{x}))$ yields the Monge-Amp\`{e}re PDE.
+\end{proof}
+
+\subsection{Benamou-Brenier Dynamic Formulation}
+
+Jean-David Benamou and Yann Brenier (2000) established the dynamic fluid formulation of optimal transport, connecting the static Monge problem directly to Continuous Normalizing Flows:
+\begin{equation}
+\mathcal{W}_2^2(p_0, p_1) = \inf_{\rho, \mathbf{v}} \int_0^1 \int_{\mathbb{R}^D} \frac{1}{2} \|\mathbf{v}(\mathbf{x}, t)\|_2^2 \, \rho(\mathbf{x}, t) \, d\mathbf{x} \, dt,
+\end{equation}
+subject to the continuity constraint:
+\begin{equation}
+\frac{\partial \rho}{\partial t} + \nabla \cdot (\rho \mathbf{v}) = 0, \quad \rho(\mathbf{x}, 0) = p_0(\mathbf{x}), \quad \rho(\mathbf{x}, 1) = p_1(\mathbf{x}).
+\end{equation}
+
+The Benamou-Brenier formula proves that optimal transport flows are \textbf{geodesics in the space of probability measures endowed with the Wasserstein metric}! The particles travel along straight lines ($\ddot{\mathbf{x}}(t) = \mathbf{0}$) with constant velocity, minimizing kinetic energy dissipation $\int \|\mathbf{v}\|^2 dt$. 
+
+In generative modeling, regularizing CNFs with the Benamou-Brenier kinetic energy (OT-Flow, Onken et al. 2021) untangles trajectories, prevents chaotic trajectory crossing, and drastically accelerates numerical ODE solver steps.
+
+\newpage
+\section{Pedagogical Case Study: Planar Flow Transformation}
+
+To verify the change of variables and invertibility conditions analytically, we study the \textbf{Planar Flow} (Rezende \& Mohamed 2014).
+
+\subsection{Model Formulation}
+Let $\mathbf{z} \in \mathbb{R}^D$. A planar flow applies an invertible rank-1 perturbation:
+\begin{equation}
+\mathbf{f}(\mathbf{z}) = \mathbf{z} + \mathbf{u} \, h\left( \mathbf{w}^\top \mathbf{z} + b \right),
+\end{equation}
+where $\mathbf{u}, \mathbf{w} \in \mathbb{R}^D, b \in \mathbb{R}$, and $h(a) = \tanh(a)$ is a smooth non-linear activation.
+
+\subsection{Analytical Jacobian and Determinant}
+The Jacobian matrix of the planar flow is:
+\begin{align}
+\mathbf{J}_{\mathbf{f}}(\mathbf{z}) &= \frac{\partial \mathbf{f}}{\partial \mathbf{z}} = \mathbf{I}_D + \mathbf{u} \, \frac{\partial}{\partial \mathbf{z}} h\left( \mathbf{w}^\top \mathbf{z} + b \right) \nonumber \\
+&= \mathbf{I}_D + h'\left( \mathbf{w}^\top \mathbf{z} + b \right) \mathbf{u} \mathbf{w}^\top.
+\end{align}
+This is an identity matrix perturbed by a rank-1 outer product $\mathbf{u} \mathbf{w}^\top$ scaled by scalar $\alpha = h'(\mathbf{w}^\top \mathbf{z} + b)$.
+
+\begin{theorem}[Matrix Determinant Lemma for Planar Flows]
+For any vectors $\mathbf{u}, \mathbf{w} \in \mathbb{R}^D$ and scalar $\alpha \in \mathbb{R}$:
+\begin{equation}
+\det\left( \mathbf{I}_D + \alpha \, \mathbf{u} \mathbf{w}^\top \right) = 1 + \alpha \, \mathbf{u}^\top \mathbf{w}.
+\end{equation}
+Consequently, the Jacobian determinant of the planar flow evaluates in $\mathcal{O}(D)$ time to:
+\begin{equation}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}) = 1 + h'\left( \mathbf{w}^\top \mathbf{z} + b \right) \mathbf{u}^\top \mathbf{w}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Recall Sylvester's determinant identity: for any matrices $\mathbf{A} \in \mathbb{R}^{D \times m}$ and $\mathbf{B} \in \mathbb{R}^{m \times D}$:
+\begin{equation}
+\det\left( \mathbf{I}_D + \mathbf{A} \mathbf{B} \right) = \det\left( \mathbf{I}_m + \mathbf{B} \mathbf{A} \right).
+\end{equation}
+Setting $m = 1$, $\mathbf{A} = \alpha \mathbf{u} \in \mathbb{R}^{D \times 1}$, and $\mathbf{B} = \mathbf{w}^\top \in \mathbb{R}^{1 \times D}$:
+\begin{equation}
+\det\left( \mathbf{I}_D + \alpha \, \mathbf{u} \mathbf{w}^\top \right) = \det\left( 1 + \mathbf{w}^\top (\alpha \mathbf{u}) \right) = 1 + \alpha \, \mathbf{w}^\top \mathbf{u} = 1 + \alpha \, \mathbf{u}^\top \mathbf{w}.
+\end{equation}
+Substituting $\alpha = h'(\mathbf{w}^\top \mathbf{z} + b)$ establishes the claim.
+\end{proof}
+
+\subsection{Invertibility Criterion}
+For the planar mapping to be a valid diffeomorphism, the Jacobian determinant must remain strictly positive everywhere ($\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}) > 0, \forall \mathbf{z}$), ensuring no orientation reversal or coordinate singularity.
+Since $h(a) = \tanh(a)$, the derivative is bounded: $h'(a) = 1 - \tanh^2(a) \in (0, 1]$.
+The minimum of $1 + h'(a) \mathbf{u}^\top \mathbf{w}$ occurs when $h'(a) = 1$ (at $a = 0$). Thus:
+\begin{equation}
+\det \mathbf{J}_{\mathbf{f}}(\mathbf{z}) > 0 \iff 1 + \mathbf{u}^\top \mathbf{w} > 0 \iff \mathbf{u}^\top \mathbf{w} > -1.
+\end{equation}
+To enforce this constraint during training, Rezende and Mohamed reparameterize $\mathbf{u}$ dynamically:
+\begin{equation}
+\hat{\mathbf{u}} = \mathbf{u} + \left[ -1 + \ln\left( 1 + e^{\mathbf{w}^\top \mathbf{u}} \right) - \mathbf{w}^\top \mathbf{u} \right] \frac{\mathbf{w}}{\|\mathbf{w}\|_2^2},
+\end{equation}
+guaranteeing $\hat{\mathbf{u}}^\top \mathbf{w} \ge -1$ unconditionally throughout gradient descent.
+
+\newpage
+\section{Summary and Conceptual Roadmap}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Model Family} & \textbf{Transformation Type} & \textbf{Jacobian Determinant} & \textbf{Complexity} \\
+\midrule
+\textbf{RealNVP} & Affine coupling layers & Block lower triangular & $\mathcal{O}(D)$ bidirectional \\
+\textbf{MAF} & Autoregressive $x_i(z_i; \mathbf{x}_{<i})$ & Strictly lower triangular & $\mathcal{O}(1)$ density / $\mathcal{O}(D)$ sample \\
+\textbf{IAF} & Autoregressive $x_i(z_i; \mathbf{z}_{<i})$ & Strictly lower triangular & $\mathcal{O}(D)$ density / $\mathcal{O}(1)$ sample \\
+\textbf{GLOW} & $1 \times 1$ invertible convs & LU factorization & $\mathcal{O}(C)$ channel mixer \\
+\textbf{FFJORD (CNF)} & Continuous ODE $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z})$ & Hutchinson trace estimator & $\mathcal{O}(1)$ VJP pass \\
+\textbf{OT-Flow} & Benamou-Brenier fluid action & Monge-Amp\`{e}re potential & Straight-line geodesic \\
+\bottomrule
+\end{tabular}
+\caption{Architectural taxonomy of Discrete and Continuous Normalizing Flows.}
+\end{table}
+
+\subsection{Key Takeaways}
+\begin{enumerate}
+    \item \textbf{Exact Generative Likelihood:} Normalizing flows apply the differential geometric Change of Variables theorem $p_X(\mathbf{x}) = p_Z(\mathbf{f}^{-1}(\mathbf{x})) |\det \mathbf{J}_{\mathbf{f}^{-1}}(\mathbf{x})|$, enabling exact likelihood calculation without bounds or partition functions.
+    \item \textbf{The Triangular Bypass:} Evaluating general determinants scales as $\mathcal{O}(D^3)$. Triangular architectures (RealNVP, MAF, IAF) reduce computation to the trace of the diagonal $\sum \ln |J_{ii}|$ in $\mathcal{O}(D)$ time.
+    \item \textbf{Continuous Flows:} In the continuous limit $\dot{\mathbf{z}} = \mathbf{f}$, the determinant becomes the vector field divergence: $\frac{d \ln p}{dt} = -\nabla \cdot \mathbf{f} = -\operatorname{tr}(\mathbf{J})$.
+    \item \textbf{Hutchinson's Estimator:} Hutchinson's stochastic identity $\operatorname{tr}(\mathbf{A}) = \mathbb{E}[\boldsymbol{\epsilon}^\top \mathbf{A} \boldsymbol{\epsilon}]$ enables scalable continuous flows with unconstrained neural architectures in a single backward autodiff pass.
+    \item \textbf{Optimal Transport:} By Yann Brenier's theorem, optimal transport maps are gradients of convex potentials $\mathbf{T} = \nabla \psi$, governed by the non-linear Monge-Amp\`{e}re PDE $\det(\nabla^2 \psi) = p_0 / p_1$.
+\end{enumerate}
+
+In \textbf{Lecture 04}, we investigate the gradient of the log-density itself: \textbf{Langevin Dynamics, Score Matching, and the Vanishing Partition Function}.
+
+\newpage
+\begin{thebibliography}{99}
+\bibitem{dinh2014nice}
+L.~Dinh, D.~Krueger, and Y.~Bengio.
+\newblock {NICE}: Non-linear independent components estimation.
+\newblock In {\em International Conference on Learning Representations (ICLR) Workshop}, 2015.
+
+\bibitem{dinh2016density}
+L.~Dinh, J.~Sohl-Dickstein, and S.~Bengio.
+\newblock Density estimation using {Real NVP}.
+\newblock In {\em International Conference on Learning Representations (ICLR)}, 2017.
+
+\bibitem{kingma2018glow}
+D.~P. Kingma and P.~Dhariwal.
+\newblock Glow: Generative flow with invertible 1x1 convolutions.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~31, pages 10215--10224, 2018.
+
+\bibitem{papamakarios2017masked}
+G.~Papamakarios, T.~Pavlakou, and I.~Murray.
+\newblock Masked autoregressive flow for density estimation.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~30, pages 2338--2347, 2017.
+
+\bibitem{kingma2016improved}
+D.~P. Kingma, T.~Salimans, R.~Jozefowicz, X.~Chen, I.~Sutskever, and M.~Welling.
+\newblock Improved variational inference with inverse autoregressive flow.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~29, pages 4743--4751, 2016.
+
+\bibitem{chen2018neural}
+R.~T.~Q. Chen, Y.~Rubanova, J.~Bettencourt, and D.~K. Duvenaud.
+\newblock Neural ordinary differential equations.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~31, pages 6571--6583, 2018.
+
+\bibitem{grathwohl2018ffjord}
+W.~Grathwohl, R.~T.~Q. Chen, J.~Bettencourt, I.~Sutskever, and D.~Duvenaud.
+\newblock {FFJORD}: Free-form {J}acobian of reversible dynamics for scalable reversible generative modeling.
+\newblock In {\em International Conference on Learning Representations (ICLR)}, 2019.
+
+\bibitem{hutchinson1990stochastic}
+M.~F. Hutchinson.
+\newblock A stochastic estimator of the trace of the influence matrix for {L}aplacian smoothing splines.
+\newblock {\em Communications in Statistics - Simulation and Computation}, 19(2):433--450, 1990.
+
+\bibitem{brenier1991polar}
+Y.~Brenier.
+\newblock Polar factorization and monotone rearrangement of vector-valued functions.
+\newblock {\em Communications on Pure and Applied Mathematics}, 44(4):375--417, 1991.
+
+\bibitem{benamou2000computational}
+J.-D. Benamou and Y.~Brenier.
+\newblock A computational fluid mechanics solution to the {M}onge-{K}antorovich mass transfer problem.
+\newblock {\em Numerische Mathematik}, 84(3):375--412, 2000.
+
+\bibitem{villani2009optimal}
+C.~Villani.
+\newblock {\em Optimal Transport: Old and New}.
+\newblock Springer, 2009.
+
+\bibitem{onken2021ot}
+D.~Onken, S.~W. Fung, X.~Li, and L.~Ruthotto.
+\newblock {OT-Flow}: Fast and accurate continuous normalizing flows via optimal transport.
+\newblock In {\em AAAI Conference on Artificial Intelligence}, volume~35, pages 9223--9232, 2021.
+
+\end{thebibliography}
+
+\end{document}

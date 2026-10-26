@@ -1,0 +1,177 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Problem Set 6: Analytical Problems in Ergodicity, Symplectic Integration, and Riemannian MCMC}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This problem set provides five rigorous, multi-part analytical problems designed to test and consolidate your theoretical mastery of Markov Chain Monte Carlo, detailed balance, Hamiltonian dynamics, symplectic integrators, and Riemannian manifold sampling. Fully derive all mathematical results from first principles without skipping algebraic steps.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: Ergodic Theory, Optimal Diffusion Scaling, and Peskun Ordering}
+
+\begin{enumerate}[(a)]
+    \item \textbf{Microscopic Reversibility and Probability Currents:}
+    Consider a discrete-time Markov chain on $\mathbb{R}^D$ with transition kernel $K(\mathbf{x}, d\mathbf{y}) = k(\mathbf{x}, \mathbf{y}) d\mathbf{y}$ and invariant density $\pi(\mathbf{x})$.
+    Define the directed probability current density $\mathbf{J}(\mathbf{x}, \mathbf{y}) \triangleq \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y})$.
+    \begin{enumerate}[(i)]
+        \item Prove that the global balance condition $\int \pi(\mathbf{x}) k(\mathbf{x}, \mathbf{y}) d\mathbf{x} = \pi(\mathbf{y})$ is equivalent to requiring that the net probability current into state $\mathbf{y}$ vanishes: $\int \left( \mathbf{J}(\mathbf{x}, \mathbf{y}) - \mathbf{J}(\mathbf{y}, \mathbf{x}) \right) d\mathbf{x} = 0$.
+        \item Prove that detailed balance $\mathbf{J}(\mathbf{x}, \mathbf{y}) = \mathbf{J}(\mathbf{y}, \mathbf{x})$ is a sufficient condition for stationarity.
+        \item In continuous state space with drift $\mathbf{v}(\mathbf{x})$ and diffusion tensor $\mathbf{D}$, state the condition under which the stationary net current possesses a non-zero curl ($\nabla \times \mathbf{J}_{\text{net}} \neq \mathbf{0}$) while remaining divergence-free ($\nabla \cdot \mathbf{J}_{\text{net}} = 0$). Explain the physical significance of non-reversible probability loops for MCMC mixing.
+    \end{enumerate}
+
+    \item \textbf{Analytical Derivation of the 0.234 Optimal Scaling Theorem:}
+    Consider an unnormalized target distribution $p(\mathbf{x}) = \prod_{i=1}^D f(x_i)$ where each 1D component $f$ has Fisher information $I = \mathbb{E}_f[(f'/f)^2]$.
+    Let the proposal be Gaussian: $\mathbf{y} \sim \mathcal{N}\left(\mathbf{x}, \frac{\ell^2}{D} \mathbf{I}_D\right)$.
+    \begin{enumerate}[(i)]
+        \item By expanding the log-acceptance ratio $\ln \rho(\mathbf{x}, \mathbf{y}) = \sum_{i=1}^D [\ln f(y_i) - \ln f(x_i)]$ to second order in $\epsilon_i = y_i - x_i$, prove that as $D \to \infty$, $\ln \rho$ converges to a Gaussian distribution $\mathcal{N}\left( -\frac{\ell^2 I}{2}, \; \ell^2 I \right)$.
+        \item Derive the expected acceptance rate $\bar{\alpha}(\ell) = 2 \, \Phi\left( -\frac{\ell \sqrt{I}}{2} \right)$.
+        \item Define the speed of exploration of the first coordinate $h(\ell) \triangleq \ell \, \bar{\alpha}(\ell) = 2 \ell \, \Phi\left(-\frac{\ell \sqrt{I}}{2}\right)$.
+        Differentiate $h(\ell)$ with respect to $\hat{\ell} \triangleq \frac{\ell \sqrt{I}}{2}$, derive the transcendental optimality condition $\Phi(-\hat{\ell}) - \frac{\hat{\ell}}{\sqrt{2\pi}} e^{-\hat{\ell}^2 / 2} = 0$, and verify that the optimal acceptance rate is $\bar{\alpha}^* \approx 0.234$.
+    \end{enumerate}
+
+    \item \textbf{Peskun Ordering and Dominance over Barker's Rule:}
+    Let $K_1$ and $K_2$ be two reversible Markov transition kernels on a finite state space $\mathcal{S}$ satisfying detailed balance with respect to $\boldsymbol{\pi}$.
+    Suppose $K_1(i, j) \ge K_2(i, j)$ for all $i \neq j$.
+    \begin{enumerate}[(i)]
+        \item Prove Peskun's Theorem: for any observable $f: \mathcal{S} \to \mathbb{R}$, the asymptotic variance satisfies $\sigma_{\text{asymp}}^2(f, K_1) \le \sigma_{\text{asymp}}^2(f, K_2)$.
+        \item Prove that the Metropolis-Hastings acceptance rule $\alpha_{\text{MH}}(i, j) = \min(1, \rho_{ij})$ strictly dominates Barker's acceptance criterion $\alpha_{\text{Barker}}(i, j) = \frac{\rho_{ij}}{1 + \rho_{ij}}$ under Peskun ordering.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 2: Glauber Kinetics, Bipartite Gibbs, and Critical Slowing Down}
+
+\begin{enumerate}[(a)]
+    \item \textbf{Full Conditionals of the 2D Ising Lattice:}
+    Consider a 2D ferromagnetic Ising model on a square lattice of size $L \times L$ ($N = L^2$ spins $s_{i,j} \in \{-1, +1\}$) with periodic boundary conditions and Hamiltonian $\mathcal{H}(\mathbf{s}) = -J \sum_{\langle (i,j), (k,l) \rangle} s_{i,j} s_{k,l} - h \sum_{i,j} s_{i,j}$.
+    \begin{enumerate}[(i)]
+        \item Isolate the local cavity magnetic field $B_{\text{local}}(i, j)$ acting on spin $s_{i, j}$.
+        \item Derive the exact full conditional probability $p(s_{i, j} = +1 \mid \mathbf{s}_{\setminus (i, j)})$ as a logistic sigmoid function.
+        \item Prove that under the checkerboard decomposition $\Lambda = \Lambda_{\text{even}} \cup \Lambda_{\text{odd}}$ where $\Lambda_{\text{even}} = \{(i,j) \mid (i+j) \equiv 0 \pmod 2\}$, all spins in $\Lambda_{\text{even}}$ are conditionally independent given $\Lambda_{\text{odd}}$.
+    \end{enumerate}
+
+    \item \textbf{Critical Slowing Down and Autocorrelation Divergence:}
+    Near Onsager's critical temperature $\beta_c J = \frac{1}{2} \ln(1 + \sqrt{2}) \approx 0.4407$, the correlation length diverges as $\xi \propto |T - T_c|^{-1}$.
+    \begin{enumerate}[(i)]
+        \item Explain why single-spin-flip Glauber dynamics exhibits a dynamical critical exponent $z \approx 2.17$, causing the integrated autocorrelation time of magnetization to scale as $\tau_{\text{int}} \sim L^z$.
+        \item Show that for a $256 \times 256$ lattice, local Gibbs sampling requires approximately $\sim 160{,}000$ sweeps to produce a single statistically independent configuration.
+    \end{enumerate}
+
+    \item \textbf{Swendsen-Wang Cluster Percolation:}
+    The Swendsen-Wang algorithm introduces fictitious bond variables $b_{ij} \in \{0, 1\}$ on nearest-neighbor edges.
+    \begin{enumerate}[(i)]
+        \item Prove that setting the bond activation probability to $p_{\text{bond}} = 1 - e^{-2\beta J}$ for parallel spins ($s_i = s_j$) and $0$ for anti-parallel spins ($s_i \neq s_j$) satisfies detailed balance for the joint spin-bond distribution.
+        \item Explain why inverting entire connected clusters simultaneously with probability $1/2$ reduces the dynamical critical exponent from $z \approx 2.17$ down to $z \approx 0.25$.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 3: Symplectic Phase Space Geometry and Invariant 2-Forms}
+
+\begin{enumerate}[(a)]
+    \item \textbf{Invariance of the Canonical Symplectic 2-Form:}
+    Let $\mathcal{P} = \mathbb{R}^{2D}$ be phase space with canonical coordinates $\mathbf{z} = (\mathbf{q}, \mathbf{p})$.
+    The canonical 2-form is $\omega = \sum_{i=1}^D dq_i \wedge dp_i$.
+    \begin{enumerate}[(i)]
+        \item State Cartan's magic formula for the Lie derivative of a differential form $\alpha$ along a vector field $X$: $\mathcal{L}_X \alpha = \iota_X(d\alpha) + d(\iota_X \alpha)$.
+        \item Let $X_H = \sum_i \left( \frac{\partial H}{\partial p_i} \frac{\partial}{\partial q_i} - \frac{\partial H}{\partial q_i} \frac{\partial}{\partial p_i} \right)$ be the Hamiltonian vector field.
+        Prove that $\iota_{X_H} \omega = -dH$.
+        \item Prove that $\mathcal{L}_{X_H} \omega = 0$, establishing that the symplectic form is strictly preserved along the Hamiltonian flow.
+        \item Prove that the Liouville volume form $\Omega \triangleq \frac{1}{D!} \omega^{\wedge D} = dq_1 \wedge \dots \wedge dq_D \wedge dp_1 \wedge \dots \wedge dp_D$ satisfies $\mathcal{L}_{X_H} \Omega = 0$, deducing Liouville's theorem $|\det \mathbf{J}_t| = 1$.
+    \end{enumerate}
+
+    \item \textbf{Poisson Bracket Invariance of Physical Observables:}
+    Let $\{f, g\} \triangleq \sum_{i=1}^D \left( \frac{\partial f}{\partial q_i}\frac{\partial g}{\partial p_i} - \frac{\partial f}{\partial p_i}\frac{\partial g}{\partial q_i} \right)$ be the Poisson bracket.
+    \begin{enumerate}[(i)]
+        \item Prove that $\frac{df}{dt} = \{f, H\}$ for any smooth observable $f(\mathbf{q}, \mathbf{p})$.
+        \item Prove that if two observables $f$ and $g$ are constants of motion ($\{f, H\} = 0$ and $\{g, H\} = 0$), then their Poisson bracket $\{f, g\}$ is also a constant of motion (Poisson's Theorem).
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 4: Leapfrog Discretization, Shadow Hamiltonians, and Stability}
+
+\begin{enumerate}[(a)]
+    \item \textbf{Strang Splitting and the Störmer-Verlet Integrator:}
+    Consider Hamiltonian $H(\mathbf{q}, \mathbf{p}) = \frac{1}{2}\mathbf{p}^\top \mathbf{M}^{-1}\mathbf{p} + U(\mathbf{q})$.
+    Write the evolution operator as $e^{\epsilon(\mathcal{L}_A + \mathcal{L}_B)}$ where $\mathcal{L}_A = (\mathbf{M}^{-1}\mathbf{p})^\top \nabla_{\mathbf{q}}$ and $\mathcal{L}_B = (-\nabla U(\mathbf{q}))^\top \nabla_{\mathbf{p}}$.
+    \begin{enumerate}[(i)]
+        \item Write out the explicit algebraic equations for the three-stage Strang splitting $\Psi_\epsilon = e^{\frac{\epsilon}{2} \mathcal{L}_B} e^{\epsilon \mathcal{L}_A} e^{\frac{\epsilon}{2} \mathcal{L}_B}$.
+        \item Compute the Jacobian matrices $\mathbf{J}_1, \mathbf{J}_2, \mathbf{J}_3$ of the three sub-steps and prove that $\det \mathbf{J}_{\Psi_\epsilon} \equiv 1.0$.
+        \item Prove that Leapfrog is time-reversible: $\mathcal{R} \circ \Psi_\epsilon \circ \mathcal{R} \circ \Psi_\epsilon = \operatorname{Id}$, where $\mathcal{R}(\mathbf{q}, \mathbf{p}) = (\mathbf{q}, -\mathbf{p})$.
+    \end{enumerate}
+
+    \item \textbf{Backward Error Analysis and the Shadow Hamiltonian:}
+    \begin{enumerate}[(i)]
+        \item Using the Baker-Campbell-Hausdorff (BCH) expansion for symmetric Strang splitting, derive the leading-order shadow Hamiltonian perturbation:
+        $$H_2(\mathbf{q}, \mathbf{p}) = \frac{1}{12} \mathbf{p}^\top \mathbf{M}^{-1} \nabla^2 U(\mathbf{q}) \mathbf{M}^{-1} \mathbf{p} - \frac{1}{24} \|\nabla U(\mathbf{q})\|_{\mathbf{M}^{-1}}^2.$$
+        \item Explain why the existence of the Shadow Hamiltonian $\tilde{H} = H + \epsilon^2 H_2 + \mathcal{O}(\epsilon^4)$ guarantees that energy fluctuations $\Delta H$ remain bounded in an $\mathcal{O}(\epsilon^2)$ band for exponentially long times.
+    \end{enumerate}
+
+    \item \textbf{Linear Stability Limits on Coupled Oscillators:}
+    Consider a $D$-dimensional multivariate Gaussian target with Hessian $\mathbf{H} = \nabla^2 U \succ \mathbf{0}$ and mass matrix $\mathbf{M} \succ \mathbf{0}$.
+    \begin{enumerate}[(i)]
+        \item Derive the characteristic equation for the Leapfrog transfer matrix on each normal mode.
+        \item Prove that the step size $\epsilon$ is numerically stable if and only if:
+        $$\epsilon < \frac{2}{\sqrt{\lambda_{\max}\left( \mathbf{M}^{-1/2} \mathbf{H} \mathbf{M}^{-1/2} \right)}}.$$
+        \item Describe what occurs when $\epsilon$ exceeds this critical threshold.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 5: Automated NUTS and Riemann Manifold HMC}
+
+\begin{enumerate}[(a)]
+    \item \textbf{The No-U-Turn Stopping Criterion:}
+    \begin{enumerate}[(i)]
+        \item For a Hamiltonian trajectory $\mathbf{q}(t)$ initialized at $\mathbf{q}(0)$, prove that $\frac{d}{dt}\|\mathbf{q}(t) - \mathbf{q}(0)\|^2 < 0 \iff (\mathbf{q}(t) - \mathbf{q}(0))^\top \mathbf{M}^{-1} \mathbf{p}(t) < 0$.
+        \item In a 1D harmonic oscillator with frequency $\omega$, prove that this condition halts the trajectory at exactly $t = \frac{\pi}{2\omega}$.
+        \item Explain why evaluating the stopping condition solely in the forward direction violates detailed balance, and explain how NUTS solves this via recursive binary tree doubling.
+    \end{enumerate}
+
+    \item \textbf{Information Geometry and Riemann Manifold HMC (RMHMC):}
+    Consider a statistical model with likelihood $p(\mathcal{D} \mid \mathbf{q})$ and metric tensor $\mathbf{G}(\mathbf{q}) = \mathbf{I}_{\text{Fisher}}(\mathbf{q}) + \boldsymbol{\Sigma}_0^{-1}$.
+    The momentum is distributed as $\mathbf{p} \mid \mathbf{q} \sim \mathcal{N}(\mathbf{0}, \mathbf{G}(\mathbf{q}))$.
+    \begin{enumerate}[(i)]
+        \item Write out the total non-separable Hamiltonian $H(\mathbf{q}, \mathbf{p}) = U(\mathbf{q}) + \frac{1}{2}\ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2}\mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1}\mathbf{p}$.
+        \item Derive Hamilton's canonical equations for this non-separable system, identifying the terms involving $\frac{\partial G_{ij}}{\partial q_k}$.
+        \item State the equations for the Generalized Leapfrog integrator and explain why fixed-point Picard iterations are required to solve the implicit half-step updates.
+    \end{enumerate}
+
+    \item \textbf{Symplectic SoftAbs Metric on Saddle Points:}
+    For a general non-convex potential where the Hessian $\mathbf{H}(\mathbf{q})$ is indefinite, Betancourt's SoftAbs metric defines $\mathbf{G}(\mathbf{q}) = \mathbf{Q} \operatorname{diag}(\lambda_i \coth(\alpha \lambda_i)) \mathbf{Q}^\top$.
+    \begin{enumerate}[(i)]
+        \item Prove that $\mathbf{G}(\mathbf{q})$ is strictly positive-definite everywhere with minimal eigenvalue $\lambda_{\min} \ge 1/\alpha$.
+        \item Show that on a 2D hyperbolic saddle $U(x, y) = \frac{1}{2} x^2 - \frac{1}{2} y^2$, the SoftAbs metric prevents momentum collapse and allows smooth traversal of the saddle.
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

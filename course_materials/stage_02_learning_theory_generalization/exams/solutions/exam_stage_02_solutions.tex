@@ -1,0 +1,605 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 2 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Full Solutions, Proofs, and Grading Rubrics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Maximum Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides the authoritative, publication-grade solutions and grading rubrics for the Stage 2 Comprehensive Qualifying Examination. Every problem is solved from first principles with full algebraic and probabilistic justifications. Rubrics specify precise partial credit distributions across all 5 problems.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 1 Solutions & Rubric
+% =========================================================================
+\section*{Problem 1: Non-Asymptotic Concentration Inequalities and Martingale Difference Sequences [20 Points]}
+
+\subsection*{Part (a) [5 Points]: Doob Martingale Representation}
+
+\paragraph{Solution:}
+Let $Y \triangleq f(X_1, \dots, X_m)$.
+The filtration is defined by $\mathcal{F}_k = \sigma(X_1, \dots, X_k)$ for $k = 1, \dots, m$, with $\mathcal{F}_0 = \{\emptyset, \Omega\}$ being the trivial $\sigma$-algebra.
+Define the Doob martingale sequence $Y_k \triangleq \mathbb{E}[Y \mid \mathcal{F}_k]$.
+By the tower property of conditional expectation:
+\begin{align}
+Y_0 &= \mathbb{E}[Y \mid \mathcal{F}_0] = \mathbb{E}[Y], \\
+Y_m &= \mathbb{E}[Y \mid \mathcal{F}_m] = \mathbb{E}[f(X_1, \dots, X_m) \mid X_1, \dots, X_m] = f(X_1, \dots, X_m) \quad \text{almost surely}.
+\end{align}
+The martingale differences are defined by:
+\begin{equation}
+D_k \triangleq Y_k - Y_{k-1} = \mathbb{E}[Y \mid \mathcal{F}_k] - \mathbb{E}[Y \mid \mathcal{F}_{k-1}].
+\end{equation}
+By telescoping summation:
+\begin{equation}
+\sum_{k=1}^m D_k = \sum_{k=1}^m (Y_k - Y_{k-1}) = Y_m - Y_0 = f(X_1, \dots, X_m) - \mathbb{E}[f(X_1, \dots, X_m)].
+\end{equation}
+Furthermore, by the tower property:
+\begin{equation}
+\mathbb{E}[D_k \mid \mathcal{F}_{k-1}] = \mathbb{E}[\mathbb{E}[Y \mid \mathcal{F}_k] \mid \mathcal{F}_{k-1}] - \mathbb{E}[Y \mid \mathcal{F}_{k-1}] = \mathbb{E}[Y \mid \mathcal{F}_{k-1}] - \mathbb{E}[Y \mid \mathcal{F}_{k-1}] = 0.
+\end{equation}
+Thus $\{D_k, \mathcal{F}_k\}_{k=1}^m$ is a martingale difference sequence. \qedsymbol
+
+\paragraph{Grading Rubric [5 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Proper definition of the filtration $\mathcal{F}_k$ and Doob process $Y_k = \mathbb{E}[Y \mid \mathcal{F}_k]$.
+    \item \textbf{2 pts:} Verification that the telescoping sum equals $Y_m - Y_0 = f - \mathbb{E}[f]$.
+    \item \textbf{1 pt:} Formal verification of the martingale difference property $\mathbb{E}[D_k \mid \mathcal{F}_{k-1}] = 0$.
+\end{itemize}
+
+\subsection*{Part (b) [5 Points]: Bounded Increments Property}
+
+\paragraph{Solution:}
+Because $X_1, \dots, X_m$ are mutually independent, the conditional expectation can be written as an integral over the remaining independent variables $X_{k+1}, \dots, X_m$:
+\begin{align}
+\mathbb{E}[Y \mid \mathcal{F}_k] &= \int f(X_1, \dots, X_k, x_{k+1}, \dots, x_m) \, dP_{k+1}(x_{k+1}) \dots dP_m(x_m), \\
+\mathbb{E}[Y \mid \mathcal{F}_{k-1}] &= \int f(X_1, \dots, X_{k-1}, x_k, x_{k+1}, \dots, x_m) \, dP_k(x_k) dP_{k+1}(x_{k+1}) \dots dP_m(x_m).
+\end{align}
+Subtracting these two expressions:
+\begin{equation}
+D_k = \int \left[ f(X_1, \dots, X_k, x_{k+1}, \dots, x_m) - \mathbb{E}_{X_k}[f(X_1, \dots, X_{k-1}, X_k, x_{k+1}, \dots, x_m)] \right] \prod_{j=k+1}^m dP_j(x_j).
+\end{equation}
+Define the random variables:
+\begin{align}
+A_k &\triangleq \inf_{x_k \in \mathcal{Z}_k} \mathbb{E}[f(X_1, \dots, X_{k-1}, x_k, X_{k+1}, \dots, X_m) \mid \mathcal{F}_{k-1}] - \mathbb{E}[Y \mid \mathcal{F}_{k-1}], \\
+B_k &\triangleq \sup_{x_k' \in \mathcal{Z}_k} \mathbb{E}[f(X_1, \dots, X_{k-1}, x_k', X_{k+1}, \dots, X_m) \mid \mathcal{F}_{k-1}] - \mathbb{E}[Y \mid \mathcal{F}_{k-1}].
+\end{align}
+Both $A_k$ and $B_k$ depend only on $X_1, \dots, X_{k-1}$, so they are $\mathcal{F}_{k-1}$-measurable.
+By construction, $A_k \le D_k \le B_k$ almost surely.
+Now evaluate the range $B_k - A_k$:
+\begin{align}
+B_k - A_k &= \sup_{x_k, x_k'} \mathbb{E}\left[ f(X_1, \dots, x_k', X_{k+1}, \dots, X_m) - f(X_1, \dots, x_k, X_{k+1}, \dots, X_m) \mid \mathcal{F}_{k-1} \right] \nonumber \\
+&\le \sup_{x_k, x_k'} \int \left| f(X_1, \dots, x_k', x_{k+1}, \dots, x_m) - f(X_1, \dots, x_k, x_{k+1}, \dots, x_m) \right| \prod_{j=k+1}^m dP_j(x_j) \nonumber \\
+&\le \int c_k \prod_{j=k+1}^m dP_j(x_j) = c_k.
+\end{align}
+Thus $B_k - A_k \le c_k$ almost surely. \qedsymbol
+
+\paragraph{Grading Rubric [5 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Explicit representation of conditional expectations via product measures of independent variables.
+    \item \textbf{2 pts:} Rigorous definition of $A_k, B_k$ and verification of $\mathcal{F}_{k-1}$-measurability.
+    \item \textbf{1 pt:} Application of the bounded differences condition to establish $B_k - A_k \le c_k$.
+\end{itemize}
+
+\subsection*{Part (c) [5 Points]: Conditional Hoeffding's Lemma and Inductive Bound}
+
+\paragraph{Solution:}
+Recall Hoeffding's Lemma: if $Z$ is a real-valued random variable such that $\mathbb{E}[Z] = 0$ and $A \le Z \le B$ almost surely, then for all $\lambda \in \mathbb{R}$:
+\begin{equation}
+\mathbb{E}[e^{\lambda Z}] \le \exp\left( \frac{\lambda^2 (B - A)^2}{8} \right).
+\end{equation}
+Conditioned on $\mathcal{F}_{k-1}$, $D_k$ has conditional mean $\mathbb{E}[D_k \mid \mathcal{F}_{k-1}] = 0$ and is bounded in $[A_k, B_k]$ with $B_k - A_k \le c_k$.
+Applying Hoeffding's Lemma conditionally:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda D_k} \mid \mathcal{F}_{k-1} \right] \le \exp\left( \frac{\lambda^2 (B_k - A_k)^2}{8} \right) \le \exp\left( \frac{\lambda^2 c_k^2}{8} \right) \quad \text{almost surely}.
+\end{equation}
+
+Now compute the total moment generating function by the tower property:
+\begin{align}
+\mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^m D_k \right) \right] &= \mathbb{E}\left[ \mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^{m-1} D_k \right) \cdot e^{\lambda D_m} \;\middle|\; \mathcal{F}_{m-1} \right] \right] \nonumber \\
+&= \mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^{m-1} D_k \right) \cdot \mathbb{E}[e^{\lambda D_m} \mid \mathcal{F}_{m-1}] \right] \nonumber \\
+&\le \exp\left( \frac{\lambda^2 c_m^2}{8} \right) \mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^{m-1} D_k \right) \right].
+\end{align}
+Iterating this conditioning from $k = m-1$ down to $k = 1$:
+\begin{equation}
+\mathbb{E}\left[ \exp\left( \lambda \sum_{k=1}^m D_k \right) \right] \le \prod_{k=1}^m \exp\left( \frac{\lambda^2 c_k^2}{8} \right) = \exp\left( \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right). \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [5 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Application of Hoeffding's lemma conditionally with $(B_k - A_k)^2 \le c_k^2$.
+    \item \textbf{2 pts:} Proper conditioning using the tower property $\mathbb{E}[\cdot] = \mathbb{E}[\mathbb{E}[\cdot \mid \mathcal{F}_{k-1}]]$.
+    \item \textbf{1 pt:} Full inductive/telescoping product argument yielding $\exp(\frac{\lambda^2}{8}\sum c_k^2)$.
+\end{itemize}
+
+\subsection*{Part (d) [5 Points]: Chernoff Bound Optimization}
+
+\paragraph{Solution:}
+Let $S_m = f(X_1, \dots, X_m) - \mathbb{E}[f(X_1, \dots, X_m)] = \sum_{k=1}^m D_k$.
+For any $\lambda > 0$, by Markov's inequality:
+\begin{align}
+\mathbb{P}(S_m \ge \epsilon) &= \mathbb{P}\left( e^{\lambda S_m} \ge e^{\lambda \epsilon} \right) \le e^{-\lambda \epsilon} \mathbb{E}[e^{\lambda S_m}] \nonumber \\
+&\le \exp\left( -\lambda \epsilon + \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right).
+\end{align}
+To minimize this upper bound, define $g(\lambda) \triangleq -\lambda \epsilon + \frac{\lambda^2}{8} C$, where $C \triangleq \sum_{k=1}^m c_k^2$.
+Differentiating with respect to $\lambda$:
+\begin{equation}
+g'(\lambda) = -\epsilon + \frac{\lambda C}{4} = 0 \implies \lambda^* = \frac{4\epsilon}{C} = \frac{4\epsilon}{\sum_{k=1}^m c_k^2} > 0.
+\end{equation}
+Evaluating $g(\lambda^*)$:
+\begin{equation}
+g(\lambda^*) = -\left(\frac{4\epsilon}{C}\right)\epsilon + \frac{1}{8}\left(\frac{4\epsilon}{C}\right)^2 C = -\frac{4\epsilon^2}{C} + \frac{2\epsilon^2}{C} = -\frac{2\epsilon^2}{C} = -\frac{2\epsilon^2}{\sum_{k=1}^m c_k^2}.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbb{P}\left( f(X_1, \dots, X_m) - \mathbb{E}[f] \ge \epsilon \right) \le \exp\left( -\frac{2\epsilon^2}{\sum_{k=1}^m c_k^2} \right). \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [5 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Statement of Chernoff's inequality using Markov on the exponentiated variable.
+    \item \textbf{2 pts:} Analytical minimization of the quadratic exponent over $\lambda > 0$ yielding $\lambda^* = \frac{4\epsilon}{\sum c_k^2}$.
+    \item \textbf{1 pt:} Clean final exponential bound matching McDiarmid's formula.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 2 Solutions & Rubric
+% =========================================================================
+\section*{Problem 2: The Ghost-Sample Symmetrization Lemma and RKHS Rademacher Bounds [20 Points]}
+
+\subsection*{Part (a) [6 Points]: Proof of the Symmetrization Lemma}
+
+\paragraph{Solution:}
+Let $S = (Z_1, \dots, Z_m)$ and let $S' = (Z_1', \dots, Z_m')$ be an independent ghost sample from $\mathcal{D}^m$.
+For any $g \in \mathcal{G}$, $\mathbb{E}[g(Z)] = \mathbb{E}_{S'}\left[ \frac{1}{m}\sum_{i=1}^m g(Z_i') \right]$.
+Therefore:
+\begin{equation}
+\mathbb{E}_S\left[ \sup_{g \in \mathcal{G}} \left( \mathbb{E}[g(Z)] - \frac{1}{m}\sum_{i=1}^m g(Z_i) \right) \right] = \mathbb{E}_S\left[ \sup_{g \in \mathcal{G}} \left( \mathbb{E}_{S'}\left[ \frac{1}{m}\sum_{i=1}^m g(Z_i') \right] - \frac{1}{m}\sum_{i=1}^m g(Z_i) \right) \right].
+\end{equation}
+By Jensen's inequality for the convex supremum operator $\sup(\cdot)$, pulling the expectation $\mathbb{E}_{S'}$ outside the supremum:
+\begin{equation}
+\le \mathbb{E}_{S, S'}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \left( g(Z_i') - g(Z_i) \right) \right].
+\end{equation}
+Now introduce independent Rademacher variables $\sigma_1, \dots, \sigma_m \in \{-1, +1\}$.
+Because $Z_i$ and $Z_i'$ are independent and identically distributed, the difference $g(Z_i') - g(Z_i)$ has a symmetric distribution around zero.
+Multiplying $g(Z_i') - g(Z_i)$ by $\sigma_i$ does not alter its joint distribution:
+\begin{equation}
+\mathbb{E}_{S, S'}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \left( g(Z_i') - g(Z_i) \right) \right] = \mathbb{E}_{S, S', \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i \left( g(Z_i') - g(Z_i) \right) \right].
+\end{equation}
+By sub-additivity of the supremum ($\sup(A + B) \le \sup A + \sup B$):
+\begin{align}
+&\le \mathbb{E}_{S', \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i g(Z_i') \right] + \mathbb{E}_{S, \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m (-\sigma_i) g(Z_i) \right] \nonumber \\
+&= \mathcal{R}_m(\mathcal{G}) + \mathcal{R}_m(\mathcal{G}) = 2 \, \mathcal{R}_m(\mathcal{G}),
+\end{align}
+since $-\sigma_i$ has the identical Rademacher distribution as $\sigma_i$. \qedsymbol
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Introducing the ghost sample $S'$ and applying Jensen's inequality to move $\mathbb{E}_{S'}$ outside the supremum.
+    \item \textbf{2 pts:} Justification of inserting Rademacher variables $\sigma_i$ via exchangeability/symmetry of $(Z_i, Z_i')$.
+    \item \textbf{2 pts:} Splitting via sub-additivity and symmetry of $-\boldsymbol{\sigma}$ to achieve $2\mathcal{R}_m(\mathcal{G})$.
+\end{itemize}
+
+\subsection*{Part (b) [6 Points]: RKHS Empirical Rademacher Complexity}
+
+\paragraph{Solution:}
+By the reproducing property of the RKHS $\mathcal{H}_K$: $f(\mathbf{x}_i) = \langle f, k(\cdot, \mathbf{x}_i) \rangle_{\mathcal{H}_K} = \langle f, \Phi(\mathbf{x}_i) \rangle_{\mathcal{H}_K}$.
+The empirical Rademacher complexity is:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|f\|_{\mathcal{H}_K} \le B} \sum_{i=1}^m \sigma_i f(\mathbf{x}_i) \right] = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|f\|_{\mathcal{H}_K} \le B} \left\langle f, \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\rangle_{\mathcal{H}_K} \right].
+\end{equation}
+By the Cauchy-Schwarz inequality in $\mathcal{H}_K$, the supremum over the ball $\|f\|_{\mathcal{H}_K} \le B$ is achieved when $f$ is aligned with the vector sum:
+\begin{equation}
+\sup_{\|f\|_{\mathcal{H}_K} \le B} \left\langle f, \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\rangle = B \left\| \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\|_{\mathcal{H}_K}.
+\end{equation}
+Taking expectation over $\boldsymbol{\sigma}$ and applying Jensen's inequality ($\mathbb{E}[Z] \le \sqrt{\mathbb{E}[Z^2]}$):
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B}{m} \sqrt{\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\|_{\mathcal{H}_K}^2 \right]}.
+\end{equation}
+Expanding the squared inner product:
+\begin{align}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\|_{\mathcal{H}_K}^2 \right] &= \sum_{i=1}^m \sum_{j=1}^m \mathbb{E}[\sigma_i \sigma_j] \langle \Phi(\mathbf{x}_i), \Phi(\mathbf{x}_j) \rangle_{\mathcal{H}_K} \nonumber \\
+&= \sum_{i=1}^m \delta_{ij} k(\mathbf{x}_i, \mathbf{x}_i) = \sum_{i=1}^m k(\mathbf{x}_i, \mathbf{x}_i) = \operatorname{tr}(\mathbf{K}).
+\end{align}
+Therefore:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B}{m} \sqrt{\operatorname{tr}(\mathbf{K})} = \frac{B}{m} \sqrt{\sum_{i=1}^m k(\mathbf{x}_i, \mathbf{x}_i)}. \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Invoking the reproducing property $f(\mathbf{x}_i) = \langle f, \Phi(\mathbf{x}_i) \rangle$.
+    \item \textbf{2 pts:} Applying duality/Cauchy-Schwarz to extract the Hilbert norm.
+    \item \textbf{2 pts:} Jensen's inequality and expansion of Rademacher covariance $\mathbb{E}[\sigma_i \sigma_j] = \delta_{ij}$ to yield $\sqrt{\operatorname{tr}(\mathbf{K})}$.
+\end{itemize}
+
+\subsection*{Part (c) [8 Points]: Talagrand Contraction \& Kernel Generalization Bound}
+
+\paragraph{Solution:}
+The hinge loss is $\ell(u, y) = \max(0, 1 - y u)$.
+For any $u_1, u_2 \in \mathbb{R}$ and $y \in \{-1, +1\}$:
+\begin{equation}
+|\ell(u_1, y) - \ell(u_2, y)| = |\max(0, 1 - y u_1) - \max(0, 1 - y u_2)| \le |(1 - y u_1) - (1 - y u_2)| = |y| |u_1 - u_2| = |u_1 - u_2|,
+\end{equation}
+using the non-expansiveness property of $\max(0, \cdot)$. Thus $\ell$ is 1-Lipschitz.
+By Talagrand's Contraction Lemma (Lecture 2.2, Theorem~4.2):
+\begin{equation}
+\mathcal{R}_m(\ell \circ \mathcal{H}_K(B)) \le 1 \cdot \mathcal{R}_m(\mathcal{H}_K(B)).
+\end{equation}
+For a stationary Gaussian kernel $k(\mathbf{x}, \mathbf{x}) = 1$ identically:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B}{m} \sqrt{\sum_{i=1}^m 1} = \frac{B \sqrt{m}}{m} = \frac{B}{\sqrt{m}}.
+\end{equation}
+Taking the expectation over $S$ yields $\mathcal{R}_m(\mathcal{H}_K(B)) \le \frac{B}{\sqrt{m}}$.
+Applying the uniform Rademacher bound with loss bounded in $[0, 1]$ (or using McDiarmid directly on the surrogate margin):
+\begin{equation}
+R(f) \le \hat{R}_S(f) + 2 \mathcal{R}_m(\mathcal{H}) + \sqrt{\frac{\ln(1/\delta)}{2m}} \le \hat{R}_S(f) + \frac{2B}{\sqrt{m}} + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+\end{equation}
+\textbf{Dimension-Free Significance:} The feature space of the Gaussian RBF kernel is infinite-dimensional ($\operatorname{dim}(\mathcal{H}_K) = \infty$, infinite VC dimension). Yet the bound depends \textbf{strictly} on $B$ (norm ball radius) and $m$ (sample size). Regularization via $\|f\|_{\mathcal{H}_K} \le B$ controls generalization completely independently of input dimensionality. \qedsymbol
+
+\paragraph{Grading Rubric [8 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Proof that the hinge loss is 1-Lipschitz.
+    \item \textbf{2 pts:} Application of Talagrand's contraction principle.
+    \item \textbf{2 pts:} Evaluation of Gaussian kernel trace $\sum k(\mathbf{x}_i, \mathbf{x}_i) = m$ giving $B/\sqrt{m}$.
+    \item \textbf{2 pts:} Complete high-probability bound and clear explanation of dimension-free significance.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 3 Solutions & Rubric
+% =========================================================================
+\section*{Problem 3: Combinatorial Geometry: Radon's Theorem, Growth Functions, and the Sauer-Shelah Lemma [20 Points]}
+
+\subsection*{Part (a) [6 Points]: Radon's Theorem and VC Dimension of Hyperplanes}
+
+\paragraph{Solution:}
+Let $X = \{\mathbf{x}_1, \dots, \mathbf{x}_{D+2}\} \subset \mathbb{R}^D$.
+Embed each point into $\mathbb{R}^{D+1}$ by adding a homogeneous coordinate: $\tilde{\mathbf{x}}_i = (\mathbf{x}_i, 1)^\top$.
+We have $D+2$ vectors in a $(D+1)$-dimensional space $\mathbb{R}^{D+1}$.
+By linear algebra, these $D+2$ vectors must be linearly dependent:
+\begin{equation}
+\sum_{i=1}^{D+2} \beta_i \tilde{\mathbf{x}}_i = \mathbf{0} \iff \sum_{i=1}^{D+2} \beta_i \mathbf{x}_i = \mathbf{0} \quad \text{and} \quad \sum_{i=1}^{D+2} \beta_i = 0,
+\end{equation}
+where not all $\beta_i$ are zero.
+Partition $\{1, \dots, D+2\}$ into $I_1 = \{i : \beta_i > 0\}$ and $I_2 = \{i : \beta_i < 0\}$. Both are non-empty.
+Let $\beta \triangleq \sum_{i \in I_1} \beta_i = \sum_{j \in I_2} (-\beta_j) > 0$.
+The point $\mathbf{z} \triangleq \sum_{i \in I_1} \frac{\beta_i}{\beta} \mathbf{x}_i = \sum_{j \in I_2} \frac{-\beta_j}{\beta} \mathbf{x}_j$ lies in $\operatorname{conv}(X_1) \cap \operatorname{conv}(X_2)$, where $X_1 = \{\mathbf{x}_i : i \in I_1\}$ and $X_2 = \{\mathbf{x}_j : j \in I_2\}$.
+This proves Radon's Theorem.
+
+Now, assign labels $+1$ to $X_1$ and $-1$ to $X_2$. If an affine hyperplane $(\mathbf{w}, b)$ shattered $X$, then $\mathbf{w}^\top \mathbf{x} + b > 0$ on $X_1$ and $\mathbf{w}^\top \mathbf{x}' + b < 0$ on $X_2$.
+By linearity of convex combinations, this forces $\mathbf{w}^\top \mathbf{z} + b > 0$ and $\mathbf{w}^\top \mathbf{z} + b < 0$, an impossibility.
+Thus no set of $D+2$ points can be shattered.
+Conversely, the origin and standard basis vectors $\{\mathbf{0}, \mathbf{e}_1, \dots, \mathbf{e}_D\}$ can be shattered by choosing $b = \frac{1}{2}y_0$ and $w_j = y_j - \frac{1}{2}y_0$.
+Thus $\operatorname{VCdim}(\mathcal{H}_{\mathrm{affine}}) = D + 1$. \qedsymbol
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Homogeneous embedding and proof of Radon's theorem via linear dependence in $\mathbb{R}^{D+1}$.
+    \item \textbf{2 pts:} Convex combination contradiction showing $D+2$ points cannot be shattered.
+    \item \textbf{2 pts:} Constructive proof shattering $D+1$ points, concluding $\operatorname{VCdim} = D + 1$.
+\end{itemize}
+
+\subsection*{Part (b) [8 Points]: Sauer-Shelah Inductive Proof}
+
+\paragraph{Solution:}
+\textbf{1. Pascal's Recurrence:}
+By Pascal's identity $\binom{m}{i} = \binom{m-1}{i} + \binom{m-1}{i-1}$:
+\begin{align}
+\Phi_d(m) &= \sum_{i=0}^d \binom{m}{i} = \binom{m}{0} + \sum_{i=1}^d \left[ \binom{m-1}{i} + \binom{m-1}{i-1} \right] \nonumber \\
+&= \sum_{i=0}^d \binom{m-1}{i} + \sum_{j=0}^{d-1} \binom{m-1}{j} = \Phi_d(m-1) + \Phi_{d-1}(m-1).
+\end{align}
+
+\textbf{2. Inductive Proof on $m$ and $d$:}
+Let $S = \{\mathbf{x}_1, \dots, \mathbf{x}_m\}$. Let $\mathcal{F} = \mathcal{H}_{|S} \subseteq \{-1, +1\}^m$.
+Isolate the $m$-th point $\mathbf{x}_m$.
+Define the projected set of prefixes $\mathcal{F}_1 \subseteq \{-1, +1\}^{m-1}$:
+\begin{equation}
+\mathcal{F}_1 \triangleq \{ (y_1, \dots, y_{m-1}) : \exists y_m \in \{-1, +1\} \text{ s.t. } (y_1, \dots, y_m) \in \mathcal{F} \}.
+\end{equation}
+Define the set of doubled prefixes $\mathcal{F}_2$:
+\begin{equation}
+\mathcal{F}_2 \triangleq \{ (y_1, \dots, y_{m-1}) : (y_1, \dots, y_{m-1}, -1) \in \mathcal{F} \text{ and } (y_1, \dots, y_{m-1}, +1) \in \mathcal{F} \}.
+\end{equation}
+Clearly:
+\begin{equation}
+|\mathcal{F}| = |\mathcal{F}_1| + |\mathcal{F}_2|.
+\end{equation}
+Now check VC dimensions:
+\begin{itemize}
+    \item $\operatorname{VCdim}(\mathcal{F}_1) \le \operatorname{VCdim}(\mathcal{F}) \le d$ because any set shattered by $\mathcal{F}_1$ is shattered by $\mathcal{F}$.
+    \item $\operatorname{VCdim}(\mathcal{F}_2) \le d - 1$. If $\mathcal{F}_2$ shattered a subset of coordinates $A$ of size $d$, then because every pattern in $\mathcal{F}_2$ can be extended with both $-1$ and $+1$ on the $m$-th coordinate, $\mathcal{F}$ would shatter $A \cup \{\mathbf{x}_m\}$ of size $d+1$, violating $\operatorname{VCdim}(\mathcal{F}) \le d$.
+\end{itemize}
+By the induction hypothesis:
+\begin{equation}
+|\mathcal{F}_1| \le \Phi_d(m-1), \quad \text{and} \quad |\mathcal{F}_2| \le \Phi_{d-1}(m-1).
+\end{equation}
+Summing these gives:
+\begin{equation}
+|\mathcal{F}| \le \Phi_d(m-1) + \Phi_{d-1}(m-1) = \Phi_d(m) = \sum_{i=0}^d \binom{m}{i}. \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [8 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Algebraic verification of Pascal's recurrence for $\Phi_d(m)$.
+    \item \textbf{2 pts:} Formal construction of prefix sets $\mathcal{F}_1$ and doubled sets $\mathcal{F}_2$, proving $|\mathcal{F}| = |\mathcal{F}_1| + |\mathcal{F}_2|$.
+    \item \textbf{2 pts:} Rigorous contradiction proof that $\operatorname{VCdim}(\mathcal{F}_2) \le d - 1$.
+    \item \textbf{2 pts:} Applying the double-induction hypothesis and Pascal recurrence to complete the proof.
+\end{itemize}
+
+\subsection*{Part (c) [6 Points]: Polynomial Bound \& Combinatorial Phase Transition}
+
+\paragraph{Solution:}
+For $m \ge d \ge 1$, since $i \le d$, $(d/m)^i \ge (d/m)^d \iff (m/d)^d (d/m)^i \ge 1$.
+Therefore:
+\begin{align}
+\sum_{i=0}^d \binom{m}{i} &\le \left(\frac{m}{d}\right)^d \sum_{i=0}^d \binom{m}{i} \left(\frac{d}{m}\right)^i \le \left(\frac{m}{d}\right)^d \sum_{i=0}^m \binom{m}{i} \left(\frac{d}{m}\right)^i \cdot 1^{m-i} \nonumber \\
+&= \left(\frac{m}{d}\right)^d \left( 1 + \frac{d}{m} \right)^m \le \left(\frac{m}{d}\right)^d e^d = \left(\frac{em}{d}\right)^d.
+\end{align}
+
+\paragraph{Physical Significance:}
+This establishes a \textbf{combinatorial phase transition} in configuration space:
+\begin{itemize}
+    \item For $m \le d$, $\Pi_\mathcal{H}(m) = 2^m$. Combinatorial entropy is extensive: $S = k_B \ln \Pi = k_B m \ln 2$. The system behaves as an unconstrained paramagnetic gas.
+    \item For $m > d$, entropy collapses to sub-extensive logarithmic growth: $S \le k_B d \ln(em/d)$.
+    Geometric frustration locks the microstates, restricting the system to a polynomial subspace. This polynomial growth ensures that the empirical fluctuations average out, guaranteeing PAC learnability. \qedsymbol
+\end{itemize}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{3 pts:} Rigorous algebraic proof of $\sum_{i=0}^d \binom{m}{i} \le (em/d)^d$ via binomial theorem and $1 + x \le e^x$.
+    \item \textbf{3 pts:} Physical explanation of the transition from extensive ($2^m$) to sub-extensive ($\mathcal{O}(m^d)$) entropy.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 4 Solutions & Rubric
+% =========================================================================
+\section*{Problem 4: Algorithmic Stability of Strongly Convex ERM and Information Bounds [20 Points]}
+
+\subsection*{Part (a) [6 Points]: Strongly Convex Parameter Stability}
+
+\paragraph{Solution:}
+Let $\mathbf{w} = A(S)$ and $\mathbf{w}' = A(S^{(i)})$.
+The objectives are $F_S(\mathbf{w}) = \frac{1}{m}\sum_{j=1}^m \ell(\mathbf{w}, \mathbf{z}_j) + \frac{\lambda}{2}\|\mathbf{w}\|^2$ and $F_{S^{(i)}}(\mathbf{w}') = \frac{1}{m}\sum_{j \neq i} \ell(\mathbf{w}', \mathbf{z}_j) + \frac{1}{m}\ell(\mathbf{w}', \mathbf{z}_i') + \frac{\lambda}{2}\|\mathbf{w}'\|^2$.
+By $\lambda$-strong convexity and first-order optimality ($\nabla F_S(\mathbf{w}) = \mathbf{0}$):
+\begin{equation}
+\lambda \|\mathbf{w} - \mathbf{w}'\|^2 \le \langle \nabla F_S(\mathbf{w}) - \nabla F_S(\mathbf{w}'), \mathbf{w} - \mathbf{w}' \rangle = \langle \nabla F_{S^{(i)}}(\mathbf{w}') - \nabla F_S(\mathbf{w}'), \mathbf{w} - \mathbf{w}' \rangle.
+\end{equation}
+Evaluating the gradient difference at point $\mathbf{w}'$:
+\begin{equation}
+\nabla F_{S^{(i)}}(\mathbf{w}') - \nabla F_S(\mathbf{w}') = \frac{1}{m} \left( \nabla \ell(\mathbf{w}', \mathbf{z}_i') - \nabla \ell(\mathbf{w}', \mathbf{z}_i) \right).
+\end{equation}
+Applying Cauchy-Schwarz and the $L$-Lipschitz gradient bound ($\|\nabla \ell\| \le L$):
+\begin{equation}
+\lambda \|\mathbf{w} - \mathbf{w}'\|^2 \le \frac{1}{m} \|\nabla \ell(\mathbf{w}', \mathbf{z}_i') - \nabla \ell(\mathbf{w}', \mathbf{z}_i)\| \|\mathbf{w} - \mathbf{w}'\| \le \frac{2L}{m} \|\mathbf{w} - \mathbf{w}'\|.
+\end{equation}
+Dividing by $\lambda \|\mathbf{w} - \mathbf{w}'\|$:
+\begin{equation}
+\|\mathbf{w} - \mathbf{w}'\| \le \frac{2L}{\lambda m}.
+\end{equation}
+For any test point $\mathbf{z} \in \mathcal{Z}$:
+\begin{equation}
+|\ell(\mathbf{w}, \mathbf{z}) - \ell(\mathbf{w}', \mathbf{z})| \le L \|\mathbf{w} - \mathbf{w}'\| \le \frac{2L^2}{\lambda m} \implies \beta \le \frac{2L^2}{\lambda m}. \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Co-coercivity of strongly convex objective gradient.
+    \item \textbf{2 pts:} Cancellation of the $m-1$ shared loss terms and regularizer gradient.
+    \item \textbf{2 pts:} Cauchy-Schwarz and Lipschitz condition yielding parameter shift $\frac{2L}{\lambda m}$ and uniform stability $\frac{2L^2}{\lambda m}$.
+\end{itemize}
+
+\subsection*{Part (b) [7 Points]: Sherman-Morrison Resolvent Stability for Ridge Regression}
+
+\paragraph{Solution:}
+Let $\mathbf{A} = \mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I}$, so $\mathbf{G} = \mathbf{A}^{-1}$.
+The leave-one-out data matrix satisfies $\mathbf{X}_{\setminus i}^\top \mathbf{X}_{\setminus i} + m\lambda \mathbf{I} = \mathbf{A} - \mathbf{x}_i \mathbf{x}_i^\top$.
+By the Sherman-Morrison formula:
+\begin{equation}
+(\mathbf{A} - \mathbf{x}_i \mathbf{x}_i^\top)^{-1} = \mathbf{G} + \frac{\mathbf{G} \mathbf{x}_i \mathbf{x}_i^\top \mathbf{G}}{1 - \mathbf{x}_i^\top \mathbf{G} \mathbf{x}_i} = \mathbf{G} + \frac{\mathbf{G} \mathbf{x}_i \mathbf{x}_i^\top \mathbf{G}}{1 - h_{ii}}.
+\end{equation}
+Multiplying by the modified target vector $\mathbf{X}_{\setminus i}^\top \mathbf{y}_{\setminus i} = \mathbf{X}^\top \mathbf{y} - y_i \mathbf{x}_i$:
+\begin{align}
+\mathbf{w}_{S^{\setminus i}} &= \left( \mathbf{G} + \frac{\mathbf{G} \mathbf{x}_i \mathbf{x}_i^\top \mathbf{G}}{1 - h_{ii}} \right) (\mathbf{X}^\top \mathbf{y} - y_i \mathbf{x}_i) \nonumber \\
+&= \mathbf{G} \mathbf{X}^\top \mathbf{y} - y_i \mathbf{G} \mathbf{x}_i + \frac{\mathbf{G} \mathbf{x}_i (\mathbf{x}_i^\top \mathbf{G} \mathbf{X}^\top \mathbf{y}) - y_i h_{ii} \mathbf{G} \mathbf{x}_i}{1 - h_{ii}} \nonumber \\
+&= \mathbf{w}_S - y_i \mathbf{G} \mathbf{x}_i + \frac{\hat{y}_i \mathbf{G} \mathbf{x}_i - y_i h_{ii} \mathbf{G} \mathbf{x}_i}{1 - h_{ii}} \nonumber \\
+&= \mathbf{w}_S - \frac{(1 - h_{ii}) y_i \mathbf{G} \mathbf{x}_i - \hat{y}_i \mathbf{G} \mathbf{x}_i + y_i h_{ii} \mathbf{G} \mathbf{x}_i}{1 - h_{ii}} = \mathbf{w}_S - \frac{\hat{y}_i - y_i}{1 - h_{ii}} \mathbf{G} \mathbf{x}_i.
+\end{align}
+Rearranging:
+\begin{equation}
+\mathbf{w}_S - \mathbf{w}_{S^{\setminus i}} = \frac{\mathbf{w}_S^\top \mathbf{x}_i - y_i}{1 - h_{ii}} \mathbf{G} \mathbf{x}_i.
+\end{equation}
+Since $\mathbf{X}^\top \mathbf{X} \succeq \mathbf{0}$, $\|\mathbf{G}\|_2 \le \frac{1}{m\lambda}$.
+Thus $h_{ii} = \mathbf{x}_i^\top \mathbf{G} \mathbf{x}_i \le \|\mathbf{G}\|_2 \|\mathbf{x}_i\|_2^2 \le \frac{R^2}{m\lambda}$.
+Taking Euclidean norms:
+\begin{equation}
+\|\mathbf{w}_S - \mathbf{w}_{S^{\setminus i}}\|_2 \le \frac{|\hat{y}_i - y_i|}{1 - \frac{R^2}{m\lambda}} \|\mathbf{G}\|_2 \|\mathbf{x}_i\|_2 \le \frac{|\hat{y}_i - y_i|}{1 - \frac{R^2}{m\lambda}} \frac{R}{m\lambda} = \frac{R |\hat{y}_i - y_i|}{m\lambda - R^2}. \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{3 pts:} Correct application of Sherman-Morrison inversion to $\mathbf{A} - \mathbf{x}_i \mathbf{x}_i^\top$.
+    \item \textbf{2 pts:} Algebraic simplification reducing to $\frac{\hat{y}_i - y_i}{1 - h_{ii}}\mathbf{G}\mathbf{x}_i$.
+    \item \textbf{2 pts:} Resolvent norm bound $\|\mathbf{G}\|_2 \le \frac{1}{m\lambda}$ and derivation of the final explicit bound.
+\end{itemize}
+
+\subsection*{Part (c) [7 Points]: Information-Theoretic Duality and Generalization}
+
+\paragraph{Solution:}
+In the mutual information framework (Xu \& Raginsky, 2017), the expected generalization error satisfies:
+\begin{equation}
+\left| \mathbb{E}\left[ R(W) - \hat{R}_S(W) \right] \right| \le \sqrt{\frac{2\sigma^2 I(S; W)}{m}}.
+\end{equation}
+By sub-additivity: $I(S; W) \le \sum_{i=1}^m I(\mathbf{Z}_i; W)$.
+For an algorithm with uniform stability $\beta = \mathcal{O}(1/m)$, the output hypothesis $W = A(S)$ changes by at most $\mathcal{O}(1/m)$ when a single point $\mathbf{Z}_i$ is perturbed.
+Under Gaussian or strongly convex Gibbs noise, the conditional distributions $P_{W \mid S}$ and $P_{W \mid S^{(i)}}$ have bounded KL divergence:
+\begin{equation}
+D_{\mathrm{KL}}\left( P_{W \mid S} \,\|\, P_{W \mid S^{(i)}} \right) \le \mathcal{O}\left( \beta^2 \right) = \mathcal{O}\left( \frac{1}{m^2} \right).
+\end{equation}
+Consequently, the mutual information per sample scales quadratically:
+\begin{equation}
+I(\mathbf{Z}_i; W) = \mathcal{O}\left( \frac{1}{m^2} \right).
+\end{equation}
+Summing over all $m$ training points yields a sub-extensive total mutual information:
+\begin{equation}
+I(S; W) \le \sum_{i=1}^m \mathcal{O}\left( \frac{1}{m^2} \right) = \mathcal{O}\left( \frac{1}{m} \right).
+\end{equation}
+Substituting $I(S; W) = \mathcal{O}(1/m)$ into the Xu-Raginsky bound:
+\begin{equation}
+\left| \mathbb{E}\left[ R(W) - \hat{R}_S(W) \right] \right| \le \sqrt{\frac{2\sigma^2 \cdot \mathcal{O}(1/m)}{m}} = \sqrt{\mathcal{O}\left( \frac{1}{m^2} \right)} = \mathcal{O}\left( \frac{1}{m} \right). \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Statement of the Xu-Raginsky mutual information generalization bound.
+    \item \textbf{3 pts:} Connecting uniform stability $\beta = \mathcal{O}(1/m)$ to quadratic individual leakage $I(\mathbf{Z}_i; W) = \mathcal{O}(1/m^2)$.
+    \item \textbf{2 pts:} Evaluating total mutual information $I(S; W) = \mathcal{O}(1/m)$ to achieve the exact $\mathcal{O}(1/m)$ rate.
+\end{itemize}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 5 Solutions & Rubric
+% =========================================================================
+\section*{Problem 5: Random Matrix Theory, Minimum-Norm Interpolator \& Double Descent [20 Points]}
+
+\subsection*{Part (a) [7 Points]: SVD Decoupling of Signal and Noise}
+
+\paragraph{Solution:}
+Let $\mathbf{X} = \mathbf{U} \mathbf{S} \mathbf{V}_\parallel^\top$ be the compact SVD of $\mathbf{X} \in \mathbb{R}^{N \times P}$ ($P > N$).
+Then $\mathbf{X}^\dagger = \mathbf{V}_\parallel \mathbf{S}^{-1} \mathbf{U}^\top$.
+Multiplying by $\mathbf{y} = \mathbf{X}\boldsymbol{\beta}^* + \boldsymbol{\epsilon}$:
+\begin{equation}
+\hat{\mathbf{w}} = \mathbf{X}^\dagger (\mathbf{X}\boldsymbol{\beta}^* + \boldsymbol{\epsilon}) = (\mathbf{V}_\parallel \mathbf{S}^{-1} \mathbf{U}^\top)(\mathbf{U}\mathbf{S}\mathbf{V}_\parallel^\top \boldsymbol{\beta}^*) + \mathbf{X}^\dagger \boldsymbol{\epsilon} = \mathbf{V}_\parallel \mathbf{V}_\parallel^\top \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon} = \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon}.
+\end{equation}
+On test point $\mathbf{x}_{\mathrm{test}} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_P)$ with true label $y_{\mathrm{test}} = \mathbf{x}_{\mathrm{test}}^\top \boldsymbol{\beta}^* + \epsilon_{\mathrm{test}}$:
+\begin{equation}
+R(\hat{\mathbf{w}}) = \mathbb{E}\left[ (\mathbf{x}_{\mathrm{test}}^\top (\boldsymbol{\beta}^* - \hat{\mathbf{w}}) + \epsilon_{\mathrm{test}})^2 \right] = \|\boldsymbol{\beta}^* - \hat{\mathbf{w}}\|_2^2 + \sigma^2.
+\end{equation}
+Conditioned on $\mathbf{X}$:
+\begin{equation}
+\boldsymbol{\beta}^* - \hat{\mathbf{w}} = \boldsymbol{\beta}^* - \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* - \mathbf{X}^\dagger \boldsymbol{\epsilon} = \mathbf{\Pi}_\perp \boldsymbol{\beta}^* - \mathbf{X}^\dagger \boldsymbol{\epsilon}.
+\end{equation}
+Since $\mathbf{\Pi}_\perp \boldsymbol{\beta}^* \in \operatorname{Null}(\mathbf{X})$ and $\mathbf{X}^\dagger \boldsymbol{\epsilon} \in \operatorname{Row}(\mathbf{X})$, they are strictly orthogonal:
+\begin{equation}
+\langle \mathbf{\Pi}_\perp \boldsymbol{\beta}^*, \mathbf{X}^\dagger \boldsymbol{\epsilon} \rangle = 0.
+\end{equation}
+By the Pythagorean theorem:
+\begin{equation}
+\|\boldsymbol{\beta}^* - \hat{\mathbf{w}}\|_2^2 = \|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2 + \|\mathbf{X}^\dagger \boldsymbol{\epsilon}\|_2^2.
+\end{equation}
+Taking expectation over the noise $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N)$:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\epsilon}}\left[ \|\mathbf{X}^\dagger \boldsymbol{\epsilon}\|_2^2 \right] = \sigma^2 \operatorname{tr}\left( (\mathbf{X}^\dagger)^\top \mathbf{X}^\dagger \right) = \sigma^2 \operatorname{tr}\left( \mathbf{U} \mathbf{S}^{-2} \mathbf{U}^\top \right) = \sigma^2 \operatorname{tr}\left( (\mathbf{X}\mathbf{X}^\top)^{-1} \right).
+\end{equation}
+Therefore:
+\begin{equation}
+R(\hat{\mathbf{w}}) = \sigma^2 + \mathbb{E}\left[ \|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2 \right] + \sigma^2 \mathbb{E}\left[ \operatorname{tr}\left( (\mathbf{X}\mathbf{X}^\top)^{-1} \right) \right]. \quad \qedsymbol
+\end{equation}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} SVD representation of pseudoinverse and derivation of $\hat{\mathbf{w}} = \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon}$.
+    \item \textbf{3 pts:} Proof of strict orthogonality $\langle \mathbf{\Pi}_\perp \boldsymbol{\beta}^*, \mathbf{X}^\dagger \boldsymbol{\epsilon} \rangle = 0$ via row space and null space decomposition.
+    \item \textbf{2 pts:} Noise expectation yielding trace of $(\mathbf{X}\mathbf{X}^\top)^{-1}$.
+\end{itemize}
+
+\subsection*{Part (b) [7 Points]: Asymptotic Risk \& Wishart Expectation}
+
+\paragraph{Solution:}
+\textbf{1. Bias Expectation:}
+By rotational symmetry of isotropic Gaussian vectors, $\mathbb{E}[\mathbf{\Pi}_\perp] = \frac{\operatorname{tr}(\mathbf{\Pi}_\perp)}{P}\mathbf{I}_P = \frac{P - N}{P}\mathbf{I}_P = (1 - 1/\gamma)\mathbf{I}_P$.
+Therefore:
+\begin{equation}
+\mathbb{E}\left[ \|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2 \right] = {\boldsymbol{\beta}^*}^\top \mathbb{E}[\mathbf{\Pi}_\perp] \boldsymbol{\beta}^* = \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right).
+\end{equation}
+
+\textbf{2. Variance Expectation via Bartlett Decomposition:}
+The matrix $\mathbf{X}\mathbf{X}^\top \sim \mathcal{W}_N(P, \mathbf{I}_N)$.
+Its inverse follows $\mathcal{W}_N^{-1}(P, \mathbf{I}_N)$ with mean $\frac{1}{P - N - 1}\mathbf{I}_N$.
+Taking the trace:
+\begin{equation}
+\operatorname{tr}\left( \mathbb{E}\left[ (\mathbf{X}\mathbf{X}^\top)^{-1} \right] \right) = \frac{N}{P - N - 1} = \frac{1}{\frac{P}{N} - 1 - \frac{1}{N}} \to \frac{1}{\gamma - 1}.
+\end{equation}
+Summing all terms yields the asymptotic risk:
+\begin{equation}
+R(\hat{\mathbf{w}}) = \sigma^2 + \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right) + \sigma^2 \frac{1}{\gamma - 1}.
+\end{equation}
+
+\textbf{3. Physical Mechanism of Divergence and Descent:}
+\begin{itemize}
+    \item As $\gamma \to 1^+$, the denominator $\gamma - 1 \to 0$. The smallest eigenvalue of $\mathbf{X}\mathbf{X}^\top$ vanishes ($\lambda_{\min} \to 0$), causing critical susceptibility divergence.
+    \item As $\gamma \to \infty$, the variance $\frac{\sigma^2}{\gamma - 1} \to 0$.
+    The label noise $\boldsymbol{\epsilon}$ is dispersed across $P - N$ orthogonal null directions, each absorbing an infinitesimal variance $\mathcal{O}(1/P) \to 0$. \qedsymbol
+\end{itemize}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Calculation of expected projection bias $(1 - 1/\gamma)\|\boldsymbol{\beta}^*\|_2^2$.
+    \item \textbf{3 pts:} Inverse Wishart trace calculation giving $\frac{N}{P - N - 1} \to \frac{1}{\gamma - 1}$.
+    \item \textbf{2 pts:} Physical explanation of the divergence at $\gamma \to 1$ and noise vanishing as $\gamma \to \infty$.
+\end{itemize}
+
+\subsection*{Part (c) [6 Points]: BLLT Effective Ranks and Harmonic Spectral Threshold}
+
+\paragraph{Solution:}
+The BLLT condition for benign overfitting requires the existence of a split $k^*$ such that:
+\begin{equation}
+k^* \ll N, \quad r_{k^*}(\boldsymbol{\Sigma}) \ll N, \quad \text{and} \quad R_{k^*}(\boldsymbol{\Sigma}) \gg N.
+\end{equation}
+For power-law decay $\lambda_j = j^{-\alpha}$:
+\begin{align}
+\sum_{j > k} \lambda_j &\approx \int_k^\infty x^{-\alpha} dx = \frac{k^{1 - \alpha}}{\alpha - 1} \quad (\text{for } \alpha > 1), \\
+\sum_{j > k} \lambda_j^2 &\approx \int_k^\infty x^{-2\alpha} dx = \frac{k^{1 - 2\alpha}}{2\alpha - 1}.
+\end{align}
+Computing the participation ratio (second effective rank):
+\begin{equation}
+R_k(\boldsymbol{\Sigma}) = \frac{\left( \sum_{j > k} \lambda_j \right)^2}{\sum_{j > k} \lambda_j^2} \approx \frac{\left( \frac{k^{1 - \alpha}}{\alpha - 1} \right)^2}{\frac{k^{1 - 2\alpha}}{2\alpha - 1}} = \frac{2\alpha - 1}{(\alpha - 1)^2} k = \Theta(k).
+\end{equation}
+Notice that for all $\alpha > 1$, $R_k(\boldsymbol{\Sigma}) = \Theta(k)$.
+To achieve $R_k \gg N$, we must have $k \gg N$.
+However, the signal compression requirement demands $k \ll N$.
+These two conditions are mutually contradictory!
+Thus, for $\alpha > 1$, benign overfitting is \textbf{impossible}: the spectrum decays too quickly, so high-frequency modes cannot absorb the noise without destroying the low-frequency signal.
+
+At the harmonic threshold $\alpha = 1$ with dimension $P$:
+\begin{equation}
+\sum_{j > k}^P \frac{1}{j} \approx \ln(P/k), \quad \sum_{j > k}^P \frac{1}{j^2} \approx \frac{1}{k} \implies R_k(\boldsymbol{\Sigma}) \approx \frac{\ln^2(P/k)}{1/k} = k \ln^2(P/k).
+\end{equation}
+If $P \ge e^{\sqrt{N}}$, then $R_k \gg N$ even when $k \ll N$!
+Therefore, benign overfitting is possible if and only if $\alpha = 1$. \qedsymbol
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 pts:} Correct integral evaluation of tail sums and proving $R_k(\boldsymbol{\Sigma}) = \Theta(k)$ for $\alpha > 1$.
+    \item \textbf{2 pts:} Proof of contradiction between $k \ll N$ and $R_k \gg N$ for $\alpha > 1$.
+    \item \textbf{2 pts:} Evaluation at the harmonic threshold $\alpha = 1$ demonstrating $R_k = k \ln^2(P/k) \gg N$.
+\end{itemize}
+
+\end{document}

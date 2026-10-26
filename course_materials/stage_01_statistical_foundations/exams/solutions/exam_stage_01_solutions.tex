@@ -1,0 +1,479 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{solution}{Solution to Problem}
+
+\title{\textbf{Stage 1 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Complete Analytical Solution Manual \& Detailed Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Time Allowed: 3 Hours \quad \textbar \quad Total Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Grading Philosophy \& Rubric Overview:} \\
+This solution manual provides fully unskipped derivations, rigorous analytical proofs, and grading rubrics for the Stage 1 Qualifying Examination. Each problem carries 20 points, divided as indicated in each section.
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 1: Statistical Decision Theory & Reject Option
+% =========================================================================
+\begin{solution}[Variational Risk Minimization, Quantile Losses, and Reject Option]
+\mbox{}
+
+\paragraph{Part (a): Quantile Pinball Loss and Leibniz Rule [5 Points]}
+The expected conditional risk is:
+\begin{equation}
+\mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) = (1 - \tau) \int_{-\infty}^{\hat{y}} (\hat{y} - y) p(y \mid \mathbf{x}) \, dy + \tau \int_{\hat{y}}^\infty (y - \hat{y}) p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+Applying Leibniz's integral rule for differentiation with variable limits:
+\begin{align}
+\frac{d}{d\hat{y}} \mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) &= (1 - \tau) \left[ (\hat{y} - \hat{y}) p(\hat{y} \mid \mathbf{x}) \cdot 1 + \int_{-\infty}^{\hat{y}} 1 \cdot p(y \mid \mathbf{x}) \, dy \right] \nonumber \\
+&\quad + \tau \left[ -(\hat{y} - \hat{y}) p(\hat{y} \mid \mathbf{x}) \cdot 1 + \int_{\hat{y}}^\infty (-1) \cdot p(y \mid \mathbf{x}) \, dy \right] \nonumber \\
+&= (1 - \tau) P(Y \le \hat{y} \mid \mathbf{x}) - \tau P(Y > \hat{y} \mid \mathbf{x}) \nonumber \\
+&= (1 - \tau) F(\hat{y} \mid \mathbf{x}) - \tau (1 - F(\hat{y} \mid \mathbf{x})) = F(\hat{y} \mid \mathbf{x}) - \tau.
+\end{align}
+Setting the first derivative to zero:
+\begin{equation}
+F(\hat{y}^* \mid \mathbf{x}) - \tau = 0 \implies F(\hat{y}^* \mid \mathbf{x}) = \tau.
+\end{equation}
+The second derivative is $\frac{d^2}{d\hat{y}^2} \mathcal{R}_\tau = p(\hat{y} \mid \mathbf{x}) > 0$, confirming a unique global minimum at the conditional quantile:
+\begin{equation}
+f^*(\mathbf{x}) = q_\tau(Y \mid \mathbf{X} = \mathbf{x}).
+\end{equation}
+\textit{Grading Rubric:} 2 pts for splitting the integral and applying Leibniz's rule; 2 pts for algebraic simplification to $F(\hat{y}\mid\mathbf{x}) - \tau$; 1 pt for second derivative and quantile definition.
+
+\paragraph{Part (b): Bayes Decision Rule for 0--1 Loss and Bayes Error Rate [5 Points]}
+Let $\mathcal{R}_1, \dots, \mathcal{R}_K$ partition $\mathcal{X}$ such that $\mathbf{x} \in \mathcal{R}_k \implies f(\mathbf{x}) = \mathcal{C}_k$.
+The probability of correct classification is:
+\begin{equation}
+P(\text{correct}) = \sum_{k=1}^K \int_{\mathcal{R}_k} P(\mathcal{C}_k \mid \mathbf{x}) p(\mathbf{x}) \, d\mathbf{x}.
+\end{equation}
+The 0--1 misclassification risk is $R[f] = 1 - P(\text{correct})$. To minimize $R[f]$, we maximize $P(\text{correct})$.
+Since $\{\mathcal{R}_k\}$ are mutually disjoint, each $\mathbf{x} \in \mathcal{X}$ must be assigned to the region $\mathcal{R}_k$ that maximizes the integrand $P(\mathcal{C}_k \mid \mathbf{x})$:
+\begin{equation}
+f^*(\mathbf{x}) = \arg\max_{k \in \{1,\dots,K\}} P(\mathcal{C}_k \mid \mathbf{X} = \mathbf{x}).
+\end{equation}
+The minimal attainable error is the \textbf{Bayes error rate}:
+\begin{equation}
+R^* = 1 - \int_\mathcal{X} \left( \max_{k \in \{1,\dots,K\}} P(\mathcal{C}_k \mid \mathbf{x}) \right) p(\mathbf{x}) \, d\mathbf{x}.
+\end{equation}
+It represents the intrinsic, irreducible aleatoric uncertainty caused by the non-zero overlap of the class-conditional densities $p(\mathbf{x} \mid \mathcal{C}_k)$. No model, regardless of parameter count or training data, can achieve an error rate lower than $R^*$. \\
+\textit{Grading Rubric:} 2 pts for setting up integral over partition; 2 pts for maximizing pointwise; 1 pt for definition of $R^*$ and physical interpretation of aleatoric uncertainty.
+
+\paragraph{Part (c): Asymmetric Cost Threshold [5 Points]}
+Let $p \equiv P(Y = 1 \mid \mathbf{x})$. The conditional risks of the two possible decisions are:
+\begin{align}
+\mathcal{R}(\hat{y} = 0 \mid \mathbf{x}) &= c_{\text{FN}} P(Y = 1 \mid \mathbf{x}) = c_{\text{FN}} p, \\
+\mathcal{R}(\hat{y} = 1 \mid \mathbf{x}) &= c_{\text{FP}} P(Y = 0 \mid \mathbf{x}) = c_{\text{FP}} (1 - p).
+\end{align}
+We predict $\hat{y} = 1$ if and only if $\mathcal{R}(1 \mid \mathbf{x}) < \mathcal{R}(0 \mid \mathbf{x})$:
+\begin{equation}
+c_{\text{FP}} (1 - p) < c_{\text{FN}} p \iff c_{\text{FP}} < (c_{\text{FP}} + c_{\text{FN}}) p \iff p > \frac{c_{\text{FP}}}{c_{\text{FP}} + c_{\text{FN}}}.
+\end{equation}
+Thus, the optimal threshold is:
+\begin{equation}
+\tau^* = \frac{c_{\text{FP}}}{c_{\text{FP}} + c_{\text{FN}}}.
+\end{equation}
+\textit{Grading Rubric:} 2 pts for formulating conditional risks; 2 pts for setting up the inequality; 1 pt for final threshold expression.
+
+\paragraph{Part (d): Optimal Bayes Reject Option [5 Points]}
+Let $\eta(\mathbf{x}) \triangleq P(\mathcal{C}_1 \mid \mathbf{x})$.
+Under 0--1 loss, the expected cost of choosing $\mathcal{C}_1$ is $1 - \eta(\mathbf{x})$; the expected cost of choosing $\mathcal{C}_2$ is $\eta(\mathbf{x})$.
+The minimal misclassification cost without rejection is:
+\begin{equation}
+\min(1 - \eta(\mathbf{x}), \, \eta(\mathbf{x})) = 1 - \max(\eta(\mathbf{x}), \, 1 - \eta(\mathbf{x})).
+\end{equation}
+The cost of choosing the reject action is fixed at $d$.
+We reject if and only if the rejection cost is strictly lower than the expected cost of making a classification:
+\begin{equation}
+d < 1 - \max(\eta(\mathbf{x}), \, 1 - \eta(\mathbf{x})) \iff \max(\eta(\mathbf{x}), \, 1 - \eta(\mathbf{x})) < 1 - d.
+\end{equation}
+Since $\eta \in [0, 1]$, the condition $\max(\eta, 1-\eta) < 1 - d$ requires both:
+\begin{equation}
+\eta(\mathbf{x}) < 1 - d \quad \text{and} \quad 1 - \eta(\mathbf{x}) < 1 - d \iff \eta(\mathbf{x}) > d.
+\end{equation}
+Thus, the rejection region in input space is:
+\begin{equation}
+\mathcal{R}_{\text{reject}} = \left\{ \mathbf{x} \in \mathcal{X} : d < P(\mathcal{C}_1 \mid \mathbf{x}) < 1 - d \right\}.
+\end{equation}
+The optimal decision rule is:
+\begin{equation}
+f^*(\mathbf{x}) = \begin{cases} \mathcal{C}_1 & \text{if } P(\mathcal{C}_1 \mid \mathbf{x}) \ge 1 - d, \\ \mathcal{C}_2 & \text{if } P(\mathcal{C}_1 \mid \mathbf{x}) \le d, \\ \text{Reject} & \text{if } d < P(\mathcal{C}_1 \mid \mathbf{x}) < 1 - d. \end{cases}
+\end{equation}
+\textit{Grading Rubric:} 2 pts for setting up cost comparison against $d$; 2 pts for derivation of interval $(d, 1-d)$; 1 pt for final three-way decision rule.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 2: Bias-Variance Decomposition & Optimism
+% =========================================================================
+\begin{solution}[Thermodynamic Bias-Variance Decomposition and In-Sample Optimism]
+\mbox{}
+
+\paragraph{Part (a): Three-Term Bias-Variance Proof [6 Points]}
+Let $\bar{f}(\mathbf{x}_0) = \mathbb{E}_\mathcal{D}[\hat{f}_\mathcal{D}(\mathbf{x}_0)]$. Substitute $Y_0 = f(\mathbf{x}_0) + \epsilon_0$:
+\begin{align}
+Y_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0) &= (f(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)) + (\bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0)) + \epsilon_0 \nonumber \\
+&\triangleq A + B + C.
+\end{align}
+Squaring and expanding:
+\begin{equation}
+(A + B + C)^2 = A^2 + B^2 + C^2 + 2AB + 2AC + 2BC.
+\end{equation}
+Taking the joint expectation $\mathbb{E}_{\mathcal{D}, \epsilon_0}$:
+\begin{enumerate}
+    \item $\mathbb{E}[A^2] = (f(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0))^2 = \operatorname{Bias}^2(\hat{f}(\mathbf{x}_0))$.
+    \item $\mathbb{E}[B^2] = \mathbb{E}_\mathcal{D}[(\hat{f}_\mathcal{D}(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0))^2] = \operatorname{Var}(\hat{f}(\mathbf{x}_0))$.
+    \item $\mathbb{E}[C^2] = \mathbb{E}_{\epsilon_0}[\epsilon_0^2] = \sigma^2$.
+    \item $\mathbb{E}[2AB] = 2(f(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)) \mathbb{E}_\mathcal{D}[\bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0)] = 2(f - \bar{f})(\bar{f} - \bar{f}) = 0$.
+    \item $\mathbb{E}[2AC] = 2(f(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)) \mathbb{E}_{\epsilon_0}[\epsilon_0] = 2(f - \bar{f}) \cdot 0 = 0$.
+    \item $\mathbb{E}[2BC] = 2 \mathbb{E}_\mathcal{D}[\bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0)] \mathbb{E}_{\epsilon_0}[\epsilon_0] = 0$, by the statistical independence of $\mathcal{D}$ and $\epsilon_0$.
+\end{enumerate}
+Summing the terms yields:
+\begin{equation}
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[(Y_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0))^2] = \operatorname{Bias}^2(\hat{f}(\mathbf{x}_0)) + \operatorname{Var}(\hat{f}(\mathbf{x}_0)) + \sigma^2. \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 2 pts for trinomial decomposition; 2 pts for defining the three primary terms; 2 pts for showing all three cross-terms vanish explicitly.
+
+\paragraph{Part (b): Thermodynamic Analogy [4 Points]}
+In statistical thermodynamics, the Helmholtz free energy is $F = U - TS$.
+\begin{itemize}
+    \item The internal energy $U$ penalizes configurations that deviate from the deterministic ground state; this corresponds directly to $\operatorname{Bias}^2$ (approximation error due to model rigidity).
+    \item The entropic term $TS$ accounts for thermal dispersion across microstates; this corresponds to $\operatorname{Var}$ (fluctuations across random dataset realizations).
+    \item A regularization parameter $\lambda$ in empirical risk minimization $\min \{ R_{\text{emp}} + \lambda \Omega \}$ acts as inverse temperature $\beta = 1/T$:
+    \begin{itemize}
+        \item As $\lambda \to \infty$ ($T \to 0$): thermal fluctuations are frozen out ($\operatorname{Var} \to 0$), but the model freezes into a rigid, highly biased state ($\operatorname{Bias}^2 \gg 0$).
+        \item As $\lambda \to 0$ ($T \to \infty$): entropy dominates, the estimator fluctuates chaotically with every sample ($\operatorname{Var} \to \infty$), while fitting training noise.
+    \end{itemize}
+\end{itemize}
+\textit{Grading Rubric:} 2 pts for identifying Bias $\leftrightarrow U$ and Variance $\leftrightarrow TS$; 2 pts for establishing $\lambda \leftrightarrow 1/T$ and explaining limits.
+
+\paragraph{Part (c): Training Optimism Theorem [5 Points]}
+We compute the expected in-sample error and training error:
+\begin{align}
+N \cdot \operatorname{Err}_{\text{in}} &= \mathbb{E}_{\mathbf{y}, \mathbf{y}_{\text{new}}}[\|\mathbf{y}_{\text{new}} - \hat{\mathbf{y}}\|_2^2] = \sum_{i=1}^N \left( \mathbb{E}[y_{\text{new}, i}^2] - 2\mathbb{E}[y_{\text{new}, i} \hat{y}_i] + \mathbb{E}[\hat{y}_i^2] \right), \\
+N \cdot \overline{\operatorname{err}} &= \mathbb{E}_\mathbf{y}[\|\mathbf{y} - \hat{\mathbf{y}}\|_2^2] = \sum_{i=1}^N \left( \mathbb{E}[y_i^2] - 2\mathbb{E}[y_i \hat{y}_i] + \mathbb{E}[\hat{y}_i^2] \right).
+\end{align}
+Since $\mathbf{y}_{\text{new}} \stackrel{d}{=} \mathbf{y}$, $\mathbb{E}[y_{\text{new}, i}^2] = \mathbb{E}[y_i^2]$. Furthermore, $\mathbf{y}_{\text{new}}$ is independent of $\hat{\mathbf{y}}$, so $\mathbb{E}[y_{\text{new}, i} \hat{y}_i] = \mathbb{E}[y_i] \mathbb{E}[\hat{y}_i]$.
+Subtracting the two equations:
+\begin{align}
+N (\operatorname{Err}_{\text{in}} - \overline{\operatorname{err}}) &= 2 \sum_{i=1}^N \left( \mathbb{E}[y_i \hat{y}_i] - \mathbb{E}[y_i] \mathbb{E}[\hat{y}_i] \right) = 2 \sum_{i=1}^N \operatorname{Cov}(\hat{y}_i, y_i).
+\end{align}
+For a linear smoother $\hat{\mathbf{y}} = \mathbf{S}\mathbf{y}$:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{y}}, \mathbf{y}) = \operatorname{Cov}(\mathbf{S}\mathbf{y}, \mathbf{y}) = \mathbf{S} \operatorname{Cov}(\mathbf{y}) = \sigma^2 \mathbf{S}.
+\end{equation}
+Taking the trace:
+\begin{equation}
+\sum_{i=1}^N \operatorname{Cov}(\hat{y}_i, y_i) = \operatorname{tr}(\sigma^2 \mathbf{S}) = \sigma^2 \operatorname{tr}(\mathbf{S}).
+\end{equation}
+Dividing by $N$ proves:
+\begin{equation}
+\operatorname{Opt} = \frac{2\sigma^2}{N} \operatorname{tr}(\mathbf{S}). \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 2 pts for setting up the difference of expectations; 2 pts for expressing optimism as covariance sum; 1 pt for substituting linear smoother covariance to get $\frac{2\sigma^2}{N}\operatorname{tr}(\mathbf{S})$.
+
+\paragraph{Part (d): OLS Hat Matrix and Mallows' $C_p$ [5 Points]}
+For OLS with full-rank design matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$, $\mathbf{S} = \mathbf{H} = \mathbf{X}(\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top$.
+Using the cyclic property of the trace:
+\begin{equation}
+\operatorname{tr}(\mathbf{H}) = \operatorname{tr}\left( \mathbf{X}(\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \right) = \operatorname{tr}\left( (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{X} \right) = \operatorname{tr}(\mathbf{I}_p) = p.
+\end{equation}
+Assuming the true model is linear (so bias is zero):
+\begin{align}
+\operatorname{Err}_{\text{in}} &= \sigma^2 \left( 1 + \frac{p}{N} \right), \\
+\overline{\operatorname{err}} &= \sigma^2 \left( 1 - \frac{p}{N} \right).
+\end{align}
+The optimism is $\operatorname{Opt} = \frac{2p}{N}\sigma^2$.
+Adding the optimism to the empirical training error $\overline{\operatorname{err}}$ gives an unbiased estimate of the in-sample test error:
+\begin{equation}
+\widehat{\operatorname{Err}}_{\text{in}} = \frac{1}{N} \|\mathbf{y} - \hat{\mathbf{y}}\|_2^2 + \frac{2p}{N} \hat{\sigma}^2 \triangleq C_p.
+\end{equation}
+This is \textbf{Mallows' $C_p$ statistic}. \\
+\textit{Grading Rubric:} 2 pts for proving $\operatorname{tr}(\mathbf{H}) = p$; 2 pts for evaluating $\operatorname{Err}_{\text{in}}$ and $\overline{\operatorname{err}}$; 1 pt for deriving Mallows' $C_p$.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 3: Gauss-Markov Theorem & Ridge Spectral Filtering
+% =========================================================================
+\begin{solution}[The Gauss-Markov Theorem and Ridge Spectral Dynamics]
+\mbox{}
+
+\paragraph{Part (a): Gauss-Markov Theorem in the Loewner Order [6 Points]}
+Let $\hat{\mathbf{w}} = (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{y}$ be OLS. Let $\tilde{\mathbf{w}} = \mathbf{C}\mathbf{y}$ be any linear estimator.
+Write $\mathbf{C} = (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top + \mathbf{D}$.
+Taking expectations:
+\begin{equation}
+\mathbb{E}[\tilde{\mathbf{w}}] = \mathbf{C} \mathbf{X} \mathbf{w}^* = \left( (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{X} + \mathbf{D}\mathbf{X} \right) \mathbf{w}^* = (\mathbf{I}_p + \mathbf{D}\mathbf{X}) \mathbf{w}^*.
+\end{equation}
+For $\tilde{\mathbf{w}}$ to be unbiased for all $\mathbf{w}^* \in \mathbb{R}^p$, we must have:
+\begin{equation}
+\mathbf{D} \mathbf{X} = \mathbf{0}_{p \times p} \implies \mathbf{X}^\top \mathbf{D}^\top = \mathbf{0}_{p \times p}.
+\end{equation}
+Computing the covariance matrix of $\tilde{\mathbf{w}}$:
+\begin{align}
+\operatorname{Cov}(\tilde{\mathbf{w}}) &= \sigma^2 \mathbf{C} \mathbf{C}^\top = \sigma^2 \left( (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top + \mathbf{D} \right) \left( (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top + \mathbf{D} \right)^\top \nonumber \\
+&= \sigma^2 \left[ (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} + (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{D}^\top + \mathbf{D}\mathbf{X}(\mathbf{X}^\top \mathbf{X})^{-1} + \mathbf{D}\mathbf{D}^\top \right].
+\end{align}
+Using $\mathbf{D}\mathbf{X} = \mathbf{0}$ and $\mathbf{X}^\top \mathbf{D}^\top = \mathbf{0}$, the cross-terms vanish:
+\begin{equation}
+\operatorname{Cov}(\tilde{\mathbf{w}}) = \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} + \sigma^2 \mathbf{D}\mathbf{D}^\top = \operatorname{Cov}(\hat{\mathbf{w}}) + \sigma^2 \mathbf{D}\mathbf{D}^\top.
+\end{equation}
+For any non-zero vector $\mathbf{a} \in \mathbb{R}^p$:
+\begin{equation}
+\mathbf{a}^\top \left( \operatorname{Cov}(\tilde{\mathbf{w}}) - \operatorname{Cov}(\hat{\mathbf{w}}) \right) \mathbf{a} = \sigma^2 \mathbf{a}^\top \mathbf{D}\mathbf{D}^\top \mathbf{a} = \sigma^2 \|\mathbf{D}^\top \mathbf{a}\|_2^2 \ge 0.
+\end{equation}
+Thus $\operatorname{Cov}(\tilde{\mathbf{w}}) \succeq \operatorname{Cov}(\hat{\mathbf{w}})$ in the Loewner order. \\
+\textit{Grading Rubric:} 2 pts for unbiasedness condition $\mathbf{D}\mathbf{X} = \mathbf{0}$; 2 pts for expanding covariance and vanishing cross-terms; 2 pts for Loewner semi-definiteness deduction.
+
+\paragraph{Part (b): SVD Decomposition and Multicollinearity [4 Points]}
+Substituting $\mathbf{X} = \mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top$ into the OLS covariance:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{w}}) = \sigma^2 (\mathbf{X}^\top \mathbf{X})^{-1} = \sigma^2 (\mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top)^{-1} = \sigma^2 \mathbf{V} \boldsymbol{\Sigma}^{-2} \mathbf{V}^\top = \sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^2} \mathbf{v}_j \mathbf{v}_j^\top.
+\end{equation}
+The variance of the parameter estimate projected along the eigenvector $\mathbf{v}_j$ is:
+\begin{equation}
+\operatorname{Var}(\mathbf{v}_j^\top \hat{\mathbf{w}}) = \frac{\sigma^2}{\sigma_j^2}.
+\end{equation}
+When two or more features are near-collinear, the smallest singular value $\sigma_p \to 0$. The condition number $\kappa(\mathbf{X}) = \sigma_1 / \sigma_p \to \infty$. Consequently, infinitesimal noise in $\mathbf{y}$ aligned with $\mathbf{u}_p$ is amplified by $\frac{1}{\sigma_p^2} \to \infty$, causing catastrophic variance explosion along $\mathbf{v}_p$. \\
+\textit{Grading Rubric:} 2 pts for SVD expansion of covariance; 2 pts for explaining variance explosion along $\mathbf{v}_p$.
+
+\paragraph{Part (c): Ridge Shrinkage and Spectral Low-Pass Filtering [5 Points]}
+The Ridge estimator is:
+\begin{align}
+\hat{\mathbf{w}}_\lambda &= (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} \mathbf{X}^\top \mathbf{y} \nonumber \\
+&= \left( \mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top + \lambda \mathbf{V} \mathbf{I} \mathbf{V}^\top \right)^{-1} \mathbf{V} \boldsymbol{\Sigma} \mathbf{U}^\top \mathbf{y} \nonumber \\
+&= \mathbf{V} (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I})^{-1} \boldsymbol{\Sigma} \mathbf{U}^\top \mathbf{y} \nonumber \\
+&= \sum_{j=1}^p \left( \frac{\sigma_j}{\sigma_j^2 + \lambda} \right) (\mathbf{u}_j^\top \mathbf{y}) \mathbf{v}_j.
+\end{align}
+Writing in terms of the unregularized OLS components $\hat{\mathbf{w}}_{\text{OLS}} = \sum_j \frac{\mathbf{u}_j^\top \mathbf{y}}{\sigma_j} \mathbf{v}_j$:
+\begin{equation}
+\hat{\mathbf{w}}_\lambda = \sum_{j=1}^p \underbrace{\left( \frac{\sigma_j^2}{\sigma_j^2 + \lambda} \right)}_{f_j(\lambda)} \left[ \frac{\mathbf{u}_j^\top \mathbf{y}}{\sigma_j} \mathbf{v}_j \right].
+\end{equation}
+The shrinkage factors $f_j(\lambda) = \frac{\sigma_j^2}{\sigma_j^2 + \lambda} \in (0, 1)$ act as a \textbf{spectral low-pass filter}:
+\begin{itemize}
+    \item For strong modes ($\sigma_j^2 \gg \lambda$), $f_j(\lambda) \approx 1$: the signal passes unattenuated.
+    \item For weak, noise-dominated modes ($\sigma_j^2 \ll \lambda$), $f_j(\lambda) \approx \frac{\sigma_j^2}{\lambda} \to 0$: ill-conditioned components are heavily attenuated.
+\end{itemize}
+\textit{Grading Rubric:} 2 pts for SVD algebraic derivation; 2 pts for identifying shrinkage factor $f_j(\lambda)$; 1 pt for physical low-pass filtering interpretation.
+
+\paragraph{Part (d): Proof of the Hoerl-Kennard Theorem [5 Points]}
+Let $\boldsymbol{\alpha}^* = \mathbf{V}^\top \mathbf{w}^*$. In the SVD basis, the total parameter MSE is:
+\begin{equation}
+\operatorname{MSE}(\lambda) = \sum_{j=1}^p \frac{\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2}.
+\end{equation}
+Differentiating each term with respect to $\lambda$:
+\begin{align}
+\frac{d}{d\lambda}\left[ \frac{\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2} \right] &= \frac{2\lambda (\alpha_j^*)^2 (\sigma_j^2 + \lambda)^2 - 2(\sigma_j^2 + \lambda)(\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2)}{(\sigma_j^2 + \lambda)^4} \nonumber \\
+&= \frac{2\lambda \sigma_j^2 (\alpha_j^*)^2 - 2 \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^3}.
+\end{align}
+Evaluating the derivative at $\lambda = 0$:
+\begin{equation}
+\frac{d}{d\lambda} \operatorname{MSE}(\lambda)\bigg|_{\lambda = 0} = \sum_{j=1}^p \frac{-2 \sigma^2 \sigma_j^2}{\sigma_j^6} = -2\sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^4}.
+\end{equation}
+Since $\sigma^2 > 0$ and $\sigma_j > 0$ for all $j \in \{1, \dots, p\}$, this derivative is \textbf{strictly negative}:
+\begin{equation}
+\frac{d}{d\lambda} \operatorname{MSE}(\lambda)\bigg|_{\lambda = 0} < 0.
+\end{equation}
+Since $\operatorname{MSE}(\lambda)$ is continuously differentiable on $[0, \infty)$, there strictly exists an open interval $\lambda \in (0, \lambda_{\max})$ where $\operatorname{MSE}(\lambda) < \operatorname{MSE}(0) = \operatorname{MSE}(\hat{\mathbf{w}}_{\text{OLS}})$.
+This proves that sacrificing unbiasedness strictly reduces total parameter MSE. \\
+\textit{Grading Rubric:} 2 pts for differentiating MSE with respect to $\lambda$; 2 pts for showing derivative at $\lambda=0$ is strictly negative; 1 pt for applying continuity to deduce existence of interval $(0, \lambda_{\max})$.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 4: KKT Optimization & Support Vector Geometry
+% =========================================================================
+\begin{solution}[KKT Optimality, Wolfe Duality, and Support Vector Geometry]
+\mbox{}
+
+\paragraph{Part (a): Lagrangian and Wolfe Dual Derivation [5 Points]}
+The primal Lagrangian with multipliers $\alpha_i \ge 0$ and $\mu_i \ge 0$ is:
+\begin{equation}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\alpha}, \boldsymbol{\mu}) = \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^N \xi_i - \sum_{i=1}^N \alpha_i \left[ y_i(\mathbf{w}^\top \mathbf{x}_i + b) - 1 + \xi_i \right] - \sum_{i=1}^N \mu_i \xi_i.
+\end{equation}
+KKT stationarity conditions:
+\begin{align}
+\nabla_\mathbf{w} \mathcal{L} &= \mathbf{w} - \sum_{i=1}^N \alpha_i y_i \mathbf{x}_i = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^N \alpha_i y_i \mathbf{x}_i, \\
+\frac{\partial \mathcal{L}}{\partial b} &= -\sum_{i=1}^N \alpha_i y_i = 0 \implies \sum_{i=1}^N \alpha_i y_i = 0, \\
+\frac{\partial \mathcal{L}}{\partial \xi_i} &= C - \alpha_i - \mu_i = 0 \implies \alpha_i + \mu_i = C.
+\end{align}
+Substituting $\mathbf{w}$ and using $\sum \alpha_i y_i = 0$ and $C - \alpha_i - \mu_i = 0$:
+\begin{equation}
+\mathcal{L} = \sum_{i=1}^N \alpha_i - \frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j).
+\end{equation}
+Thus, the Wolfe dual problem is:
+\begin{align}
+\max_{\boldsymbol{\alpha}} \quad & \sum_{i=1}^N \alpha_i - \frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j) \nonumber \\
+\text{subject to} \quad & \sum_{i=1}^N \alpha_i y_i = 0, \qquad 0 \le \alpha_i \le C \quad \forall i \in \{1, \dots, N\}.
+\end{align}
+\textit{Grading Rubric:} 1 pt for Lagrangian; 2 pts for stationarity equations; 2 pts for algebraic substitution to obtain dual.
+
+\paragraph{Part (b): Derivation of Dual Box Constraints [5 Points]}
+From the stationarity condition with respect to slack $\xi_i$:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \xi_i} = C - \alpha_i - \mu_i = 0 \implies \alpha_i = C - \mu_i.
+\end{equation}
+Dual feasibility demands that the Lagrange multiplier associated with the inequality constraint $-\xi_i \le 0$ must be non-negative:
+\begin{equation}
+\mu_i \ge 0.
+\end{equation}
+Therefore:
+\begin{equation}
+\alpha_i = C - \mu_i \le C.
+\end{equation}
+Combining this upper bound with the primary dual feasibility constraint $\alpha_i \ge 0$ yields the box constraints:
+\begin{equation}
+0 \le \alpha_i \le C \quad \forall i \in \{1, \dots, N\}. \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 3 pts for $\alpha_i = C - \mu_i$; 2 pts for using $\mu_i \ge 0$ to establish upper bound $C$.
+
+\paragraph{Part (c): Geometric Classification via Complementary Slackness [5 Points]}
+The complementary slackness conditions are:
+\begin{align}
+\alpha_i^* \left[ y_i (\mathbf{w}^{*\top} \mathbf{x}_i + b^*) - 1 + \xi_i^* \right] &= 0, \\
+\mu_i^* \xi_i^* = (C - \alpha_i^*) \xi_i^* &= 0.
+\end{align}
+We classify data points into three regimes:
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Non-Support Vectors ($\alpha_i^* = 0$):} \\
+    Here $C - \alpha_i^* = C > 0 \implies \xi_i^* = 0$.
+    Since $\alpha_i^* = 0$, the margin bracket is unconstrained, so $y_i(\mathbf{w}^{*\top}\mathbf{x}_i + b^*) \ge 1$.
+    \textit{Geometric location:} Strictly outside the margin slab (in the safe classification zone).
+    \item \textbf{Free Margin Support Vectors ($0 < \alpha_i^* < C$):} \\
+    Here $C - \alpha_i^* > 0 \implies \xi_i^* = 0$.
+    Since $\alpha_i^* > 0$, the first condition requires $y_i(\mathbf{w}^{*\top}\mathbf{x}_i + b^*) - 1 = 0 \implies y_i(\mathbf{w}^{*\top}\mathbf{x}_i + b^*) = 1$.
+    \textit{Geometric location:} Resides \textbf{precisely on the canonical margin boundary}.
+    \item \textbf{Bounded Non-Margin Support Vectors ($\alpha_i^* = C$):} \\
+    Here $C - \alpha_i^* = 0$, allowing $\xi_i^* \ge 0$.
+    Since $\alpha_i^* = C > 0$, we have $y_i(\mathbf{w}^{*\top}\mathbf{x}_i + b^*) = 1 - \xi_i^* \le 1$.
+    \textit{Geometric location:} Inside the margin slab ($0 < \xi_i^* \le 1$) or on the incorrect side of the decision boundary ($\xi_i^* > 1$, misclassified).
+\end{enumerate}
+\textit{Grading Rubric:} 2 pts for Regime 1; 2 pts for Regime 2; 1 pt for Regime 3.
+
+\paragraph{Part (d): Analytical Computation of Intercept $b^*$ [5 Points]}
+For any free margin support vector $\mathbf{x}_k$ in Regime 2 ($0 < \alpha_k^* < C$), we have $\xi_k^* = 0$ and:
+\begin{equation}
+y_k (\mathbf{w}^{*\top} \mathbf{x}_k + b^*) = 1.
+\end{equation}
+Multiplying both sides by $y_k \in \{-1, +1\}$ (since $y_k^2 = 1$):
+\begin{equation}
+\mathbf{w}^{*\top} \mathbf{x}_k + b^* = y_k \implies b^* = y_k - \mathbf{w}^{*\top} \mathbf{x}_k = y_k - \sum_{i=1}^N \alpha_i^* y_i (\mathbf{x}_i^\top \mathbf{x}_k).
+\end{equation}
+\textbf{Why Bounded Points ($\alpha_i^* = C$) Cannot Be Used:} \\
+For points with $\alpha_i^* = C$, the slack variable $\xi_i^*$ is unknown and non-zero. The condition is $y_i(\mathbf{w}^\top \mathbf{x}_i + b) = 1 - \xi_i^*$, which contains two unknowns ($b$ and $\xi_i^*$). Therefore, $b^*$ cannot be determined without knowledge of $\xi_i^*$. \\
+\textit{Grading Rubric:} 3 pts for solving for $b^*$ using free support vector; 2 pts for explaining why $\xi_i^* > 0$ prevents using bounded vectors.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 5: Fisher Discriminant & Least Squares Equivalence
+% =========================================================================
+\begin{solution}[Fisher's Linear Discriminant, Invariance, and Least Squares Equivalence]
+\mbox{}
+
+\paragraph{Part (a): Rayleigh Quotient Maximization [5 Points]}
+The Fisher criterion is:
+\begin{equation}
+J(\mathbf{w}) = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}.
+\end{equation}
+Differentiating with respect to $\mathbf{w}$ using the quotient rule:
+\begin{equation}
+\nabla_\mathbf{w} J(\mathbf{w}) = \frac{2 \mathbf{S}_B \mathbf{w} (\mathbf{w}^\top \mathbf{S}_W \mathbf{w}) - 2 \mathbf{S}_W \mathbf{w} (\mathbf{w}^\top \mathbf{S}_B \mathbf{w})}{(\mathbf{w}^\top \mathbf{S}_W \mathbf{w})^2} = \mathbf{0}.
+\end{equation}
+Setting to zero yields the generalized eigenvalue equation:
+\begin{equation}
+\mathbf{S}_B \mathbf{w} = J(\mathbf{w}) \mathbf{S}_W \mathbf{w}.
+\end{equation}
+Since $\mathbf{S}_B = (\mathbf{m}_2 - \mathbf{m}_1)(\mathbf{m}_2 - \mathbf{m}_1)^\top$, the vector $\mathbf{S}_B \mathbf{w} = [(\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{w}] (\mathbf{m}_2 - \mathbf{m}_1)$ is always collinear with $(\mathbf{m}_2 - \mathbf{m}_1)$.
+Therefore:
+\begin{equation}
+\mathbf{S}_W \mathbf{w} \propto (\mathbf{m}_2 - \mathbf{m}_1) \implies \mathbf{w}^* \propto \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1). \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 2 pts for quotient differentiation; 2 pts for generalized eigenproblem; 1 pt for using rank-1 structure of $\mathbf{S}_B$ to obtain closed form.
+
+\paragraph{Part (b): Geometric Advantage of $\mathbf{S}_W^{-1}$ over Difference of Means [5 Points]}
+If within-class covariance is strongly anisotropic (elongated elliptical clusters), projecting onto the naive difference of means $\mathbf{w}_{\text{naive}} \propto \mathbf{m}_2 - \mathbf{m}_1$ causes the two elongated clouds to overlap along the 1D line because it ignores internal cluster variance.
+The inverse covariance matrix $\mathbf{S}_W^{-1}$ performs an oblique transformation:
+\begin{equation}
+\mathbf{w}^* \propto \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1) = \mathbf{S}_W^{-1/2} \left[ \mathbf{S}_W^{-1/2} (\mathbf{m}_2 - \mathbf{m}_1) \right].
+\end{equation}
+It first sphere-whitens the data ($\mathbf{S}_W^{-1/2}$), computes the centroid difference in isotropic space, and maps back. This rotates the projection axis \textbf{perpendicular} to the direction of maximum internal spread, separating the distributions cleanly. \\
+\textit{Grading Rubric:} 2 pts for describing overlap under naive projection; 3 pts for explaining whitening transformation and rotation away from internal spread.
+
+\paragraph{Part (c): Affine Invariance of Fisher Discriminant [5 Points]}
+Under $\tilde{\mathbf{x}} = \mathbf{A}\mathbf{x} + \mathbf{b}$ with $\mathbf{A}$ invertible:
+\begin{equation}
+\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1 = \mathbf{A}(\mathbf{m}_2 - \mathbf{m}_1), \qquad \tilde{\mathbf{S}}_B = \mathbf{A} \mathbf{S}_B \mathbf{A}^\top, \qquad \tilde{\mathbf{S}}_W = \mathbf{A} \mathbf{S}_W \mathbf{A}^\top.
+\end{equation}
+For any projection vector $\tilde{\mathbf{w}}$, let $\mathbf{w} = \mathbf{A}^\top \tilde{\mathbf{w}} \iff \tilde{\mathbf{w}} = \mathbf{A}^{-\top} \mathbf{w}$.
+Evaluating the transformed Rayleigh quotient:
+\begin{equation}
+\tilde{J}(\tilde{\mathbf{w}}) = \frac{\tilde{\mathbf{w}}^\top \tilde{\mathbf{S}}_B \tilde{\mathbf{w}}}{\tilde{\mathbf{w}}^\top \tilde{\mathbf{S}}_W \tilde{\mathbf{w}}} = \frac{\mathbf{w}^\top \mathbf{A}^{-1} (\mathbf{A} \mathbf{S}_B \mathbf{A}^\top) \mathbf{A}^{-\top} \mathbf{w}}{\mathbf{w}^\top \mathbf{A}^{-1} (\mathbf{A} \mathbf{S}_W \mathbf{A}^\top) \mathbf{A}^{-\top} \mathbf{w}} = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}} = J(\mathbf{w}).
+\end{equation}
+The optimal vector in the transformed space is:
+\begin{align}
+\tilde{\mathbf{w}}^* &= \tilde{\mathbf{S}}_W^{-1} (\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1) = (\mathbf{A} \mathbf{S}_W \mathbf{A}^\top)^{-1} \mathbf{A} (\mathbf{m}_2 - \mathbf{m}_1) \nonumber \\
+&= \mathbf{A}^{-\top} \mathbf{S}_W^{-1} \mathbf{A}^{-1} \mathbf{A} (\mathbf{m}_2 - \mathbf{m}_1) = \mathbf{A}^{-\top} \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1) = \mathbf{A}^{-\top} \mathbf{w}^*. \quad \qedsymbol
+\end{align}
+\textit{Grading Rubric:} 2 pts for transformed scatter matrices; 2 pts for proving invariance of Rayleigh quotient; 1 pt for transformation law $\tilde{\mathbf{w}}^* = \mathbf{A}^{-\top}\mathbf{w}^*$.
+
+\paragraph{Part (d): Exact Equivalence to Least Squares [5 Points]}
+The sum-of-squares objective with targets $t_n \in \{+N/N_1, -N/N_2\}$ is:
+\begin{equation}
+E(\mathbf{w}, w_0) = \frac{1}{2} \sum_{n=1}^N (\mathbf{w}^\top \mathbf{x}_n + w_0 - t_n)^2.
+\end{equation}
+Since $\sum_{n=1}^N t_n = N_1 (N/N_1) - N_2 (N/N_2) = 0$, setting $\frac{\partial E}{\partial w_0} = 0$ yields $w_0 = -\mathbf{w}^\top \mathbf{m}$.
+The gradient with respect to $\mathbf{w}$ is:
+\begin{equation}
+\sum_{n=1}^N (\mathbf{x}_n - \mathbf{m})(\mathbf{x}_n - \mathbf{m})^\top \mathbf{w} = \sum_{n=1}^N (\mathbf{x}_n - \mathbf{m}) t_n.
+\end{equation}
+Evaluate the right-hand side:
+\begin{equation}
+\sum_{n=1}^N (\mathbf{x}_n - \mathbf{m}) t_n = \frac{N}{N_1} \sum_{n \in \mathcal{C}_1} (\mathbf{x}_n - \mathbf{m}) - \frac{N}{N_2} \sum_{n \in \mathcal{C}_2} (\mathbf{x}_n - \mathbf{m}) = N (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+The total scatter matrix on the left decomposes into $\mathbf{S}_T = \mathbf{S}_W + \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top$.
+Thus:
+\begin{equation}
+\mathbf{S}_W \mathbf{w} + \left[ \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)^\top \mathbf{w} \right] (\mathbf{m}_1 - \mathbf{m}_2) = N (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+Rearranging:
+\begin{equation}
+\mathbf{S}_W \mathbf{w} = \left( N - \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)^\top \mathbf{w} \right) (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+Multiplying by $\mathbf{S}_W^{-1}$:
+\begin{equation}
+\hat{\mathbf{w}}_{\text{OLS}} \propto \mathbf{S}_W^{-1} (\mathbf{m}_1 - \mathbf{m}_2) \propto \mathbf{w}^*. \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 1 pt for solving $w_0 = -\mathbf{w}^\top\mathbf{m}$; 2 pts for evaluating $\sum (\mathbf{x}_n - \mathbf{m})t_n = N(\mathbf{m}_1 - \mathbf{m}_2)$; 2 pts for total scatter decomposition and final proportionality proof.
+\end{solution}
+
+\vfill
+\begin{center}
+\textbf{--- END OF SOLUTIONS ---}
+\end{center}
+
+\end{document}

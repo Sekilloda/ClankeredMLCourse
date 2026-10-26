@@ -1,0 +1,729 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Lecture 5.5: Black-Box Variational Inference \& Stochastic Gradient Estimators}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Black-Box Variational Inference (BBVI) and stochastic gradient estimators for non-conjugate Bayesian models. When non-linear physical interactions or deep neural decoders render cavity expectations analytically intractable, optimizing the Evidence Lower Bound requires differentiating expectations with respect to sampling measures. We formulate this challenge through non-equilibrium response theory and the Kubo fluctuation-dissipation theorem. We derive from first principles the two universal paradigms of stochastic differentiation: (1) the Score Function (REINFORCE / Likelihood Ratio) estimator, proving its $O(D)$ variance scaling and constructing optimal control variates and Rao-Blackwellized baselines; and (2) the Pathwise Coordinate Reparameterization Trick, proving its dramatic variance reduction via Jacobian projections. We extend reparameterization to implicit distributions and diffeomorphic flows, establish the Stochastic Gradient Variational Bayes (SGVB) framework for amortized Variational Autoencoders, and execute rigorous comparative variance proofs on non-linear loss landscapes.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Linear Response Theory and Thermal Gradients}
+\label{sec:physical_scaffolding}
+
+In equilibrium and non-equilibrium statistical mechanics, one frequently needs to compute the response of a thermodynamic observable $\langle \mathcal{O} \rangle_{\boldsymbol{\phi}}$ to variations in an external parameter vector $\boldsymbol{\phi}$ (such as an external electric or magnetic field, confining pressure, or coupling constant).
+The macroscopic observable is an expectation over the canonical phase-space distribution:
+\begin{equation}
+\label{eq:thermal_expectation_response}
+\langle \mathcal{O} \rangle_{\boldsymbol{\phi}} \triangleq \int_{\Gamma} \mathcal{O}(\mathbf{z}) p_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z},
+\end{equation}
+where $\Gamma$ is the phase space of microscopic states $\mathbf{z}$, and $p_{\boldsymbol{\phi}}(\mathbf{z}) = \frac{1}{Z(\boldsymbol{\phi})} e^{-\beta \mathcal{H}_{\boldsymbol{\phi}}(\mathbf{z})}$ is the Boltzmann distribution.
+When we differentiate this observable with respect to the control parameters $\boldsymbol{\phi}$, we encounter a fundamental calculus dilemma:
+\begin{equation}
+\label{eq:differentiate_integral}
+\nabla_{\boldsymbol{\phi}} \langle \mathcal{O} \rangle_{\boldsymbol{\phi}} = \nabla_{\boldsymbol{\phi}} \int_{\Gamma} \mathcal{O}(\mathbf{z}) p_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z}.
+\end{equation}
+Because the integration measure itself depends on $\boldsymbol{\phi}$, we cannot simply push the gradient operator inside to act on $\mathcal{O}(\mathbf{z})$!
+
+\subsection{Two Physical Routes to Differentiating Ensembles}
+
+In theoretical physics, this challenge is resolved along two distinct conceptual paths:
+\begin{enumerate}
+    \item \textbf{The Kubo Response / Fluctuation Route:}\quad
+    Ryogo Kubo (1957) recognized that differentiating the measure $p_{\boldsymbol{\phi}}(\mathbf{z})$ relates the macroscopic response directly to microscopic fluctuations:
+    \begin{align}
+    \nabla_{\boldsymbol{\phi}} p_{\boldsymbol{\phi}}(\mathbf{z}) &= p_{\boldsymbol{\phi}}(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln p_{\boldsymbol{\phi}}(\mathbf{z}) = -\beta p_{\boldsymbol{\phi}}(\mathbf{z}) \left( \nabla_{\boldsymbol{\phi}} \mathcal{H}_{\boldsymbol{\phi}}(\mathbf{z}) - \langle \nabla_{\boldsymbol{\phi}} \mathcal{H}_{\boldsymbol{\phi}} \rangle \right).
+    \end{align}
+    Therefore, the derivative $\nabla_{\boldsymbol{\phi}} \langle \mathcal{O} \rangle$ is expressed as a cross-correlation (covariance) between the observable $\mathcal{O}$ and the conjugate generalized forces:
+    \begin{equation}
+    \label{eq:kubo_fluctuation_dissipation}
+    \nabla_{\boldsymbol{\phi}} \langle \mathcal{O} \rangle_{\boldsymbol{\phi}} = -\beta \operatorname{Cov}_{\boldsymbol{\phi}}\left( \mathcal{O}(\mathbf{z}), \nabla_{\boldsymbol{\phi}} \mathcal{H}_{\boldsymbol{\phi}}(\mathbf{z}) \right).
+    \end{equation}
+    In computational statistics, this corresponds to the \textbf{Score Function (REINFORCE)} estimator.
+    \item \textbf{The Coordinate Transformation / Diffeomorphic Route:}\quad
+    Alternatively, in Hamiltonian and continuum mechanics, one can perform a smooth, invertible coordinate transformation (pullback) mapping the fluctuating physical coordinates $\mathbf{z}$ to a fixed, parameter-independent reference coordinate system $\boldsymbol{\epsilon}$ (e.g., Lagrangian fluid coordinates or an invariant standard Gaussian heat bath):
+    \begin{equation}
+    \label{eq:diffeomorphic_pullback}
+    \mathbf{z} = g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}), \quad \boldsymbol{\epsilon} \sim p(\boldsymbol{\epsilon}).
+    \end{equation}
+    Under this coordinate change, the integration measure $p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon}$ becomes completely independent of $\boldsymbol{\phi}$.
+    The gradient operator can now move directly inside the integral to act on the transformed observable:
+    \begin{equation}
+    \label{eq:pathwise_physical_gradient}
+    \nabla_{\boldsymbol{\phi}} \langle \mathcal{O} \rangle_{\boldsymbol{\phi}} = \nabla_{\boldsymbol{\phi}} \int \mathcal{O}(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon} = \int \left( \nabla_{\mathbf{z}} \mathcal{O} \cdot \nabla_{\boldsymbol{\phi}} g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}) \right) p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon}.
+    \end{equation}
+    In machine learning, this corresponds to the \textbf{Pathwise Derivative / Reparameterization Trick}.
+\end{enumerate}
+
+\section{The General Problem of Non-Conjugate Variational Inference}
+\label{sec:non_conjugate_problem}
+
+In Lecture 5.4, we saw that whenever complete conditionals belong to exponential families, Coordinate Ascent Variational Inference (CAVI) yields closed-form algebraic updates.
+However, in modern deep probabilistic modeling and complex physical systems:
+\begin{enumerate}
+    \item The likelihood $p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})$ is parameterized by a non-linear deep neural network (e.g., in Variational Autoencoders).
+    \item The latent variables govern non-conjugate physical potentials (e.g., Lennard-Jones molecular potentials $\mathcal{V}(r) = 4\epsilon [(\sigma/r)^{12} - (\sigma/r)^6]$ or celestial $N$-body gravitation).
+\end{enumerate}
+In such models, the cavity expectations $\mathbb{E}_{q_{-j}}[\ln p(\mathbf{x}, \mathbf{z})]$ cannot be evaluated in closed form.
+CAVI is completely paralyzed.
+
+Instead, we parameterize the variational distribution $q_{\boldsymbol{\phi}}(\mathbf{z})$ by a continuous parameter vector $\boldsymbol{\phi} \in \Phi \subseteq \mathbb{R}^K$ (e.g., the means and covariance cholesky factors of a Gaussian family).
+The Evidence Lower Bound is a function of $\boldsymbol{\phi}$:
+\begin{equation}
+\label{eq:elbo_phi_objective}
+\mathcal{L}(\boldsymbol{\phi}) \triangleq \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] = \int_{\mathcal{Z}} q_{\boldsymbol{\phi}}(\mathbf{z}) \left( \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right) d\mathbf{z}.
+\end{equation}
+Our objective is to maximize $\mathcal{L}(\boldsymbol{\phi})$ using \textbf{Stochastic Gradient Ascent}:
+\begin{equation}
+\label{eq:sgd_variational_ascent}
+\boldsymbol{\phi}^{(t+1)} = \boldsymbol{\phi}^{(t)} + \rho_t \hat{\mathbf{g}}_t,
+\end{equation}
+where $\hat{\mathbf{g}}_t$ is an unbiased Monte Carlo estimate of the true gradient:
+\begin{equation}
+\label{eq:unbiased_gradient_requirement}
+\mathbb{E}\left[ \hat{\mathbf{g}}_t \right] = \nabla_{\boldsymbol{\phi}} \mathcal{L}(\boldsymbol{\phi}).
+\end{equation}
+How do we construct this unbiased estimator $\hat{\mathbf{g}}_t$?
+
+\section{The Score Function Gradient Estimator (REINFORCE)}
+\label{sec:score_function_estimator}
+
+The most general and universal method for differentiating expectations was developed independently in operations research (Glynn, 1990) and reinforcement learning (Williams, 1992), and introduced to variational inference as \textbf{Black-Box Variational Inference (BBVI)} by Rajesh Ranganath, Sean Gerrish, and David Blei (2014).
+
+\subsection{Derivation via the Log-Derivative Trick}
+
+Consider an arbitrary function $f(\mathbf{z})$ (which may be non-differentiable, discontinuous, or evaluated by a black-box simulator).
+We wish to compute $\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(\mathbf{z})]$.
+\begin{theorem}[Score Function Gradient Theorem]
+\label{thm:score_function_grad}
+Let $q_{\boldsymbol{\phi}}(\mathbf{z})$ be continuously differentiable with respect to $\boldsymbol{\phi}$ with support independent of $\boldsymbol{\phi}$.
+Then:
+\begin{equation}
+\label{eq:score_function_identity}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] = \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Write the expectation as an explicit integral:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] = \nabla_{\boldsymbol{\phi}} \int_{\mathcal{Z}} f(\mathbf{z}) q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z}.
+\end{equation}
+Under standard Leibniz regularity conditions (dominated convergence), we exchange differentiation and integration:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \int_{\mathcal{Z}} f(\mathbf{z}) q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z} = \int_{\mathcal{Z}} f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z}.
+\end{equation}
+Now invoke the fundamental \textbf{Log-Derivative Identity}:
+\begin{equation}
+\label{eq:log_derivative_trick}
+\nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) = \frac{\nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z})}{q_{\boldsymbol{\phi}}(\mathbf{z})} \implies \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z}) = q_{\boldsymbol{\phi}}(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}).
+\end{equation}
+Substitute \eqref{eq:log_derivative_trick} back into the integral:
+\begin{align}
+\int_{\mathcal{Z}} f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z} &= \int_{\mathcal{Z}} f(\mathbf{z}) \left( q_{\boldsymbol{\phi}}(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right) d\mathbf{z} \nonumber \\
+&= \int_{\mathcal{Z}} \left[ f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z} \nonumber \\
+&= \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ f(\mathbf{z}) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right].
+\end{align}
+\end{proof}
+The vector $\mathbf{s}_{\boldsymbol{\phi}}(\mathbf{z}) \triangleq \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z})$ is known in mathematical statistics as the \textbf{Fisher score vector}.
+
+\subsection{Properties and the Expected Score Lemma}
+
+\begin{lemma}[Expected Score Vanishing Lemma]
+\label{lem:score_zero_expectation}
+The expectation of the score vector under its own distribution is identically zero:
+\begin{equation}
+\label{eq:expected_score_is_zero}
+\mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] = \mathbf{0}.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Apply Theorem~\ref{thm:score_function_grad} with the constant function $f(\mathbf{z}) \equiv 1$:
+\begin{equation}
+\mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ 1 \cdot \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] = \nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[1] = \nabla_{\boldsymbol{\phi}} (1) = \mathbf{0}.
+\end{equation}
+\end{proof}
+
+\subsection{Application to the ELBO Objective}
+
+Applying Theorem~\ref{thm:score_function_grad} to the ELBO $\mathcal{L}(\boldsymbol{\phi}) = \mathbb{E}_{q_{\boldsymbol{\phi}}}[\ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z})]$:
+\begin{align}
+\nabla_{\boldsymbol{\phi}} \mathcal{L}(\boldsymbol{\phi}) &= \nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}} \left[ \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] \nonumber \\
+&= \mathbb{E}_{q_{\boldsymbol{\phi}}} \left[ \left( \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right] - \mathbb{E}_{q_{\boldsymbol{\phi}}} \left[ \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right].
+\end{align}
+By Lemma~\ref{lem:score_zero_expectation}, the second expectation vanishes identically!
+We arrive at the \textbf{BBVI Score Function Gradient Estimator}:
+\begin{equation}
+\label{eq:bbvi_score_gradient}
+\nabla_{\boldsymbol{\phi}} \mathcal{L}(\boldsymbol{\phi}) = \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})} \left[ \left( \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}) \right].
+\end{equation}
+Given a single sample $\mathbf{z}^{(s)} \sim q_{\boldsymbol{\phi}}(\mathbf{z})$, the single-sample Monte Carlo estimator is:
+\begin{equation}
+\label{eq:single_sample_score_estimator}
+\hat{\mathbf{g}}_{\text{score}} = \left( \ln p(\mathbf{x}, \mathbf{z}^{(s)}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z}^{(s)}) \right) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}^{(s)}).
+\end{equation}
+
+\subsection{The Variance Catastrophe of Score Function Estimators}
+
+Although universal and requiring only pointwise evaluations of the joint density $\ln p(\mathbf{x}, \mathbf{z})$, the raw score function estimator suffers from a catastrophic pathology: \textbf{massive variance}.
+Notice that the magnitude of $\hat{\mathbf{g}}_{\text{score}}$ is multiplied by the total log-joint probability $\ln p(\mathbf{x}, \mathbf{z})$.
+In high dimensions $D \gg 1$, $\ln p(\mathbf{x}, \mathbf{z}) = \mathcal{O}(D)$, while the score vector norm $\|\nabla \ln q\| = \mathcal{O}(\sqrt{D})$.
+Consequently:
+\begin{equation}
+\label{eq:variance_score_scaling}
+\operatorname{Var}\left( \hat{\mathbf{g}}_{\text{score}} \right) = \mathcal{O}(D^2).
+\end{equation}
+In practice, stochastic gradient descent using raw score estimators wanders aimlessly in noise and fails to converge unless millions of samples are drawn at every step.
+
+\section{Variance Reduction: Control Variates and Rao-Blackwellization}
+\label{sec:variance_reduction}
+
+To rescue Black-Box Variational Inference from the variance catastrophe, Ranganath et al. (2014) introduced two powerful variance reduction techniques from Monte Carlo theory.
+
+\subsection{Optimal Control Variates}
+
+Recall Lemma~\ref{lem:score_zero_expectation}: for any constant vector $\mathbf{c} \in \mathbb{R}^K$, $\mathbb{E}_{q}[\mathbf{c} \odot \nabla_{\boldsymbol{\phi}} \ln q] = \mathbf{0}$.
+Therefore, we subtract a baseline $\mathbf{c}$ without introducing any bias:
+\begin{equation}
+\label{eq:control_variate_estimator}
+\hat{\mathbf{g}}_{\text{CV}} = \left( f(\mathbf{z}) - \mathbf{c} \right) \odot \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(\mathbf{z}),
+\end{equation}
+where $f(\mathbf{z}) \triangleq \ln p(\mathbf{x}, \mathbf{z}) - \ln q_{\boldsymbol{\phi}}(\mathbf{z})$, and $\odot$ denotes element-wise multiplication.
+For coordinate $i \in \{1, \dots, K\}$, define $h_i(\mathbf{z}) \triangleq \nabla_{\phi_i} \ln q_{\boldsymbol{\phi}}(\mathbf{z})$.
+The variance of the $i$-th coordinate is:
+\begin{align}
+\operatorname{Var}\left( \hat{g}_{\text{CV}, i} \right) &= \operatorname{Var}\left( f(\mathbf{z}) h_i(\mathbf{z}) - c_i h_i(\mathbf{z}) \right) \nonumber \\
+&= \operatorname{Var}\left( f h_i \right) - 2 c_i \operatorname{Cov}\left( f h_i, h_i \right) + c_i^2 \operatorname{Var}(h_i).
+\label{eq:variance_quadratic_c}
+\end{align}
+Differentiating \eqref{eq:variance_quadratic_c} with respect to $c_i$ and setting to zero yields the \textbf{optimal baseline}:
+\begin{equation}
+\label{eq:optimal_control_variate_scalar}
+c_i^* = \frac{\operatorname{Cov}\left( f(\mathbf{z}) h_i(\mathbf{z}), h_i(\mathbf{z}) \right)}{\operatorname{Var}\left( h_i(\mathbf{z}) \right)}.
+\end{equation}
+Substituting $c_i^*$ back into \eqref{eq:variance_quadratic_c} reveals the variance reduction:
+\begin{equation}
+\label{eq:reduced_variance_formula}
+\operatorname{Var}\left( \hat{g}_{\text{CV}, i}^* \right) = \operatorname{Var}\left( f h_i \right) \left( 1 - \rho_{f h_i, h_i}^2 \right),
+\end{equation}
+where $\rho \in [-1, 1]$ is the Pearson correlation coefficient between $f h_i$ and $h_i$.
+
+\subsection{Rao-Blackwellization via Conditional Independence}
+
+Suppose the variational family factorizes as $q(\mathbf{z}) = \prod_{j=1}^M q_j(z_j \mid \boldsymbol{\phi}_j)$.
+By graph structure, latent variable $z_j$ affects only the terms in $\ln p(\mathbf{x}, \mathbf{z})$ belonging to its Markov Blanket $\operatorname{MB}(z_j)$.
+Let $p(\mathbf{x}, \mathbf{z}) = p(z_j, \operatorname{MB}(z_j)) p(\text{rest})$.
+Then:
+\begin{equation}
+\label{eq:rao_blackwell_split}
+\ln p(\mathbf{x}, \mathbf{z}) - \ln q(\mathbf{z}) = \left[ \ln p(z_j, \operatorname{MB}(z_j)) - \ln q_j(z_j) \right] + \text{terms independent of } z_j.
+\end{equation}
+When multiplying by $\nabla_{\boldsymbol{\phi}_j} \ln q_j(z_j)$ and taking the expectation, the terms independent of $z_j$ integrate to zero by Lemma~\ref{lem:score_zero_expectation}!
+\begin{proposition}[Rao-Blackwellized BBVI Gradient]
+The score function gradient with respect to local factor parameters $\boldsymbol{\phi}_j$ depends exclusively on the local Markov Blanket sub-graph:
+\begin{equation}
+\label{eq:rao_blackwell_gradient}
+\nabla_{\boldsymbol{\phi}_j} \mathcal{L} = \mathbb{E}_{q(\mathbf{z})}\left[ \left( \ln p(z_j, \operatorname{MB}(z_j)) - \ln q_j(z_j) \right) \nabla_{\boldsymbol{\phi}_j} \ln q_j(z_j) \right].
+\end{equation}
+\end{proposition}
+By removing the irrelevant fluctuating terms from the integrand, Rao-Blackwellization reduces variance by orders of magnitude, making BBVI practical on moderate-scale models.
+
+\section{The Pathwise Reparameterization Trick}
+\label{sec:reparameterization_trick}
+
+When latent variables $\mathbf{z}$ are continuous and the log-joint probability $\ln p(\mathbf{x}, \mathbf{z})$ is differentiable with respect to $\mathbf{z}$, we can abandon the score function entirely and deploy the \textbf{Pathwise Reparameterization Trick} (Kingma \& Welling, 2013; Rezende, Mohamed, Wierstra, 2014).
+
+\subsection{The Reparameterization Ansatz}
+
+\begin{definition}[Reparameterizable Distribution]
+A continuous probability distribution $q_{\boldsymbol{\phi}}(\mathbf{z})$ is \textbf{reparameterizable} if a random variable $\mathbf{z} \sim q_{\boldsymbol{\phi}}(\mathbf{z})$ can be expressed as a deterministic, differentiable coordinate mapping:
+\begin{equation}
+\label{eq:reparameterization_mapping}
+\mathbf{z} = g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}), \quad \text{where } \boldsymbol{\epsilon} \sim p(\boldsymbol{\epsilon}),
+\end{equation}
+and the base noise distribution $p(\boldsymbol{\epsilon})$ contains no parameters (is completely independent of $\boldsymbol{\phi}$).
+\end{definition}
+
+\begin{example}[The Gaussian Location-Scale Family]
+Let $z \sim \mathcal{N}(\mu, \sigma^2)$ with variational parameters $\boldsymbol{\phi} = (\mu, \sigma)^\top$.
+We express $z$ as:
+\begin{equation}
+\label{eq:gaussian_reparameterization}
+z = g_{(\mu, \sigma)}(\epsilon) = \mu + \sigma \epsilon, \quad \text{where } \epsilon \sim \mathcal{N}(0, 1).
+\end{equation}
+All randomness is isolated inside the static, invariant standard Gaussian variable $\epsilon$.
+\end{example}
+
+\subsection{Derivation of the Pathwise Gradient}
+
+\begin{theorem}[Pathwise Gradient Theorem]
+\label{thm:pathwise_gradient}
+Let $\mathbf{z} = g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$ with $\boldsymbol{\epsilon} \sim p(\boldsymbol{\epsilon})$, and let $f(\mathbf{z})$ be continuously differentiable.
+Then:
+\begin{equation}
+\label{eq:pathwise_master_formula}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] = \mathbb{E}_{p(\boldsymbol{\epsilon})} \left[ \nabla_{\mathbf{z}} f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \cdot \nabla_{\boldsymbol{\phi}} g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the Law of the Unconscious Statistician (change of variables under pushforward measure):
+\begin{equation}
+\mathbb{E}_{q_{\boldsymbol{\phi}}(\mathbf{z})}[f(\mathbf{z})] = \int_{\mathcal{Z}} f(\mathbf{z}) q_{\boldsymbol{\phi}}(\mathbf{z}) d\mathbf{z} = \int_{\mathcal{E}} f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon} = \mathbb{E}_{p(\boldsymbol{\epsilon})} \left[ f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \right].
+\end{equation}
+Crucially, the integration measure $p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon}$ has \emph{zero dependence on $\boldsymbol{\phi}$}.
+We push the gradient operator $\nabla_{\boldsymbol{\phi}}$ directly inside the expectation:
+\begin{align}
+\nabla_{\boldsymbol{\phi}} \mathbb{E}_{p(\boldsymbol{\epsilon})} \left[ f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \right] &= \int_{\mathcal{E}} \nabla_{\boldsymbol{\phi}} \left( f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \right) p(\boldsymbol{\epsilon}) d\boldsymbol{\epsilon}.
+\end{align}
+Applying the multivariate chain rule to the integrand:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \left( f(g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})) \right) = \left( \frac{\partial g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})}{\partial \boldsymbol{\phi}} \right)^\top \nabla_{\mathbf{z}} f(\mathbf{z})\Big|_{\mathbf{z}=g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})}.
+\end{equation}
+Writing this in expectation form completes the proof.
+\end{proof}
+
+\subsection{Pathwise vs. Score: Why Pathwise Has Infinitely Lower Variance}
+
+Why does the pathwise estimator dramatically outperform the score function estimator?
+Consider estimating the gradient of $\mathbb{E}_{q_\mu}[f(z)]$ for $z \sim \mathcal{N}(\mu, \sigma^2)$:
+\begin{itemize}
+    \item \textbf{Score Function Estimator:}\quad
+    $\hat{g}_{\text{score}} = f(z) \frac{z - \mu}{\sigma^2}$.
+    The estimator only evaluates the \emph{height} of the function $f(z)$, multiplying it by a random directional vector.
+    It does not know which way the hill slopes; it must infer the slope by correlating random perturbations, leading to extreme variance.
+    \item \textbf{Pathwise Reparameterization Estimator:}\quad
+    $\hat{g}_{\text{path}} = f'(z) \cdot \frac{\partial(\mu + \sigma \epsilon)}{\partial \mu} = f'(z) \cdot 1 = f'(z)$.
+    The pathwise estimator directly evaluates the \textbf{true analytical slope} $f'(z)$ of the loss surface at the sampled location!
+\end{itemize}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+    % Draw quadratic curve
+    \draw[->] (-3.5, 0) -- (3.5, 0) node[right] {$z$};
+    \draw[->] (0, -0.2) -- (0, 3.5) node[above] {$f(z)$};
+    \draw[thick, blue, domain=-2.5:2.5] plot (\x, {0.5*\x*\x + 0.3});
+    \node[blue] at (2.2, 3.2) {$f(z) = \frac{1}{2}z^2$};
+    
+    % Sample point
+    \coordinate (Z) at (1.5, {0.5*1.5*1.5 + 0.3});
+    \fill[red] (Z) circle (2.5pt) node[above left] {$(z, f(z))$};
+    
+    % Tangent line (Pathwise)
+    \draw[thick, green!60!black, domain=0.5:2.5] plot (\x, {1.5*(\x - 1.5) + (0.5*1.5*1.5 + 0.3)});
+    \draw[->, thick, green!60!black] (Z) -- ++(0.7, 1.05) node[right] {\footnotesize $\hat{g}_{\text{path}} = f'(z)$ (Exact Slope)};
+    
+    % Score function vector (Blind Perturbation)
+    \draw[->, thick, dashed, orange!90!black] (Z) -- ++(1.2, 0) node[below] {\footnotesize $\hat{g}_{\text{score}} = f(z) \cdot \text{score}$};
+\end{tikzpicture}
+\caption{Geometric comparison: Pathwise gradient evaluates the local directional slope $f'(z)$ directly. Score function multiplies scalar magnitude $f(z)$ by random direction, causing variance explosion.}
+\label{fig:pathwise_vs_score}
+\end{figure}
+
+\section{Stochastic Gradient Variational Bayes (SGVB) and Variational Autoencoders}
+\label{sec:sgvb_vaes}
+
+We now assemble these principles into the foundational engine of modern deep generative modeling: \textbf{Stochastic Gradient Variational Bayes (SGVB)} and \textbf{Variational Autoencoders (VAEs)} (Kingma \& Welling, 2013).
+
+\subsection{Amortized Variational Inference}
+
+In classical variational inference, we maintain a separate variational parameter vector $\boldsymbol{\phi}_i$ for every data point $\mathbf{x}_i$.
+When $N = 10^9$, optimizing $10^9$ variational parameters is impossible.
+In \textbf{Amortized Inference}, we replace individual parameter vectors with a single shared parametric neural network, the \textbf{Inference Network (or Encoder)} $q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x})$, parameterized by weights $\boldsymbol{\psi}$:
+\begin{equation}
+\label{eq:encoder_gaussian_form}
+q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x}) = \mathcal{N}\left( \mathbf{z} \mid \boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}), \operatorname{diag}\left( \boldsymbol{\sigma}_{\boldsymbol{\psi}}^2(\mathbf{x}) \right) \right),
+\end{equation}
+where $\boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x})$ and $\ln \boldsymbol{\sigma}_{\boldsymbol{\psi}}^2(\mathbf{x})$ are the outputs of a deep neural network processing input $\mathbf{x}$.
+The generative model (or \textbf{Decoder}) is $p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})$, parameterized by weights $\boldsymbol{\theta}$, with a standard isotropic Gaussian prior $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I})$.
+
+\subsection{The SGVB ELBO Objective}
+
+For a single observation $\mathbf{x}$, the ELBO decomposes into reconstruction fidelity and latent regularization:
+\begin{align}
+\mathcal{L}(\boldsymbol{\theta}, \boldsymbol{\psi}; \mathbf{x}) &= \mathbb{E}_{q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x})} \left[ \ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z}) \right] - \mathbb{D}_{\text{KL}}\left( q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x}) \,\parallel\, p(\mathbf{z}) \right).
+\label{eq:vae_elbo_split}
+\end{align}
+
+\subsubsection{Analytical Evaluation of the KL Regularizer}
+Because both $q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x})$ and $p(\mathbf{z})$ are Gaussian distributions with diagonal covariances, the KL divergence is evaluated analytically in closed form:
+\begin{proposition}[Closed-Form Gaussian KL Divergence]
+Let $q(\mathbf{z}) = \mathcal{N}(\boldsymbol{\mu}, \operatorname{diag}(\boldsymbol{\sigma}^2))$ and $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I})$ for $\mathbf{z} \in \mathbb{R}^J$.
+Then:
+\begin{equation}
+\label{eq:gaussian_kl_closed_form}
+\mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z}) \right) = -\frac{1}{2}\sum_{j=1}^J \left( 1 + \ln(\sigma_j^2) - \mu_j^2 - \sigma_j^2 \right).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+By definition of KL divergence between two multivariate continuous densities:
+\begin{align}
+\mathbb{D}_{\text{KL}}(q \parallel p) &= \int q(\mathbf{z}) \left[ \ln q(\mathbf{z}) - \ln p(\mathbf{z}) \right] d\mathbf{z} \nonumber \\
+&= \mathbb{E}_q \left[ -\frac{1}{2}\sum_{j=1}^J \ln(2\pi \sigma_j^2) - \frac{1}{2}\sum_{j=1}^J \frac{(z_j - \mu_j)^2}{\sigma_j^2} + \frac{1}{2}\sum_{j=1}^J \ln(2\pi) + \frac{1}{2}\sum_{j=1}^J z_j^2 \right] \nonumber \\
+&= -\frac{1}{2}\sum_{j=1}^J \ln(\sigma_j^2) - \frac{1}{2}\sum_{j=1}^J \frac{\mathbb{E}[(z_j - \mu_j)^2]}{\sigma_j^2} + \frac{1}{2}\sum_{j=1}^J \mathbb{E}[z_j^2].
+\end{align}
+Substitute $\mathbb{E}[(z_j - \mu_j)^2] = \sigma_j^2$ and $\mathbb{E}[z_j^2] = \mu_j^2 + \sigma_j^2$:
+\begin{align}
+\mathbb{D}_{\text{KL}}(q \parallel p) &= -\frac{1}{2}\sum_{j=1}^J \ln(\sigma_j^2) - \frac{1}{2}\sum_{j=1}^J 1 + \frac{1}{2}\sum_{j=1}^J (\mu_j^2 + \sigma_j^2) \nonumber \\
+&= -\frac{1}{2}\sum_{j=1}^J \left( 1 + \ln(\sigma_j^2) - \mu_j^2 - \sigma_j^2 \right).
+\end{align}
+\end{proof}
+
+\subsubsection{The Reparameterized Reconstruction Estimator}
+For the expected reconstruction term $\mathbb{E}_{q_{\boldsymbol{\psi}}}[\ln p_{\boldsymbol{\theta}}(\mathbf{x} \mid \mathbf{z})]$, draw standard noise $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ and set:
+\begin{equation}
+\label{eq:vae_latent_reparam}
+\mathbf{z} = \boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}) + \boldsymbol{\sigma}_{\boldsymbol{\psi}}(\mathbf{x}) \odot \boldsymbol{\epsilon}.
+\end{equation}
+The single-sample Monte Carlo estimator of the complete ELBO is:
+\begin{equation}
+\label{eq:sgvb_single_sample_elbo}
+\tilde{\mathcal{L}}(\boldsymbol{\theta}, \boldsymbol{\psi}; \mathbf{x}) = \ln p_{\boldsymbol{\theta}}\left(\mathbf{x} \mid \boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}) + \boldsymbol{\sigma}_{\boldsymbol{\psi}}(\mathbf{x}) \odot \boldsymbol{\epsilon}\right) + \frac{1}{2}\sum_{j=1}^J \left( 1 + \ln(\sigma_{\boldsymbol{\psi}, j}^2(\mathbf{x})) - \mu_{\boldsymbol{\psi}, j}^2(\mathbf{x}) - \sigma_{\boldsymbol{\psi}, j}^2(\mathbf{x}) \right).
+\end{equation}
+Differentiating $\tilde{\mathcal{L}}$ using standard reverse-mode automatic differentiation (backpropagation) propagates gradients cleanly through both decoder $\boldsymbol{\theta}$ and encoder $\boldsymbol{\psi}$ simultaneously!
+
+\section{Implicit Reparameterization and Diffeomorphic Normalizing Flows}
+\label{sec:implicit_flows}
+
+What if the variational distribution $q_{\boldsymbol{\phi}}(\mathbf{z})$ cannot be written as an elementary location-scale transformation (e.g., Gamma, Beta, Dirichlet, or Student-t distributions)?
+Michael Figurnov, Shakir Mohamed, and Andriy Mnih (2018) solved this via \textbf{Implicit Reparameterization}.
+
+\subsection{Implicit Reparameterization via the Cumulative Distribution Function}
+
+Let $z$ be a univariate variable with cumulative distribution function (CDF) $F(z; \boldsymbol{\phi}) \triangleq \mathbb{P}(Z \le z)$.
+By probability integral transform, if $u \sim \text{Uniform}(0, 1)$, then $F(z; \boldsymbol{\phi}) = u$.
+Differentiating this implicit relation with respect to $\boldsymbol{\phi}$, holding the base sample $u$ fixed:
+\begin{equation}
+\label{eq:implicit_total_derivative}
+\frac{d}{d\boldsymbol{\phi}} F(z; \boldsymbol{\phi}) = \frac{\partial F(z; \boldsymbol{\phi})}{\partial z} \nabla_{\boldsymbol{\phi}} z + \nabla_{\boldsymbol{\phi}} F(z; \boldsymbol{\phi}) = \mathbf{0}.
+\end{equation}
+Since $\frac{\partial F(z; \boldsymbol{\phi})}{\partial z} = q_{\boldsymbol{\phi}}(z)$ is the probability density function:
+\begin{equation}
+\label{eq:implicit_gradient_solved}
+\nabla_{\boldsymbol{\phi}} z = -\frac{\nabla_{\boldsymbol{\phi}} F(z; \boldsymbol{\phi})}{q_{\boldsymbol{\phi}}(z)}.
+\end{equation}
+Substituting \eqref{eq:implicit_gradient_solved} into the pathwise chain rule enables exact, low-variance pathwise gradients for Gamma, Dirichlet, and Von Mises-Fisher distributions without closed-form inverses!
+
+\subsection{Normalizing Flows as Diffeomorphic Phase Flows}
+
+To escape the restrictive unimodal Gaussian assumption in VAEs, Danilo Rezende and Shakir Mohamed (2015) introduced \textbf{Normalizing Flows}.
+Consider a chain of $K$ invertible, smooth coordinate diffeomorphisms:
+\begin{equation}
+\label{eq:flow_chain}
+\mathbf{z}_0 \xrightarrow{f_1} \mathbf{z}_1 \xrightarrow{f_2} \dots \xrightarrow{f_K} \mathbf{z}_K \equiv \mathbf{z},
+\end{equation}
+where $\mathbf{z}_0 \sim p_0(\mathbf{z}_0) = \mathcal{N}(\mathbf{0}, \mathbf{I})$.
+By the multidimensional change of variables theorem:
+\begin{equation}
+\label{eq:normalizing_flow_density}
+q_K(\mathbf{z}_K) = p_0(f_1^{-1} \circ \dots \circ f_K^{-1}(\mathbf{z}_K)) \prod_{k=1}^K \left| \det \frac{\partial f_k}{\partial \mathbf{z}_{k-1}} \right|^{-1}.
+\end{equation}
+Taking the logarithm:
+\begin{equation}
+\label{eq:flow_log_density}
+\ln q_K(\mathbf{z}_K) = \ln p_0(\mathbf{z}_0) - \sum_{k=1}^K \ln \left| \det \mathbf{J}_{f_k}(\mathbf{z}_{k-1}) \right|.
+\end{equation}
+This is the discrete fluid mechanics of probability!
+The complex multimodal density is obtained by pushing a simple Gaussian puddle through a sequence of non-linear hydrodynamic shears and expansions, with the volume contraction tracked by the Jacobian determinants.
+
+\section{Analytical Exercises with Full Solutions}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Rigorous Variance Comparison: Score Function vs. Pathwise Estimator]
+Consider the quadratic objective $f(z) = \frac{1}{2} a z^2$ ($a > 0$), where $z \sim \mathcal{N}(\mu, \sigma^2)$ with variational parameters $\boldsymbol{\phi} = (\mu, \sigma)^\top$.
+We wish to compute the gradient with respect to the mean parameter: $g \triangleq \nabla_\mu \mathbb{E}_{q}[f(z)]$.
+\begin{enumerate}
+    \item Compute the true analytical gradient $g = \nabla_\mu \mathbb{E}_q[f(z)]$.
+    \item Formulate the Score Function estimator $\hat{g}_{\text{score}}$ and compute its exact theoretical variance $\operatorname{Var}(\hat{g}_{\text{score}})$.
+    \item Formulate the Pathwise Reparameterization estimator $\hat{g}_{\text{path}}$ and compute its exact theoretical variance $\operatorname{Var}(\hat{g}_{\text{path}})$.
+    \item Prove that $\operatorname{Var}(\hat{g}_{\text{score}}) - \operatorname{Var}(\hat{g}_{\text{path}}) = a^2 \mu^2$, demonstrating that the score function variance explodes with the distance from the origin!
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. True Analytical Gradient:}\quad
+The expectation is $\mathbb{E}[f(z)] = \frac{1}{2} a \mathbb{E}[z^2] = \frac{1}{2} a (\mu^2 + \sigma^2)$.
+Differentiating with respect to $\mu$:
+\begin{equation}
+g = \nabla_\mu \left( \frac{1}{2} a (\mu^2 + \sigma^2) \right) = a \mu.
+\end{equation}
+
+\noindent\textbf{2. Score Function Estimator and Variance:}\quad
+Under $z \sim \mathcal{N}(\mu, \sigma^2)$, the score is $\nabla_\mu \ln q(z) = \frac{z - \mu}{\sigma^2}$.
+The single-sample score function estimator is:
+\begin{equation}
+\hat{g}_{\text{score}} = f(z) \nabla_\mu \ln q(z) = \left( \frac{1}{2} a z^2 \right) \left( \frac{z - \mu}{\sigma^2} \right) = \frac{a}{2\sigma^2} z^2 (z - \mu).
+\end{equation}
+To evaluate its variance, we compute $\mathbb{E}[\hat{g}_{\text{score}}^2]$.
+Express $z = \mu + \sigma \epsilon$, where $\epsilon \sim \mathcal{N}(0, 1)$:
+\begin{equation}
+z^2 (z - \mu) = (\mu + \sigma \epsilon)^2 (\sigma \epsilon) = \sigma \epsilon \left( \mu^2 + 2\mu\sigma\epsilon + \sigma^2\epsilon^2 \right) = \mu^2 \sigma \epsilon + 2\mu\sigma^2 \epsilon^2 + \sigma^3 \epsilon^3.
+\end{equation}
+Squaring this expression:
+\begin{equation}
+[z^2 (z - \mu)]^2 = \mu^4 \sigma^2 \epsilon^2 + 4\mu^2 \sigma^4 \epsilon^4 + \sigma^6 \epsilon^6 + 4\mu^3 \sigma^3 \epsilon^3 + 2\mu^2 \sigma^4 \epsilon^4 + 4\mu\sigma^5 \epsilon^5.
+\end{equation}
+Recall standard Gaussian moments for $\epsilon \sim \mathcal{N}(0, 1)$:
+$\mathbb{E}[\epsilon] = \mathbb{E}[\epsilon^3] = \mathbb{E}[\epsilon^5] = 0$, $\mathbb{E}[\epsilon^2] = 1$, $\mathbb{E}[\epsilon^4] = 3$, and $\mathbb{E}[\epsilon^6] = 15$.
+Taking the expectation:
+\begin{align}
+\mathbb{E}\left[ [z^2 (z - \mu)]^2 \right] &= \mu^4 \sigma^2 (1) + 4\mu^2 \sigma^4 (3) + \sigma^6 (15) + 0 + 2\mu^2 \sigma^4 (3) + 0 \nonumber \\
+&= \mu^4 \sigma^2 + 18 \mu^2 \sigma^4 + 15 \sigma^6.
+\end{align}
+Multiply by $\left( \frac{a}{2\sigma^2} \right)^2 = \frac{a^2}{4\sigma^4}$:
+\begin{equation}
+\mathbb{E}\left[ \hat{g}_{\text{score}}^2 \right] = \frac{a^2}{4\sigma^4} \left( \mu^4 \sigma^2 + 18 \mu^2 \sigma^4 + 15 \sigma^6 \right) = \frac{a^2 \mu^4}{4\sigma^2} + \frac{9}{2} a^2 \mu^2 + \frac{15}{4} a^2 \sigma^2.
+\end{equation}
+Subtracting the squared mean $g^2 = (a\mu)^2 = a^2 \mu^2$:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) = \frac{a^2 \mu^4}{4\sigma^2} + \frac{7}{2} a^2 \mu^2 + \frac{15}{4} a^2 \sigma^2.
+\end{equation}
+Notice that as $\sigma \to 0$ or $|\mu| \gg 1$, the variance diverges as $\frac{\mu^4}{\sigma^2}$!
+
+\noindent\textbf{3. Pathwise Estimator and Variance:}\quad
+Under reparameterization $z = \mu + \sigma \epsilon$, the pathwise estimator is:
+\begin{equation}
+\hat{g}_{\text{path}} = f'(z) \frac{\partial z}{\partial \mu} = (a z) \cdot 1 = a (\mu + \sigma \epsilon) = a \mu + a \sigma \epsilon.
+\end{equation}
+The expected value is $\mathbb{E}[\hat{g}_{\text{path}}] = a \mu = g$ (unbiased).
+The variance is:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{path}} \right) = \operatorname{Var}\left( a\mu + a\sigma\epsilon \right) = a^2 \sigma^2 \operatorname{Var}(\epsilon) = a^2 \sigma^2.
+\end{equation}
+
+\noindent\textbf{4. Variance Comparison and Ratio:}\quad
+Compare the two variances:
+\begin{equation}
+\operatorname{Var}\left( \hat{g}_{\text{score}} \right) - \operatorname{Var}\left( \hat{g}_{\text{path}} \right) = \frac{a^2 \mu^4}{4\sigma^2} + \frac{7}{2} a^2 \mu^2 + \frac{11}{4} a^2 \sigma^2 > 0.
+\end{equation}
+Even in the symmetric case $\mu = 0$:
+\begin{equation}
+\operatorname{Var}(\hat{g}_{\text{score}}) = \frac{15}{4} a^2 \sigma^2 = 3.75 \operatorname{Var}(\hat{g}_{\text{path}}).
+\end{equation}
+When $\mu = 3$ and $\sigma = 1$, $\operatorname{Var}(\hat{g}_{\text{score}}) \approx 55.5 a^2$, whereas $\operatorname{Var}(\hat{g}_{\text{path}}) = a^2$---a reduction in variance by a factor of over 55!
+This completely proves the decisive mathematical superiority of the reparameterization trick.
+\end{proof}
+
+\begin{exercise}[Implicit Reparameterization Gradient for Exponential Distribution]
+Consider an exponential distribution $z \sim \text{Exp}(\lambda)$ with density $q_\lambda(z) = \lambda e^{-\lambda z}$ ($z \ge 0$).
+We wish to compute $\nabla_\lambda \mathbb{E}_{q_\lambda}[f(z)]$ for a differentiable function $f$.
+\begin{enumerate}
+    \item Derive the CDF $F(z; \lambda)$ and compute its partial derivatives $\frac{\partial F}{\partial z}$ and $\frac{\partial F}{\partial \lambda}$.
+    \item Using implicit differentiation, derive the exact coordinate sensitivity $\frac{d z}{d \lambda}$.
+    \item Formulate the implicit pathwise gradient estimator and verify it against direct scaling.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Cumulative Distribution Function:}\quad
+The CDF is:
+\begin{equation}
+F(z; \lambda) = \int_0^z \lambda e^{-\lambda s} ds = 1 - e^{-\lambda z}.
+\end{equation}
+The partial derivatives are:
+\begin{align}
+\frac{\partial F}{\partial z} &= \lambda e^{-\lambda z} = q_\lambda(z), \\
+\frac{\partial F}{\partial \lambda} &= z e^{-\lambda z}.
+\end{align}
+
+\noindent\textbf{2. Coordinate Sensitivity via Implicit Function Theorem:}\quad
+Holding $F(z; \lambda) = u$ constant:
+\begin{equation}
+\frac{d z}{d \lambda} = -\frac{\frac{\partial F}{\partial \lambda}}{\frac{\partial F}{\partial z}} = -\frac{z e^{-\lambda z}}{\lambda e^{-\lambda z}} = -\frac{z}{\lambda}.
+\end{equation}
+
+\noindent\textbf{3. Gradient Estimator and Verification:}\quad
+The implicit pathwise gradient estimator is:
+\begin{equation}
+\nabla_\lambda \mathbb{E}_{q_\lambda}[f(z)] = \mathbb{E}_{q_\lambda}\left[ f'(z) \frac{dz}{d\lambda} \right] = -\frac{1}{\lambda} \mathbb{E}_{q_\lambda}\left[ z f'(z) \right].
+\end{equation}
+To verify, let $z = \frac{\epsilon}{\lambda}$, where $\epsilon \sim \text{Exp}(1)$ (standard scaling reparameterization).
+Then $\frac{\partial z}{\partial \lambda} = -\frac{\epsilon}{\lambda^2} = -\frac{\lambda z}{\lambda^2} = -\frac{z}{\lambda}$.
+The two formulations match identically!
+\end{proof}
+
+\section{Continuous Normalizing Flows and Neural ODEs}
+\label{sec:continuous_normalizing_flows}
+
+In Section~\ref{sec:implicit_flows}, discrete normalizing flows applied a chain of $K$ discrete layers $\mathbf{z}_{k} = f_k(\mathbf{z}_{k-1})$.
+A major limitation of discrete flows is that computing the determinant $\det \mathbf{J}_{f_k}$ requires $\mathcal{O}(D^3)$ operations unless the neural network architecture is heavily restricted to triangular or autoregressive forms (e.g., RealNVP, Masked Autoregressive Flows).
+In 2018, Ricky Chen, Yulia Rubanova, Jesse Bettencourt, and David Duvenaud introduced \textbf{Continuous Normalizing Flows (CNFs)} and \textbf{Neural Ordinary Differential Equations (Neural ODEs)}, removing all architectural restrictions by modeling continuous-time phase space dynamics.
+
+\subsection{The Instantaneous Change of Variables Theorem}
+
+Let the latent trajectory $\mathbf{z}(t) \in \mathbb{R}^D$ evolve from $t = t_0$ to $t = t_1$ according to a continuous autonomous or non-autonomous vector field parameterized by a neural network:
+\begin{equation}
+\label{eq:neural_ode_dynamics}
+\frac{d\mathbf{z}(t)}{dt} = \mathbf{f}(\mathbf{z}(t), t; \boldsymbol{\theta}), \quad \mathbf{z}(t_0) \sim p_0(\mathbf{z}_0) = \mathcal{N}(\mathbf{0}, \mathbf{I}).
+\end{equation}
+Let $q_t(\mathbf{z})$ denote the probability density of the particle ensemble at time $t$.
+In continuous fluid mechanics and statistical physics, the probability density satisfies the continuous continuity equation (or zero-diffusion Fokker-Planck equation):
+\begin{equation}
+\label{eq:continuity_equation_prob}
+\frac{\partial q_t(\mathbf{z})}{\partial t} + \nabla_{\mathbf{z}} \cdot \left( q_t(\mathbf{z}) \mathbf{f}(\mathbf{z}, t) \right) = 0.
+\end{equation}
+Expanding the divergence of the product:
+\begin{align}
+\nabla_{\mathbf{z}} \cdot \left( q_t(\mathbf{z}) \mathbf{f}(\mathbf{z}, t) \right) &= \left( \nabla_{\mathbf{z}} q_t(\mathbf{z}) \right)^\top \mathbf{f}(\mathbf{z}, t) + q_t(\mathbf{z}) \left( \nabla_{\mathbf{z}} \cdot \mathbf{f}(\mathbf{z}, t) \right) \nonumber \\
+&= \left( \nabla_{\mathbf{z}} q_t(\mathbf{z}) \right)^\top \frac{d\mathbf{z}}{dt} + q_t(\mathbf{z}) \operatorname{Tr}\left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right).
+\end{align}
+Substituting this back into \eqref{eq:continuity_equation_prob} and using the total convective time derivative $\frac{d q_t(\mathbf{z}(t))}{dt} = \frac{\partial q_t}{\partial t} + (\nabla_{\mathbf{z}} q_t)^\top \frac{d\mathbf{z}}{dt}$:
+\begin{equation}
+\frac{d q_t(\mathbf{z}(t))}{dt} = -q_t(\mathbf{z}(t)) \operatorname{Tr}\left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right).
+\end{equation}
+Dividing by $q_t(\mathbf{z}(t))$ yields the celebrated \textbf{Instantaneous Change of Variables Formula}:
+\begin{theorem}[Instantaneous Change of Variables Theorem]
+\label{thm:instantaneous_change_variables}
+Along the dynamical trajectory $\mathbf{z}(t)$ governed by $\dot{\mathbf{z}} = \mathbf{f}(\mathbf{z}, t)$, the log-probability density evolves according to the trace of the vector field Jacobian:
+\begin{equation}
+\label{eq:instantaneous_log_det}
+\frac{d \ln q_t(\mathbf{z}(t))}{dt} = -\operatorname{Tr}\left( \frac{\partial \mathbf{f}(\mathbf{z}(t), t; \boldsymbol{\theta})}{\partial \mathbf{z}(t)} \right) = -\sum_{d=1}^D \frac{\partial f_d(\mathbf{z}(t), t)}{\partial z_d}.
+\end{equation}
+Integrating from $t_0$ to $t_1$:
+\begin{equation}
+\label{eq:integrated_log_density_cnf}
+\ln q_{t_1}(\mathbf{z}(t_1)) = \ln p_0(\mathbf{z}(t_0)) - \int_{t_0}^{t_1} \operatorname{Tr}\left( \frac{\partial \mathbf{f}(\mathbf{z}(t), t; \boldsymbol{\theta})}{\partial \mathbf{z}(t)} \right) dt.
+\end{equation}
+\end{theorem}
+
+\subsection{Hutchinson's Stochastic Trace Estimator}
+
+Notice the profound computational triumph: in discrete flows, we had to evaluate the determinant $\det \mathbf{J}$ ($\mathcal{O}(D^3)$), which forced triangular architectures.
+In continuous flows, the determinant is replaced by the \textbf{trace of the Jacobian} $\operatorname{Tr}(\mathbf{J})$ ($\mathcal{O}(D)$)!
+To compute $\operatorname{Tr}\left( \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \right)$ without forming the $D \times D$ matrix, we use \textbf{Hutchinson's trace estimator}:
+\begin{proposition}[Hutchinson's Trace Estimator]
+Let $\mathbf{v} \in \mathbb{R}^D$ be a random vector with zero mean and identity covariance $\mathbb{E}[\mathbf{v} \mathbf{v}^\top] = \mathbf{I}$ (e.g., standard Gaussian or Rademacher signs).
+Then:
+\begin{equation}
+\label{eq:hutchinson_trace}
+\operatorname{Tr}(\mathbf{J}) = \mathbb{E}_{\mathbf{v}}\left[ \mathbf{v}^\top \mathbf{J} \mathbf{v} \right].
+\end{equation}
+\end{proposition}
+Evaluating $\mathbf{J} \mathbf{v} = \frac{\partial \mathbf{f}}{\partial \mathbf{z}} \mathbf{v}$ requires only a single vector-Jacobian product (VJP), computable via standard reverse-mode automatic differentiation in $\mathcal{O}(D)$ time.
+Continuous Normalizing Flows achieve completely unconstrained expressive power on arbitrary generative manifolds.
+
+\section{Continuous Relaxations for Discrete Latent Variables: Gumbel-Softmax}
+\label{sec:gumbel_softmax_section}
+
+A major frontier challenge in machine learning is applying the pathwise reparameterization trick to \textbf{discrete categorical latent variables} $z \in \{1, \dots, K\}$ (e.g., discrete symbols, graph edges, quantum state configurations).
+Because the discrete categorical sampling operator involves the discontinuous $\arg\max$ step, its derivative with respect to class probabilities is zero almost everywhere, making pathwise backpropagation impossible.
+To solve this, Chris Maddison, Andriy Mnih, and Yee Whye Teh (2016), along with Eric Jang, Shixiang Gu, and Ben Poole (2016), introduced the \textbf{Concrete / Gumbel-Softmax} distribution.
+
+\subsection{The Gumbel-Max Trick}
+
+Let $z \sim \text{Categorical}(\boldsymbol{\pi})$, where $\boldsymbol{\pi} = (\pi_1, \dots, \pi_K)^\top$ with $\pi_k > 0$ and $\sum_k \pi_k = 1$.
+Recall the \textbf{Gumbel distribution} with zero location and unit scale:
+\begin{equation}
+p(g) = \exp\left( -g - e^{-g} \right), \quad g \in \mathbb{R}.
+\end{equation}
+Standard Gumbel variates are generated by sampling $u \sim \text{Uniform}(0, 1)$ and setting $g = -\ln(-\ln u)$.
+\begin{proposition}[The Gumbel-Max Trick]
+Let $g_1, \dots, g_K \overset{\text{i.i.d.}}{\sim} \text{Gumbel}(0, 1)$.
+Then the discrete random variable:
+\begin{equation}
+\label{eq:gumbel_max_identity}
+z^* \triangleq \arg\max_{k \in \{1, \dots, K\}} \left( \ln \pi_k + g_k \right)
+\end{equation}
+satisfies $\mathbb{P}(z^* = k) = \pi_k$ identically.
+\end{proposition}
+
+\subsection{The Continuous Softmax Relaxation}
+
+The $\arg\max$ operator in \eqref{eq:gumbel_max_identity} is non-differentiable.
+The Gumbel-Softmax trick replaces the discontinuous $\arg\max$ with a smooth, temperature-controlled \textbf{Softmax operator}:
+\begin{equation}
+\label{eq:gumbel_softmax_formula}
+y_k \triangleq \frac{\exp\left( \frac{\ln \pi_k + g_k}{\tau} \right)}{\sum_{j=1}^K \exp\left( \frac{\ln \pi_j + g_j}{\tau} \right)}, \quad k \in \{1, \dots, K\},
+\end{equation}
+where $\tau > 0$ is a continuous \textbf{temperature hyperparameter}.
+\begin{theorem}[Gumbel-Softmax Limits]
+The vector $\mathbf{y} = (y_1, \dots, y_K)^\top$ lies strictly inside the open probability simplex $\Delta^{K-1}$ and is continuously differentiable with respect to $\boldsymbol{\pi}$.
+In the zero-temperature limit:
+\begin{equation}
+\label{eq:zero_temp_limit_gumbel}
+\lim_{\tau \to 0^+} y_k = \begin{cases} 1, & \text{if } k = \arg\max_j (\ln \pi_j + g_j), \\ 0, & \text{otherwise}, \end{cases}
+\end{equation}
+recovering the exact discrete one-hot categorical distribution.
+\end{theorem}
+Because $\mathbf{y}$ is a smooth, differentiable function of $\boldsymbol{\pi}$, we can backpropagate gradients $\nabla_{\boldsymbol{\pi}}$ through discrete variational latent variables via the standard pathwise chain rule, annealing $\tau$ during training from $\tau = 1.0$ down to $\tau \to 0$.
+
+\section{Natural Gradient Black-Box Variational Inference}
+\label{sec:natural_grad_bbvi}
+
+Finally, we apply Amari's information geometry to Black-Box Variational Inference.
+Consider a continuous Gaussian variational family $q_{\boldsymbol{\phi}}(\mathbf{z}) = \mathcal{N}(\mathbf{z} \mid \boldsymbol{\mu}, \mathbf{\Sigma})$ where the target model $p(\mathbf{x}, \mathbf{z})$ is non-conjugate.
+When the loss landscape has narrow, curved canyons, Euclidean stochastic gradient descent $\boldsymbol{\phi}^{(t+1)} = \boldsymbol{\phi}^{(t)} + \rho_t \nabla_{\boldsymbol{\phi}} \mathcal{L}$ oscillates violently and requires vanishingly small step sizes.
+
+\subsection{Natural Gradient Updates for Gaussian Variational Families}
+
+Let us parameterize the Gaussian distribution in natural coordinates (canonical exponential family form):
+\begin{equation}
+\label{eq:canonical_gaussian_form}
+q(\mathbf{z}) = \exp\left( \boldsymbol{\eta}_1^\top \mathbf{z} - \frac{1}{2}\operatorname{Tr}(\mathbf{\Omega} \mathbf{z} \mathbf{z}^\top) - A(\boldsymbol{\eta}_1, \mathbf{\Omega}) \right),
+\end{equation}
+where $\mathbf{\Omega} \triangleq \mathbf{\Sigma}^{-1}$ is the precision matrix, and $\boldsymbol{\eta}_1 \triangleq \mathbf{\Sigma}^{-1} \boldsymbol{\mu}$ is the first natural parameter vector.
+The Fisher Information Matrix in natural coordinates is $\mathbf{F} = \nabla^2 A(\boldsymbol{\eta}_1, \mathbf{\Omega})$.
+\begin{theorem}[Natural Gradient BBVI for Gaussians (Khan \& Lin, 2017)]
+\label{thm:natural_bbvi_gaussian}
+The natural gradient of the ELBO $\mathcal{L}$ with respect to the mean $\boldsymbol{\mu}$ and precision matrix $\mathbf{\Omega}$ admits the closed-form representation:
+\begin{align}
+\tilde{\nabla}_{\boldsymbol{\mu}} \mathcal{L} &= \nabla_{\boldsymbol{\mu}} \mathcal{L} - 2 \left( \nabla_{\mathbf{\Sigma}} \mathcal{L} \right) \boldsymbol{\mu}, \label{eq:nat_grad_mu} \\
+\tilde{\nabla}_{\mathbf{\Omega}} \mathcal{L} &= -2 \nabla_{\mathbf{\Sigma}} \mathcal{L}. \label{eq:nat_grad_omega}
+\end{align}
+Furthermore, when updating the covariance via the precision matrix:
+\begin{equation}
+\label{eq:precision_nat_update}
+\mathbf{\Omega}^{(t+1)} = (1 - \rho_t) \mathbf{\Omega}^{(t)} - 2 \rho_t \nabla_{\mathbf{\Sigma}} \mathcal{L}.
+\end{equation}
+\end{theorem}
+Because the natural gradient pre-multiplies by the inverse Fisher matrix, it automatically rescales updates by the local curvature: the update along steep directions is dampened, while the update along flat directions is accelerated.
+Natural Gradient BBVI converges in orders of magnitude fewer iterations than standard Adam or SGD, providing the ultimate synthesis of differential geometry and black-box variational inference.
+
+\section{Summary and Stage 5 Synthesis}
+\label{sec:summary}
+
+In this concluding lecture of Stage 5, we mastered Black-Box Variational Inference and Stochastic Gradients:
+\begin{itemize}
+    \item \textbf{Score Function (REINFORCE):} Uses $\nabla \ln q$ to differentiate expectations of arbitrary functions, but exhibits $O(D)$ variance scaling.
+    \item \textbf{Variance Reduction:} Optimal control variates $c^*$ and Rao-Blackwellized Markov Blankets mitigate score variance.
+    \item \textbf{Pathwise Reparameterization:} Differentiates through deterministic coordinate transformations $\mathbf{z} = g_{\boldsymbol{\phi}}(\boldsymbol{\epsilon})$, achieving ultra-low variance by evaluating local loss slopes directly.
+    \item \textbf{SGVB and VAEs:} Amortized inference networks combined with reparameterized Monte Carlo estimators enable end-to-end backpropagation of deep generative models.
+\end{itemize}
+
+Across all five lectures of Stage 5, we have constructed an unbroken theoretical bridge from classical Helmholtz free energies and Weiss molecular fields to modern Variational Autoencoders and non-equilibrium dissipation.
+In Stage 6, we shift from variational optimization to exact sampling, exploring Markov Chain Monte Carlo, symplectic phase space dynamics, and Hamiltonian Monte Carlo.
+
+\end{document}

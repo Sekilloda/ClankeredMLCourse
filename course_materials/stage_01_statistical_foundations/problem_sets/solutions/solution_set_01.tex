@@ -1,0 +1,469 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{solution}{Solution to Problem}
+
+\title{\textbf{Stage 1: Statistical Foundations \& Decision Geometry} \\ 
+\large \textbf{Complete Analytical Solution Manual for Problem Set 1}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Solutions Overview:} \\
+This document provides complete, unskipped analytical derivations, exact proofs, and geometrical insights for Problem Set 1.
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 1: Quantile Regression
+% =========================================================================
+\begin{solution}[Asymmetric Pinball Loss and Conditional Quantile Duality]
+\mbox{}
+
+\paragraph{Part (a): Leibniz Differentiation and Bayes Optimality of Quantiles}
+The conditional expected risk is:
+\begin{equation}
+\mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) = \int_{-\infty}^\infty \rho_\tau(y - \hat{y}) \, p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+Splitting the integral at $y = \hat{y}$ using the piecewise definition of $\rho_\tau$:
+\begin{equation}
+\mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) = (1 - \tau) \int_{-\infty}^{\hat{y}} (\hat{y} - y) \, p(y \mid \mathbf{x}) \, dy + \tau \int_{\hat{y}}^\infty (y - \hat{y}) \, p(y \mid \mathbf{x}) \, dy.
+\end{equation}
+Applying Leibniz's integral rule for differentiation with variable integration limits $\frac{d}{dt} \int_{a(t)}^{b(t)} g(y, t) dy = g(b(t), t) b'(t) - g(a(t), t) a'(t) + \int_{a(t)}^{b(t)} \frac{\partial g}{\partial t} dy$:
+\begin{align}
+\frac{d}{d\hat{y}} \mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) &= (1 - \tau) \left[ (\hat{y} - \hat{y}) p(\hat{y} \mid \mathbf{x}) \cdot 1 + \int_{-\infty}^{\hat{y}} 1 \cdot p(y \mid \mathbf{x}) \, dy \right] \nonumber \\
+&\quad + \tau \left[ -(\hat{y} - \hat{y}) p(\hat{y} \mid \mathbf{x}) \cdot 1 + \int_{\hat{y}}^\infty (-1) \cdot p(y \mid \mathbf{x}) \, dy \right] \nonumber \\
+&= (1 - \tau) \int_{-\infty}^{\hat{y}} p(y \mid \mathbf{x}) \, dy - \tau \int_{\hat{y}}^\infty p(y \mid \mathbf{x}) \, dy.
+\end{align}
+Notice that the boundary terms $(\hat{y} - \hat{y}) p(\hat{y} \mid \mathbf{x})$ evaluate to zero identically.
+Now, using $F(\hat{y} \mid \mathbf{x}) = \int_{-\infty}^{\hat{y}} p(y \mid \mathbf{x}) dy$ and $\int_{\hat{y}}^\infty p(y \mid \mathbf{x}) dy = 1 - F(\hat{y} \mid \mathbf{x})$:
+\begin{align}
+\frac{d}{d\hat{y}} \mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) &= (1 - \tau) F(\hat{y} \mid \mathbf{x}) - \tau \left( 1 - F(\hat{y} \mid \mathbf{x}) \right) \nonumber \\
+&= F(\hat{y} \mid \mathbf{x}) - \tau F(\hat{y} \mid \mathbf{x}) - \tau + \tau F(\hat{y} \mid \mathbf{x}) \nonumber \\
+&= F(\hat{y} \mid \mathbf{x}) - \tau.
+\end{align}
+Setting the first derivative to zero:
+\begin{equation}
+F(\hat{y}^* \mid \mathbf{x}) - \tau = 0 \implies F(\hat{y}^* \mid \mathbf{x}) = \tau.
+\end{equation}
+Computing the second derivative:
+\begin{equation}
+\frac{d^2}{d\hat{y}^2} \mathcal{R}_\tau(\hat{y} \mid \mathbf{x}) = \frac{d}{d\hat{y}} F(\hat{y} \mid \mathbf{x}) = p(\hat{y} \mid \mathbf{x}) > 0.
+\end{equation}
+Since the density is strictly positive, the second derivative is strictly positive everywhere, confirming that $\hat{y}^*$ is the unique global minimum:
+\begin{equation}
+f^*(\mathbf{x}) = q_\tau(Y \mid \mathbf{X} = \mathbf{x}) \triangleq \inf \{ y \in \mathbb{R} : F(y \mid \mathbf{x}) \ge \tau \}.
+\end{equation}
+
+\paragraph{Part (b): Primal Linear Programming Formulation}
+Let $r_i \triangleq y_i - (\mathbf{w}^\top \mathbf{x}_i + b)$ be the $i$-th residual. Decompose $r_i$ into non-negative positive and negative parts:
+\begin{equation}
+r_i = u_i - v_i, \quad \text{where } u_i \ge 0, \; v_i \ge 0.
+\end{equation}
+When $r_i \ge 0$, $u_i = r_i$ and $v_i = 0$, so $\rho_\tau(r_i) = \tau u_i$.
+When $r_i < 0$, $u_i = 0$ and $v_i = -r_i$, so $\rho_\tau(r_i) = (1 - \tau) v_i$.
+At the minimum, it is never optimal for both $u_i$ and $v_i$ to be strictly positive (since subtracting $\min(u_i, v_i)$ from both maintains the equality while strictly reducing the objective $\tau u_i + (1-\tau)v_i$).
+Hence, empirical risk minimization is equivalent to the standard primal Linear Program (LP):
+\begin{align}
+\min_{\mathbf{w}, b, \mathbf{u}, \mathbf{v}} \quad & \sum_{i=1}^N \left( \tau u_i + (1 - \tau) v_i \right) \nonumber \\
+\text{subject to} \quad & y_i - \mathbf{w}^\top \mathbf{x}_i - b = u_i - v_i, \quad i = 1, \dots, N, \nonumber \\
+& u_i \ge 0, \quad v_i \ge 0, \quad i = 1, \dots, N.
+\end{align}
+
+\paragraph{Part (c): Lagrange Dual Linear Program and Physical Interpretation}
+Formulate the Lagrangian by introducing equality multipliers $d_i \in \mathbb{R}$ for the residuals and inequality multipliers $\alpha_i \ge 0, \beta_i \ge 0$ for non-negativity:
+\begin{align}
+\mathcal{L}(\mathbf{w}, b, \mathbf{u}, \mathbf{v}, \mathbf{d}, \boldsymbol{\alpha}, \boldsymbol{\beta}) &= \sum_{i=1}^N \left( \tau u_i + (1 - \tau) v_i \right) \nonumber \\
+&\quad - \sum_{i=1}^N d_i \left( y_i - \mathbf{w}^\top \mathbf{x}_i - b - u_i + v_i \right) - \sum_{i=1}^N \alpha_i u_i - \sum_{i=1}^N \beta_i v_i \nonumber \\
+&= -\sum_{i=1}^N d_i y_i + \mathbf{w}^\top \left( \sum_{i=1}^N d_i \mathbf{x}_i \right) + b \left( \sum_{i=1}^N d_i \right) \nonumber \\
+&\quad + \sum_{i=1}^N u_i (\tau + d_i - \alpha_i) + \sum_{i=1}^N v_i (1 - \tau - d_i - \beta_i).
+\end{align}
+To obtain a finite infimum with respect to the primal variables $(\mathbf{w}, b, \mathbf{u}, \mathbf{v})$:
+\begin{enumerate}
+    \item Coefficient of $\mathbf{w}$: $\sum_{i=1}^N d_i \mathbf{x}_i = \mathbf{0}$.
+    \item Coefficient of $b$: $\sum_{i=1}^N d_i = 0$.
+    \item Coefficient of $u_i$: $\tau + d_i - \alpha_i = 0 \implies d_i = \alpha_i - \tau \ge -\tau$ (or writing standard sign conventions: $\tau - 1 \le d_i \le \tau$).
+    Specifically: $\alpha_i = \tau + d_i \ge 0 \implies d_i \ge -\tau$, and $\beta_i = 1 - \tau - d_i \ge 0 \implies d_i \le 1 - \tau$.
+\end{enumerate}
+Defining the standard shifted dual variable $\tilde{d}_i = d_i + (1 - \tau) \in [0, 1]$, the dual LP in compact canonical form is:
+\begin{align}
+\max_{\mathbf{d} \in \mathbb{R}^N} \quad & \sum_{i=1}^N y_i d_i \nonumber \\
+\text{subject to} \quad & \sum_{i=1}^N d_i \mathbf{x}_i = \mathbf{0}, \qquad \sum_{i=1}^N d_i = 0, \nonumber \\
+& \tau - 1 \le d_i \le \tau \quad \forall i \in \{1, \dots, N\}.
+\end{align}
+\textbf{Physical Interpretation:}
+The dual problem represents static equilibrium of a mechanical beam subjected to discrete vertical forces $d_i$ at positions $\mathbf{x}_i$. The constraints require:
+\begin{itemize}
+    \item Net torque balance: $\sum_{i=1}^N d_i \mathbf{x}_i = \mathbf{0}$.
+    \item Net vertical force balance: $\sum_{i=1}^N d_i = 0$.
+    \item Bounded contact pressures: each force $d_i$ is constrained to lie within the asymmetric interval $[\tau - 1, \tau]$.
+\end{itemize}
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 2: Ridge Bias-Variance Spectra
+% =========================================================================
+\begin{solution}[Exact Spectral Bias-Variance Tradeoff and Hoerl-Kennard Theorem]
+\mbox{}
+
+\paragraph{Part (a): Expectation and Covariance of the Ridge Estimator}
+The Ridge estimator is:
+\begin{equation}
+\hat{\mathbf{w}}_\lambda = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{y}.
+\end{equation}
+Taking expectations using $\mathbb{E}[\mathbf{y}] = \mathbf{X} \mathbf{w}^*$:
+\begin{equation}
+\mathbb{E}[\hat{\mathbf{w}}_\lambda] = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{X} \mathbf{w}^*.
+\end{equation}
+For any $\lambda > 0$, $(\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{X} \ne \mathbf{I}_p$, so $\hat{\mathbf{w}}_\lambda$ is biased.
+Computing the covariance matrix using $\operatorname{Cov}(\mathbf{y}) = \sigma^2 \mathbf{I}_N$:
+\begin{align}
+\operatorname{Cov}(\hat{\mathbf{w}}_\lambda) &= (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top (\sigma^2 \mathbf{I}_N) \mathbf{X} (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \nonumber \\
+&= \sigma^2 (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{X} (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1}.
+\end{align}
+
+\paragraph{Part (b): SVD Decomposition of the Total Parameter MSE}
+Let $\mathbf{X} = \mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top$, with $\mathbf{X}^\top \mathbf{X} = \mathbf{V} \boldsymbol{\Sigma}^2 \mathbf{V}^\top$.
+\begin{enumerate}
+    \item \textbf{Squared Bias Term:}
+    The bias vector is:
+    \begin{align}
+    \operatorname{Bias}(\hat{\mathbf{w}}_\lambda) &= \mathbb{E}[\hat{\mathbf{w}}_\lambda] - \mathbf{w}^* = \left[ (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} \mathbf{X}^\top \mathbf{X} - \mathbf{I} \right] \mathbf{w}^* \nonumber \\
+    &= \left[ (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} (\mathbf{X}^\top \mathbf{X} - (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})) \right] \mathbf{w}^* \nonumber \\
+    &= -\lambda (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-1} \mathbf{w}^*.
+    \end{align}
+    Taking the squared Euclidean norm:
+    \begin{align}
+    \|\operatorname{Bias}(\hat{\mathbf{w}}_\lambda)\|_2^2 &= \lambda^2 \mathbf{w}^{*\top} (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I})^{-2} \mathbf{w}^* \nonumber \\
+    &= \lambda^2 \mathbf{w}^{*\top} \mathbf{V} (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I})^{-2} \mathbf{V}^\top \mathbf{w}^*.
+    \end{align}
+    Letting $\boldsymbol{\alpha}^* \triangleq \mathbf{V}^\top \mathbf{w}^* \in \mathbb{R}^p$ denote the true coordinates in the SVD eigenbasis:
+    \begin{equation}
+    \|\operatorname{Bias}(\hat{\mathbf{w}}_\lambda)\|_2^2 = \lambda^2 \sum_{j=1}^p \frac{(\alpha_j^*)^2}{(\sigma_j^2 + \lambda)^2}.
+    \end{equation}
+
+    \item \textbf{Variance Term:}
+    Using the cyclic property of the trace $\operatorname{tr}(\mathbf{A}\mathbf{B}) = \operatorname{tr}(\mathbf{B}\mathbf{A})$:
+    \begin{align}
+    \operatorname{tr}(\operatorname{Cov}(\hat{\mathbf{w}}_\lambda)) &= \sigma^2 \operatorname{tr}\left( \mathbf{V} (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I})^{-1} \boldsymbol{\Sigma}^2 (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I})^{-1} \mathbf{V}^\top \right) \nonumber \\
+    &= \sigma^2 \operatorname{tr}\left( (\boldsymbol{\Sigma}^2 + \lambda \mathbf{I})^{-2} \boldsymbol{\Sigma}^2 \right) \nonumber \\
+    &= \sigma^2 \sum_{j=1}^p \frac{\sigma_j^2}{(\sigma_j^2 + \lambda)^2}.
+    \end{align}
+\end{enumerate}
+Summing the bias and variance terms:
+\begin{equation}
+\operatorname{MSE}(\hat{\mathbf{w}}_\lambda) = \sum_{j=1}^p \frac{\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2}.
+\end{equation}
+
+\paragraph{Part (c): Proof of the Hoerl-Kennard Theorem}
+We compute the derivative of $\operatorname{MSE}(\hat{\mathbf{w}}_\lambda)$ with respect to $\lambda$:
+\begin{equation}
+\frac{d}{d\lambda} \operatorname{MSE}(\hat{\mathbf{w}}_\lambda) = \sum_{j=1}^p \frac{d}{d\lambda} \left[ \frac{\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2} \right].
+\end{equation}
+Applying the quotient rule to each term:
+\begin{align}
+\frac{d}{d\lambda} \left[ \frac{\lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^2} \right] &= \frac{2\lambda (\alpha_j^*)^2 (\sigma_j^2 + \lambda)^2 - 2(\sigma_j^2 + \lambda) \left( \lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2 \right)}{(\sigma_j^2 + \lambda)^4} \nonumber \\
+&= \frac{2\lambda (\alpha_j^*)^2 (\sigma_j^2 + \lambda) - 2 \left( \lambda^2 (\alpha_j^*)^2 + \sigma^2 \sigma_j^2 \right)}{(\sigma_j^2 + \lambda)^3} \nonumber \\
+&= \frac{2\lambda \sigma_j^2 (\alpha_j^*)^2 + 2\lambda^2 (\alpha_j^*)^2 - 2\lambda^2 (\alpha_j^*)^2 - 2\sigma^2 \sigma_j^2}{(\sigma_j^2 + \lambda)^3} \nonumber \\
+&= \frac{2 \sigma_j^2 \left( \lambda (\alpha_j^*)^2 - \sigma^2 \right)}{(\sigma_j^2 + \lambda)^3}.
+\end{align}
+Now, evaluate this derivative at $\lambda = 0$:
+\begin{equation}
+\frac{d}{d\lambda} \operatorname{MSE}(\hat{\mathbf{w}}_\lambda)\bigg|_{\lambda = 0} = \sum_{j=1}^p \frac{2 \sigma_j^2 (0 - \sigma^2)}{(\sigma_j^2 + 0)^3} = -2\sigma^2 \sum_{j=1}^p \frac{\sigma_j^2}{\sigma_j^6} = -2\sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^4}.
+\end{equation}
+Since $\sigma^2 > 0$ and $\sigma_j > 0$ for all $j$:
+\begin{equation}
+\frac{d}{d\lambda} \operatorname{MSE}(\hat{\mathbf{w}}_\lambda)\bigg|_{\lambda = 0} = -2\sigma^2 \sum_{j=1}^p \frac{1}{\sigma_j^4} < 0 \quad \text{strictly!}
+\end{equation}
+Because $\operatorname{MSE}(\lambda)$ is continuously differentiable on $[0, \infty)$ and its derivative at $\lambda = 0$ is strictly negative, there exists $\epsilon > 0$ such that $\frac{d}{d\lambda} \operatorname{MSE}(\lambda) < 0$ for all $\lambda \in [0, \epsilon)$.
+By the Mean Value Theorem:
+\begin{equation}
+\operatorname{MSE}(\hat{\mathbf{w}}_\lambda) < \operatorname{MSE}(\hat{\mathbf{w}}_0) = \operatorname{MSE}(\hat{\mathbf{w}}_{\text{OLS}}) \quad \forall \lambda \in (0, \epsilon). \quad \qedsymbol
+\end{equation}
+This proves that shrinking the unbiased OLS estimator introduces a second-order bias $\mathcal{O}(\lambda^2)$ while providing a first-order variance reduction $-\mathcal{O}(\lambda)$, guaranteeing lower total error for small positive $\lambda$.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 3: Gauss-Markov with Pseudoinverses
+% =========================================================================
+\begin{solution}[Gauss-Markov Theorem with Rank-Deficient Designs]
+\mbox{}
+
+\paragraph{Part (a): Characterization of Estimable Functions}
+A linear parametric function $\theta = \mathbf{c}^\top \mathbf{w}^*$ is estimable if there exists $\mathbf{a} \in \mathbb{R}^N$ such that $\mathbb{E}[\mathbf{a}^\top \mathbf{y}] = \mathbf{c}^\top \mathbf{w}^*$ for all $\mathbf{w}^* \in \mathbb{R}^p$.
+Computing the expectation:
+\begin{equation}
+\mathbb{E}[\mathbf{a}^\top \mathbf{y}] = \mathbf{a}^\top \mathbb{E}[\mathbf{y}] = \mathbf{a}^\top \mathbf{X} \mathbf{w}^* = (\mathbf{X}^\top \mathbf{a})^\top \mathbf{w}^*.
+\end{equation}
+For $(\mathbf{X}^\top \mathbf{a})^\top \mathbf{w}^* = \mathbf{c}^\top \mathbf{w}^*$ to hold for all possible vectors $\mathbf{w}^* \in \mathbb{R}^p$, we must have:
+\begin{equation}
+\mathbf{X}^\top \mathbf{a} = \mathbf{c}.
+\end{equation}
+This linear equation has a solution $\mathbf{a}$ if and only if $\mathbf{c}$ lies in the column space of $\mathbf{X}^\top$:
+\begin{equation}
+\mathbf{c} \in \mathcal{R}(\mathbf{X}^\top).
+\end{equation}
+
+\paragraph{Part (b): Unbiasedness of the Pseudoinverse Estimator}
+The Moore-Penrose pseudoinverse $\mathbf{X}^+$ satisfies the four Penrose equations:
+\begin{enumerate}
+    \item $\mathbf{X} \mathbf{X}^+ \mathbf{X} = \mathbf{X}$
+    \item $\mathbf{X}^+ \mathbf{X} \mathbf{X}^+ = \mathbf{X}^+$
+    \item $(\mathbf{X} \mathbf{X}^+)^\top = \mathbf{X} \mathbf{X}^+$
+    \item $(\mathbf{X}^+ \mathbf{X})^\top = \mathbf{X}^+ \mathbf{X}$
+\end{enumerate}
+The matrix $\mathbf{P} \triangleq \mathbf{X}^+ \mathbf{X}$ is symmetric and idempotent, representing the orthogonal projection operator onto $\mathcal{R}(\mathbf{X}^\top)$.
+Since $\theta = \mathbf{c}^\top \mathbf{w}^*$ is estimable, $\mathbf{c} \in \mathcal{R}(\mathbf{X}^\top)$, which means $\mathbf{c}$ is completely invariant under projection by $\mathbf{P}$:
+\begin{equation}
+\mathbf{P} \mathbf{c} = \mathbf{c} \implies \mathbf{X}^+ \mathbf{X} \mathbf{c} = \mathbf{c}.
+\end{equation}
+Taking the transpose of both sides and using symmetry $(\mathbf{X}^+ \mathbf{X})^\top = \mathbf{X}^+ \mathbf{X}$:
+\begin{equation}
+\mathbf{c}^\top \mathbf{X}^+ \mathbf{X} = \mathbf{c}^\top.
+\end{equation}
+Now evaluate the expected value of $\hat{\theta} = \mathbf{c}^\top \hat{\mathbf{w}} = \mathbf{c}^\top \mathbf{X}^+ \mathbf{y}$:
+\begin{equation}
+\mathbb{E}[\hat{\theta}] = \mathbf{c}^\top \mathbf{X}^+ \mathbb{E}[\mathbf{y}] = \mathbf{c}^\top \mathbf{X}^+ \mathbf{X} \mathbf{w}^* = \mathbf{c}^\top \mathbf{w}^* = \theta.
+\end{equation}
+Thus, $\hat{\theta}$ is strictly unbiased.
+
+\paragraph{Part (c): Proof of Minimal Variance (BLUE)}
+Let $\tilde{\theta} = \mathbf{b}^\top \mathbf{y}$ be any linear unbiased estimator of $\theta = \mathbf{c}^\top \mathbf{w}^*$.
+Unbiasedness requires:
+\begin{equation}
+\mathbb{E}[\mathbf{b}^\top \mathbf{y}] = \mathbf{b}^\top \mathbf{X} \mathbf{w}^* = \mathbf{c}^\top \mathbf{w}^* \quad \forall \mathbf{w}^* \implies \mathbf{X}^\top \mathbf{b} = \mathbf{c}.
+\end{equation}
+Decompose the vector $\mathbf{b}$ into:
+\begin{equation}
+\mathbf{b} = (\mathbf{X}^+)^\top \mathbf{c} + \mathbf{d},
+\end{equation}
+where $\mathbf{d} \triangleq \mathbf{b} - (\mathbf{X}^+)^\top \mathbf{c}$.
+Multiply by $\mathbf{X}^\top$:
+\begin{equation}
+\mathbf{X}^\top \mathbf{b} = \mathbf{X}^\top (\mathbf{X}^+)^\top \mathbf{c} + \mathbf{X}^\top \mathbf{d} = (\mathbf{X}^+ \mathbf{X})^\top \mathbf{c} + \mathbf{X}^\top \mathbf{d} = \mathbf{c} + \mathbf{X}^\top \mathbf{d}.
+\end{equation}
+Since $\mathbf{X}^\top \mathbf{b} = \mathbf{c}$, we must have:
+\begin{equation}
+\mathbf{X}^\top \mathbf{d} = \mathbf{0} \implies \mathbf{d} \in \operatorname{Null}(\mathbf{X}^\top) = \mathcal{R}(\mathbf{X})^\perp.
+\end{equation}
+Now compute the variance of $\tilde{\theta} = \mathbf{b}^\top \mathbf{y}$:
+\begin{equation}
+\operatorname{Var}(\tilde{\theta}) = \operatorname{Var}(\mathbf{b}^\top \mathbf{y}) = \mathbf{b}^\top (\sigma^2 \mathbf{I}_N) \mathbf{b} = \sigma^2 \|\mathbf{b}\|_2^2 = \sigma^2 \|(\mathbf{X}^+)^\top \mathbf{c} + \mathbf{d}\|_2^2.
+\end{equation}
+We examine the cross-product term:
+\begin{equation}
+\langle (\mathbf{X}^+)^\top \mathbf{c}, \, \mathbf{d} \rangle = \mathbf{c}^\top \mathbf{X}^+ \mathbf{d}.
+\end{equation}
+Using the identity $\mathbf{X}^+ = \mathbf{X}^+ \mathbf{X} \mathbf{X}^+ = \mathbf{X}^+ (\mathbf{X} \mathbf{X}^+)^\top = \mathbf{X}^+ (\mathbf{X}^+)^\top \mathbf{X}^\top$:
+\begin{equation}
+\mathbf{c}^\top \mathbf{X}^+ \mathbf{d} = \mathbf{c}^\top \mathbf{X}^+ (\mathbf{X}^+)^\top (\mathbf{X}^\top \mathbf{d}) = \mathbf{c}^\top \mathbf{X}^+ (\mathbf{X}^+)^\top (\mathbf{0}) = 0.
+\end{equation}
+The two vectors are strictly orthogonal! By the Pythagorean theorem:
+\begin{equation}
+\|\mathbf{b}\|_2^2 = \|(\mathbf{X}^+)^\top \mathbf{c}\|_2^2 + \|\mathbf{d}\|_2^2 \ge \|(\mathbf{X}^+)^\top \mathbf{c}\|_2^2.
+\end{equation}
+Therefore:
+\begin{equation}
+\operatorname{Var}(\tilde{\theta}) = \sigma^2 \|(\mathbf{X}^+)^\top \mathbf{c}\|_2^2 + \sigma^2 \|\mathbf{d}\|_2^2 \ge \operatorname{Var}(\hat{\theta}),
+\end{equation}
+with equality if and only if $\|\mathbf{d}\|_2 = 0 \iff \mathbf{d} = \mathbf{0} \iff \mathbf{b} = (\mathbf{X}^+)^\top \mathbf{c}$.
+Thus, the pseudoinverse estimator is the unique BLUE.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 4: SVM Dual KKT Geometry
+% =========================================================================
+\begin{solution}[Dual KKT Mechanics of Soft-Margin Support Vector Machines]
+\mbox{}
+
+\paragraph{Part (a): Formulation of the Full Lagrangian}
+The primal problem is:
+\begin{equation}
+\min_{\mathbf{w}, b, \boldsymbol{\xi}} \left\{ \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^N \xi_i \right\} \quad \text{s.t.} \quad 1 - \xi_i - y_i(\mathbf{w}^\top \mathbf{x}_i + b) \le 0, \quad -\xi_i \le 0.
+\end{equation}
+Assigning Lagrange multipliers $\alpha_i \ge 0$ to the margin constraints and $\mu_i \ge 0$ to the slack positivity constraints:
+\begin{equation}
+\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\alpha}, \boldsymbol{\mu}) = \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^N \xi_i - \sum_{i=1}^N \alpha_i \left[ y_i(\mathbf{w}^\top \mathbf{x}_i + b) - 1 + \xi_i \right] - \sum_{i=1}^N \mu_i \xi_i.
+\end{equation}
+
+\paragraph{Part (b): KKT Stationarity and Wolfe Dual Derivation}
+Differentiating with respect to the primal variables:
+\begin{align}
+\nabla_\mathbf{w} \mathcal{L} &= \mathbf{w} - \sum_{i=1}^N \alpha_i y_i \mathbf{x}_i = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^N \alpha_i y_i \mathbf{x}_i, \\
+\frac{\partial \mathcal{L}}{\partial b} &= -\sum_{i=1}^N \alpha_i y_i = 0 \implies \sum_{i=1}^N \alpha_i y_i = 0, \\
+\frac{\partial \mathcal{L}}{\partial \xi_i} &= C - \alpha_i - \mu_i = 0 \implies \alpha_i + \mu_i = C.
+\end{align}
+Because $\mu_i \ge 0$, the condition $\alpha_i + \mu_i = C$ implies:
+\begin{equation}
+\alpha_i = C - \mu_i \le C.
+\end{equation}
+Combined with the primal non-negativity constraint $\alpha_i \ge 0$, we obtain the \textbf{box constraints}:
+\begin{equation}
+0 \le \alpha_i \le C \quad \forall i \in \{1, \dots, N\}.
+\end{equation}
+Substitute these relations back into the Lagrangian:
+\begin{align}
+\mathcal{L} &= \frac{1}{2} \left\| \sum_{i=1}^N \alpha_i y_i \mathbf{x}_i \right\|_2^2 - \sum_{i=1}^N \alpha_i y_i \left( \sum_{j=1}^N \alpha_j y_j \mathbf{x}_j \right)^\top \mathbf{x}_i - b \underbrace{\sum_{i=1}^N \alpha_i y_i}_{= 0} \nonumber \\
+&\quad + \sum_{i=1}^N \alpha_i + \sum_{i=1}^N \xi_i \underbrace{(C - \alpha_i - \mu_i)}_{= 0} \nonumber \\
+&= \frac{1}{2} \sum_{i,j} \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j) - \sum_{i,j} \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j) + \sum_{i=1}^N \alpha_i \nonumber \\
+&= \sum_{i=1}^N \alpha_i - \frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j).
+\end{align}
+Maximizing with respect to $\boldsymbol{\alpha}$ gives the Wolfe Dual Problem:
+\begin{align}
+\max_{\boldsymbol{\alpha} \in \mathbb{R}^N} \quad & \sum_{i=1}^N \alpha_i - \frac{1}{2} \sum_{i=1}^N \sum_{j=1}^N \alpha_i \alpha_j y_i y_j (\mathbf{x}_i^\top \mathbf{x}_j) \nonumber \\
+\text{subject to} \quad & \sum_{i=1}^N \alpha_i y_i = 0, \qquad 0 \le \alpha_i \le C \quad \forall i \in \{1, \dots, N\}.
+\end{align}
+
+\paragraph{Part (c): Geometric Classification of Support Vectors via Slackness}
+The complementary slackness conditions are:
+\begin{align}
+\alpha_i \left[ y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 + \xi_i \right] &= 0, \\
+\mu_i \xi_i = (C - \alpha_i) \xi_i &= 0.
+\end{align}
+We classify all data points based on the optimal multipliers $\alpha_i^*$:
+\begin{enumerate}
+    \item \textbf{Regime 1: $\alpha_i^* = 0$ (Non-Support Vectors)} \\
+    Since $\alpha_i^* = 0 < C$, we have $C - \alpha_i^* = C > 0$. The second condition requires $\xi_i^* = 0$.
+    Since $\alpha_i^* = 0$, the bracket $y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1$ is unrestricted by slackness, but primal feasibility demands:
+    \begin{equation}
+    y_i (\mathbf{w}^\top \mathbf{x}_i + b) \ge 1.
+    \end{equation}
+    These points lie strictly on or beyond the correct margin boundary and contribute nothing to $\mathbf{w}^*$.
+
+    \item \textbf{Regime 2: $0 < \alpha_i^* < C$ (Free Margin Support Vectors)} \\
+    Because $\alpha_i^* < C$, $C - \alpha_i^* > 0 \implies \xi_i^* = 0$.
+    Because $\alpha_i^* > 0$, the first bracket must vanish:
+    \begin{equation}
+    y_i (\mathbf{w}^\top \mathbf{x}_i + b) - 1 + 0 = 0 \implies y_i (\mathbf{w}^\top \mathbf{x}_i + b) = 1.
+    \end{equation}
+    These points reside \textbf{precisely on the canonical margin} of the slab.
+
+    \item \textbf{Regime 3: $\alpha_i^* = C$ (Bounded / Non-Margin Support Vectors)} \\
+    Here $C - \alpha_i^* = 0$, so $\xi_i^*$ can be strictly positive.
+    Because $\alpha_i^* = C > 0$, the first bracket vanishes:
+    \begin{equation}
+    y_i (\mathbf{w}^\top \mathbf{x}_i + b) = 1 - \xi_i^*.
+    \end{equation}
+    \begin{itemize}
+        \item If $0 < \xi_i^* \le 1$: the point is correctly classified but falls inside the margin slab.
+        \item If $\xi_i^* > 1$: the point falls on the wrong side of the decision boundary (misclassified).
+    \end{itemize}
+\end{enumerate}
+
+\textbf{Analytical Determination of the Intercept $b^*$:}
+For any point $\mathbf{x}_k$ in Regime 2 ($0 < \alpha_k^* < C$):
+\begin{equation}
+y_k (\mathbf{w}^{*\top} \mathbf{x}_k + b^*) = 1.
+\end{equation}
+Multiplying by $y_k$ (since $y_k \in \{-1, +1\} \implies y_k^2 = 1$):
+\begin{equation}
+b^* = y_k - \mathbf{w}^{*\top} \mathbf{x}_k = y_k - \sum_{i=1}^N \alpha_i^* y_i (\mathbf{x}_i^\top \mathbf{x}_k).
+\end{equation}
+In practice, to ensure numerical stability, one averages this expression over all $M$ free support vectors in Regime 2:
+\begin{equation}
+b^* = \frac{1}{|\mathcal{M}|} \sum_{k \in \mathcal{M}} \left( y_k - \sum_{i \in \text{SV}} \alpha_i^* y_i (\mathbf{x}_i^\top \mathbf{x}_k) \right).
+\end{equation}
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 5: Multi-Class Fisher Invariance
+% =========================================================================
+\begin{solution}[Affine Invariance of Fisher's Discriminant and Multi-Class Geometry]
+\mbox{}
+
+\paragraph{Part (a): Strict Invariance Under Invertible Affine Transformations}
+Let $\tilde{\mathbf{x}} = \mathbf{A}\mathbf{x} + \mathbf{b}$, with $\mathbf{A} \in \mathbb{R}^{D \times D}$ non-singular.
+The class sample means transform as:
+\begin{equation}
+\tilde{\mathbf{m}}_k = \frac{1}{N_k} \sum_{n \in \mathcal{C}_k} (\mathbf{A}\mathbf{x}_n + \mathbf{b}) = \mathbf{A}\mathbf{m}_k + \mathbf{b}.
+\end{equation}
+The difference between means transforms as:
+\begin{equation}
+\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1 = (\mathbf{A}\mathbf{m}_2 + \mathbf{b}) - (\mathbf{A}\mathbf{m}_1 + \mathbf{b}) = \mathbf{A}(\mathbf{m}_2 - \mathbf{m}_1).
+\end{equation}
+The between-class scatter matrix transforms as:
+\begin{equation}
+\tilde{\mathbf{S}}_B = (\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1)(\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1)^\top = \mathbf{A}(\mathbf{m}_2 - \mathbf{m}_1)(\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{A}^\top = \mathbf{A} \mathbf{S}_B \mathbf{A}^\top.
+\end{equation}
+The within-class scatter matrix transforms as:
+\begin{align}
+\tilde{\mathbf{S}}_W &= \sum_{k=1}^2 \sum_{n \in \mathcal{C}_k} (\tilde{\mathbf{x}}_n - \tilde{\mathbf{m}}_k)(\tilde{\mathbf{x}}_n - \tilde{\mathbf{m}}_k)^\top \nonumber \\
+&= \sum_{k=1}^2 \sum_{n \in \mathcal{C}_k} \mathbf{A}(\mathbf{x}_n - \mathbf{m}_k)(\mathbf{x}_n - \mathbf{m}_k)^\top \mathbf{A}^\top = \mathbf{A} \mathbf{S}_W \mathbf{A}^\top.
+\end{align}
+Now, let $\tilde{\mathbf{w}}$ be a projection vector in the transformed space. To preserve the projected scalar values $\tilde{\mathbf{w}}^\top \tilde{\mathbf{x}} = \mathbf{w}^\top \mathbf{x} + \text{const}$:
+\begin{equation}
+\tilde{\mathbf{w}}^\top \mathbf{A} \mathbf{x} = \mathbf{w}^\top \mathbf{x} \implies \mathbf{w} = \mathbf{A}^\top \tilde{\mathbf{w}} \iff \tilde{\mathbf{w}} = \mathbf{A}^{-\top} \mathbf{w}.
+\end{equation}
+Evaluate the Rayleigh quotient in the transformed coordinates:
+\begin{equation}
+\tilde{J}(\tilde{\mathbf{w}}) = \frac{\tilde{\mathbf{w}}^\top \tilde{\mathbf{S}}_B \tilde{\mathbf{w}}}{\tilde{\mathbf{w}}^\top \tilde{\mathbf{S}}_W \tilde{\mathbf{w}}} = \frac{(\mathbf{A}^{-\top} \mathbf{w})^\top (\mathbf{A} \mathbf{S}_B \mathbf{A}^\top) (\mathbf{A}^{-\top} \mathbf{w})}{(\mathbf{A}^{-\top} \mathbf{w})^\top (\mathbf{A} \mathbf{S}_W \mathbf{A}^\top) (\mathbf{A}^{-\top} \mathbf{w})} = \frac{\mathbf{w}^\top \mathbf{A}^{-1} \mathbf{A} \mathbf{S}_B \mathbf{A}^\top \mathbf{A}^{-\top} \mathbf{w}}{\mathbf{w}^\top \mathbf{A}^{-1} \mathbf{A} \mathbf{S}_W \mathbf{A}^\top \mathbf{A}^{-\top} \mathbf{w}} = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}} = J(\mathbf{w}).
+\end{equation}
+Thus, the value of the criterion is \textbf{strictly invariant}.
+Furthermore, the optimal projection vector transforms as:
+\begin{align}
+\tilde{\mathbf{w}}^* &= \tilde{\mathbf{S}}_W^{-1} (\tilde{\mathbf{m}}_2 - \tilde{\mathbf{m}}_1) = (\mathbf{A} \mathbf{S}_W \mathbf{A}^\top)^{-1} \mathbf{A}(\mathbf{m}_2 - \mathbf{m}_1) \nonumber \\
+&= \mathbf{A}^{-\top} \mathbf{S}_W^{-1} \mathbf{A}^{-1} \mathbf{A}(\mathbf{m}_2 - \mathbf{m}_1) = \mathbf{A}^{-\top} \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1) = \mathbf{A}^{-\top} \mathbf{w}^*.
+\end{align}
+
+\paragraph{Part (b): Rank of $\mathbf{S}_B$ and Maximal Discriminant Dimensions}
+The multi-class between-class scatter matrix is:
+\begin{equation}
+\mathbf{S}_B = \sum_{k=1}^K p_k (\mathbf{m}_k - \mathbf{m})(\mathbf{m}_k - \mathbf{m})^\top.
+\end{equation}
+Let $\mathbf{v}_k \triangleq \sqrt{p_k}(\mathbf{m}_k - \mathbf{m}) \in \mathbb{R}^D$ for $k = 1, \dots, K$. Then:
+\begin{equation}
+\mathbf{S}_B = \sum_{k=1}^K \mathbf{v}_k \mathbf{v}_k^\top = \mathbf{M} \mathbf{M}^\top,
+\end{equation}
+where $\mathbf{M} = [\mathbf{v}_1, \dots, \mathbf{v}_K] \in \mathbb{R}^{D \times K}$.
+By linear algebra, $\operatorname{rank}(\mathbf{M} \mathbf{M}^\top) = \operatorname{rank}(\mathbf{M})$.
+Observe that the vectors $\mathbf{v}_k$ are linearly dependent because:
+\begin{equation}
+\sum_{k=1}^K \sqrt{p_k} \mathbf{v}_k = \sum_{k=1}^K p_k (\mathbf{m}_k - \mathbf{m}) = \sum_{k=1}^K p_k \mathbf{m}_k - \mathbf{m} \sum_{k=1}^K p_k = \mathbf{m} - \mathbf{m}(1) = \mathbf{0}.
+\end{equation}
+Because one linear dependency constraint binds the $K$ vectors, the dimension of the subspace spanned by $\{\mathbf{v}_1, \dots, \mathbf{v}_K\}$ cannot exceed $K - 1$:
+\begin{equation}
+\operatorname{rank}(\mathbf{M}) \le K - 1.
+\end{equation}
+Since $\mathbf{M} \in \mathbb{R}^{D \times K}$, its rank cannot exceed $D$.
+Therefore:
+\begin{equation}
+\operatorname{rank}(\mathbf{S}_B) \le \min(D, K - 1).
+\end{equation}
+\textbf{Implication for Discriminant Analysis:}
+When solving the generalized eigenvalue problem $\mathbf{S}_B \mathbf{w}_j = \lambda_j \mathbf{S}_W \mathbf{w}_j$, there are at most $\min(D, K - 1)$ strictly non-zero eigenvalues $\lambda_j > 0$.
+All remaining eigenvalues are zero.
+Therefore, a $K$-class dataset can be projected onto at most \textbf{$K - 1$ linear discriminant dimensions} without discarding any class-separating information, regardless of how large the ambient feature dimension $D$ is.
+\end{solution}
+
+\vfill
+\begin{center}
+\textbf{--- END OF SOLUTIONS ---}
+\end{center}
+
+\end{document}

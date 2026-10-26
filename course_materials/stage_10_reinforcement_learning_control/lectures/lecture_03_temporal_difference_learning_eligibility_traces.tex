@@ -1,0 +1,659 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}{Remark}[section]
+\newtheorem{example}{Example}[section]
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Lecture 10.3: Temporal-Difference Learning, Eligibility Traces \& TD($\lambda$)}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise formalizes model-free reinforcement learning through the lens of non-equilibrium stochastic approximation. We analyze Temporal-Difference (TD) learning as a synthesis of Monte Carlo sampling and dynamic programming bootstrapping, interpreting the TD error $\delta_t = R_{t+1} + \gamma V(S_{t+1}) - V(S_t)$ as a localized physical restoring force that drives value estimates toward thermal consistency along state trajectories. We prove the almost sure convergence of tabular TD(0) under the Robbins-Monro conditions using stochastic approximation theory. We introduce multi-step returns, formulate the forward compound $\lambda$-return, and construct the backward mechanistic implementation using decaying capacitor memory vectors called eligibility traces. We provide an unabridged, rigorous proof of the Exact Offline Equivalence Theorem between forward $\lambda$-returns and backward eligibility traces. Furthermore, we analyze on-policy SARSA versus off-policy Watkins' Q-learning, prove the asymptotic convergence of Q-learning to the Bellman optimality fixed point $q^*$, analyze the mathematical origins of the ``Deadly Triad'' divergence instability via Baird's counterexample, and present an analytical random-walk case study.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: The Spectrum of Learning and Non-Equilibrium Estimation}
+
+In the preceding two lectures, we developed the theory of dynamic programming under the assumption of complete environmental knowledge: the agent possessed full access to the transition probabilities $\mathcal{P}(s' \mid s, a)$ and reward distributions $\mathcal{R}(s, a)$. In laboratory physical systems, however, the exact microscopic equations of motion and friction kernels of complex materials are rarely known in closed analytical form. An agent must learn optimal behaviors directly from raw experimental interaction with the physical world.
+
+Historically, computational learning under uncertainty branched into two disparate methodologies:
+\begin{enumerate}
+    \item \textbf{Monte Carlo (MC) Methods (Sampling without Bootstrapping):} The agent interacts with the environment, executes complete trajectories until episodic termination, records the actual empirical return $G_t = \sum_{k=0}^{T-t-1} \gamma^k R_{t+k+1}$, and updates its value estimate:
+    \begin{equation}
+    V(S_t) \leftarrow V(S_t) + \alpha \left[ G_t - V(S_t) \right].
+    \end{equation}
+    Because $G_t$ is an unbiased sample of the true value ($\mathbb{E}[G_t \mid S_t] = v_\pi(S_t)$), Monte Carlo estimates are strictly unbiased. However, because $G_t$ accumulates random fluctuations across hundreds or thousands of successive transitions, its variance $\operatorname{Var}(G_t)$ scales linearly with the episode horizon $T$, resulting in agonizingly slow statistical convergence. Furthermore, Monte Carlo methods cannot operate in continuing, non-terminating physical tasks where $T = \infty$.
+    \item \textbf{Dynamic Programming (DP) (Bootstrapping without Sampling):} As established in Lecture 10.1 and 10.2, dynamic programming updates the value of a state based on the current estimated values of successor states without waiting for future rewards:
+    \begin{equation}
+    V(s) \leftarrow \sum_a \pi(a \mid s) \sum_{s', r} p(s', r \mid s, a) \left[ r + \gamma V(s') \right].
+    \end{equation}
+    DP bootstraps: it updates an estimate from other estimates. However, it requires an exhaustive, perfect forward model of the environment $p(s', r \mid s, a)$ to integrate over all possible transitions.
+\end{enumerate}
+
+\textbf{Temporal-Difference (TD) learning} is the elegant synthesis of both paradigms:
+\begin{equation}
+\text{TD Learning} \equiv \text{Sampling (like Monte Carlo)} + \text{Bootstrapping (like Dynamic Programming)}.
+\end{equation}
+TD methods learn directly from raw empirical transitions without an environmental model, and they update value estimates online at each single time step based on immediate successor values.
+
+---
+
+\section{Tabular TD(0) and the Physics of the Temporal-Difference Error}
+
+\subsection{The 1-Step TD Error as a Restoring Force}
+
+At time step $t$, the agent is in microstate $S_t$, takes action $A_t$, observes immediate reward $R_{t+1}$, and transitions into successor microstate $S_{t+1}$.
+The simplest temporal-difference algorithm, \textbf{tabular TD(0)}, updates the value of $S_t$ according to:
+\begin{equation}
+V(S_t) \leftarrow V(S_t) + \alpha_t \delta_t,
+\end{equation}
+where $\alpha_t \in (0, 1]$ is a learning rate (step size), and $\delta_t$ is the fundamental \textbf{1-step TD Error}:
+\begin{equation}
+\delta_t \equiv R_{t+1} + \gamma V(S_{t+1}) - V(S_t).
+\end{equation}
+
+\begin{remark}[Physical Interpretation: The TD Error as a Restoring Force]
+In continuous mechanics, if a particle at position $x$ has potential energy $U(x)$ and experiences an external force $F_{\text{ext}}$, a discrepancy in mechanical equilibrium induces an acceleration $\ddot{x} \propto -\nabla U + F_{\text{ext}}$.
+In an MDP, the Bellman expectation equation requires that at equilibrium:
+\begin{equation}
+v_\pi(S_t) = \mathbb{E}\left[ R_{t+1} + \gamma v_\pi(S_{t+1}) \;\middle|\; S_t \right].
+\end{equation}
+The quantity $R_{t+1} + \gamma V(S_{t+1})$ acts as an instantaneous measurement of the energetic potential of the state. The TD error $\delta_t$ measures the instantaneous thermodynamic disequilibrium between the current energy estimate $V(S_t)$ and the local target $R_{t+1} + \gamma V(S_{t+1})$. 
+The update $V(S_t) \leftarrow V(S_t) + \alpha \delta_t$ acts as a discrete restoring force (gradient descent on the squared local Bellman error) that pulls the value function toward dynamic equilibrium.
+\end{remark}
+
+\subsection{Robbins-Monro Convergence of Tabular TD(0)}
+
+Does the sequence of stochastic updates $V_{t+1}(s) = V_t(s) + \alpha_t(s) \delta_t$ converge to the true value function $v_\pi$?
+Because the target $R_{t+1} + \gamma V_t(S_{t+1})$ depends on the evolving estimate $V_t$, this is a non-stationary stochastic approximation problem.
+
+\begin{theorem}[Robbins-Monro Convergence of TD(0)]
+Let $\mathcal{M} = (\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$ be a finite MDP, and let $\pi$ be a stationary policy inducing an irreducible, aperiodic Markov chain with stationary distribution $\boldsymbol{\mu}_\pi > \mathbf{0}$.
+Let the step sizes $\alpha_t(s)$ satisfy the classical Robbins-Monro conditions for every state $s \in \mathcal{S}$:
+\begin{equation}
+\sum_{t=0}^\infty \alpha_t(s) = \infty, \qquad \sum_{t=0}^\infty \alpha_t(s)^2 < \infty.
+\end{equation}
+Then, starting from any arbitrary initial vector $\mathbf{V}_0 \in \mathbb{R}^S$, the tabular TD(0) iterates converge almost surely to the unique fixed point $v_\pi$:
+\begin{equation}
+\mathbb{P}\left( \lim_{t \to \infty} V_t(s) = v_\pi(s), \quad \forall s \in \mathcal{S} \right) = 1.
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Proof Sketch via Stochastic Approximation Theory]
+We rewrite the TD(0) update vector as a stochastic approximation of the Bellman expectation operator:
+\begin{align}
+\mathbf{V}_{t+1} &= \mathbf{V}_t + \boldsymbol{\alpha}_t \odot \left[ \mathbf{R}_{t+1} + \gamma \mathbf{V}_t(S_{t+1}) - \mathbf{V}_t(S_t) \right] \nonumber \\
+&= \mathbf{V}_t + \boldsymbol{\alpha}_t \odot \left[ \mathcal{T}^\pi \mathbf{V}_t - \mathbf{V}_t + \mathbf{M}_{t+1} \right],
+\end{align}
+where $\mathbf{M}_{t+1} \equiv \left( \mathbf{R}_{t+1} + \gamma \mathbf{V}_t(S_{t+1}) \right) - (\mathcal{T}^\pi \mathbf{V}_t)(S_t)$ is a martingale difference sequence satisfying:
+\begin{equation}
+\mathbb{E}\left[ \mathbf{M}_{t+1} \;\middle|\; \mathcal{F}_t \right] = \mathbf{0}.
+\end{equation}
+Under the standard ODE approach of Borkar and Meyn (2000), as the step sizes $\alpha_t \to 0$, the discrete stochastic iterations asymptotically track the trajectories of the continuous ordinary differential equation:
+\begin{equation}
+\dot{\mathbf{V}}(t) = \mathbf{D}_{\boldsymbol{\mu}} \left( \mathcal{T}^\pi \mathbf{V}(t) - \mathbf{V}(t) \right) = \mathbf{D}_{\boldsymbol{\mu}} \left( \mathbf{r}_\pi + (\gamma \mathbf{P}_\pi - \mathbf{I}) \mathbf{V}(t) \right),
+\end{equation}
+where $\mathbf{D}_{\boldsymbol{\mu}} = \operatorname{diag}(\boldsymbol{\mu}_\pi) \succ 0$.
+The Jacobian of this continuous vector field is $\mathbf{J} = \mathbf{D}_{\boldsymbol{\mu}} (\gamma \mathbf{P}_\pi - \mathbf{I})$.
+By Gerschgorin's Circle Theorem and the Perron-Frobenius theorem (Lecture 10.1), since $\rho(\gamma \mathbf{P}_\pi) \le \gamma < 1$, all eigenvalues of $\gamma \mathbf{P}_\pi - \mathbf{I}$ have strictly negative real parts:
+\begin{equation}
+\operatorname{Re}(\lambda_i) \le -(1 - \gamma) < 0, \quad \forall i.
+\end{equation}
+Since $\mathbf{D}_{\boldsymbol{\mu}}$ is positive definite, the continuous linear dynamical system is globally asymptotically stable, with unique globally attracting equilibrium at:
+\begin{equation}
+\mathcal{T}^\pi \mathbf{V}^* - \mathbf{V}^* = \mathbf{0} \implies \mathbf{V}^* = (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}\mathbf{r}_\pi = \mathbf{v}_\pi.
+\end{equation}
+Because the noise variance $\mathbb{E}[\|\mathbf{M}_{t+1}\|^2 \mid \mathcal{F}_t] \le C(1 + \|\mathbf{V}_t\|^2)$ grows at most quadratically and $\sum \alpha_t^2 < \infty$, the noise is filtered out asymptotically by the Law of the Iterated Logarithm, guaranteeing almost sure convergence $\mathbf{V}_t \xrightarrow{\text{a.s.}} \mathbf{v}_\pi$.
+\end{proof}
+
+---
+
+\section{Multi-Step Bootstrapping and the Compound $\lambda$-Return}
+
+\subsection{The Spectrum of $n$-Step Returns}
+
+TD(0) updates based on a single step of experience ($n=1$), while Monte Carlo updates based on the entire episode ($n = \infty$). We can bridge these extremes by defining the \textbf{$n$-step return}.
+
+\begin{definition}[$n$-Step Truncated Return]
+For any integer $n \ge 1$, the $n$-step return $G_{t:t+n}$ is the sum of the first $n$ discounted rewards plus the discounted estimate of the state reached at step $t+n$:
+\begin{equation}
+G_{t:t+n} \equiv R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \dots + \gamma^{n-1} R_{t+n} + \gamma^n V_t(S_{t+n}) = \sum_{k=0}^{n-1} \gamma^k R_{t+k+1} + \gamma^n V_t(S_{t+n}).
+\end{equation}
+\end{definition}
+
+Notice that:
+\begin{align}
+n = 1 &: \quad G_{t:t+1} = R_{t+1} + \gamma V_t(S_{t+1}) \quad (\text{1-Step TD Target}), \\
+n = 2 &: \quad G_{t:t+2} = R_{t+1} + \gamma R_{t+2} + \gamma^2 V_t(S_{t+2}), \\
+n = \infty &: \quad G_{t:\infty} = \sum_{k=0}^\infty \gamma^k R_{t+k+1} = G_t \quad (\text{Monte Carlo Target}).
+\end{align}
+
+As $n$ increases, the estimator transitions continuously from high bias and low variance ($n=1$) to zero bias and high variance ($n = \infty$).
+
+\subsection{The Forward View: The Geometric $\lambda$-Return}
+
+Rather than selecting a single arbitrary integer $n$, can we combine all $n$-step returns simultaneously?
+In physics, radioactive decay, photon emission, and thermal dissipation naturally follow geometric distributions. This motivates the \textbf{compound $\lambda$-return}.
+
+\begin{definition}[The Forward $\lambda$-Return]
+Let $\lambda \in [0, 1]$ be a geometric decay parameter. The forward $\lambda$-return $G_t^\lambda$ is the weighted average of all $n$-step returns, weighted by $(1 - \lambda)\lambda^{n-1}$:
+\begin{equation}
+G_t^\lambda \equiv (1 - \lambda) \sum_{n=1}^\infty \lambda^{n-1} G_{t:t+n}.
+\end{equation}
+For an episodic task terminating at step $T$, the remaining probability mass $\sum_{n=T-t}^\infty (1 - \lambda)\lambda^{n-1} = \lambda^{T-t-1}$ is assigned to the complete Monte Carlo return $G_t$:
+\begin{equation}
+G_t^\lambda = (1 - \lambda) \sum_{n=1}^{T-t-1} \lambda^{n-1} G_{t:t+n} + \lambda^{T-t-1} G_t.
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Normalization and Limiting Cases]
+The weights in the $\lambda$-return sum to unity:
+\begin{equation}
+(1 - \lambda) \sum_{n=1}^\infty \lambda^{n-1} = (1 - \lambda) \frac{1}{1 - \lambda} = 1.
+\end{equation}
+Furthermore:
+\begin{enumerate}
+    \item When $\lambda = 0$: $G_t^{\lambda=0} = (1 - 0) \lambda^0 G_{t:t+1} = G_{t:t+1} = R_{t+1} + \gamma V(S_{t+1})$ (recovers standard TD(0)).
+    \item When $\lambda = 1$: $G_t^{\lambda=1} = G_t$ (recovers standard Monte Carlo).
+\end{enumerate}
+\end{proposition}
+
+\subsection{The Forward-View TD($\lambda$) Offline Update}
+
+In the \textbf{Forward View of TD($\lambda$)}, the value function is updated offline at the end of an episode toward the forward $\lambda$-return:
+\begin{equation}
+\Delta \mathbf{w}_t = \alpha \left[ G_t^\lambda - V(S_t, \mathbf{w}) \right] \nabla_{\mathbf{w}} V(S_t, \mathbf{w}).
+\end{equation}
+The total weight update over an entire episode of length $T$ is:
+\begin{equation}
+\Delta \mathbf{w}_{\text{offline}}^{\text{forward}} = \sum_{t=0}^{T-1} \alpha \left[ G_t^\lambda - V(S_t, \mathbf{w}) \right] \nabla_{\mathbf{w}} V(S_t, \mathbf{w}).
+\end{equation}
+
+\textbf{The Fatal Flaw of the Forward View:}
+The forward $\lambda$-return $G_t^\lambda$ is physically acausal! To compute $G_t^\lambda$ at time step $t$, the agent must wait until the end of the episode $T$ to observe all future rewards $R_{t+1}, \dots, R_T$. It cannot be implemented incrementally online during real-time interaction.
+
+---
+
+\section{The Backward Mechanistic View \& Eligibility Traces}
+
+To achieve an online, causal algorithm that updates weights incrementally at each step while achieving the identical theoretical property of the forward $\lambda$-return, we introduce the \textbf{Backward Mechanistic View}.
+
+\subsection{Eligibility Traces as Decaying Capacitor Memory}
+
+In physical electronics, an RC circuit (resistor-capacitor) driven by discrete voltage impulses stores an electric charge that decays exponentially with time constant $\tau = RC$.
+In reinforcement learning, we attach a continuous memory vector $\mathbf{z}_t \in \mathbb{R}^D$ called an \textbf{eligibility trace} to the parameter vector $\mathbf{w} \in \mathbb{R}^D$.
+
+\begin{definition}[Accumulating Eligibility Trace]
+Let $\mathbf{z}_0 = \mathbf{0}$. At each time step $t$, the eligibility trace vector updates according to:
+\begin{equation}
+\mathbf{z}_t \equiv \gamma \lambda \mathbf{z}_{t-1} + \nabla_{\mathbf{w}} V(S_t, \mathbf{w}_t).
+\end{equation}
+\end{definition}
+
+In a tabular representation where $V(s) = \mathbf{w}^\top \mathbf{e}_s$ (with indicator basis vector $\mathbf{e}_s$), the gradient is simply $\nabla_{\mathbf{w}} V(S_t) = \mathbf{e}_{S_t}$. The trace for each state $s \in \mathcal{S}$ obeys:
+\begin{equation}
+z_t(s) = \begin{cases}
+\gamma \lambda z_{t-1}(s) + 1, & \text{if } s = S_t, \\
+\gamma \lambda z_{t-1}(s), & \text{if } s \neq S_t.
+\end{cases}
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\textbf{[Schematic: Decay of Eligibility Trace as an RC Circuit Memory]} \\
+\vspace{0.5em}
+\small
+When a state is visited, $z(s)$ receives an instantaneous impulse $+1$. Between visits, $z(s)$ dissipates geometrically by factor $\gamma \lambda \in [0, 1)$ on every clock cycle: $z_{t+k}(s) = (\gamma \lambda)^k z_t(s)$.
+\end{figure}
+
+\subsection{The Backward TD($\lambda$) Online Algorithm}
+
+In the backward view, on every time step $t$, the agent computes the simple 1-step TD error $\delta_t = R_{t+1} + \gamma V(S_{t+1}, \mathbf{w}_t) - V(S_t, \mathbf{w}_t)$.
+It then applies this single scalar error to update \textit{all} parameters proportional to their current eligibility trace:
+\begin{align}
+\mathbf{z}_t &= \gamma \lambda \mathbf{z}_{t-1} + \nabla_{\mathbf{w}} V(S_t, \mathbf{w}_t), \\
+\mathbf{w}_{t+1} &= \mathbf{w}_t + \alpha \delta_t \mathbf{z}_t.
+\end{align}
+
+\begin{remark}[Credit Assignment Physics]
+Notice the physical beauty of the backward update:
+\begin{itemize}
+    \item \textbf{Recency:} States visited recently have high traces $(\gamma \lambda)^k \approx 1$ and receive immediate credit.
+    \item \textbf{Frequency:} States visited repeatedly accumulate charge $\sum (\gamma \lambda)^k$ and receive amplified credit.
+    \item \textbf{Causality:} The update depends strictly on past history encoded in the local capacitor state $\mathbf{z}_t$. It requires zero knowledge of the future!
+\end{itemize}
+\end{remark}
+
+---
+
+\section{The Exact Offline Equivalence Theorem of TD($\lambda$)}
+
+We now prove one of the most celebrated theorems in reinforcement learning theory: offline backward TD($\lambda$) with eligibility traces is mathematically identical to the acausal forward $\lambda$-return!
+
+\begin{theorem}[Exact Offline Equivalence Theorem (Sutton \& Barto)]
+Consider an episodic MDP trajectory $S_0, A_0, R_1, S_1, \dots, S_T$. Let the value function $V(s, \mathbf{w}) = \mathbf{w}^\top \mathbf{x}(s)$ be linear in parameter vector $\mathbf{w}$.
+Assume the weights $\mathbf{w}$ are held fixed during the episode (offline learning) and updated in a single batch at the end of the episode.
+Then the total weight change computed by the backward eligibility trace algorithm is \textbf{identically equal} to the total weight change computed by the forward $\lambda$-return:
+\begin{equation}
+\sum_{t=0}^{T-1} \alpha \delta_t \mathbf{z}_t \equiv \sum_{t=0}^{T-1} \alpha \left( G_t^\lambda - V(S_t, \mathbf{w}) \right) \nabla_{\mathbf{w}} V(S_t, \mathbf{w}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\mathbf{x}_t \equiv \nabla_{\mathbf{w}} V(S_t, \mathbf{w})$.
+By unrolling the definition of the eligibility trace $\mathbf{z}_t = \gamma \lambda \mathbf{z}_{t-1} + \mathbf{x}_t$ backward to $t=0$ (with $\mathbf{z}_{-1} = \mathbf{0}$):
+\begin{equation}
+\mathbf{z}_t = \sum_{k=0}^t (\gamma \lambda)^{t-k} \mathbf{x}_k.
+\end{equation}
+Now evaluate the total backward update sum $\Delta \mathbf{w}_{\text{back}} \equiv \sum_{t=0}^{T-1} \delta_t \mathbf{z}_t$:
+\begin{equation}
+\Delta \mathbf{w}_{\text{back}} = \sum_{t=0}^{T-1} \delta_t \sum_{k=0}^t (\gamma \lambda)^{t-k} \mathbf{x}_k.
+\end{equation}
+This is a double sum over the triangular index region $0 \le k \le t \le T-1$.
+Interchanging the order of summation:
+\begin{equation}
+\Delta \mathbf{w}_{\text{back}} = \sum_{k=0}^{T-1} \mathbf{x}_k \sum_{t=k}^{T-1} (\gamma \lambda)^{t-k} \delta_t.
+\end{equation}
+Renaming the dummy index $k \to t$, and letting $j = t'$ run from $t$ to $T-1$:
+\begin{equation}
+\Delta \mathbf{w}_{\text{back}} = \sum_{t=0}^{T-1} \mathbf{x}_t \left( \sum_{j=t}^{T-1} (\gamma \lambda)^{j-t} \delta_j \right).
+\end{equation}
+We now prove the fundamental telescoping identity connecting the sum of discounted TD errors to the forward $\lambda$-return:
+\begin{equation}
+G_t^\lambda - V(S_t) = \sum_{j=t}^{T-1} (\gamma \lambda)^{j-t} \delta_j.
+\end{equation}
+
+\textbf{Lemma: Telescoping Expansion of the $n$-Step Return:} \\
+Recall that the 1-step TD error is $\delta_j = R_{j+1} + \gamma V(S_{j+1}) - V(S_j)$.
+Summing discounted TD errors from $j=t$ to $t+n-1$:
+\begin{align}
+\sum_{j=t}^{t+n-1} \gamma^{j-t} \delta_j &= \sum_{j=t}^{t+n-1} \gamma^{j-t} \left[ R_{j+1} + \gamma V(S_{j+1}) - V(S_j) \right] \nonumber \\
+&= \sum_{j=t}^{t+n-1} \gamma^{j-t} R_{j+1} + \sum_{j=t}^{t+n-1} \gamma^{j-t+1} V(S_{j+1}) - \sum_{j=t}^{t+n-1} \gamma^{j-t} V(S_j).
+\end{align}
+Notice that the second and third sums form a classic telescoping series:
+\begin{align}
+\sum_{j=t}^{t+n-1} \gamma^{j-t+1} V(S_{j+1}) - \sum_{j=t}^{t+n-1} \gamma^{j-t} V(S_j) &= \left( \gamma V(S_{t+1}) + \gamma^2 V(S_{t+2}) + \dots + \gamma^n V(S_{t+n}) \right) \nonumber \\
+&\quad - \left( V(S_t) + \gamma V(S_{t+1}) + \dots + \gamma^{n-1} V(S_{t+n-1}) \right) \nonumber \\
+&= \gamma^n V(S_{t+n}) - V(S_t).
+\end{align}
+Therefore:
+\begin{equation}
+\sum_{j=t}^{t+n-1} \gamma^{j-t} \delta_j = \sum_{k=0}^{n-1} \gamma^k R_{t+k+1} + \gamma^n V(S_{t+n}) - V(S_t) = G_{t:t+n} - V(S_t).
+\end{equation}
+Thus, the $n$-step error is precisely the discounted sum of the first $n$ TD errors:
+\begin{equation}
+G_{t:t+n} - V(S_t) = \sum_{j=t}^{t+n-1} \gamma^{j-t} \delta_j.
+\end{equation}
+
+Now evaluate the forward error $G_t^\lambda - V(S_t)$:
+\begin{align}
+G_t^\lambda - V(S_t) &= \left( (1 - \lambda) \sum_{n=1}^{T-t-1} \lambda^{n-1} G_{t:t+n} + \lambda^{T-t-1} G_t \right) - V(S_t) \nonumber \\
+&= (1 - \lambda) \sum_{n=1}^{T-t-1} \lambda^{n-1} \left( G_{t:t+n} - V(S_t) \right) + \lambda^{T-t-1} \left( G_t - V(S_t) \right).
+\end{align}
+Substituting the telescoping sum of TD errors $G_{t:t+n} - V(S_t) = \sum_{j=t}^{t+n-1} \gamma^{j-t} \delta_j$:
+\begin{align}
+G_t^\lambda - V(S_t) &= (1 - \lambda) \sum_{n=1}^{T-t-1} \lambda^{n-1} \sum_{j=t}^{t+n-1} \gamma^{j-t} \delta_j + \lambda^{T-t-1} \sum_{j=t}^{T-1} \gamma^{j-t} \delta_j.
+\end{align}
+Interchange the order of summation on the double sum over $n$ and $j$.
+For a fixed $j \in \{t, \dots, T-2\}$, the inner term $\gamma^{j-t} \delta_j$ appears for all $n$ such that $t+n-1 \ge j \iff n \ge j - t + 1$.
+Therefore:
+\begin{equation}
+\sum_{n=j-t+1}^{T-t-1} (1 - \lambda)\lambda^{n-1} = (1 - \lambda) \lambda^{j-t} \sum_{m=0}^{T-j-2} \lambda^m = (1 - \lambda) \lambda^{j-t} \frac{1 - \lambda^{T-j-1}}{1 - \lambda} = \lambda^{j-t} - \lambda^{T-t-1}.
+\end{equation}
+Multiplying by $\gamma^{j-t}\delta_j$ and adding the boundary term $\lambda^{T-t-1}\gamma^{j-t}\delta_j$:
+\begin{equation}
+(\lambda^{j-t} - \lambda^{T-t-1}) \gamma^{j-t} \delta_j + \lambda^{T-t-1} \gamma^{j-t} \delta_j = (\gamma \lambda)^{j-t} \delta_j.
+\end{equation}
+Summing over all $j \in \{t, \dots, T-1\}$:
+\begin{equation}
+G_t^\lambda - V(S_t) = \sum_{j=t}^{T-1} (\gamma \lambda)^{j-t} \delta_j.
+\end{equation}
+Substituting this exact identity into the backward update:
+\begin{equation}
+\Delta \mathbf{w}_{\text{back}} = \sum_{t=0}^{T-1} \alpha \mathbf{x}_t \left( \sum_{j=t}^{T-1} (\gamma \lambda)^{j-t} \delta_j \right) = \sum_{t=0}^{T-1} \alpha \left( G_t^\lambda - V(S_t, \mathbf{w}) \right) \mathbf{x}_t = \Delta \mathbf{w}_{\text{front}}.
+\end{equation}
+This completes the unabridged proof of the Exact Offline Equivalence Theorem.
+\end{proof}
+
+---
+
+\section{Control Algorithms: SARSA vs. Watkins' Q-Learning}
+
+To optimize policies in model-free environments, we extend TD methods from state values $V(s)$ to action values $Q(s, a)$.
+
+\subsection{On-Policy Control: SARSA}
+
+\textbf{SARSA} updates the action-value function using the quintuple of experience:
+\begin{equation}
+(S_t, A_t, R_{t+1}, S_{t+1}, A_{t+1}) \quad \longrightarrow \quad \text{\textbf{SARSA}}.
+\end{equation}
+The update rule is:
+\begin{equation}
+Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma Q(S_{t+1}, A_{t+1}) - Q(S_t, A_t) \right].
+\end{equation}
+Notice that action $A_{t+1}$ is sampled from the \textit{actual behavioral policy} currently executed by the agent (e.g., $\epsilon$-greedy with respect to $Q$).
+Because it evaluates the policy that is actively generating the data, SARSA is an \textbf{on-policy} control algorithm. It learns the realistic value of exploratory actions, accounting for the risk of stochastic deviations.
+
+\subsection{Off-Policy Control: Watkins' Q-Learning}
+
+Christopher Watkins (1989) formulated \textbf{Q-Learning}, which replaces the behavioral successor action $A_{t+1}$ with the greedy maximizing action:
+\begin{equation}
+Q(S_t, A_t) \leftarrow Q(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma \max_{a' \in \mathcal{A}} Q(S_{t+1}, a') - Q(S_t, A_t) \right].
+\end{equation}
+Notice that the update target $R_{t+1} + \gamma \max_{a'} Q(S_{t+1}, a')$ does not depend on the action $A_{t+1}$ actually chosen by the behavior policy. Q-learning directly estimates the optimal action-value function $q^*$ independently of the agent's exploratory behavior. It is an \textbf{off-policy} algorithm.
+
+\begin{theorem}[Convergence of Q-Learning (Watkins \& Dayan, 1992; Tsitsiklis, 1994)]
+Let $\mathcal{M}$ be a finite MDP with bounded rewards. If all state-action pairs $(s, a)$ are visited infinitely often, and the step sizes satisfy the Robbins-Monro conditions $\sum_t \alpha_t(s, a) = \infty$, $\sum_t \alpha_t^2(s, a) < \infty$, then $Q_t(s, a)$ converges almost surely to the unique optimal action-value function $q^*(s, a)$:
+\begin{equation}
+\mathbb{P}\left( \lim_{t \to \infty} Q_t(s, a) = q^*(s, a), \quad \forall s \in \mathcal{S}, \, a \in \mathcal{A} \right) = 1.
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Proof Sketch via Stochastic Contraction]
+The Q-learning iteration can be written:
+\begin{equation}
+Q_{t+1}(s, a) = (1 - \alpha_t(s, a)) Q_t(s, a) + \alpha_t(s, a) \left[ (\mathcal{F}^* Q_t)(s, a) + \Delta M_{t+1}(s, a) \right],
+\end{equation}
+where $\mathcal{F}^*$ is the Bellman optimality operator on action-values:
+\begin{equation}
+(\mathcal{F}^* Q)(s, a) = \mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) \max_{a'} Q(s', a').
+\end{equation}
+By Theorem 4.1 of Lecture 10.2, $\mathcal{F}^*$ is a strict $\gamma$-contraction mapping under the supremum norm $\|Q\|_\infty = \max_{s, a} |Q(s, a)|$.
+Applying the asynchronous stochastic approximation theorem of Tsitsiklis (1994) for contraction operators, the noise sequence $\Delta M_{t+1}$ is a martingale difference, ensuring that $Q_t$ converges asymptotically to the unique fixed point satisfying $\mathcal{F}^* q^* = q^*$.
+\end{proof}
+
+---
+
+\section{Trace Variations: Accumulating, Replacing \& Dutch Traces}
+
+While accumulating traces $\mathbf{z}_t = \gamma \lambda \mathbf{z}_{t-1} + \mathbf{x}_t$ provide an elegant mathematical bridge to the forward $\lambda$-return, they can suffer from trace explosion in state loops: if an agent loops through a state repeatedly, $z(s)$ accumulates unbounded charge up to $\frac{1}{1 - \gamma \lambda}$.
+
+\subsection{Replacing Traces}
+
+Singh and Sutton (1996) introduced \textbf{Replacing Traces} for discrete state spaces:
+\begin{equation}
+z_t(s) \equiv \begin{cases}
+1, & \text{if } s = S_t, \\
+\gamma \lambda z_{t-1}(s), & \text{if } s \neq S_t.
+\end{cases}
+\end{equation}
+Rather than adding $+1$ to existing charge, replacing traces clip the state memory to $1$, resetting the capacitor and preventing runaway credit inflation in recurrent loops.
+
+\subsection{Dutch Traces and True Online TD($\lambda$)}
+
+Van Seijen and Sutton (2014) resolved the longstanding gap between offline equivalence and online performance by introducing \textbf{Dutch Traces} for linear function approximation $V(s) = \mathbf{w}^\top \mathbf{x}(s)$:
+\begin{equation}
+\mathbf{z}_t \equiv \gamma \lambda \mathbf{z}_{t-1} + \left( 1 - \alpha \gamma \lambda \mathbf{z}_{t-1}^\top \mathbf{x}_t \right) \mathbf{x}_t.
+\end{equation}
+Dutch traces correct for the changing weight vector during online updates, establishing the \textbf{True Online TD($\lambda$)} algorithm, which achieves exact step-by-step mathematical equivalence with the forward view at \textit{every instantaneous time step} $t$.
+
+---
+
+\section{Off-Policy Multi-Step Traces: Importance Sampling \& Retrace($\lambda$)}
+
+When learning off-policy (evaluating target policy $\pi$ while following behavior policy $\mu$), multi-step returns require importance sampling corrections to account for distributional divergence.
+
+\subsection{Importance Sampling Ratio Explosion}
+
+The per-decision importance sampling ratio at step $k$ is:
+\begin{equation}
+\rho_k \equiv \frac{\pi(A_k \mid S_k)}{\mu(A_k \mid S_k)}.
+\end{equation}
+In an $n$-step return, these ratios multiply:
+\begin{equation}
+G_{t:t+n}^{\rho} \equiv \left( \prod_{k=t}^{t+n-1} \rho_k \right) \left[ R_{t+1} + \gamma R_{t+2} + \dots + \gamma^n V(S_{t+n}) \right].
+\end{equation}
+Because products of independent random variables $\prod \rho_k$ have variance that explodes exponentially with horizon $n$, standard off-policy multi-step traces suffer catastrophic variance explosion.
+
+\subsection{Safe and Efficient Retrace($\lambda$)}
+
+To eliminate this variance explosion, Munos et al. (2016) introduced \textbf{Retrace($\lambda$)}, which truncates the importance sampling coefficients:
+\begin{equation}
+c_k \equiv \lambda \min\left( 1, \frac{\pi(A_k \mid S_k)}{\mu(A_k \mid S_k)} \right).
+\end{equation}
+The Retrace($\lambda$) action-value operator is:
+\begin{equation}
+(\mathcal{R}_{\lambda} Q)(s, a) \equiv Q(s, a) + \mathbb{E}_\mu \left[ \sum_{t=0}^\infty \gamma^t \left( \prod_{k=1}^t c_k \right) \delta_t^Q \;\middle|\; S_0 = s, A_0 = a \right],
+\end{equation}
+where $\delta_t^Q = R_{t+1} + \gamma \sum_{a'} \pi(a' \mid S_{t+1}) Q(S_{t+1}, a') - Q(S_t, A_t)$.
+
+\begin{theorem}[Contraction Mapping of Retrace($\lambda$)]
+For any target policy $\pi$ and arbitrary behavior policy $\mu$, the Retrace($\lambda$) operator $\mathcal{R}_{\lambda}$ is a strict contraction mapping under the supremum norm with contraction factor $\gamma_{\text{ret}} \le \gamma < 1$, guaranteeing almost sure convergence without importance sampling variance explosion.
+\end{theorem}
+
+---
+
+\section{Maximization Bias \& Double Q-Learning}
+
+Standard Q-learning evaluates successor states using the maximum operator: $\max_{a'} Q(S_{t+1}, a')$.
+When value estimates are noisy, this induces a severe systematic overestimation error known as \textbf{Maximization Bias}.
+
+\subsection{Mathematical Origin via Jensen's Inequality}
+
+Let $X_1, X_2, \dots, X_M$ be independent random variables with true means $\mathbb{E}[X_i] = 0$ and non-zero estimation variance $\operatorname{Var}(X_i) > 0$.
+The maximum function $\phi(\mathbf{x}) = \max_i x_i$ is strictly convex on $\mathbb{R}^M$.
+By Jensen's inequality:
+\begin{equation}
+\mathbb{E}\left[ \max_{i=1,\dots,M} X_i \right] > \max_{i=1,\dots,M} \mathbb{E}[X_i] = \max_i 0 = 0.
+\end{equation}
+The expected value of the sample maximum strictly exceeds the maximum of the true values!
+In Q-learning:
+\begin{equation}
+\mathbb{E}\left[ \max_{a'} Q_t(S_{t+1}, a') \right] \ge \max_{a'} \mathbb{E}\left[ Q_t(S_{t+1}, a') \right] = \max_{a'} q^*(S_{t+1}, a').
+\end{equation}
+Consequently, Q-learning consistently overestimates action values, driving the policy toward sub-optimal states with high variance rather than high true return.
+
+\subsection{Hado van Hasselt's Double Q-Learning}
+
+Hado van Hasselt (2010) resolved maximization bias by decoupling \textbf{action selection} from \textbf{action evaluation} using two independent estimators, $Q_A$ and $Q_B$.
+On each step, a coin is flipped to update either $Q_A$ or $Q_B$:
+\begin{align}
+\text{If updating } Q_A &: \quad a^* \in \arg\max_{a'} Q_A(S_{t+1}, a'), \nonumber \\
+& \quad Q_A(S_t, A_t) \leftarrow Q_A(S_t, A_t) + \alpha \left[ R_{t+1} + \gamma Q_B(S_{t+1}, a^*) - Q_A(S_t, A_t) \right].
+\end{align}
+Notice that the maximizing action $a^*$ is selected using $Q_A$, but its value is evaluated using the independent estimator $Q_B$.
+Because $Q_B$ is statistically independent of the selection argmax:
+\begin{equation}
+\mathbb{E}\left[ Q_B(S_{t+1}, a^*) \;\middle|\; a^* \right] = q^*(S_{t+1}, a^*).
+\end{equation}
+This completely eliminates maximization bias!
+
+---
+
+\section{The Deadly Triad: Instability and Divergence Under Function Approximation}
+
+While tabular TD methods possess ironclad convergence guarantees, scaling to high-dimensional continuous physics simulations requires \textbf{function approximation} (e.g., deep neural networks or linear feature representations $V(s) \approx \mathbf{w}^\top \mathbf{x}(s)$).
+
+Richard Sutton identified the \textbf{``Deadly Triad''}---the combination of three elements that can cause temporal-difference algorithms to become numerically unstable and diverge to infinity:
+\begin{enumerate}
+    \item \textbf{Function Approximation:} Parameterizing values with fewer degrees of freedom than states ($D \ll |\mathcal{S}|$).
+    \item \textbf{Bootstrapping:} Updating targets based on existing estimates (TD, DP) rather than purely empirical returns (MC).
+    \item \textbf{Off-Policy Training:} Training on transitions generated by a behavior policy $\mu$ that differs from the target policy $\pi$ (Q-learning, replay buffers).
+\end{enumerate}
+
+Any two elements of the triad are stable; when all three combine, the projected Bellman operator can become an \textbf{expansion operator} rather than a contraction mapping!
+
+\subsection{Baird's Counterexample to Off-Policy TD Convergence}
+
+Leemon Baird (1995) constructed an elegant 7-state MDP with 2 actions and linear function approximation that rigorously demonstrates divergence.
+
+\begin{figure}[htbp]
+\centering
+\textbf{[Baird's 7-State Star Network]} \\
+\vspace{0.5em}
+\small
+Six upper states $s_1, \dots, s_6$ and one lower state $s_7$.
+Rewards are identically zero everywhere: $R = 0$.
+The optimal value function is identically zero: $v^* \equiv 0$.
+\end{figure}
+
+The state feature matrix $\mathbf{X} \in \mathbb{R}^{7 \times 14}$ represents value functions as $V(\mathbf{s}) = \mathbf{w}^\top \mathbf{x}(s)$.
+The feature vectors $\mathbf{x}(s) \in \mathbb{R}^{14}$ are specified by:
+\begin{align}
+\mathbf{x}(s_1) &= (2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0)^\top, \nonumber \\
+\mathbf{x}(s_2) &= (0, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)^\top, \nonumber \\
+&\;\;\vdots \nonumber \\
+\mathbf{x}(s_6) &= (0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 1, 0)^\top, \nonumber \\
+\mathbf{x}(s_7) &= (0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2)^\top.
+\end{align}
+There are two actions:
+\begin{itemize}
+    \item \textbf{Dashed Action (Target Policy $\pi$):} Always transitions to lower state $s_7$ deterministically.
+    \item \textbf{Solid Action:} Transitions to one of the upper six states $s_1, \dots, s_6$ uniformly at random with probability $1/6$.
+\end{itemize}
+Under the behavior policy $\mu$, the agent executes the dashed action with probability $6/7$ and the solid action with probability $1/7$. Under this policy, every state $s_1, \dots, s_7$ is visited with equal empirical frequency $\mu(s) = 1/7$.
+
+Under off-policy linear TD(0) with discount $\gamma = 0.99$:
+\begin{equation}
+\mathbf{w}_{t+1} = \mathbf{w}_t + \alpha \left( \gamma \mathbf{x}(S_{t+1}) - \mathbf{x}(S_t) \right) \mathbf{x}(S_t)^\top \mathbf{w}_t = \left( \mathbf{I} + \alpha \mathbf{A} \right) \mathbf{w}_t,
+\end{equation}
+where:
+\begin{equation}
+\mathbf{A} = \mathbf{X}^\top \mathbf{D}_\mu \left( \gamma \mathbf{P}_\pi - \mathbf{I} \right) \mathbf{X}.
+\end{equation}
+Evaluating the eigenvalues of matrix $\mathbf{A}$, one finds that $\mathbf{A}$ has real eigenvalues satisfying:
+\begin{equation}
+\lambda_{\max}(\mathbf{A}) \approx +0.134 > 0.
+\end{equation}
+Because the key matrix has positive eigenvalues, the discrete dynamical system $\mathbf{w}_{t+1} = (\mathbf{I} + \alpha \mathbf{A})\mathbf{w}_t$ is unstable:
+\begin{equation}
+\rho(\mathbf{I} + \alpha \mathbf{A}) \ge 1 + \alpha (0.134) > 1.
+\end{equation}
+The weights $\mathbf{w}_t$ grow exponentially without bound: $\|\mathbf{w}_t\| \to \infty$.
+
+\subsection{Modern Resolutions to the Deadly Triad}
+\begin{itemize}
+    \item \textbf{Gradient TD Methods (GTD2, TDC):} Sutton, Szepesv\'{a}ri, and Maei (2009) proved that off-policy TD can be converted to true stochastic gradient descent on the \textit{Mean-Square Projected Bellman Error} (MSPBE):
+    \begin{equation}
+    \text{MSPBE}(\mathbf{w}) = \left\| \Pi_{\mathbf{X}} \mathcal{T}^\pi (\mathbf{X}\mathbf{w}) - \mathbf{X}\mathbf{w} \right\|_{\mathbf{D}_\mu}^2,
+    \end{equation}
+    where $\Pi_{\mathbf{X}} = \mathbf{X}(\mathbf{X}^\top \mathbf{D}_\mu \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{D}_\mu$ is the weighted projection matrix. Two-timescale stochastic approximation yields guaranteed convergence.
+    \item \textbf{Target Networks and Experience Replay:} In Deep Q-Networks (DQN, Mnih et al. 2015), freezing the parameter target $\mathbf{w}^-$ eliminates the closed-loop feedback in the bootstrap error, restoring stability.
+\end{itemize}
+
+---
+
+\section{Pedagogical Case Study 1: Random Walk on a 1D Chain}
+
+To empirically visualize the bias-variance tradeoff across the $\lambda$-spectrum, we analyze a 1D Random Walk.
+
+\subsection{Markov Chain Specification}
+Consider a 5-state linear chain $\mathcal{S} = \{A, B, C, D, E\}$ with terminal absorbing boundaries at left ($0$) and right ($1$).
+All episodes begin at central state $C$.
+At each state, the particle transitions Left or Right with equal probability $p = 0.5$.
+Terminal reward is $+1$ at the right boundary, and $0$ at the left boundary.
+All intermediate rewards are $0$. The discount factor is $\gamma = 1.0$.
+
+The exact analytical state values are:
+\begin{equation}
+v(A) = \frac{1}{6}, \quad v(B) = \frac{2}{6}, \quad v(C) = \frac{3}{6} = 0.5, \quad v(D) = \frac{4}{6}, \quad v(E) = \frac{5}{6}.
+\end{equation}
+
+\subsection{Analytical Trace Comparison}
+Suppose an episode generates trajectory: $C \to D \to E \to \text{Right (Reward } +1\text{)}$.
+Initial values are initialized at $V(s) = 0.5$ for all states.
+\begin{itemize}
+    \item \textbf{TD(0):} Only state $E$ updates based on the terminal transition:
+    \begin{equation}
+    V(E) \leftarrow 0.5 + \alpha [1.0 - 0.5] = 0.5 + 0.5\alpha.
+    \end{equation}
+    States $C$ and $D$ receive zero update because $\delta_C = 0 + 0.5 - 0.5 = 0$ and $\delta_D = 0 + 0.5 - 0.5 = 0$.
+    \item \textbf{TD($\lambda = 1$) (Monte Carlo):} Every visited state updates toward the full return $G = 1.0$:
+    \begin{equation}
+    V(C) \leftarrow 0.5 + 0.5\alpha, \quad V(D) \leftarrow 0.5 + 0.5\alpha, \quad V(E) \leftarrow 0.5 + 0.5\alpha.
+    \end{equation}
+    \item \textbf{TD($\lambda = 0.5$):} Eligibility traces distribute credit geometrically:
+    \begin{equation}
+    z(E) = 1.0, \quad z(D) = 0.5, \quad z(C) = 0.25.
+    \end{equation}
+    When the terminal reward occurs, the single TD error $\delta_E = 1.0 - 0.5 = 0.5$ propagates backward:
+    \begin{equation}
+    \Delta V(E) = 0.5\alpha, \quad \Delta V(D) = 0.25\alpha, \quad \Delta V(C) = 0.125\alpha.
+    \end{equation}
+\end{itemize}
+
+---
+
+\section{Pedagogical Case Study 2: Cliff Walking and Risk-Sensitive Control}
+
+To crystallize the behavioral divergence between on-policy SARSA and off-policy Q-learning, we study the classic \textbf{Cliff Walking} benchmark (Sutton \& Barto, 2018).
+
+\subsection{Environment Topology and Rewards}
+Consider a $4 \times 12$ Cartesian gridworld:
+\begin{itemize}
+    \item Coordinates: $(x, y) \in \{0, 1, 2, 3\} \times \{0, 1, \dots, 11\}$.
+    \item Start state: $S = (3, 0)$ (bottom-left corner). Goal state: $G = (3, 11)$ (bottom-right corner).
+    \item \textbf{The Cliff:} States $(3, 1), (3, 2), \dots, (3, 10)$ constitute the catastrophic Cliff. Stepping into any cliff state yields an immediate reward of $-100$ and immediately transports the agent back to the start state $S$.
+    \item Normal transitions incur an energetic step cost of $R = -1$.
+    \item Actions: $\mathcal{A} = \{\text{Up, Down, Right, Left}\}$. Discount factor: $\gamma = 1.0$.
+\end{itemize}
+
+\subsection{Analytical Comparison: The Optimal Path vs. The Safe Path}
+The agent learns using an $\epsilon$-greedy exploration policy with $\epsilon = 0.1$.
+\begin{enumerate}
+    \item \textbf{Q-Learning (Off-Policy):} Q-learning estimates $q^*(s, a)$ by maximizing over successor actions $\max_{a'} Q(S_{t+1}, a')$, completely ignoring the fact that its actual exploration policy will occasionally take random actions with probability $\epsilon$.
+    The optimal path is to travel directly along the edge of the cliff:
+    \begin{equation}
+    S \to (2, 0) \to (2, 1) \to \dots \to (2, 11) \to G \quad (\text{Length: 13 steps, Return: } -13).
+    \end{equation}
+    However, while executing this policy with $\epsilon = 0.1$, the agent has a $10\%$ chance of picking a random direction on every step. While walking directly adjacent to the cliff, a random ``Down'' action causes the agent to fall into the cliff, receiving a $-100$ penalty!
+    As a result, Q-learning's online return fluctuates erratically, with an average episodic return of approximately $-44$.
+    \item \textbf{SARSA (On-Policy):} SARSA updates toward the actual action taken: $R_{t+1} + \gamma Q(S_{t+1}, A_{t+1})$.
+    Because the behavioral policy is $\epsilon$-greedy, SARSA directly observes that walking near the cliff edge frequently leads to catastrophic $-100$ outcomes.
+    SARSA consequently penalizes states near the cliff and converges to the \textbf{Safe Path}:
+    \begin{equation}
+    S \to (0, 0) \to (0, 1) \to \dots \to (0, 11) \to G \quad (\text{Length: 17 steps, Return: } -17).
+    \end{equation}
+    The safe path is longer (17 steps vs 13 steps), but it keeps the agent safely buffered from the cliff edge by two cells. Under $\epsilon$-greedy exploration, random steps merely push the agent harmlessly within the upper corridor.
+    Consequently, SARSA achieves an average online return of approximately $-17$, vastly outperforming Q-learning online!
+\end{enumerate}
+
+\textbf{Conclusion:} Q-learning discovers the true optimal deterministic policy ($\pi^*$), but performs poorly when forced to explore online. SARSA discovers the risk-sensitive, robust policy that accounts for the agent's own stochastic behavioral exploration.
+
+---
+
+\section{Summary \& Outlook}
+
+In this third treatise of Stage 10, we have established:
+\begin{enumerate}
+    \item The operational synthesis of Temporal-Difference learning, uniting Monte Carlo sampling with dynamic programming bootstrapping.
+    \item The physical interpretation of the TD error $\delta_t$ as a localized restoring force driving value functions toward thermodynamic consistency.
+    \item The almost sure convergence of tabular TD(0) via Robbins-Monro stochastic approximation.
+    \item The derivation of $n$-step returns and the forward compound $\lambda$-return.
+    \item The backward mechanistic view using eligibility traces $\mathbf{z}_t$ as decaying capacitor memories.
+    \item The complete, step-by-step mathematical proof of the Exact Offline Equivalence Theorem of TD($\lambda$).
+    \item The structural distinction between on-policy SARSA and off-policy Q-learning, alongside the proof of Q-learning convergence.
+    \item The spectral origins of the Deadly Triad and Baird's counterexample.
+\end{enumerate}
+
+In the next treatise, \textbf{Lecture 10.4}, we transition from value-based methods to direct policy optimization: formulating the \textbf{Policy Gradient Theorem}, proving why environmental transition derivatives vanish from the policy gradient, analyzing baseline variance reduction, and constructing modern Actor-Critic, Natural Policy Gradient, and Proximal Policy Optimization (PPO) architectures.
+
+\end{document}

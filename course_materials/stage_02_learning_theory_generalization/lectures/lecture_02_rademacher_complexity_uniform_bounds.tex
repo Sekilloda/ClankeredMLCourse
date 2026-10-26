@@ -1,0 +1,871 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 2: Statistical Learning Theory \& Generalization Bounds} \\ 
+\large \textbf{Lecture 2.2: Rademacher Complexity, Symmetrization, and Uniform Deviation Bounds}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture derives the modern non-asymptotic theory of uniform generalization bounds via empirical process theory. Drawing an exact physical bridge to disordered spin glasses (Edwards-Anderson models) and quenched disorder, we introduce Rademacher Complexity as an operational measure of a model family's capacity to correlate with pure frozen thermal noise. We prove McDiarmid's bounded differences inequality from first principles via Azuma-Hoeffding martingale difference sequences. We construct the ghost-sample Symmetrization Lemma, establishing data-dependent uniform convergence bounds that hold with high probability simultaneously over all hypotheses. Furthermore, we develop the operational calculus of Rademacher complexity, proving Massart's Finite Lemma and Talagrand's Contraction Principle for Lipschitz losses. Finally, we derive explicit dimension-free Rademacher bounds for $\ell_2$ and $\ell_1$ norm-constrained linear models and Reproducing Kernel Hilbert Spaces (RKHS), mathematically explaining why margin-based classifiers avoid the curse of dimensionality.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Disordered Spin Glasses and Quenched Noise}
+
+In condensed matter physics, a \textbf{spin glass} is a disordered magnetic system characterized by conflicting ferromagnetic and antiferromagnetic interactions (frustration) frozen into spatial disorder.
+
+\subsection{The Edwards-Anderson and Sherrington-Kirkpatrick Models}
+
+Consider a lattice of $m$ interacting Ising spins $\boldsymbol{\sigma} = (\sigma_1, \sigma_2, \dots, \sigma_m)^\top \in \{-1, +1\}^m$.
+The Hamiltonian governing the system is:
+\begin{equation}
+\label{eq:spin_glass_hamiltonian}
+H_J(\boldsymbol{\sigma}) = - \sum_{i < j} J_{ij} \sigma_i \sigma_j - \sum_{i=1}^m h_i \sigma_i,
+\end{equation}
+where:
+\begin{itemize}
+    \item $J_{ij}$ are random exchange couplings drawn from a symmetric zero-mean distribution (e.g., $J_{ij} \sim \mathcal{N}(0, J^2/m)$ or $J_{ij} = \pm 1$ with probability $1/2$).
+    \item Crucially, the disorder is \textbf{quenched}: the atomic impurities providing the couplings $J_{ij}$ are frozen into the crystal matrix on timescales infinitely longer than the spin flip relaxation time. The spins must equilibrate inside a fixed, frozen realization of random disorder.
+\end{itemize}
+
+In spin glass theory (Mézard, Parisi, \& Virasoro, 1987), a fundamental question is: \textit{What is the ground-state capacity of the system to align with an arbitrary frozen random field $J_{ij}$?}
+If the system has high structural flexibility (a complex, rugged energy landscape with an exponential number of metastable valleys), it can find a spin configuration $\boldsymbol{\sigma}^*$ that aligns remarkably well with the frozen disorder, driving the minimum energy $\min_{\boldsymbol{\sigma}} H_J(\boldsymbol{\sigma})$ significantly below zero.
+
+\subsection{The Machine Learning Analogy: Fitting Frozen Random Noise}
+
+In statistical machine learning, a hypothesis class $\mathcal{H}$ is evaluated on a random training dataset of size $m$:
+\begin{equation}
+S = (\mathbf{x}_1, \mathbf{x}_2, \dots, \mathbf{x}_m) \in \mathcal{X}^m.
+\end{equation}
+Suppose we replace nature's true physical labels with \textbf{pure, unlearnable, frozen coin-toss noise}:
+\begin{equation}
+\sigma_1, \sigma_2, \dots, \sigma_m \stackrel{\text{i.i.d.}}{\sim} \operatorname{Uniform}(\{-1, +1\}).
+\end{equation}
+Now, we ask: \textit{How well can the best hypothesis $h \in \mathcal{H}$ correlate with this pure noise?}
+\begin{equation}
+\sup_{h \in \mathcal{H}} \frac{1}{m} \sum_{i=1}^m \sigma_i h(\mathbf{x}_i).
+\end{equation}
+
+\paragraph{Physical Insight:}
+\begin{itemize}
+    \item \textbf{Low-Capacity Class (Rigid Crystal):} If the hypothesis class is rigid (e.g., constant functions $h(\mathbf{x}) \equiv c$), the inner product $\frac{1}{m}\sum_i \sigma_i c = c \bar{\sigma}_m$ fluctuates around zero by the central limit theorem with amplitude $\mathcal{O}(1/\sqrt{m})$. The model family has zero capacity to fit random noise.
+    \item \textbf{Excessive-Capacity Class (Disordered Liquid / Lookup Table):} If the hypothesis class is infinitely flexible (e.g., an unconstrained 1-nearest-neighbor lookup table), it can assign $h(\mathbf{x}_i) = \sigma_i$ for all $i$, achieving a correlation of $1.0$. The model has memorized the thermal noise completely.
+\end{itemize}
+
+The expectation of this correlation over the quenched noise distribution $\boldsymbol{\sigma}$ is precisely the \textbf{Empirical Rademacher Complexity}.
+If a model family cannot correlate with pure noise, it is mathematically incapable of severe overfitting!
+
+---
+
+\section{Formal Definitions of Rademacher Complexity}
+
+Let $\mathcal{H}$ be a family of real-valued functions mapping an instance space $\mathcal{X}$ into $\mathbb{R}$.
+
+\begin{definition}[Rademacher Random Variables]
+A \textbf{Rademacher random variable} $\sigma$ is a discrete random variable taking values in $\{-1, +1\}$ with equal probability:
+\begin{equation}
+\mathbb{P}(\sigma = +1) = \mathbb{P}(\sigma = -1) = \frac{1}{2}.
+\end{equation}
+A vector of $m$ independent Rademacher variables $\boldsymbol{\sigma} = (\sigma_1, \dots, \sigma_m)^\top$ is uniformly distributed over the $2^m$ vertices of the discrete hypercube $\{-1, +1\}^m$.
+\end{definition}
+
+\begin{definition}[Empirical Rademacher Complexity]
+Let $S = (\mathbf{x}_1, \dots, \mathbf{x}_m) \in \mathcal{X}^m$ be a fixed sample of size $m$.
+The \textbf{Empirical Rademacher Complexity} of the hypothesis class $\mathcal{H}$ conditioned on $S$ is defined as:
+\begin{equation}
+\label{eq:empirical_rademacher_def}
+\hat{\mathcal{R}}_S(\mathcal{H}) \triangleq \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{h \in \mathcal{H}} \frac{1}{m} \sum_{i=1}^m \sigma_i h(\mathbf{x}_i) \right],
+\end{equation}
+where the expectation $\mathbb{E}_{\boldsymbol{\sigma}}$ is taken solely over the Rademacher signs $\boldsymbol{\sigma}$, holding the sample points $S$ fixed.
+\end{definition}
+
+\begin{definition}[Population Rademacher Complexity]
+Let $\mathcal{D}$ be a probability distribution over $\mathcal{X}$.
+The \textbf{Rademacher Complexity} of $\mathcal{H}$ for sample size $m$ is the expectation of the empirical Rademacher complexity over all random training sets $S \sim \mathcal{D}^m$:
+\begin{equation}
+\label{eq:population_rademacher_def}
+\mathcal{R}_m(\mathcal{H}) \triangleq \mathbb{E}_{S \sim \mathcal{D}^m}\left[ \hat{\mathcal{R}}_S(\mathcal{H}) \right] = \mathbb{E}_{S, \boldsymbol{\sigma}}\left[ \sup_{h \in \mathcal{H}} \frac{1}{m} \sum_{i=1}^m \sigma_i h(\mathbf{x}_i) \right].
+\end{equation}
+\end{definition}
+
+\subsection{Geometric Interpretation in Euclidean Space}
+
+Consider evaluating the hypothesis class $\mathcal{H}$ on the fixed sample $S = (\mathbf{x}_1, \dots, \mathbf{x}_m)$.
+Each function $h \in \mathcal{H}$ maps to a discrete coordinate vector $\mathbf{h}_S \in \mathbb{R}^m$:
+\begin{equation}
+\mathbf{h}_S \triangleq \begin{pmatrix} h(\mathbf{x}_1) \\ h(\mathbf{x}_2) \\ \vdots \\ h(\mathbf{x}_m) \end{pmatrix} \in \mathbb{R}^m.
+\end{equation}
+The set of all realized vectors forms a subset $\mathcal{H}_{|S} \subset \mathbb{R}^m$:
+\begin{equation}
+\mathcal{H}_{|S} \triangleq \{ \mathbf{h}_S : h \in \mathcal{H} \} \subset \mathbb{R}^m.
+\end{equation}
+The empirical Rademacher complexity can be rewritten as an inner product:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{h}_S \in \mathcal{H}_{|S}} \langle \boldsymbol{\sigma}, \mathbf{h}_S \rangle \right].
+\end{equation}
+Notice that $\langle \boldsymbol{\sigma}, \mathbf{h}_S \rangle$ is the projection of the set $\mathcal{H}_{|S}$ along the direction of the random hypercube vertex $\boldsymbol{\sigma} \in \{-1, +1\}^m$.
+Therefore:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}) = \frac{1}{m} \times (\text{Expected half-width of the set } \mathcal{H}_{|S} \text{ in random directions}).
+\end{equation}
+If the set $\mathcal{H}_{|S}$ is a tiny, compact cluster, its projection along any direction is small. If $\mathcal{H}_{|S}$ spans the entire hypercube, its width reaches $m$, giving $\hat{\mathcal{R}}_S(\mathcal{H}) \approx 1$.
+
+---
+
+\section{McDiarmid's Concentration Inequality}
+
+To prove that empirical Rademacher complexity governs generalization with high probability, we need a concentration inequality for general non-linear functions of independent variables.
+While Hoeffding's inequality applies only to linear sums $\sum X_i$, Colin McDiarmid (1989) extended exponential concentration to any function satisfying the \textbf{bounded differences condition}.
+
+\begin{definition}[Bounded Differences Condition]
+Let $\mathcal{Z}$ be an arbitrary space. A function $f: \mathcal{Z}^m \to \mathbb{R}$ satisfies the \textbf{bounded differences condition} with constants $(c_1, c_2, \dots, c_m)$ if for each coordinate $i \in \{1, \dots, m\}$:
+\begin{equation}
+\label{eq:bounded_differences}
+\sup_{z_1, \dots, z_m, z_i'} |f(z_1, \dots, z_i, \dots, z_m) - f(z_1, \dots, z_i', \dots, z_m)| \le c_i.
+\end{equation}
+That is, replacing the $i$-th variable by any alternative value $z_i' \in \mathcal{Z}$, holding all other $m - 1$ variables fixed, cannot alter the function value by more than $c_i$.
+\end{definition}
+
+\begin{theorem}[McDiarmid's Inequality (1989)]
+\label{thm:mcdiarmid}
+Let $Z_1, \dots, Z_m$ be independent random variables taking values in $\mathcal{Z}$.
+Suppose $f: \mathcal{Z}^m \to \mathbb{R}$ satisfies the bounded differences condition with constants $c_1, \dots, c_m$.
+Let $\mu = \mathbb{E}[f(Z_1, \dots, Z_m)]$.
+Then for any $\epsilon > 0$:
+\begin{align}
+\mathbb{P}\left( f(Z_1, \dots, Z_m) - \mu \ge \epsilon \right) &\le \exp\left( -\frac{2 \epsilon^2}{\sum_{i=1}^m c_i^2} \right), \label{eq:mcdiarmid_one_sided} \\
+\mathbb{P}\left( |f(Z_1, \dots, Z_m) - \mu| \ge \epsilon \right) &\le 2 \exp\left( -\frac{2 \epsilon^2}{\sum_{i=1}^m c_i^2} \right). \label{eq:mcdiarmid_two_sided}
+\end{align}
+\end{theorem}
+
+\begin{proof}
+We construct a \textbf{Doob Martingale}. Define the sequence of conditional expectations:
+\begin{equation}
+V_k \triangleq \mathbb{E}\left[ f(Z_1, \dots, Z_m) \mid Z_1, \dots, Z_k \right], \quad k = 0, 1, \dots, m.
+\end{equation}
+Notice the boundary values:
+\begin{itemize}
+    \item $V_0 = \mathbb{E}[f(Z_1, \dots, Z_m)] = \mu$ (a deterministic constant).
+    \item $V_m = \mathbb{E}[f(Z_1, \dots, Z_m) \mid Z_1, \dots, Z_m] = f(Z_1, \dots, Z_m)$.
+\end{itemize}
+The total deviation can be decomposed into a telescoping sum of martingale differences:
+\begin{equation}
+f(Z_1, \dots, Z_m) - \mu = V_m - V_0 = \sum_{k=1}^m (V_k - V_{k-1}) \triangleq \sum_{k=1}^m D_k.
+\end{equation}
+By the tower property of conditional expectation:
+\begin{equation}
+\mathbb{E}[D_k \mid Z_1, \dots, Z_{k-1}] = \mathbb{E}\left[ \mathbb{E}[f \mid Z_1, \dots, Z_k] - \mathbb{E}[f \mid Z_1, \dots, Z_{k-1}] \mid Z_1, \dots, Z_{k-1} \right] = 0.
+\end{equation}
+Thus $\{D_k\}_{k=1}^m$ is a \textbf{martingale difference sequence}.
+
+Now, we bound the conditional range of $D_k$.
+Define:
+\begin{align}
+A_k &\triangleq \inf_{z} \mathbb{E}\left[ f(Z_1, \dots, Z_m) \mid Z_1, \dots, Z_{k-1}, Z_k = z \right], \\
+B_k &\triangleq \sup_{z} \mathbb{E}\left[ f(Z_1, \dots, Z_m) \mid Z_1, \dots, Z_{k-1}, Z_k = z \right].
+\end{align}
+By the bounded differences condition, for any two choices $z, z'$:
+\begin{equation}
+\mathbb{E}[f \mid \dots, Z_k = z] - \mathbb{E}[f \mid \dots, Z_k = z'] \le \mathbb{E}[|f(\dots, z) - f(\dots, z')|] \le c_k.
+\end{equation}
+Therefore, $B_k - A_k \le c_k$.
+Furthermore, conditioned on $Z_1, \dots, Z_{k-1}$, the difference $D_k = V_k - V_{k-1}$ satisfies:
+\begin{equation}
+A_k - V_{k-1} \le D_k \le B_k - V_{k-1}.
+\end{equation}
+The length of this interval is $(B_k - V_{k-1}) - (A_k - V_{k-1}) = B_k - A_k \le c_k$.
+Since $\mathbb{E}[D_k \mid Z_1, \dots, Z_{k-1}] = 0$, by Hoeffding's Lemma (Lemma~\eqref{lem:hoeffding_lemma}):
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda D_k} \mid Z_1, \dots, Z_{k-1} \right] \le \exp\left( \frac{\lambda^2 c_k^2}{8} \right), \quad \forall \lambda \in \mathbb{R}.
+\end{equation}
+
+Now, apply Chernoff's method to $S_m = \sum_{k=1}^m D_k$:
+\begin{align}
+\mathbb{E}\left[ e^{\lambda S_m} \right] &= \mathbb{E}\left[ e^{\lambda \sum_{k=1}^{m-1} D_k} \cdot \mathbb{E}\left[ e^{\lambda D_m} \mid Z_1, \dots, Z_{m-1} \right] \right] \nonumber \\
+&\le \mathbb{E}\left[ e^{\lambda \sum_{k=1}^{m-1} D_k} \right] \exp\left( \frac{\lambda^2 c_m^2}{8} \right).
+\end{align}
+Iterating this expectation backwards for $k = m-1, m-2, \dots, 1$:
+\begin{equation}
+\mathbb{E}\left[ e^{\lambda (f(S) - \mu)} \right] \le \prod_{k=1}^m \exp\left( \frac{\lambda^2 c_k^2}{8} \right) = \exp\left( \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right).
+\end{equation}
+By Markov's inequality:
+\begin{equation}
+\mathbb{P}(f(S) - \mu \ge \epsilon) \le e^{-\lambda \epsilon} \mathbb{E}\left[ e^{\lambda (f(S) - \mu)} \right] \le \exp\left( -\lambda \epsilon + \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right).
+\end{equation}
+Optimizing over $\lambda^* = \frac{4 \epsilon}{\sum_{k=1}^m c_k^2}$ produces Equation~\eqref{eq:mcdiarmid_one_sided}.
+\end{proof}
+
+---
+
+\section{The Symmetrization Lemma and Uniform Generalization Bounds}
+
+We now apply McDiarmid's concentration theorem to the core object of statistical learning: the \textbf{uniform generalization gap}.
+
+Let loss function $L: \mathcal{Y} \times \mathcal{Y} \to [0, 1]$ be bounded in $[0, 1]$ (e.g., $0$-$1$ classification loss).
+Define the family of loss-composed functions:
+\begin{equation}
+\mathcal{G} \triangleq \{ z = (\mathbf{x}, y) \mapsto L(h(\mathbf{x}), y) : h \in \mathcal{H} \}.
+\end{equation}
+For any $g \in \mathcal{G}$, the true expected loss is $\mathbb{E}[g] = R(h)$, and the empirical training loss is $\hat{\mathbb{E}}_S[g] = \hat{R}_S(h)$.
+
+Define the \textbf{maximal uniform deviation functional}:
+\begin{equation}
+\label{eq:phi_functional}
+\Phi(S) \triangleq \sup_{h \in \mathcal{H}} \left( R(h) - \hat{R}_S(h) \right) = \sup_{g \in \mathcal{G}} \left( \mathbb{E}[g] - \frac{1}{m} \sum_{i=1}^m g(z_i) \right).
+\end{equation}
+
+\begin{lemma}[Bounded Differences for Uniform Deviation]
+\label{lem:phi_bounded_differences}
+The functional $\Phi(S)$ satisfies the bounded differences condition with constants:
+\begin{equation}
+c_i = \frac{1}{m}, \quad \forall i = 1, \dots, m.
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $S = (z_1, \dots, z_i, \dots, z_m)$ and $S' = (z_1, \dots, z_i', \dots, z_m)$ differ only in the $i$-th entry.
+For any hypothesis $h \in \mathcal{H}$:
+\begin{equation}
+(R(h) - \hat{R}_S(h)) - (R(h) - \hat{R}_{S'}(h)) = \hat{R}_{S'}(h) - \hat{R}_S(h) = \frac{L(h(\mathbf{x}_i'), y_i') - L(h(\mathbf{x}_i), y_i)}{m}.
+\end{equation}
+Since $L \in [0, 1]$, this difference is bounded by $\frac{1}{m}$.
+Taking the supremum over $h \in \mathcal{H}$:
+\begin{equation}
+\Phi(S) - \Phi(S') \le \sup_{h \in \mathcal{H}} \left\{ \frac{L(h(\mathbf{x}_i'), y_i') - L(h(\mathbf{x}_i), y_i)}{m} \right\} \le \frac{1}{m}.
+\end{equation}
+By symmetry, $|\Phi(S) - \Phi(S')| \le \frac{1}{m}$.
+\end{proof}
+
+\subsection{The Symmetrization Lemma}
+
+How do we bound the expected value $\mathbb{E}_S[\Phi(S)]$?
+We deploy the classical method of \textbf{Symmetrization}: introducing an independent ``ghost sample'' and random signs.
+
+\begin{lemma}[Symmetrization Lemma]
+\label{lem:symmetrization}
+Let $\mathcal{G}$ be a family of functions bounded in $[0, 1]$. Then:
+\begin{equation}
+\label{eq:symmetrization_bound}
+\mathbb{E}_{S \sim \mathcal{D}^m} \left[ \sup_{g \in \mathcal{G}} \left( \mathbb{E}[g] - \frac{1}{m} \sum_{i=1}^m g(z_i) \right) \right] \le 2 \, \mathcal{R}_m(\mathcal{G}).
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Let $S' = (z_1', \dots, z_m') \sim \mathcal{D}^m$ be an independent \textbf{ghost sample} drawn from the identical distribution $\mathcal{D}^m$, completely independent of $S$.
+Because $S'$ is independent of $S$, for any fixed $g \in \mathcal{G}$, $\mathbb{E}[g] = \mathbb{E}_{S'}[\frac{1}{m} \sum_{i=1}^m g(z_i')]$.
+Substitute this into the expectation:
+\begin{align}
+\mathbb{E}_S[\Phi(S)] &= \mathbb{E}_S\left[ \sup_{g \in \mathcal{G}} \left( \mathbb{E}_{S'}\left[ \frac{1}{m} \sum_{i=1}^m g(z_i') \right] - \frac{1}{m} \sum_{i=1}^m g(z_i) \right) \right] \nonumber \\
+&= \mathbb{E}_S\left[ \sup_{g \in \mathcal{G}} \mathbb{E}_{S'}\left[ \frac{1}{m} \sum_{i=1}^m (g(z_i') - g(z_i)) \right] \right].
+\end{align}
+By Jensen's inequality (since the supremum function $f(\mathbf{v}) = \sup_g v_g$ is convex):
+\begin{equation}
+\mathbb{E}_S[\Phi(S)] \le \mathbb{E}_{S, S'}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \left( g(z_i') - g(z_i) \right) \right].
+\end{equation}
+
+Now, consider the distribution of the difference $g(z_i') - g(z_i)$.
+Because $z_i$ and $z_i'$ are independent and identically distributed, swapping $z_i$ and $z_i'$ does not change the joint distribution of $(S, S')$!
+Therefore, introducing an independent Rademacher sign $\sigma_i \in \{-1, +1\}$ does not alter the expectation:
+\begin{equation}
+\mathbb{E}_{S, S'}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \left( g(z_i') - g(z_i) \right) \right] = \mathbb{E}_{S, S', \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i \left( g(z_i') - g(z_i) \right) \right].
+\end{equation}
+Using the sub-additivity of the supremum ($\sup(A + B) \le \sup A + \sup B$):
+\begin{align}
+\mathbb{E}_{S, S', \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i (g(z_i') - g(z_i)) \right] &\le \mathbb{E}_{S', \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m \sigma_i g(z_i') \right] + \mathbb{E}_{S, \boldsymbol{\sigma}}\left[ \sup_{g \in \mathcal{G}} \frac{1}{m} \sum_{i=1}^m (-\sigma_i) g(z_i) \right] \nonumber \\
+&= \mathcal{R}_m(\mathcal{G}) + \mathcal{R}_m(\mathcal{G}) = 2 \, \mathcal{R}_m(\mathcal{G}),
+\end{align}
+where we have used the fact that $-\sigma_i$ has the exact same distribution as $\sigma_i$.
+\end{proof}
+
+\subsection{The Master Uniform Generalization Theorem}
+
+\begin{theorem}[Uniform Deviation Bound via Rademacher Complexity]
+\label{thm:rademacher_uniform_bound}
+Let $\mathcal{G}$ be a family of functions mapping $\mathcal{Z}$ to $[0, 1]$.
+Then for any $\delta \in (0, 1)$, with probability at least $1 - \delta$ over the random draw of $S \sim \mathcal{D}^m$:
+\begin{equation}
+\label{eq:rademacher_population_bound}
+\sup_{g \in \mathcal{G}} \left( \mathbb{E}[g] - \hat{\mathbb{E}}_S[g] \right) \le 2 \, \mathcal{R}_m(\mathcal{G}) + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+\end{equation}
+Furthermore, the bound can be computed \textbf{empirically from the observed data $S$} without knowing the underlying distribution $\mathcal{D}$: with probability at least $1 - \delta$:
+\begin{equation}
+\label{eq:rademacher_empirical_bound}
+\sup_{g \in \mathcal{G}} \left( \mathbb{E}[g] - \hat{\mathbb{E}}_S[g] \right) \le 2 \, \hat{\mathcal{R}}_S(\mathcal{G}) + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Lemma~\eqref{lem:phi_bounded_differences}, $\Phi(S) = \sup_g (\mathbb{E}[g] - \hat{\mathbb{E}}_S[g])$ satisfies bounded differences with $c_i = 1/m$.
+The sum of squared differences is:
+\begin{equation}
+\sum_{i=1}^m c_i^2 = \sum_{i=1}^m \frac{1}{m^2} = \frac{1}{m}.
+\end{equation}
+Apply McDiarmid's inequality (Theorem~\eqref{thm:mcdiarmid}) to $\Phi(S)$:
+\begin{equation}
+\mathbb{P}\left( \Phi(S) - \mathbb{E}[\Phi(S)] \ge \epsilon \right) \le \exp\left( -\frac{2 \epsilon^2}{1/m} \right) = e^{-2 m \epsilon^2}.
+\end{equation}
+Setting $e^{-2 m \epsilon^2} = \delta$ yields $\epsilon = \sqrt{\frac{\ln(1/\delta)}{2m}}$.
+Therefore, with probability at least $1 - \delta$:
+\begin{equation}
+\Phi(S) \le \mathbb{E}[\Phi(S)] + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+\end{equation}
+Substituting the Symmetrization bound $\mathbb{E}[\Phi(S)] \le 2 \mathcal{R}_m(\mathcal{G})$ proves Equation~\eqref{eq:rademacher_population_bound}.
+
+To obtain the empirical bound Equation~\eqref{eq:rademacher_empirical_bound}, observe that the empirical Rademacher complexity $\hat{\mathcal{R}}_S(\mathcal{G}) = \mathbb{E}_{\boldsymbol{\sigma}}[\sup_g \frac{1}{m}\sum_i \sigma_i g(z_i)]$ is itself a function of $S$ satisfying bounded differences with $c_i = 1/m$.
+Applying McDiarmid's inequality to $\hat{\mathcal{R}}_S(\mathcal{G})$:
+\begin{equation}
+\mathbb{P}\left( \mathcal{R}_m(\mathcal{G}) - \hat{\mathcal{R}}_S(\mathcal{G}) \ge \epsilon \right) \le e^{-2 m \epsilon^2}.
+\end{equation}
+Setting $e^{-2 m \epsilon^2} = \delta/2$, with probability at least $1 - \delta/2$:
+\begin{equation}
+\mathcal{R}_m(\mathcal{G}) \le \hat{\mathcal{R}}_S(\mathcal{G}) + \sqrt{\frac{\ln(2/\delta)}{2m}}.
+\end{equation}
+Applying the union bound to combine this with Equation~\eqref{eq:rademacher_population_bound} (evaluated at confidence $\delta/2$) yields:
+\begin{equation}
+\Phi(S) \le 2 \left( \hat{\mathcal{R}}_S(\mathcal{G}) + \sqrt{\frac{\ln(2/\delta)}{2m}} \right) + \sqrt{\frac{\ln(2/\delta)}{2m}} = 2 \hat{\mathcal{R}}_S(\mathcal{G}) + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+---
+
+\section{The Calculus of Rademacher Complexity: Massart and Talagrand}
+
+To make Theorem~\eqref{thm:rademacher_uniform_bound} practical, we must be able to compute $\hat{\mathcal{R}}_S(\mathcal{G})$ for concrete machine learning models.
+We establish two foundational algebraic lemmas: \textbf{Massart's Lemma} for finite coordinate sets, and \textbf{Talagrand's Contraction Lemma} for non-linear loss functions.
+
+\subsection{Massart's Finite Lemma}
+
+\begin{theorem}[Massart's Finite Lemma (Massart, 2000)]
+\label{thm:massart}
+Let $A \subset \mathbb{R}^m$ be a finite set of vectors with cardinality $|A| < \infty$.
+Let $R \triangleq \max_{\mathbf{a} \in A} \|\mathbf{a}\|_2$ denote the maximum Euclidean radius of $A$.
+Then:
+\begin{equation}
+\label{eq:massart_bound}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \sum_{i=1}^m \sigma_i a_i \right] \le R \sqrt{2 \ln |A|}.
+\end{equation}
+Consequently, the empirical Rademacher complexity of $A$ satisfies:
+\begin{equation}
+\hat{\mathcal{R}}(A) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right] \le \frac{R \sqrt{2 \ln |A|}}{m}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For any tuning parameter $\lambda > 0$, by Jensen's inequality:
+\begin{align}
+\exp\left( \lambda \, \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right] \right) &\le \mathbb{E}_{\boldsymbol{\sigma}}\left[ \exp\left( \lambda \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right) \right] \nonumber \\
+&= \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{a} \rangle} \right] \nonumber \\
+&\le \sum_{\mathbf{a} \in A} \mathbb{E}_{\boldsymbol{\sigma}}\left[ e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{a} \rangle} \right].
+\end{align}
+Because the Rademacher signs $\sigma_1, \dots, \sigma_m$ are independent:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{a} \rangle} \right] = \prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i a_i} \right] = \prod_{i=1}^m \cosh(\lambda a_i).
+\end{equation}
+Using the fundamental hyperbolic inequality $\cosh(x) \le e^{x^2/2}$ for all $x \in \mathbb{R}$:
+\begin{equation}
+\prod_{i=1}^m \cosh(\lambda a_i) \le \prod_{i=1}^m e^{\lambda^2 a_i^2 / 2} = \exp\left( \frac{\lambda^2 \|\mathbf{a}\|_2^2}{2} \right) \le \exp\left( \frac{\lambda^2 R^2}{2} \right).
+\end{equation}
+Therefore:
+\begin{equation}
+\exp\left( \lambda \, \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right] \right) \le \sum_{\mathbf{a} \in A} \exp\left( \frac{\lambda^2 R^2}{2} \right) = |A| \exp\left( \frac{\lambda^2 R^2}{2} \right).
+\end{equation}
+Taking the natural logarithm of both sides and dividing by $\lambda > 0$:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right] \le \frac{\ln |A|}{\lambda} + \frac{\lambda R^2}{2}.
+\end{equation}
+We minimize this upper bound over $\lambda > 0$. Setting the derivative to zero gives $\lambda^* = \frac{\sqrt{2 \ln |A|}}{R}$.
+Substituting $\lambda^*$ yields:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\mathbf{a} \in A} \langle \boldsymbol{\sigma}, \mathbf{a} \rangle \right] \le \frac{R \ln |A|}{\sqrt{2 \ln |A|}} + \frac{R^2 \sqrt{2 \ln |A|}}{2 R} = R \sqrt{2 \ln |A|}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{Talagrand's Contraction Lemma}
+
+In empirical risk minimization, we do not evaluate hypotheses directly; we evaluate the composed loss $\ell(h(\mathbf{x}), y)$.
+How does composing a non-linear loss function alter the Rademacher complexity?
+Michel Talagrand (1991) proved that \textbf{Lipschitz transformations strictly contract Rademacher complexity}.
+
+\begin{theorem}[Talagrand's Contraction Lemma (Ledoux \& Talagrand, 1991)]
+\label{thm:talagrand_contraction}
+Let $\phi_1, \dots, \phi_m: \mathbb{R} \to \mathbb{R}$ be $L$-Lipschitz functions:
+\begin{equation}
+|\phi_i(u) - \phi_i(v)| \le L |u - v|, \quad \forall u, v \in \mathbb{R}, \; \forall i = 1, \dots, m.
+\end{equation}
+Then for any hypothesis class $\mathcal{H}$:
+\begin{equation}
+\label{eq:talagrand_bound}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{h \in \mathcal{H}} \sum_{i=1}^m \sigma_i \phi_i(h(\mathbf{x}_i)) \right] \le L \, \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{h \in \mathcal{H}} \sum_{i=1}^m \sigma_i h(\mathbf{x}_i) \right].
+\end{equation}
+Consequently:
+\begin{equation}
+\hat{\mathcal{R}}_S(\phi \circ \mathcal{H}) \le L \, \hat{\mathcal{R}}_S(\mathcal{H}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Without loss of generality, rescale so that $L = 1$.
+We proceed by mathematical induction on the sample size $m$.
+Consider the last term in the sum, conditioning on $\sigma_1, \dots, \sigma_{m-1}$:
+\begin{align}
+E_m &\triangleq \mathbb{E}_{\sigma_m}\left[ \sup_{h \in \mathcal{H}} \left( u(h) + \sigma_m \phi_m(h(\mathbf{x}_m)) \right) \right] \nonumber \\
+&= \frac{1}{2} \sup_{h_1 \in \mathcal{H}} \left( u(h_1) + \phi_m(h_1(\mathbf{x}_m)) \right) + \frac{1}{2} \sup_{h_2 \in \mathcal{H}} \left( u(h_2) - \phi_m(h_2(\mathbf{x}_m)) \right) \nonumber \\
+&= \frac{1}{2} \sup_{h_1, h_2 \in \mathcal{H}} \left\{ u(h_1) + u(h_2) + \phi_m(h_1(\mathbf{x}_m)) - \phi_m(h_2(\mathbf{x}_m)) \right\},
+\end{align}
+where $u(h) \triangleq \sum_{i=1}^{m-1} \sigma_i \phi_i(h(\mathbf{x}_i))$.
+Let $s \triangleq \operatorname{sign}(h_1(\mathbf{x}_m) - h_2(\mathbf{x}_m))$.
+Since $\phi_m$ is 1-Lipschitz:
+\begin{equation}
+\phi_m(h_1(\mathbf{x}_m)) - \phi_m(h_2(\mathbf{x}_m)) \le |h_1(\mathbf{x}_m) - h_2(\mathbf{x}_m)| = s (h_1(\mathbf{x}_m) - h_2(\mathbf{x}_m)).
+\end{equation}
+Therefore:
+\begin{align}
+E_m &\le \frac{1}{2} \sup_{h_1, h_2 \in \mathcal{H}} \left\{ u(h_1) + u(h_2) + s (h_1(\mathbf{x}_m) - h_2(\mathbf{x}_m)) \right\} \nonumber \\
+&= \frac{1}{2} \sup_{h_1, h_2 \in \mathcal{H}} \left\{ (u(h_1) + s h_1(\mathbf{x}_m)) + (u(h_2) - s h_2(\mathbf{x}_m)) \right\} \nonumber \\
+&= \frac{1}{2} \sup_{h_1 \in \mathcal{H}} (u(h_1) + s h_1(\mathbf{x}_m)) + \frac{1}{2} \sup_{h_2 \in \mathcal{H}} (u(h_2) - s h_2(\mathbf{x}_m)).
+\end{align}
+Notice that whether $s = +1$ or $s = -1$, the two terms are identical because the supremum is taken over the entire class $\mathcal{H}$.
+Therefore, replacing $s$ with the random Rademacher variable $\sigma_m$:
+\begin{equation}
+E_m \le \mathbb{E}_{\sigma_m}\left[ \sup_{h \in \mathcal{H}} \left( u(h) + \sigma_m h(\mathbf{x}_m) \right) \right].
+\end{equation}
+Repeating this elimination step for $i = m-1, m-2, \dots, 1$ strips away all $\phi_i$ functions, establishing Equation~\eqref{eq:talagrand_bound}.
+\end{proof}
+
+---
+
+\section{Explicit Dimension-Free Rademacher Bounds for Machine Learning Models}
+
+The true glory of Rademacher complexity lies in its ability to prove \textbf{dimension-free generalization bounds}.
+Unlike classical VC theory (which scales as $\mathcal{O}(\sqrt{D/m})$ and blows up in high dimensions $D \to \infty$), Rademacher bounds depend purely on \textbf{norms and geometric margins}.
+
+\subsection{Linear Models with Euclidean $\ell_2$ Norm Constraints}
+
+Consider the hypothesis class of linear predictors with bounded Euclidean weight vectors:
+\begin{equation}
+\label{eq:linear_l2_class}
+\mathcal{H}_2 \triangleq \left\{ \mathbf{x} \mapsto \mathbf{w}^\top \mathbf{x} : \|\mathbf{w}\|_2 \le B \right\}, \quad B > 0.
+\end{equation}
+
+\begin{theorem}[$\ell_2$-Bounded Linear Rademacher Complexity (Kakade et al., 2008)]
+\label{thm:l2_linear_rademacher}
+Let $S = (\mathbf{x}_1, \dots, \mathbf{x}_m)$ be a sample such that $\|\mathbf{x}_i\|_2 \le R$ for all $i$. Then:
+\begin{equation}
+\label{eq:l2_rademacher_bound}
+\hat{\mathcal{R}}_S(\mathcal{H}_2) \le \frac{B R}{\sqrt{m}}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Write the empirical Rademacher complexity definition:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_2) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|\mathbf{w}\|_2 \le B} \sum_{i=1}^m \sigma_i (\mathbf{w}^\top \mathbf{x}_i) \right] = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|\mathbf{w}\|_2 \le B} \mathbf{w}^\top \left( \sum_{i=1}^m \sigma_i \mathbf{x}_i \right) \right].
+\end{equation}
+By Cauchy-Schwarz inequality, the supremum of $\mathbf{w}^\top \mathbf{v}$ over $\|\mathbf{w}\|_2 \le B$ is achieved when $\mathbf{w}$ aligns with $\mathbf{v}$, giving $B \|\mathbf{v}\|_2$:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_2) = \frac{B}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2 \right].
+\end{equation}
+Now apply Jensen's inequality to the concave square-root function ($\mathbb{E}[\sqrt{Z}] \le \sqrt{\mathbb{E}[Z]}$):
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2 \right] \le \sqrt{\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2^2 \right]}.
+\end{equation}
+Expand the squared norm:
+\begin{align}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2^2 \right] &= \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sum_{i=1}^m \sum_{j=1}^m \sigma_i \sigma_j (\mathbf{x}_i^\top \mathbf{x}_j) \right] \nonumber \\
+&= \sum_{i=1}^m \sum_{j=1}^m (\mathbf{x}_i^\top \mathbf{x}_j) \, \mathbb{E}_{\boldsymbol{\sigma}}[\sigma_i \sigma_j].
+\end{align}
+Because the Rademacher signs are independent:
+\begin{equation}
+\mathbb{E}[\sigma_i \sigma_j] = \begin{cases} 1 & \text{if } i = j, \\ 0 & \text{if } i \neq j. \end{cases}
+\end{equation}
+All off-diagonal cross-terms vanish identically! We are left with:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2^2 \right] = \sum_{i=1}^m \|\mathbf{x}_i\|_2^2 \le \sum_{i=1}^m R^2 = m R^2.
+\end{equation}
+Taking the square root:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2 \right] \le \sqrt{m R^2} = R \sqrt{m}.
+\end{equation}
+Substituting this back into the Rademacher complexity:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_2) \le \frac{B}{m} (R \sqrt{m}) = \frac{B R}{\sqrt{m}}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Significance: Dimension-Free Learning.}
+Notice Equation~\eqref{eq:l2_rademacher_bound}:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_2) \le \frac{B R}{\sqrt{m}}.
+\end{equation}
+\textbf{The input dimension $D$ does not appear anywhere in this formula!}
+The bound holds identically whether $D = 3$, $D = 10^9$, or $D = \infty$ (Hilbert space)!
+As long as the data reside in a bounded ball of radius $R$, and we regularize the weights by $L_2$ weight decay $\|\mathbf{w}\|_2 \le B$, the model is guaranteed to generalize at rate $\mathcal{O}(1/\sqrt{m})$.
+
+\subsection{Reproducing Kernel Hilbert Spaces (RKHS)}
+
+In Lecture 0.2, we introduced Reproducing Kernel Hilbert Spaces $\mathcal{H}_K$ associated with a Mercer kernel $k(\mathbf{x}, \mathbf{x}') = \langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K}$.
+Consider the norm-bounded RKHS ball:
+\begin{equation}
+\label{eq:rkhs_ball}
+\mathcal{H}_K(B) \triangleq \left\{ f \in \mathcal{H}_K : \|f\|_{\mathcal{H}_K} \le B \right\}.
+\end{equation}
+
+\begin{corollary}[Kernel Rademacher Complexity]
+\label{cor:kernel_rademacher}
+Let $\mathbf{K} \in \mathbb{R}^{m \times m}$ denote the empirical Gram matrix with entries $K_{ij} = k(\mathbf{x}_i, \mathbf{x}_j)$. Then:
+\begin{equation}
+\label{eq:kernel_rademacher_bound}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B}{m} \sqrt{\operatorname{tr}(\mathbf{K})} = \frac{B}{m} \sqrt{\sum_{i=1}^m k(\mathbf{x}_i, \mathbf{x}_i)}.
+\end{equation}
+If $k(\mathbf{x}, \mathbf{x}) \le R^2$ (as in the Gaussian RBF kernel where $k(\mathbf{x}, \mathbf{x}) = 1$ identically):
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_K(B)) \le \frac{B R}{\sqrt{m}}.
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+By the reproducing property: $f(\mathbf{x}) = \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K}$.
+Applying Theorem~\eqref{thm:l2_linear_rademacher} in the infinite-dimensional Hilbert space $\mathcal{H}_K$:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \Phi(\mathbf{x}_i) \right\|_{\mathcal{H}_K}^2 \right] = \sum_{i=1}^m \|\Phi(\mathbf{x}_i)\|_{\mathcal{H}_K}^2 = \sum_{i=1}^m k(\mathbf{x}_i, \mathbf{x}_i) = \operatorname{tr}(\mathbf{K}).
+\end{equation}
+Taking the square root and multiplying by $B/m$ establishes the result.
+\end{proof}
+
+\subsection{Sparse Models: Linear Predictors on $\ell_1$ Balls}
+
+What if the feature dimension $D$ is massive (e.g., $D = 10^6$ in genomics or spectroscopy), but we know that only a sparse subset of features are physically active?
+Consider the $\ell_1$ norm ball:
+\begin{equation}
+\mathcal{H}_1 \triangleq \left\{ \mathbf{x} \mapsto \mathbf{w}^\top \mathbf{x} : \|\mathbf{w}\|_1 \le B_1 \right\}.
+\end{equation}
+
+\begin{theorem}[$\ell_1$-Bounded Linear Rademacher Complexity]
+\label{thm:l1_linear_rademacher}
+Suppose $\|\mathbf{x}_i\|_\infty \le X_\infty$ for all $i = 1, \dots, m$. Then:
+\begin{equation}
+\label{eq:l1_rademacher_bound}
+\hat{\mathcal{R}}_S(\mathcal{H}_1) \le B_1 X_\infty \sqrt{\frac{2 \ln(2D)}{m}}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By H\"older's inequality, the dual norm of $\ell_1$ is $\ell_\infty$:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_1) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|\mathbf{w}\|_1 \le B_1} \mathbf{w}^\top \left( \sum_{i=1}^m \sigma_i \mathbf{x}_i \right) \right] = \frac{B_1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_\infty \right].
+\end{equation}
+Let $\mathbf{v} = \sum_{i=1}^m \sigma_i \mathbf{x}_i \in \mathbb{R}^D$.
+The $\ell_\infty$ norm is the maximum over all $2D$ coordinates:
+\begin{equation}
+\|\mathbf{v}\|_\infty = \max_{j \in \{1, \dots, D\}} |v_j| = \max_{j \in \{1, \dots, D\}} \max(v_j, -v_j) = \max_{\mathbf{u} \in A} \langle \mathbf{u}, \boldsymbol{\sigma} \rangle,
+\end{equation}
+where $A = \{ \pm \mathbf{x}_{(j)} : j = 1, \dots, D \} \subset \mathbb{R}^m$, and $\mathbf{x}_{(j)} = (x_{1, j}, \dots, x_{m, j})^\top$ is the $j$-th feature vector across the $m$ points.
+The cardinality of $A$ is $|A| = 2D$.
+The maximum Euclidean norm of any vector in $A$ is:
+\begin{equation}
+\max_{\mathbf{u} \in A} \|\mathbf{u}\|_2 = \max_j \sqrt{\sum_{i=1}^m x_{i, j}^2} \le \sqrt{m X_\infty^2} = X_\infty \sqrt{m}.
+\end{equation}
+Now, apply Massart's Finite Lemma (Theorem~\eqref{thm:massart}) to the set $A$:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \max_{\mathbf{u} \in A} \langle \mathbf{u}, \boldsymbol{\sigma} \rangle \right] \le (X_\infty \sqrt{m}) \sqrt{2 \ln(2D)}.
+\end{equation}
+Multiplying by $B_1 / m$:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}_1) \le \frac{B_1}{m} \left( X_\infty \sqrt{m} \sqrt{2 \ln(2D)} \right) = B_1 X_\infty \sqrt{\frac{2 \ln(2D)}{m}}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Meaning: Logarithmic Dimension Penalty in Sparse Physics.}
+Notice the scaling:
+\begin{equation}
+m \ge \mathcal{O}\left( \frac{B_1^2 X_\infty^2 \ln(D)}{\epsilon^2} \right).
+\end{equation}
+Dimension $D$ enters only inside the logarithm $\ln(D)$!
+This explains the miracle of compressed sensing and Lasso regularization: in high-dimensional physics (e.g., finding which 10 genes out of $100{,}000$ cause a disease), sparse $\ell_1$ constraints allow generalization with sample sizes scaling logarithmically with dimension.
+
+\section{Margin Theory and Generalization in Binary Classification}
+
+A critical triumph of statistical learning theory is explaining why large-margin classifiers (such as Support Vector Machines, AdaBoost, and deep neural networks trained with cross-entropy) generalize remarkably well, even when operating in infinite-dimensional Reproducing Kernel Hilbert Spaces where the VC dimension is infinite!
+In this section, we apply Talagrand's contraction principle to derive margin-based generalization bounds.
+
+\subsection{Margin Definition and the Ramp Loss}
+
+Let $\mathcal{H}$ be a class of real-valued predictor functions $h: \mathcal{X} \to \mathbb{R}$.
+The predicted label is given by $\operatorname{sgn}(h(\mathbf{x})) \in \{-1, +1\}$.
+For an example $(\mathbf{x}, y) \in \mathcal{X} \times \{-1, +1\}$, the quantity:
+\begin{equation}
+\label{eq:margin_def}
+\rho(h; \mathbf{x}, y) \triangleq y h(\mathbf{x})
+\end{equation}
+is the \textbf{functional margin}.
+A classification error occurs if and only if $y h(\mathbf{x}) \le 0$.
+The magnitude $|h(\mathbf{x})|$ represents the confidence or distance from the decision boundary.
+If $y h(\mathbf{x}) > 0$, the classification is correct; if $y h(\mathbf{x}) \ge \rho > 0$, the classification is correct with margin at least $\rho$.
+
+The true 0--1 risk is:
+\begin{equation}
+R(h) = \mathbb{P}_{(\mathbf{x}, y) \sim \mathcal{D}}\left( y h(\mathbf{x}) \le 0 \right) = \mathbb{E}_{(\mathbf{x}, y)}\left[ \mathbb{I}(y h(\mathbf{x}) \le 0) \right].
+\end{equation}
+The discontinuous 0--1 loss function $\ell_{0-1}(u) = \mathbb{I}(u \le 0)$ cannot be handled directly by Talagrand's contraction lemma because it is not Lipschitz.
+To circumvent this, for any fixed margin parameter $\rho > 0$, we introduce the \textbf{ramp loss function} $\Phi_\rho: \mathbb{R} \to [0, 1]$:
+\begin{equation}
+\label{eq:ramp_loss}
+\Phi_\rho(u) \triangleq \begin{cases}
+1, & \text{if } u \le 0, \\
+1 - \frac{u}{\rho}, & \text{if } 0 < u \le \rho, \\
+0, & \text{if } u > \rho.
+\end{cases}
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+    \begin{axis}[
+        axis lines = middle,
+        xlabel = {$u = y h(\mathbf{x})$},
+        ylabel = {Loss},
+        ymin = -0.1, ymax = 1.3,
+        xmin = -1.5, xmax = 2.5,
+        xtick = {0, 1},
+        xticklabels = {$0$, $\rho$},
+        ytick = {0, 0.5, 1},
+        legend pos = north east,
+        grid = major,
+        width = 10cm,
+        height = 6cm
+    ]
+    % 0-1 loss
+    \addplot[domain=-1.5:0, color=red, ultra thick] {1};
+    \addplot[domain=0:2.5, color=red, ultra thick] {0};
+    \draw[dashed, red, ultra thick] (axis cs:0,0) -- (axis cs:0,1);
+    \addlegendentry{$0-1$ loss $\mathbb{I}(u \le 0)$}
+
+    % Ramp loss
+    \addplot[domain=-1.5:0, color=blue, thick] {1};
+    \addplot[domain=0:1, color=blue, thick] {1 - x};
+    \addplot[domain=1:2.5, color=blue, thick] {0};
+    \addlegendentry{Ramp loss $\Phi_\rho(u)$}
+
+    % Margin loss
+    \addplot[domain=-1.5:1, color=black, dotted, thick] {1};
+    \addplot[domain=1:2.5, color=black, dotted, thick] {0};
+    \addlegendentry{Margin loss $\mathbb{I}(u \le \rho)$}
+    \end{axis}
+\end{tikzpicture}
+\caption{The relationship between the $0-1$ loss $\mathbb{I}(u \le 0)$, the continuous Lipschitz ramp loss $\Phi_\rho(u)$, and the conservative margin indicator $\mathbb{I}(u \le \rho)$.}
+\label{fig:ramp_loss}
+\end{figure}
+
+The ramp loss satisfies two fundamental properties:
+\begin{enumerate}
+    \item \textbf{Sandwich bounds:} For all $u \in \mathbb{R}$:
+    \begin{equation}
+    \label{eq:ramp_sandwich}
+    \mathbb{I}(u \le 0) \le \Phi_\rho(u) \le \mathbb{I}(u \le \rho).
+    \end{equation}
+    \item \textbf{Lipschitz continuity:} $\Phi_\rho$ is continuous and Lipschitz with constant $L = 1/\rho$:
+    \begin{equation}
+    |\Phi_\rho(u) - \Phi_\rho(v)| \le \frac{1}{\rho} |u - v|, \quad \forall u, v \in \mathbb{R}.
+    \end{equation}
+\end{enumerate}
+
+We define the \textbf{empirical margin error} at margin $\rho$:
+\begin{equation}
+\label{eq:empirical_margin_error}
+\hat{R}_\rho(h) \triangleq \frac{1}{m} \sum_{i=1}^m \mathbb{I}(y_i h(\mathbf{x}_i) \le \rho).
+\end{equation}
+This measures the fraction of training samples that either make an error or achieve a margin less than $\rho$.
+
+\subsection{The Uniform Margin Generalization Bound}
+
+We now prove the fundamental margin generalization theorem.
+
+\begin{theorem}[Rademacher Margin Generalization Bound]
+\label{thm:rademacher_margin_bound}
+Let $\mathcal{H}$ be a class of real-valued functions $h: \mathcal{X} \to \mathbb{R}$.
+Fix any margin $\rho > 0$.
+For any $\delta \in (0, 1)$, with probability at least $1 - \delta$ over the draw of an i.i.d. sample $S \sim \mathcal{D}^m$, every hypothesis $h \in \mathcal{H}$ satisfies:
+\begin{equation}
+\label{eq:margin_generalization_bound}
+R(h) \le \hat{R}_\rho(h) + \frac{2}{\rho} \mathcal{R}_m(\mathcal{H}) + \sqrt{\frac{\ln(1/\delta)}{2m}},
+\end{equation}
+and in terms of the empirical Rademacher complexity:
+\begin{equation}
+\label{eq:empirical_margin_generalization_bound}
+R(h) \le \hat{R}_\rho(h) + \frac{2}{\rho} \hat{\mathcal{R}}_S(\mathcal{H}) + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $\mathcal{G}_\rho = \{ (\mathbf{x}, y) \mapsto \Phi_\rho(y h(\mathbf{x})) : h \in \mathcal{H} \}$.
+Because $\Phi_\rho$ maps to $[0, 1]$, we can apply the uniform Rademacher bound (Theorem~\ref{thm:uniform_rademacher_bound}) to the family $\mathcal{G}_\rho$.
+With probability at least $1 - \delta$:
+\begin{equation}
+\label{eq:g_rho_bound}
+\sup_{h \in \mathcal{H}} \left( \mathbb{E}[\Phi_\rho(y h(\mathbf{x}))] - \frac{1}{m} \sum_{i=1}^m \Phi_\rho(y_i h(\mathbf{x}_i)) \right) \le 2 \mathcal{R}_m(\mathcal{G}_\rho) + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+\end{equation}
+
+Now, observe:
+\begin{itemize}
+    \item By the lower bound of~\eqref{eq:ramp_sandwich}:
+    \begin{equation}
+    R(h) = \mathbb{E}[\mathbb{I}(y h(\mathbf{x}) \le 0)] \le \mathbb{E}[\Phi_\rho(y h(\mathbf{x}))].
+    \end{equation}
+    \item By the upper bound of~\eqref{eq:ramp_sandwich}:
+    \begin{equation}
+    \frac{1}{m} \sum_{i=1}^m \Phi_\rho(y_i h(\mathbf{x}_i)) \le \frac{1}{m} \sum_{i=1}^m \mathbb{I}(y_i h(\mathbf{x}_i) \le \rho) = \hat{R}_\rho(h).
+    \end{equation}
+\end{itemize}
+Substituting these into~\eqref{eq:g_rho_bound}:
+\begin{equation}
+R(h) \le \hat{R}_\rho(h) + 2 \mathcal{R}_m(\mathcal{G}_\rho) + \sqrt{\frac{\ln(1/\delta)}{2m}}.
+\end{equation}
+
+It remains to bound $\mathcal{R}_m(\mathcal{G}_\rho)$.
+The mapping $u \mapsto \Phi_\rho(y u)$ is $(1/\rho)$-Lipschitz because $|y| = 1$:
+\begin{equation}
+|\Phi_\rho(y u) - \Phi_\rho(y v)| \le \frac{1}{\rho} |y u - y v| = \frac{1}{\rho} |u - v|.
+\end{equation}
+Applying Talagrand's Contraction Lemma (Theorem~\ref{thm:talagrand_contraction}):
+\begin{equation}
+\mathcal{R}_m(\mathcal{G}_\rho) \le \frac{1}{\rho} \mathcal{R}_m(\mathcal{H}).
+\end{equation}
+Substituting this inequality yields~\eqref{eq:margin_generalization_bound}.
+The empirical bound~\eqref{eq:empirical_margin_generalization_bound} follows by bounding $\mathcal{R}_m(\mathcal{H})$ in terms of $\hat{\mathcal{R}}_S(\mathcal{H})$ via McDiarmid's inequality (Equation~\eqref{eq:rademacher_concentration}).
+\end{proof}
+
+\subsection{Physical Implications: Why Large Margin Prevents Overfitting}
+
+Let us connect Theorem~\ref{thm:rademacher_margin_bound} directly to the Support Vector Machine studied in Stage 1 Lecture 4.
+Consider linear classifiers $h(\mathbf{x}) = \mathbf{w}^\top \mathbf{x}$ in $\mathbb{R}^D$ where the inputs satisfy $\|\mathbf{x}\|_2 \le R$, with weight constraint $\|\mathbf{w}\|_2 \le 1$.
+The functional margin is $\rho$.
+Applying Theorem~\ref{thm:l2_linear_rademacher}:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}) \le \frac{R}{\sqrt{m}}.
+\end{equation}
+Substituting this into the margin generalization bound~\eqref{eq:empirical_margin_generalization_bound}:
+\begin{equation}
+\label{eq:svm_margin_bound}
+R(h) \le \hat{R}_\rho(h) + \frac{2 R}{\rho \sqrt{m}} + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}.
+\end{equation}
+
+Notice the profound consequences of this formula:
+\begin{enumerate}
+    \item \textbf{Complete Independence of Dimension:} The bound~\eqref{eq:svm_margin_bound} depends only on $R$ (data scale), $\rho$ (margin), and $m$ (sample size). It is completely independent of $D$! Even if $D = \infty$ (e.g., Gaussian RBF kernel), if the data can be separated with geometric margin $\rho$, the model will generalize with error $\mathcal{O}(1/(\rho \sqrt{m}))$.
+    \item \textbf{The Margin-Capacity Trade-off:} The margin $\rho$ acts as an effective inverse capacity. As $\rho$ increases, the complexity penalty $\frac{2 R}{\rho \sqrt{m}}$ decreases. However, requiring a larger margin $\rho$ may cause more points to fall inside the margin boundary, increasing the margin empirical risk $\hat{R}_\rho(h)$.
+    \item \textbf{Vindication of the SVM Objective:} In the SVM, the optimization problem is:
+    \begin{equation}
+    \min_{\mathbf{w}} \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^m \xi_i.
+    \end{equation}
+    Recall that the geometric margin is $\gamma = 1 / \|\mathbf{w}\|_2$.
+    Minimizing $\|\mathbf{w}\|_2$ is identical to maximizing the margin $\rho$.
+    Theorem~\ref{thm:rademacher_margin_bound} proves that the SVM quadratic program is not an ad-hoc heuristic: it is the exact, mathematically principled minimizer of the Rademacher generalization upper bound!
+\end{enumerate}
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[Martingale Azuma-Hoeffding Proof of McDiarmid's Inequality]
+Let $\{D_k, \mathcal{F}_k\}_{k=1}^m$ be a martingale difference sequence ($D_k \in \mathcal{F}_k$ and $\mathbb{E}[D_k \mid \mathcal{F}_{k-1}] = 0$) such that $A_k \le D_k \le B_k$ almost surely, where $B_k - A_k \le c_k$.
+\begin{enumerate}
+    \item Use Hoeffding's Lemma to prove that for any $\lambda \in \mathbb{R}$:
+    \begin{equation}
+    \mathbb{E}\left[ e^{\lambda D_k} \mid \mathcal{F}_{k-1} \right] \le \exp\left( \frac{\lambda^2 c_k^2}{8} \right).
+    \end{equation}
+    \item Define $S_m = \sum_{k=1}^m D_k$. Prove by induction that:
+    \begin{equation}
+    \mathbb{E}\left[ e^{\lambda S_m} \right] \le \exp\left( \frac{\lambda^2}{8} \sum_{k=1}^m c_k^2 \right).
+    \end{equation}
+    \item Apply Chernoff's bounding technique to complete the rigorous proof of Azuma's inequality:
+    \begin{equation}
+    \mathbb{P}(S_m \ge \epsilon) \le \exp\left( -\frac{2\epsilon^2}{\sum_{k=1}^m c_k^2} \right).
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Talagrand Contraction for Vector-Valued Loss Functions]
+Let $\mathcal{H}$ be a hypothesis class of vector-valued predictors $\mathbf{h}: \mathcal{X} \to \mathbb{R}^K$.
+Let $\ell: \mathbb{R}^K \times \mathcal{Y} \to \mathbb{R}$ be $L$-Lipschitz with respect to the Euclidean norm:
+\begin{equation}
+|\ell(\mathbf{u}, y) - \ell(\mathbf{v}, y)| \le L \|\mathbf{u} - \mathbf{v}\|_2, \quad \forall \mathbf{u}, \mathbf{v} \in \mathbb{R}^K.
+\end{equation}
+Prove Maurer's vector contraction inequality (Maurer, 2016):
+\begin{equation}
+\hat{\mathcal{R}}_S(\ell \circ \mathcal{H}) \le \sqrt{2} L \sum_{k=1}^K \hat{\mathcal{R}}_S(\mathcal{H}_k),
+\end{equation}
+where $\mathcal{H}_k = \{ \mathbf{x} \mapsto h_k(\mathbf{x}) : \mathbf{h} \in \mathcal{H} \}$ is the $k$-th coordinate component.
+\end{exercise}
+
+\begin{exercise}[Rademacher Complexity of Two-Layer Neural Networks]
+Consider a two-layer neural network with 1-Lipschitz activation function $\sigma$ (e.g., ReLU or tanh with $\sigma(0) = 0$):
+\begin{equation}
+f(\mathbf{x}) = \sum_{j=1}^k v_j \sigma(\mathbf{w}_j^\top \mathbf{x}),
+\end{equation}
+with $\|\mathbf{v}\|_1 \le B_1$ and $\|\mathbf{w}_j\|_2 \le B_2$ for all $j = 1, \dots, k$.
+Suppose $\|\mathbf{x}_i\|_2 \le R$ for all $i$.
+\begin{enumerate}
+    \item Apply Talagrand's contraction lemma to eliminate the non-linear activation $\sigma$.
+    \item Apply Theorem~\eqref{thm:l2_linear_rademacher} to bound the inner linear layer.
+    \item Prove that the empirical Rademacher complexity satisfies:
+    \begin{equation}
+    \hat{\mathcal{R}}_S(\mathcal{F}_{\mathrm{NN}}) \le \frac{2 B_1 B_2 R}{\sqrt{m}}.
+    \end{equation}
+    Notice that the bound is \textbf{completely independent of both the input dimension $D$ and the hidden width $k$}!
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Chapter 3.1–3.3 (\textit{Rademacher Complexity and Uniform Bounds}), pp. 33–48 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0033}). Complete derivations of Symmetrization, Massart's Lemma, and Talagrand's Contraction.
+    \end{itemize}
+    \item \textbf{Shalev-Shwartz, Shai; Ben-David, Shai} (\textit{Understanding Machine Learning: From Theory to Algorithms}), Cambridge University Press 2014:
+    \begin{itemize}
+        \item Chapter 26 (\textit{Rademacher Complexity}), pp. 325–338 (\texttt{understanding\_machine\_learning\_theory\_algorithmspd\_p0325}).
+        \item Chapter 14.1 (\textit{Linear Predictors and Margin Bounds}), pp. 177–188.
+    \end{itemize}
+    \item \textbf{McDiarmid, Colin} (\textit{On the Method of Bounded Differences}), Surveys in Combinatorics, 1989:
+    \begin{itemize}
+        \item Foundational paper deriving the bounded differences inequality.
+    \end{itemize}
+    \item \textbf{Ledoux, Michel; Talagrand, Michel} (\textit{Probability in Banach Spaces: Isoperimetry and Processes}), Springer 1991:
+    \begin{itemize}
+        \item The definitive mathematical reference for empirical processes and contraction principles.
+    \end{itemize}
+    \item \textbf{Kakade, Sham M.; Sridharan, Karthik; Tewari, Ambuj} (\textit{On the Complexity of Linear Prediction: Risk Bounds, Margin Bounds, and Regularization}), NeurIPS 2008:
+    \begin{itemize}
+        \item Unified derivation of $\ell_p$ and $\ell_q$ norm-constrained linear Rademacher bounds.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,847 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Lecture 7.4: Stochastic Gradient Descent as Langevin Diffusion, Kramers Escape, and Flat Minima}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous treatment of Stochastic Gradient Descent (SGD) as a continuous-time stochastic diffusion process, bridging non-equilibrium statistical thermodynamics, stochastic calculus, and statistical learning theory. We establish the physical scaffolding of Brownian motion, Einstein's fluctuation-dissipation relation, and thermal baths, formulating mini-batch gradient noise through the Central Limit Theorem. We derive the continuous Underdamped and Overdamped Langevin Stochastic Differential Equations (SDEs) governing parameter trajectories, proving that the ratio of learning rate to batch size $\eta / B$ acts as a macroscopic physical temperature: $T_{\text{eff}} = \frac{\eta}{2B}$. We solve the corresponding Fokker-Planck partial differential equation, establishing that the stationary probability distribution on the loss landscape is the canonical Gibbs-Boltzmann measure $p_\infty(\mathbf{w}) \propto e^{-\mathcal{L}(\mathbf{w})/T_{\text{eff}}}$. We execute an unabridged derivation of Hendrik Kramers' 1940 reaction-rate theory, quantifying how thermal fluctuations induce barrier transitions out of sub-optimal meta-stable traps. Finally, we formalize the Hochreiter-Schmidhuber and Keskar flat minima generalization hypothesis via Helmholtz free energy, proving that SGD's implicit regularization is an entropic selection mechanism favoring flat, high-volume basins ($\det \mathbf{H} \ll 1$) over sharp overfitting wells, concluding with the linear scaling rule and detailed analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Brownian Motion and Fluctuation-Dissipation}
+\label{sec:physical_scaffolding}
+
+In 1827, the botanist Robert Brown observed under a microscope that microscopic pollen grains suspended in water execute perpetual, jittery, highly irregular trajectories.
+In his 1905 *annus mirabilis*, Albert Einstein formulated the first rigorous physical theory of Brownian motion, demonstrating that the erratic motion originates from the countless, uncoordinated microscopic collisions between the suspended colloidal particle and the surrounding fluid molecules ($N \sim 10^{23}$ solvent molecules per mole).
+
+Einstein's formulation yielded the foundational \textbf{Fluctuation-Dissipation Theorem}:
+A microscopic particle suspended in a thermal bath at absolute temperature $T$ experiences two physical effects arising from the exact same microscopic molecular collisions:
+\begin{enumerate}
+    \item \textbf{Dissipation (Friction):} A macroscopic drag force $\mathbf{F}_{\text{drag}} = -\gamma \dot{\mathbf{w}}(t)$ that drains kinetic energy from the particle and converts it into heat.
+    \item \textbf{Fluctuation (Noise):} A stochastic thermal force $\boldsymbol{\xi}(t)$ that injects kinetic energy into the particle, preventing it from ever coming to a complete rest.
+\end{enumerate}
+
+To ensure that the system maintains a stable thermal equilibrium governed by the Maxwell-Boltzmann velocity distribution, the magnitude of the microscopic fluctuations must be locked to the macroscopic dissipation coefficient $\gamma$ via the \textbf{Einstein Relation}:
+\begin{equation}
+\label{eq:einstein_relation}
+\langle \boldsymbol{\xi}(t) \boldsymbol{\xi}(t')^\top \rangle = 2 \gamma k_B T \mathbf{I} \, \delta(t - t'),
+\end{equation}
+where $k_B$ is Boltzmann's constant, $T$ is temperature, and $\delta(t - t')$ is the Dirac delta distribution representing delta-correlated white noise.
+The macroscopic diffusion coefficient of the particle is:
+\begin{equation}
+\label{eq:diffusion_coefficient}
+D = \frac{k_B T}{\gamma}.
+\end{equation}
+
+\subsection{The Machine Learning Analogy: Mini-Batching as a Thermal Bath}
+In machine learning, we seek to minimize an empirical risk function defined as the arithmetic mean of individual losses over a massive dataset of $N$ training examples:
+\begin{equation}
+\label{eq:full_batch_loss}
+\mathcal{L}(\mathbf{w}) \triangleq \frac{1}{N} \sum_{i=1}^N \ell_i(\mathbf{w}), \quad \mathbf{w} \in \mathbb{R}^D.
+\end{equation}
+Full-batch gradient descent evaluates the exact gradient $\nabla \mathcal{L}(\mathbf{w}) = \frac{1}{N}\sum_{i=1}^N \nabla \ell_i(\mathbf{w})$.
+As proven in Lecture 7.1, continuous full-batch gradient descent is a completely deterministic, dissipative flow: $\dot{\mathbf{w}} = -\nabla \mathcal{L}(\mathbf{w})$, equivalent to zero-temperature Aristotelian mechanics ($T = 0$).
+
+When training modern deep architectures on massive corpora ($N \sim 10^7$ images or $10^{12}$ tokens), computing $\nabla \mathcal{L}(\mathbf{w})$ over the entire dataset at every single step is computationally impossible.
+Instead, Stochastic Gradient Descent (SGD) uniformly samples a small mini-batch $\mathcal{B} \subset \{1, \dots, N\}$ of cardinality $|\mathcal{B}| = B \ll N$ at each step $k$, constructing the stochastic unbiased gradient estimator:
+\begin{equation}
+\label{eq:minibatch_gradient_def}
+\mathbf{g}_B(\mathbf{w}) \triangleq \frac{1}{B} \sum_{i \in \mathcal{B}} \nabla \ell_i(\mathbf{w}).
+\end{equation}
+Because the mini-batch $\mathcal{B}$ is sampled randomly from the empirical distribution, $\mathbf{g}_B(\mathbf{w})$ fluctuates around the true gradient:
+\begin{equation}
+\mathbf{g}_B(\mathbf{w}) = \nabla \mathcal{L}(\mathbf{w}) + \boldsymbol{\xi}_B(\mathbf{w}), \quad \text{where } \mathbb{E}[\boldsymbol{\xi}_B(\mathbf{w})] = \mathbf{0}.
+\end{equation}
+
+The sampling fluctuations $\boldsymbol{\xi}_B(\mathbf{w})$ act as an \textbf{artificial thermal bath}.
+The parameter vector $\mathbf{w}_k$ is no longer a deterministic point sliding down a frictionless slope; it is a Brownian colloidal particle buffeted by random thermal kicks.
+The central inquiry of this lecture is to quantify the exact physical temperature $T_{\text{eff}}$ of this stochastic bath, and to understand how thermal noise enables SGD to escape narrow, overfitting local traps and discover wide, generalizing valleys.
+
+---
+
+\section{Continuous Limit of SGD: Overdamped Langevin Dynamics}
+\label{sec:continuous_sgd_langevin}
+
+We now derive the continuous stochastic differential equation governing SGD from first principles.
+
+\subsection{The Central Limit Theorem on Mini-Batch Gradient Noise}
+Let $i_1, \dots, i_B$ be indices drawn independently and uniformly with replacement from $\{1, \dots, N\}$.
+For a fixed parameter vector $\mathbf{w} \in \mathbb{R}^D$, consider the sequence of independent random gradient vectors $\mathbf{X}_j \triangleq \nabla \ell_{i_j}(\mathbf{w}) \in \mathbb{R}^D$ for $j = 1, \dots, B$.
+The expectation of each vector is the full batch gradient:
+\begin{equation}
+\mathbb{E}[\mathbf{X}_j] = \frac{1}{N} \sum_{i=1}^N \nabla \ell_i(\mathbf{w}) = \nabla \mathcal{L}(\mathbf{w}).
+\end{equation}
+The single-sample covariance matrix is defined by:
+\begin{equation}
+\label{eq:single_sample_covariance}
+\mathbf{C}(\mathbf{w}) \triangleq \operatorname{Cov}(\nabla \ell_i(\mathbf{w})) = \frac{1}{N} \sum_{i=1}^N \left( \nabla \ell_i(\mathbf{w}) - \nabla \mathcal{L}(\mathbf{w}) \right) \left( \nabla \ell_i(\mathbf{w}) - \nabla \mathcal{L}(\mathbf{w}) \right)^\top \in \mathbb{R}^{D \times D}.
+\end{equation}
+
+The mini-batch gradient estimator is the sample average:
+\begin{equation}
+\mathbf{g}_B(\mathbf{w}) = \frac{1}{B} \sum_{j=1}^B \mathbf{X}_j.
+\end{equation}
+By the classical Multivariable Central Limit Theorem (CLT), when the batch size $B$ is moderately large ($B \ge 32$ or $64$), the distribution of the gradient estimator converges asymptotically to a multivariate Gaussian:
+\begin{equation}
+\label{eq:clt_minibatch_gradient}
+\mathbf{g}_B(\mathbf{w}) \xrightarrow{d} \mathcal{N}\left( \nabla \mathcal{L}(\mathbf{w}), \, \frac{1}{B} \mathbf{C}(\mathbf{w}) \right).
+\end{equation}
+Equivalently, the stochastic noise vector $\boldsymbol{\xi}_B(\mathbf{w}) \triangleq \mathbf{g}_B(\mathbf{w}) - \nabla \mathcal{L}(\mathbf{w})$ satisfies:
+\begin{equation}
+\label{eq:gradient_noise_gaussian}
+\boldsymbol{\xi}_B(\mathbf{w}) \approx \frac{1}{\sqrt{B}} \mathbf{C}(\mathbf{w})^{1/2} \boldsymbol{\zeta}, \quad \boldsymbol{\zeta} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_D).
+\end{equation}
+
+\subsection{Derivation of the Langevin Stochastic Differential Equation (SDE)}
+The discrete Stochastic Gradient Descent update with constant learning rate $\eta > 0$ is:
+\begin{equation}
+\label{eq:discrete_sgd_recursion}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \mathbf{g}_B(\mathbf{w}_k) = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k) - \eta \boldsymbol{\xi}_B(\mathbf{w}_k).
+\end{equation}
+Substitute the Gaussian noise representation~\eqref{eq:gradient_noise_gaussian}:
+\begin{equation}
+\label{eq:discrete_sgd_noise_expanded}
+\mathbf{w}_{k+1} - \mathbf{w}_k = -\eta \nabla \mathcal{L}(\mathbf{w}_k) - \frac{\eta}{\sqrt{B}} \mathbf{C}(\mathbf{w}_k)^{1/2} \boldsymbol{\zeta}_k.
+\end{equation}
+
+To construct the continuous limit, let $\Delta t \triangleq \eta$ denote the continuous time step, such that $t = k \eta$.
+Recall that an increment of a standard $D$-dimensional Brownian motion (Wiener process) $\mathbf{W}_t$ over interval $\Delta t$ satisfies:
+\begin{equation}
+\Delta \mathbf{W}_k \triangleq \mathbf{W}_{(k+1)\Delta t} - \mathbf{W}_{k \Delta t} \sim \mathcal{N}(\mathbf{0}, \Delta t \, \mathbf{I}_D) \iff \Delta \mathbf{W}_k = \sqrt{\Delta t} \, \boldsymbol{\zeta}_k = \sqrt{\eta} \, \boldsymbol{\zeta}_k.
+\end{equation}
+Thus, $\boldsymbol{\zeta}_k = \frac{\Delta \mathbf{W}_k}{\sqrt{\eta}}$.
+Substituting this into Equation~\eqref{eq:discrete_sgd_noise_expanded}:
+\begin{align}
+\mathbf{w}_{k+1} - \mathbf{w}_k &= -\eta \nabla \mathcal{L}(\mathbf{w}_k) - \frac{\eta}{\sqrt{B}} \mathbf{C}(\mathbf{w}_k)^{1/2} \left( \frac{\Delta \mathbf{W}_k}{\sqrt{\eta}} \right) \notag \\
+&= -\nabla \mathcal{L}(\mathbf{w}_k) \Delta t - \sqrt{\frac{\eta}{B}} \mathbf{C}(\mathbf{w}_k)^{1/2} \Delta \mathbf{W}_k.
+\end{align}
+
+Taking the infinitesimal limit $\Delta t = \eta \to 0$ yields the continuous \textbf{It\^o Stochastic Differential Equation}:
+\begin{theorem}[Overdamped Langevin SDE for SGD]
+\label{thm:overdamped_langevin_sde}
+In the continuous asymptotic limit $\eta \to 0$, the discrete parameter trajectory of SGD converges weakly to the solution of the non-linear stochastic differential equation:
+\begin{equation}
+\label{eq:overdamped_langevin_sde}
+d\mathbf{w}_t = -\nabla \mathcal{L}(\mathbf{w}_t) \, dt + \sqrt{2 \mathbf{D}(\mathbf{w}_t)} \, d\mathbf{W}_t,
+\end{equation}
+where the state-dependent diffusion matrix $\mathbf{D}(\mathbf{w}) \in \mathbb{R}^{D \times D}$ is defined by:
+\begin{equation}
+\label{eq:diffusion_tensor_def}
+\mathbf{D}(\mathbf{w}) \triangleq \frac{\eta}{2B} \mathbf{C}(\mathbf{w}).
+\end{equation}
+\end{theorem}
+
+\subsection{Identification of the Effective Physical Temperature}
+Compare Equation~\eqref{eq:overdamped_langevin_sde} with the classical physical overdamped Langevin equation of a colloidal particle moving in a potential $V(\mathbf{w})$ under thermal noise at temperature $T$:
+\begin{equation}
+\label{eq:physical_langevin}
+d\mathbf{w}_t = -\frac{1}{\gamma}\nabla V(\mathbf{w}_t) \, dt + \sqrt{\frac{2 k_B T}{\gamma}} \, d\mathbf{W}_t.
+\end{equation}
+Identifying $\gamma = 1$ and matching diffusion coefficients:
+\begin{equation}
+2 k_B T \mathbf{I} \longleftrightarrow 2 \mathbf{D}(\mathbf{w}) = \frac{\eta}{B} \mathbf{C}(\mathbf{w}).
+\end{equation}
+
+Under the isotropic noise approximation $\mathbf{C}(\mathbf{w}) \approx \sigma^2 \mathbf{I}$, we discover the central thermodynamic relation of stochastic optimization:
+\begin{definition}[Effective SGD Temperature]
+The effective physical temperature $T_{\text{eff}}$ of Stochastic Gradient Descent is proportional to the ratio of the learning rate to the mini-batch size:
+\begin{equation}
+\label{eq:effective_temperature}
+T_{\text{eff}} \triangleq \frac{\eta \sigma^2}{2 B} \propto \frac{\eta}{B}.
+\end{equation}
+\end{definition}
+
+\begin{remark}[The Thermodynamic Control Knobs]
+Equation~\eqref{eq:effective_temperature} provides an immediate physical understanding of the hyperparameters:
+\begin{itemize}
+    \item Increasing the learning rate $\eta$ or decreasing the batch size $B$ \textbf{heats up} the system ($T_{\text{eff}} \uparrow$), magnifying thermal fluctuations and promoting chaotic exploration across high barriers.
+    \item Decreasing the learning rate $\eta$ or increasing the batch size $B$ \textbf{cools down} the system ($T_{\text{eff}} \downarrow$), freezing the parameters into the nearest local basin.
+    Learning rate annealing $\eta(t) \to 0$ is the direct physical counterpart of \textbf{Simulated Annealing}!
+\end{itemize}
+\end{remark}
+
+\subsection{Itô vs. Stratonovich Integration and Spurious Noise-Induced Drift}
+In the physical derivation of Equation~\eqref{eq:overdamped_langevin_sde}, the gradient covariance matrix $\mathbf{C}(\mathbf{w})$ is not a constant scalar; it depends explicitly on the parameter vector $\mathbf{w}$ (multiplicative noise).
+In stochastic calculus, the mathematical interpretation of an SDE with multiplicative noise requires choosing a discretization convention:
+
+\begin{enumerate}
+    \item \textbf{Itô Interpretation:} The noise amplitude $\mathbf{C}(\mathbf{w}_k)^{1/2}$ is evaluated strictly at the start of the interval ($t = k \Delta t$). This matches discrete SGD, because the mini-batch gradient $\mathbf{g}_B(\mathbf{w}_k)$ is evaluated at the current iterate $\mathbf{w}_k$ before updating.
+    \item \textbf{Stratonovich Interpretation:} The noise is evaluated at the midpoint $\frac{1}{2}(\mathbf{w}_t + \mathbf{w}_{t+\Delta t})$, preserving standard calculus chain rules and physical time-reversibility.
+\end{enumerate}
+
+By the Wong-Zakai theorem and the Itô-to-Stratonovich conversion formula, converting the discrete Itô SGD scheme into a Stratonovich physical equation generates an additional deterministic \textbf{spurious drift force}:
+\begin{equation}
+\label{eq:spurious_drift_formula}
+d\mathbf{w}_t = \left( -\nabla \mathcal{L}(\mathbf{w}_t) + \mathbf{F}_{\text{spurious}}(\mathbf{w}_t) \right) dt + \sqrt{\frac{\eta}{B}} \mathbf{C}(\mathbf{w}_t)^{1/2} \circ d\mathbf{W}_t,
+\end{equation}
+where the $i$-th component of the spurious drift is given by:
+\begin{equation}
+\label{eq:spurious_drift_components}
+F_{\text{spurious}, i}(\mathbf{w}) \triangleq \frac{\eta}{4B} \sum_{j=1}^D \frac{\partial C_{ij}(\mathbf{w})}{\partial w_j} = \frac{\eta}{4B} \left( \nabla \cdot \mathbf{C}(\mathbf{w}) \right)_i.
+\end{equation}
+Notice the profound physical consequence of this noise-induced drift:
+Gradient noise is larger in regions of high parameter sensitivity and smaller in flat, quiet regions ($\operatorname{tr}(\mathbf{C}) \to 0$ near flat minima).
+The spurious force $\mathbf{F}_{\text{spurious}} \propto \nabla \cdot \mathbf{C}$ points in the direction of \textbf{decreasing noise variance}, actively driving the parameter trajectory away from noisy, volatile regions and pushing it into quiet, low-noise flat valleys!
+
+\subsection{Underdamped Langevin SDE: SGD with Momentum}
+In practice, SGD is almost universally executed with momentum:
+\begin{align}
+\label{eq:discrete_sgdm1}
+\mathbf{v}_{k+1} &= \beta \mathbf{v}_k - \eta \mathbf{g}_B(\mathbf{w}_k), \\
+\label{eq:discrete_sgdm2}
+\mathbf{w}_{k+1} &= \mathbf{w}_k + \mathbf{v}_{k+1}.
+\end{align}
+
+Following the scaling principles established in Lecture 7.1 with $\beta = 1 - \gamma h$ and $\eta = h^2$, the continuous stochastic limit of SGD with momentum is the \textbf{Underdamped (Inertial) Langevin Equation}:
+\begin{theorem}[Underdamped Langevin SDE for Momentum SGD]
+\label{thm:underdamped_langevin_sde}
+In the continuous asymptotic limit, SGD with momentum converges to the phase space stochastic system on $\mathbb{R}^{2D}$:
+\begin{align}
+\label{eq:underdamped_langevin_system}
+d\mathbf{w}_t &= \mathbf{v}_t \, dt, \\
+d\mathbf{v}_t &= \left( -\gamma \mathbf{v}_t - \nabla \mathcal{L}(\mathbf{w}_t) \right) dt + \sqrt{\frac{2\gamma \eta \sigma^2}{B}} \, d\mathbf{W}_t.
+\end{align}
+The corresponding phase space probability density $p(\mathbf{w}, \mathbf{v}, t)$ satisfies the \textbf{Kramers-Fokker-Planck (Klein-Kramers) Equation}:
+\begin{equation}
+\label{eq:klein_kramers_equation}
+\frac{\partial p}{\partial t} = -\langle \mathbf{v}, \nabla_{\mathbf{w}} p \rangle + \langle \nabla_{\mathbf{w}}\mathcal{L}, \nabla_{\mathbf{v}} p \rangle + \gamma \nabla_{\mathbf{v}} \cdot \left( \mathbf{v} p + T_{\text{eff}} \nabla_{\mathbf{v}} p \right).
+\end{equation}
+The stationary phase space distribution factorizes into the independent Maxwell-Boltzmann distribution for velocity and Gibbs distribution for position:
+\begin{equation}
+\label{eq:phase_space_gibbs_maxwell}
+p_\infty(\mathbf{w}, \mathbf{v}) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\frac{1}{2}\|\mathbf{v}\|^2 + \mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right) = \left( \frac{1}{(2\pi T_{\text{eff}})^{D/2}} e^{-\frac{\|\mathbf{v}\|^2}{2 T_{\text{eff}}}} \right) \cdot \left( \frac{1}{\mathcal{Z}_{\mathbf{w}}} e^{-\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}}} \right).
+\end{equation}
+\end{theorem}
+Inertial momentum preserves the exact same spatial Gibbs-Boltzmann equilibrium $p_\infty(\mathbf{w}) \propto e^{-\mathcal{L}(\mathbf{w})/T_{\text{eff}}}$ while dramatically reducing autocorrelation times along low-curvature valley floors.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+      title={\textbf{SGD as Langevin Diffusion: Thermal Escape from Sharp Traps}},
+      xlabel={Parameter $w$},
+      ylabel={Potential Energy $\mathcal{L}(w)$},
+      xmin=-3.0, xmax=3.0,
+      ymin=-1.0, ymax=4.0,
+      grid=both,
+      width=12cm, height=6.5cm
+    ]
+    % Potential surface: sharp minimum at x = -1.8, barrier at x = -0.5, flat minimum at x = 1.2
+    \addplot[domain=-2.5:2.5, samples=200, black, very thick] {0.25*x^4 - 0.2*x^3 - 1.5*x^2 + 0.8*x + 1.5};
+
+    % Sharp minimum annotation
+    \node[circle, fill=red, inner sep=2pt] at (axis cs:-1.55, -0.68) {};
+    \node[red, above] at (axis cs:-1.55, -0.4) {\footnotesize Sharp Minimum};
+    \node[red, below] at (axis cs:-1.55, -0.8) {\footnotesize (Overfitting, Low Entropy)};
+
+    % Saddle barrier
+    \node[circle, fill=orange, inner sep=2pt] at (axis cs:0.25, 1.6) {};
+    \node[orange, above] at (axis cs:0.25, 1.8) {\footnotesize Barrier $\Delta V$};
+
+    % Flat minimum annotation
+    \node[circle, fill=blue, inner sep=2pt] at (axis cs:1.85, 0.4) {};
+    \node[blue, above] at (axis cs:1.85, 0.6) {\footnotesize Flat Wide Minimum};
+    \node[blue, below] at (axis cs:1.85, 0.2) {\footnotesize (Generalizing, High Entropy)};
+
+    % Thermal fluctuations escaping sharp min
+    \draw[red, dashed, thick, ->] (axis cs:-1.55, -0.5) .. controls (axis cs:-0.8, 1.2) and (axis cs:-0.2, 2.2) .. (axis cs:0.8, 1.2);
+    \draw[blue, thick, ->] (axis cs:0.8, 1.2) .. controls (axis cs:1.3, 0.6) .. (axis cs:1.85, 0.4);
+    \node[purple, above] at (axis cs:-0.4, 2.4) {\footnotesize Thermal Escape ($\Gamma \propto e^{-\Delta V / T_{\text{eff}}}$)};
+  \end{axis}
+\end{tikzpicture}
+\caption{Langevin diffusion in an asymmetric double-well potential. The sharp minimum on the left has lower energy $\mathcal{L}^*$, but narrow volume (high curvature). The flat minimum on the right has higher loss, but vast phase space volume (low curvature). Thermal noise $T_{\text{eff}} \propto \eta / B$ induces Kramers transitions over barrier $\Delta V$, driving the probability mass into the flat, high-entropy basin.}
+\label{fig:langevin_escape}
+\end{figure}
+
+---
+
+\section{The Fokker-Planck Equation and Stationary Gibbs Distribution}
+\label{sec:fokker_planck}
+
+How does an ensemble of optimization trajectories evolve over time?
+To answer this, we shift from the microscopic stochastic trajectory $\mathbf{w}_t$ to the macroscopic probability density $p(\mathbf{w}, t)$ of finding the parameters at position $\mathbf{w}$ at time $t$.
+
+\subsection{Derivation of the Fokker-Planck Equation}
+Let $\phi \in C_c^\infty(\mathbb{R}^D)$ be an arbitrary smooth test function with compact support.
+By It\^o's lemma applied to the Langevin SDE~\eqref{eq:overdamped_langevin_sde}:
+\begin{align}
+\label{eq:ito_lemma_expansion}
+d\phi(\mathbf{w}_t) &= \langle \nabla \phi(\mathbf{w}_t), d\mathbf{w}_t \rangle + \frac{1}{2} \operatorname{tr}\left( \nabla^2 \phi(\mathbf{w}_t) \, d\mathbf{w}_t d\mathbf{w}_t^\top \right) \notag \\
+&= \langle \nabla \phi(\mathbf{w}_t), -\nabla \mathcal{L}(\mathbf{w}_t) \rangle \, dt + \langle \nabla \phi(\mathbf{w}_t), \sqrt{2\mathbf{D}} \, d\mathbf{W}_t \rangle + \operatorname{tr}\left( \nabla^2 \phi(\mathbf{w}_t) \mathbf{D}(\mathbf{w}_t) \right) dt.
+\end{align}
+Taking the expectation $\mathbb{E}[\cdot]$:
+\begin{equation}
+\frac{d}{dt}\mathbb{E}[\phi(\mathbf{w}_t)] = \mathbb{E}\left[ -\langle \nabla \mathcal{L}(\mathbf{w}_t), \nabla \phi(\mathbf{w}_t) \rangle + \sum_{i,j=1}^D D_{ij}(\mathbf{w}_t) \frac{\partial^2 \phi}{\partial w_i \partial w_j}(\mathbf{w}_t) \right].
+\end{equation}
+Expressing the expectations as phase space integrals against the probability density $p(\mathbf{w}, t)$:
+\begin{equation}
+\int_{\mathbb{R}^D} \phi(\mathbf{w}) \frac{\partial p}{\partial t} \, d\mathbf{w} = \int_{\mathbb{R}^D} \left( -\sum_{i=1}^D \frac{\partial \mathcal{L}}{\partial w_i} \frac{\partial \phi}{\partial w_i} + \sum_{i,j=1}^D D_{ij}(\mathbf{w}) \frac{\partial^2 \phi}{\partial w_i \partial w_j} \right) p(\mathbf{w}, t) \, d\mathbf{w}.
+\end{equation}
+Integrating by parts once on the drift term, and twice on the diffusion term (with vanishing boundary terms at infinity):
+\begin{equation}
+\int_{\mathbb{R}^D} \phi(\mathbf{w}) \frac{\partial p}{\partial t} \, d\mathbf{w} = \int_{\mathbb{R}^D} \phi(\mathbf{w}) \left[ \sum_{i=1}^D \frac{\partial}{\partial w_i}\left( p \frac{\partial \mathcal{L}}{\partial w_i} \right) + \sum_{i,j=1}^D \frac{\partial^2}{\partial w_i \partial w_j}\left( D_{ij}(\mathbf{w}) p \right) \right] d\mathbf{w}.
+\end{equation}
+Because this equality holds for all test functions $\phi \in C_c^\infty(\mathbb{R}^D)$, the bracketed terms must be equal pointwise:
+
+\begin{theorem}[Fokker-Planck (Forward Kolmogorov) Equation for SGD]
+\label{thm:fokker_planck_equation}
+The temporal evolution of the parameter probability distribution $p(\mathbf{w}, t)$ under SGD Langevin diffusion is governed by the Fokker-Planck partial differential equation:
+\begin{equation}
+\label{eq:fokker_planck_pde}
+\frac{\partial p(\mathbf{w}, t)}{\partial t} = -\nabla \cdot \mathbf{J}(\mathbf{w}, t),
+\end{equation}
+where $\mathbf{J}(\mathbf{w}, t) \in \mathbb{R}^D$ is the \textbf{probability current density}:
+\begin{equation}
+\label{eq:probability_current}
+J_i(\mathbf{w}, t) \triangleq -p(\mathbf{w}, t) \frac{\partial \mathcal{L}(\mathbf{w})}{\partial w_i} - \sum_{j=1}^D \frac{\partial}{\partial w_j}\left( D_{ij}(\mathbf{w}) p(\mathbf{w}, t) \right).
+\end{equation}
+\end{theorem}
+
+\subsection{The Stationary Gibbs-Boltzmann Solution}
+In statistical mechanics, a system reaching thermal equilibrium attains a stationary state where the time derivative vanishes: $\frac{\partial p}{\partial t} = 0 \iff \nabla \cdot \mathbf{J} = 0$.
+In a reversible conservative system, detailed balance requires the stronger condition that the probability current vanishes everywhere: $\mathbf{J}(\mathbf{w}) = \mathbf{0}$.
+
+Consider the isotropic diffusion regime where $\mathbf{D}(\mathbf{w}) = T_{\text{eff}} \mathbf{I}_D$.
+The zero-current condition $\mathbf{J} = \mathbf{0}$ becomes:
+\begin{equation}
+-p_\infty(\mathbf{w}) \nabla \mathcal{L}(\mathbf{w}) - T_{\text{eff}} \nabla p_\infty(\mathbf{w}) = \mathbf{0}.
+\end{equation}
+Rearranging:
+\begin{equation}
+\frac{\nabla p_\infty(\mathbf{w})}{p_\infty(\mathbf{w})} = -\frac{\nabla \mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \iff \nabla \ln p_\infty(\mathbf{w}) = -\frac{\nabla \mathcal{L}(\mathbf{w})}{T_{\text{eff}}}.
+\end{equation}
+Integrating both sides:
+
+\begin{theorem}[Stationary Gibbs-Boltzmann Measure of SGD]
+\label{thm:stationary_gibbs_measure}
+Under isotropic mini-batch noise $\mathbf{D} = T_{\text{eff}} \mathbf{I}$, the unique stationary ergodic probability distribution of SGD is the canonical \textbf{Gibbs-Boltzmann distribution}:
+\begin{equation}
+\label{eq:stationary_gibbs_distribution}
+p_\infty(\mathbf{w}) = \frac{1}{\mathcal{Z}(T_{\text{eff}})} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{2 B}{\eta \sigma^2} \mathcal{L}(\mathbf{w}) \right),
+\end{equation}
+where the normalizing canonical partition function is:
+\begin{equation}
+\label{eq:canonical_partition_function}
+\mathcal{Z}(T_{\text{eff}}) \triangleq \int_{\mathbb{R}^D} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right) d\mathbf{w}.
+\end{equation}
+\end{theorem}
+
+\begin{corollary}[Asymptotic Concentration on Global Minima]
+In the zero-temperature limit $T_{\text{eff}} \to 0$ (achieved by letting $\eta \to 0$ or $B \to \infty$), the stationary Gibbs measure concentrates entirely on the global infimum of the loss:
+\begin{equation}
+\label{eq:laplace_concentration}
+\lim_{T_{\text{eff}} \to 0} p_\infty(\mathbf{w}) = \sum_{\mathbf{w}^* \in \operatorname{argmin} \mathcal{L}} \frac{1}{|\operatorname{argmin} \mathcal{L}|} \delta(\mathbf{w} - \mathbf{w}^*).
+\end{equation}
+\end{corollary}
+
+---
+
+\section{Kramers' Escape Rate Theory: Barrier Transitions}
+\label{sec:kramers_escape_rate}
+
+When the loss landscape contains multiple local minima separated by potential barriers, deterministic gradient descent is permanently trapped in whatever basin contains its initial point $\mathbf{w}_0$.
+How long does it take SGD thermal noise to kick the particle over a potential barrier $\Delta V$?
+This problem was solved analytically by Hendrik Anthony Kramers in his landmark 1940 paper on chemical reaction kinetics.
+
+\subsection{The 1D Kramers Escape Derivation}
+Consider a one-dimensional double-well loss landscape $\mathcal{L}(w)$ with a local minimum at $w_a$, a local maximum (barrier / saddle) at $w_b > w_a$, and a deeper target minimum at $w_c > w_b$.
+Define the potential barrier height:
+\begin{equation}
+\Delta V \triangleq \mathcal{L}(w_b) - \mathcal{L}(w_a) > 0.
+\end{equation}
+Around the local minimum $w_a$, the potential is approximated quadratically:
+\begin{equation}
+\mathcal{L}(w) \approx \mathcal{L}(w_a) + \frac{1}{2}\omega_a^2 (w - w_a)^2, \quad \omega_a \triangleq \sqrt{\mathcal{L}''(w_a)} > 0.
+\end{equation}
+Around the barrier peak $w_b$, the potential is inverted (negative curvature):
+\begin{equation}
+\mathcal{L}(w) \approx \mathcal{L}(w_b) - \frac{1}{2}\omega_b^2 (w - w_b)^2, \quad \omega_b \triangleq \sqrt{|\mathcal{L}''(w_b)|} > 0.
+\end{equation}
+
+\begin{theorem}[Kramers' Overdamped Escape Rate Formula]
+\label{thm:kramers_escape_rate}
+In the low-temperature limit $T_{\text{eff}} \ll \Delta V$, the transition rate $\Gamma$ (probability per unit time) for an SGD trajectory to escape the local basin $w_a$ across the barrier $w_b$ is:
+\begin{equation}
+\label{eq:kramers_escape_formula}
+\Gamma = \frac{\omega_a \omega_b}{2\pi} \exp\left( -\frac{\Delta V}{T_{\text{eff}}} \right) = \frac{\omega_a \omega_b}{2\pi} \exp\left( -\frac{2B \Delta V}{\eta \sigma^2} \right).
+\end{equation}
+The expected escape time (mean first passage time) is:
+\begin{equation}
+\label{eq:mean_first_passage_time}
+\tau_{\text{escape}} = \frac{1}{\Gamma} = \frac{2\pi}{\omega_a \omega_b} \exp\left( \frac{\Delta V}{T_{\text{eff}}} \right) = \mathcal{O}\left( \exp\left( \frac{2B \Delta V}{\eta \sigma^2} \right) \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Consider a quasi-stationary state where a tiny steady-state probability current $J = \text{const} > 0$ flows from the basin $w_a$ across the barrier $w_b$.
+The current satisfies:
+\begin{equation}
+\label{eq:kramers_1d_current}
+J = -p(w) \mathcal{L}'(w) - T_{\text{eff}} p'(w) = -T_{\text{eff}} e^{-\mathcal{L}(w)/T_{\text{eff}}} \frac{d}{dw}\left( p(w) e^{\mathcal{L}(w)/T_{\text{eff}}} \right).
+\end{equation}
+Multiply by $e^{\mathcal{L}(w)/T_{\text{eff}}}$ and integrate from the minimum $w_a$ to a point beyond the barrier $w_c$:
+\begin{equation}
+J \int_{w_a}^{w_c} e^{\mathcal{L}(w)/T_{\text{eff}}} dw = -T_{\text{eff}} \left[ p(w) e^{\mathcal{L}(w)/T_{\text{eff}}} \right]_{w_a}^{w_c}.
+\end{equation}
+We impose the absorbing boundary condition at $w_c$ ($p(w_c) = 0$), and assume equilibrium inside the well ($p(w_a) = p_0 e^{-\mathcal{L}(w_a)/T_{\text{eff}}}$):
+\begin{equation}
+J \int_{w_a}^{w_c} e^{\mathcal{L}(w)/T_{\text{eff}}} dw = T_{\text{eff}} p_0.
+\end{equation}
+The integral on the left-hand side is dominated entirely by the neighborhood of the barrier peak $w_b$, where $\mathcal{L}(w)$ is maximal.
+Applying Laplace's method (Gaussian integration) with $\mathcal{L}(w) \approx \mathcal{L}(w_b) - \frac{1}{2}\omega_b^2(w - w_b)^2$:
+\begin{align}
+\int_{w_a}^{w_c} e^{\mathcal{L}(w)/T_{\text{eff}}} dw &\approx e^{\mathcal{L}(w_b)/T_{\text{eff}}} \int_{-\infty}^\infty e^{-\frac{\omega_b^2(w - w_b)^2}{2 T_{\text{eff}}}} dw \notag \\
+&= e^{\mathcal{L}(w_b)/T_{\text{eff}}} \sqrt{\frac{2\pi T_{\text{eff}}}{\omega_b^2}} = \frac{\sqrt{2\pi T_{\text{eff}}}}{\omega_b} e^{\mathcal{L}(w_b)/T_{\text{eff}}}.
+\end{align}
+Substituting this integral back:
+\begin{equation}
+\label{eq:kramers_current_solved}
+J = \frac{T_{\text{eff}} p_0}{\frac{\sqrt{2\pi T_{\text{eff}}}}{\omega_b} e^{\mathcal{L}(w_b)/T_{\text{eff}}}} = p_0 \omega_b \sqrt{\frac{T_{\text{eff}}}{2\pi}} e^{-\mathcal{L}(w_b)/T_{\text{eff}}}.
+\end{equation}
+
+Now compute the total probability mass $N_a$ trapped inside the well around $w_a$:
+\begin{equation}
+N_a = \int_{\text{well}} p(w) \, dw \approx p_0 \int_{-\infty}^\infty e^{-\frac{\omega_a^2(w - w_a)^2}{2 T_{\text{eff}}}} dw = p_0 \frac{\sqrt{2\pi T_{\text{eff}}}}{\omega_a}.
+\end{equation}
+The escape rate $\Gamma$ is defined as the flux out of the well per unit trapped probability mass:
+\begin{equation}
+\Gamma \triangleq \frac{J}{N_a} = \frac{p_0 \omega_b \sqrt{\frac{T_{\text{eff}}}{2\pi}} e^{-\mathcal{L}(w_b)/T_{\text{eff}}}}{p_0 \frac{\sqrt{2\pi T_{\text{eff}}}}{\omega_a} e^{-\mathcal{L}(w_a)/T_{\text{eff}}}} = \frac{\omega_a \omega_b}{2\pi} \exp\left( -\frac{\mathcal{L}(w_b) - \mathcal{L}(w_a)}{T_{\text{eff}}} \right).
+\end{equation}
+Since $\Delta V = \mathcal{L}(w_b) - \mathcal{L}(w_a)$, this completes the proof.
+\end{proof}
+
+\subsection{Multivariate Kramers Extension and Saddle Escapes}
+In $D$ dimensions, the barrier is an index-1 saddle point $\mathbf{w}_b$ with one negative eigenvalue $-\lambda_1 < 0$ and $D-1$ positive eigenvalues $\lambda_2, \dots, \lambda_D > 0$.
+The multivariate Kramers formula (Langer, 1969) generalizes Equation~\eqref{eq:kramers_escape_formula}:
+\begin{equation}
+\label{eq:multivariate_kramers}
+\Gamma = \frac{1}{2\pi} \sqrt{\frac{\det \mathbf{H}(\mathbf{w}_a)}{|\det \mathbf{H}(\mathbf{w}_b)|}} \sqrt{\lambda_1(\mathbf{w}_b)} \, \exp\left( -\frac{\Delta V}{T_{\text{eff}}} \right).
+\end{equation}
+
+\begin{remark}[The Asymmetry of Escape Times]
+Notice the exponential dependence on $\Delta V$:
+Suppose Basin A has barrier $\Delta V_A = 1.0$ and Basin B has barrier $\Delta V_B = 3.0$, with temperature $T_{\text{eff}} = 0.2$.
+The ratio of escape times is:
+\begin{equation}
+\frac{\tau_{\text{escape}}(B)}{\tau_{\text{escape}}(A)} = \exp\left( \frac{3.0 - 1.0}{0.2} \right) = e^{10} \approx 22\,026.
+\end{equation}
+SGD escapes shallow traps in milliseconds, but once it falls into a deep or broad potential basin, it remains trapped for astronomically many epochs!
+This asymmetry guarantees that SGD acts as a \textbf{thermodynamic ratchet}, progressively filtering out fragile minima.
+\end{remark}
+
+---
+
+\section{Flat vs. Sharp Minima: The Entropic Selection Hypothesis}
+\label{sec:flat_vs_sharp_minima}
+
+Why do neural networks trained with small-batch SGD generalize remarkably well to unseen test data, while networks trained with large-batch gradient descent often overfit severely?
+In 1997, Sepp Hochreiter and J\"urgen Schmidhuber proposed the \textbf{Flat Minima Hypothesis}, which was empirically corroborated by Nitish Shirish Keskar et al. (2016).
+
+\subsection{The Geometry of Flatness and Generalization}
+Let $\mathbf{w}^*$ be a local minimum.
+The local curvature is quantified by the Hessian matrix:
+\begin{equation}
+\mathbf{H} \triangleq \nabla^2 \mathcal{L}_{\text{train}}(\mathbf{w}^*).
+\end{equation}
+\begin{itemize}
+    \item \textbf{Sharp Minimum:} The Hessian has massive eigenvalues: $\lambda_{\max}(\mathbf{H}) \gg 1$ and $\det(\mathbf{H}) \gg 1$. The loss climbs steeply in all directions within an infinitesimal radius $\epsilon \ll 1$.
+    \item \textbf{Flat Minimum:} The Hessian has tiny eigenvalues: $\lambda_i(\mathbf{H}) \ll 1$ along almost all directions, with $\det(\mathbf{H}) \ll 1$. The loss remains nearly constant over a broad macroscopic volume.
+\end{itemize}
+
+Under a distribution shift between training data and test data, the empirical risk landscape shifts slightly:
+\begin{equation}
+\mathcal{L}_{\text{test}}(\mathbf{w}) \approx \mathcal{L}_{\text{train}}(\mathbf{w} + \boldsymbol{\delta}), \quad \|\boldsymbol{\delta}\| \sim \mathcal{O}(1/\sqrt{N_{\text{test}}}).
+\end{equation}
+Taylor expanding the test loss around the training minimum $\mathbf{w}^*$:
+\begin{equation}
+\mathcal{L}_{\text{test}}(\mathbf{w}^*) \approx \mathcal{L}_{\text{train}}(\mathbf{w}^* + \boldsymbol{\delta}) \approx \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \frac{1}{2} \boldsymbol{\delta}^\top \mathbf{H} \boldsymbol{\delta}.
+\end{equation}
+If the minimum is \textbf{sharp} ($\lambda_{\max} \sim 10^4$), the term $\frac{1}{2}\boldsymbol{\delta}^\top \mathbf{H} \boldsymbol{\delta}$ explodes, producing catastrophic generalization error!
+If the minimum is \textbf{flat} ($\lambda_{\max} \sim 1$), the shift produces negligible loss increase: $\mathcal{L}_{\text{test}}(\mathbf{w}^*) \approx \mathcal{L}_{\text{train}}(\mathbf{w}^*)$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+      title={\textbf{The Generalization Mechanism of Flat vs. Sharp Minima}},
+      xlabel={Parameter $w$},
+      ylabel={Loss $\mathcal{L}(w)$},
+      xmin=-3.5, xmax=3.5,
+      ymin=-0.5, ymax=4.0,
+      grid=both,
+      legend pos=north west,
+      width=12cm, height=6.5cm
+    ]
+    % Train loss: sharp at x = -2, flat at x = 1.5
+    \addplot[domain=-3.2:3.2, samples=150, black, very thick] {2.5*exp(-10*(x+2)^2) * (-1) + 2.5 + 0.5*(x-1.5)^2};
+    \addlegendentry{Training Loss $\mathcal{L}_{\text{train}}(w)$}
+
+    % Test loss shifted by delta = 0.25
+    \addplot[domain=-3.2:3.2, samples=150, red, dashed, thick] {2.5*exp(-10*(x+1.75)^2) * (-1) + 2.5 + 0.5*(x-1.25)^2};
+    \addlegendentry{Test Loss $\mathcal{L}_{\text{test}}(w) = \mathcal{L}_{\text{train}}(w + 0.25)$}
+
+    % Evaluations at training minima
+    \node[circle, fill=black, inner sep=2pt] at (axis cs:-2, 0.0) {};
+    \node[circle, fill=red, inner sep=2pt] at (axis cs:-2, 1.3) {};
+    \draw[red, ultra thick, ->] (axis cs:-2, 0.0) -- (axis cs:-2, 1.3);
+    \node[red, left] at (axis cs:-2, 0.7) {\footnotesize Huge Generalization Gap};
+
+    \node[circle, fill=black, inner sep=2pt] at (axis cs:1.5, 0.0) {};
+    \node[circle, fill=red, inner sep=2pt] at (axis cs:1.5, 0.03) {};
+    \node[blue, right] at (axis cs:1.5, 0.2) {\footnotesize Robust (Gap $\approx 0$)};
+  \end{axis}
+\end{tikzpicture}
+\caption{Impact of data distribution shift on sharp vs. flat minima. At the sharp minimum ($w = -2$), a tiny horizontal shift $\delta = 0.25$ causes the loss to spike from $0.0$ to $1.3$. At the flat minimum ($w = 1.5$), the same shift produces negligible error increase, guaranteeing superior generalization.}
+\label{fig:generalization_gap}
+\end{figure}
+
+\subsection{Thermodynamic Derivation: Helmholtz Free Energy of a Basin}
+Why does SGD actively select flat minima?
+We prove that SGD selects flat minima because it minimizes \textbf{Helmholtz Free Energy}, not bare potential energy!
+
+In statistical thermodynamics, the canonical partition function of a basin $\mathcal{U}(\mathbf{w}^*)$ at temperature $T_{\text{eff}}$ is:
+\begin{equation}
+\label{eq:basin_partition_function}
+\mathcal{Z}_{\text{basin}} \triangleq \int_{\mathcal{U}(\mathbf{w}^*)} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right) d\mathbf{w}.
+\end{equation}
+Approximate $\mathcal{L}(\mathbf{w})$ by its local second-order Taylor expansion around $\mathbf{w}^*$:
+\begin{equation}
+\mathcal{L}(\mathbf{w}) \approx \mathcal{L}^* + \frac{1}{2}(\mathbf{w} - \mathbf{w}^*)^\top \mathbf{H} (\mathbf{w} - \mathbf{w}^*).
+\end{equation}
+Evaluating the Gaussian integral over $\mathbb{R}^D$:
+\begin{align}
+\mathcal{Z}_{\text{basin}} &\approx e^{-\frac{\mathcal{L}^*}{T_{\text{eff}}}} \int_{\mathbb{R}^D} \exp\left( -\frac{1}{2 T_{\text{eff}}} (\mathbf{w} - \mathbf{w}^*)^\top \mathbf{H} (\mathbf{w} - \mathbf{w}^*) \right) d\mathbf{w} \notag \\
+&= e^{-\frac{\mathcal{L}^*}{T_{\text{eff}}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H})^{-1/2}.
+\end{align}
+
+Recall the fundamental thermodynamic relationship between partition function and Helmholtz Free Energy $F$:
+\begin{equation}
+\label{eq:free_energy_def}
+F \triangleq -T_{\text{eff}} \ln \mathcal{Z}_{\text{basin}}.
+\end{equation}
+
+\begin{theorem}[Helmholtz Free Energy of an Optimization Basin]
+\label{thm:helmholtz_free_energy}
+The total free energy of a basin of attraction with training loss $\mathcal{L}^*$ and Hessian $\mathbf{H}$ at SGD temperature $T_{\text{eff}}$ is:
+\begin{equation}
+\label{eq:free_energy_expansion}
+F = U - T_{\text{eff}} S = \mathcal{L}^* + \frac{T_{\text{eff}}}{2} \ln \det \mathbf{H} - \frac{D T_{\text{eff}}}{2} \ln(2\pi T_{\text{eff}}),
+\end{equation}
+where the internal energy is the bare loss $U = \mathcal{L}^*$, and the \textbf{phase space volume entropy} of the basin is:
+\begin{equation}
+\label{eq:basin_entropy}
+S = -\frac{1}{2} \ln \det \mathbf{H} + \frac{D}{2}\ln(2\pi T_{\text{eff}}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Substitute $\mathcal{Z}_{\text{basin}} = e^{-\mathcal{L}^*/T_{\text{eff}}} (2\pi T_{\text{eff}})^{D/2} (\det \mathbf{H})^{-1/2}$ into $F = -T_{\text{eff}} \ln \mathcal{Z}_{\text{basin}}$:
+\begin{align}
+F &= -T_{\text{eff}} \left( -\frac{\mathcal{L}^*}{T_{\text{eff}}} + \frac{D}{2}\ln(2\pi T_{\text{eff}}) - \frac{1}{2}\ln \det \mathbf{H} \right) \notag \\
+&= \mathcal{L}^* + \frac{T_{\text{eff}}}{2}\ln \det \mathbf{H} - \frac{D T_{\text{eff}}}{2}\ln(2\pi T_{\text{eff}}).
+\end{align}
+Identifying $F = U - T_{\text{eff}} S$ gives $U = \mathcal{L}^*$ and $S = -\frac{1}{2}\ln \det \mathbf{H} + \frac{D}{2}\ln(2\pi T_{\text{eff}})$.
+\end{proof}
+
+\begin{corollary}[Entropic Selection of Flat Minima]
+The probability that SGD resides in Basin $A$ versus Basin $B$ in the stationary distribution is determined by their Free Energy difference:
+\begin{equation}
+\label{eq:basin_probability_ratio}
+\frac{\mathbb{P}(\text{Basin } A)}{\mathbb{P}(\text{Basin } B)} = \frac{\mathcal{Z}_A}{\mathcal{Z}_B} = \exp\left( -\frac{F_A - F_B}{T_{\text{eff}}} \right) = \exp\left( -\frac{\mathcal{L}_A^* - \mathcal{L}_B^*}{T_{\text{eff}}} \right) \sqrt{\frac{\det \mathbf{H}_B}{\det \mathbf{H}_A}}.
+\end{equation}
+\end{corollary}
+
+\begin{remark}[The Power of the Entropy Term in High Dimensions]
+Notice the factor $\sqrt{\frac{\det \mathbf{H}_B}{\det \mathbf{H}_A}}$!
+Recall that the determinant of the Hessian is the product of all $D$ eigenvalues:
+\begin{equation}
+\det \mathbf{H} = \prod_{i=1}^D \lambda_i \implies \ln \det \mathbf{H} = \sum_{i=1}^D \ln \lambda_i.
+\end{equation}
+In modern deep networks where $D \sim 10^7$:
+Even if the sharp Basin $A$ has slightly lower training loss than the flat Basin $B$ ($\mathcal{L}_A^* < \mathcal{L}_B^*$), if the average eigenvalue in Basin $B$ is merely a factor of 2 smaller than in Basin $A$ ($\lambda_{i, B} = \frac{1}{2}\lambda_{i, A}$), the determinant ratio is:
+\begin{equation}
+\sqrt{\frac{\det \mathbf{H}_B}{\det \mathbf{H}_A}} = \sqrt{\prod_{i=1}^D \frac{\lambda_{i, B}}{\lambda_{i, A}}} = \left( \frac{1}{2} \right)^{D/2} \approx 2^{-5\,000\,000} \equiv 0.
+\end{equation}
+The phase space entropy of the flat basin is $e^{D \ln 2}$ times larger!
+At any non-zero temperature $T_{\text{eff}} > 0$, \textbf{the entropic volume term completely overwhelms the bare loss}, making it statistically certain that SGD will settle into the flat, generalizing minimum.
+
+When practitioners use large batches ($B \to N$), the temperature vanishes ($T_{\text{eff}} \to 0$), suppressing the entropy term $T_{\text{eff}} S \to 0$.
+The algorithm becomes blind to basin volume, dropping into the nearest sharp local minimum and overfitting.
+\end{remark}
+
+\subsection{PAC-Bayesian Generalization and the Trace of the Hessian}
+The thermodynamic entropic selection of flat minima can be translated into non-vacuous generalization guarantees via \textbf{PAC-Bayesian Learning Theory} (McAllester, 1999; Dziugaite \& Roy, 2017).
+
+\begin{theorem}[PAC-Bayes Generalization Bound]
+\label{thm:pac_bayes_bound}
+Let $P$ be a fixed data-independent prior distribution over parameter space $\mathbb{R}^D$.
+For any data-dependent posterior distribution $Q$ over parameters, with probability at least $1 - \delta$ over the draw of $N$ training samples, the true population risk $R(Q) \triangleq \mathbb{E}_{\mathbf{w} \sim Q}[R(\mathbf{w})]$ satisfies:
+\begin{equation}
+\label{eq:pac_bayes_inequality}
+R(Q) \le \hat{R}(Q) + \sqrt{\frac{\operatorname{KL}(Q \,\|\, P) + \ln\left( \frac{2\sqrt{N}}{\delta} \right)}{2(N - 1)}},
+\end{equation}
+where $\hat{R}(Q) \triangleq \mathbb{E}_{\mathbf{w} \sim Q}[\mathcal{L}_{\text{train}}(\mathbf{w})]$ is the expected empirical training risk.
+\end{theorem}
+
+We choose the prior to be an isotropic Gaussian centered at the origin: $P = \mathcal{N}(\mathbf{0}, \sigma_0^2 \mathbf{I}_D)$.
+For an optimization minimum $\mathbf{w}^*$, we model the local parameter uncertainty resulting from SGD Langevin fluctuations as a Gaussian posterior centered at $\mathbf{w}^*$:
+\begin{equation}
+Q = \mathcal{N}(\mathbf{w}^*, \sigma_p^2 \mathbf{I}_D).
+\end{equation}
+
+\begin{proposition}[Hessian Trace Penalty from PAC-Bayes]
+\label{prop:hessian_trace_penalty}
+Under the Gaussian posterior $Q = \mathcal{N}(\mathbf{w}^*, \sigma_p^2 \mathbf{I}_D)$, the expected empirical risk in the PAC-Bayes bound expands to second order as:
+\begin{equation}
+\label{eq:expected_empirical_risk}
+\hat{R}(Q) = \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \frac{\sigma_p^2}{2} \operatorname{tr}(\nabla^2 \mathcal{L}_{\text{train}}(\mathbf{w}^*)) + \mathcal{O}(\sigma_p^4),
+\end{equation}
+and the KL divergence penalty is:
+\begin{equation}
+\label{eq:gaussian_kl_penalty}
+\operatorname{KL}(Q \,\|\, P) = \frac{\|\mathbf{w}^*\|^2}{2\sigma_0^2} + \frac{D}{2}\left( \frac{\sigma_p^2}{\sigma_0^2} - 1 - \ln\left( \frac{\sigma_p^2}{\sigma_0^2} \right) \right).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Let $\mathbf{w} = \mathbf{w}^* + \boldsymbol{\epsilon}$, where $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma_p^2 \mathbf{I}_D)$.
+Taylor expand $\mathcal{L}_{\text{train}}(\mathbf{w}^* + \boldsymbol{\epsilon})$ around $\mathbf{w}^*$, noting that $\nabla \mathcal{L}_{\text{train}}(\mathbf{w}^*) = \mathbf{0}$:
+\begin{equation}
+\mathcal{L}_{\text{train}}(\mathbf{w}^* + \boldsymbol{\epsilon}) = \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \langle \nabla \mathcal{L}_{\text{train}}(\mathbf{w}^*), \boldsymbol{\epsilon} \rangle + \frac{1}{2} \boldsymbol{\epsilon}^\top \mathbf{H} \boldsymbol{\epsilon} + \mathcal{O}(\|\boldsymbol{\epsilon}\|^3).
+\end{equation}
+Taking the expectation over $\boldsymbol{\epsilon} \sim Q$:
+\begin{align}
+\mathbb{E}_{\boldsymbol{\epsilon}}[\mathcal{L}_{\text{train}}(\mathbf{w}^* + \boldsymbol{\epsilon})] &= \mathcal{L}_{\text{train}}(\mathbf{w}^*) + 0 + \frac{1}{2} \mathbb{E}\left[ \operatorname{tr}(\mathbf{H} \boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top) \right] + \mathcal{O}(\sigma_p^4) \notag \\
+&= \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \frac{1}{2} \operatorname{tr}\left( \mathbf{H} \mathbb{E}[\boldsymbol{\epsilon} \boldsymbol{\epsilon}^\top] \right) + \mathcal{O}(\sigma_p^4) \notag \\
+&= \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \frac{\sigma_p^2}{2} \operatorname{tr}(\mathbf{H}) + \mathcal{O}(\sigma_p^4).
+\end{align}
+The KL divergence between two multivariate Gaussians is standard:
+\begin{equation}
+\operatorname{KL}(Q \,\|\, P) = \frac{1}{2}\left[ \operatorname{tr}\left( \boldsymbol{\Sigma}_P^{-1} \boldsymbol{\Sigma}_Q \right) + (\boldsymbol{\mu}_P - \boldsymbol{\mu}_Q)^\top \boldsymbol{\Sigma}_P^{-1}(\boldsymbol{\mu}_P - \boldsymbol{\mu}_Q) - D + \ln\left( \frac{\det \boldsymbol{\Sigma}_P}{\det \boldsymbol{\Sigma}_Q} \right) \right].
+\end{equation}
+Substituting $\boldsymbol{\mu}_Q = \mathbf{w}^*, \boldsymbol{\mu}_P = \mathbf{0}, \boldsymbol{\Sigma}_Q = \sigma_p^2 \mathbf{I}$, and $\boldsymbol{\Sigma}_P = \sigma_0^2 \mathbf{I}$ yields Equation~\eqref{eq:gaussian_kl_penalty}.
+\end{proof}
+
+\begin{corollary}[Generalization Requires Small Hessian Trace]
+Combining Theorem~\ref{thm:pac_bayes_bound} and Proposition~\ref{prop:hessian_trace_penalty}:
+\begin{equation}
+\label{eq:pac_bayes_flatness_bound}
+R(Q) \le \mathcal{L}_{\text{train}}(\mathbf{w}^*) + \frac{\sigma_p^2}{2} \sum_{i=1}^D \lambda_i(\mathbf{H}) + \mathcal{O}\left( \frac{\|\mathbf{w}^*\|}{\sqrt{N}} \right).
+\end{equation}
+This rigorous learning-theoretic inequality proves that the true test error is upper-bounded by the training loss plus the \textbf{sum of the Hessian eigenvalues} (the trace)!
+A sharp minimum with $\sum \lambda_i \gg 1$ yields a loose, vacuous bound; a flat minimum with $\sum \lambda_i \approx 0$ provides a tight, provable generalization guarantee.
+Statistical learning theory and non-equilibrium thermodynamics arrive at the exact same conclusion: flatness is the physical substrate of generalization.
+\end{corollary}
+
+---
+
+\section{The Linear Scaling Rule for Distributed Training}
+\label{sec:linear_scaling_rule}
+
+In large-scale distributed deep learning (e.g., training massive language models across thousands of GPUs), parallel efficiency demands using enormous mini-batch sizes ($B \sim 32\,768$ or $65\,536$) to keep hardware fully saturated.
+However, naively increasing $B$ while keeping the learning rate $\eta$ constant causes severe generalization degradation (the ``large batch generalization gap'').
+
+\subsection{The Invariant Temperature Condition}
+To preserve the exact Langevin diffusion dynamics and entropic selection across different cluster configurations, the effective physical temperature must remain constant:
+\begin{equation}
+\label{eq:invariant_temperature_condition}
+T_{\text{eff}} = \frac{\eta \sigma^2}{2 B} = \text{const} \iff \frac{\eta}{B} = \text{const}.
+\end{equation}
+
+\begin{theorem}[Goyal et al. / Smith et al. Linear Scaling Rule]
+\label{thm:linear_scaling_rule}
+When the mini-batch size is scaled by a multiplicative factor $k > 0$ ($B \to k B$), the learning rate must be scaled by the exact same linear factor:
+\begin{equation}
+\label{eq:linear_scaling_formula}
+\eta \to k \eta.
+\end{equation}
+Under this linear scaling, the covariance of the continuous Langevin noise and the stationary Gibbs distribution remain strictly invariant.
+\end{theorem}
+
+\subsection{Limits of Linear Scaling and Warmup}
+Linear scaling cannot be extended indefinitely.
+Recall from Lecture 7.1 that numerical stability of Forward Euler requires:
+\begin{equation}
+\eta < \frac{2}{\lambda_{\max}(\mathbf{H})}.
+\end{equation}
+If $B$ is scaled by $k = 100$, scaling $\eta \to 100\eta$ causes the learning rate to violate the maximum curvature stability threshold, resulting in gradient explosion.
+To stabilize large-batch training:
+\begin{enumerate}
+    \item \textbf{Learning Rate Warmup (Goyal et al., 2017):} Start with a tiny learning rate $\eta_0 \ll \eta$ and linearly ramp it up to $k\eta$ over the first 5 epochs, allowing the parameters to move away from chaotic initialization points where $\lambda_{\max}$ is artificially large.
+    \item \textbf{Square Root Scaling Rule:} When noise covariance is dominated by gradient magnitude rather than sample variance, some regimes follow $\eta \propto \sqrt{B}$.
+\end{enumerate}
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Exact 1D Ornstein-Uhlenbeck SDE on a Quadratic Basin]
+\label{ex:ornstein_uhlenbeck}
+Consider the 1D quadratic potential $\mathcal{L}(w) = \frac{1}{2}\lambda w^2$ with $\lambda > 0$, subject to SGD noise with constant variance $\sigma^2$:
+\begin{equation}
+dw_t = -\lambda w_t \, dt + \sqrt{\frac{\eta \sigma^2}{B}} \, dW_t, \quad w_0 \in \mathbb{R}.
+\end{equation}
+\begin{enumerate}
+    \item Apply It\^o's lemma to $y(t) \triangleq e^{\lambda t} w_t$ to solve the SDE analytically.
+    \item Compute the instantaneous expectation $\mathbb{E}[w_t]$ and variance $\operatorname{Var}(w_t)$ as explicit functions of time $t$.
+    \item Compute the asymptotic steady-state distribution $\lim_{t \to \infty} p(w, t)$ and verify that it matches the 1D Gibbs-Boltzmann distribution with temperature $T_{\text{eff}} = \frac{\eta \sigma^2}{2B}$.
+    \item Compute the asymptotic excess risk (the optimization error floor) $\lim_{t \to \infty} \mathbb{E}[\mathcal{L}(w_t)]$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} Define $y(t) = e^{\lambda t} w_t$.
+By It\^o's product rule:
+\begin{align}
+dy_t &= \lambda e^{\lambda t} w_t dt + e^{\lambda t} dw_t \notag \\
+&= \lambda e^{\lambda t} w_t dt + e^{\lambda t}\left( -\lambda w_t dt + \sqrt{\frac{\eta \sigma^2}{B}} dW_t \right) \notag \\
+&= e^{\lambda t} \sqrt{\frac{\eta \sigma^2}{B}} dW_t.
+\end{align}
+Integrating from $0$ to $t$:
+\begin{equation}
+y(t) - y(0) = \sqrt{\frac{\eta \sigma^2}{B}} \int_0^t e^{\lambda s} dW_s.
+\end{equation}
+Since $y(0) = w_0$, dividing by $e^{\lambda t}$ yields the exact solution:
+\begin{equation}
+w(t) = w_0 e^{-\lambda t} + \sqrt{\frac{\eta \sigma^2}{B}} \int_0^t e^{-\lambda(t - s)} dW_s.
+\end{equation}
+\textbf{(b)} Because It\^o stochastic integrals have zero mean:
+\begin{equation}
+\mathbb{E}[w_t] = w_0 e^{-\lambda t}.
+\end{equation}
+By It\^o isometry, the variance is:
+\begin{align}
+\operatorname{Var}(w_t) &= \frac{\eta \sigma^2}{B} \int_0^t e^{-2\lambda(t - s)} ds = \frac{\eta \sigma^2}{B} \left[ \frac{e^{-2\lambda(t - s)}}{2\lambda} \right]_0^t \notag \\
+&= \frac{\eta \sigma^2}{2\lambda B} (1 - e^{-2\lambda t}).
+\end{align}
+\textbf{(c)} In the limit $t \to \infty$:
+\begin{equation}
+\lim_{t \to \infty} \mathbb{E}[w_t] = 0, \quad \lim_{t \to \infty} \operatorname{Var}(w_t) = \frac{\eta \sigma^2}{2\lambda B}.
+\end{equation}
+Because the linear combination of Gaussian increments is Gaussian, the steady-state distribution is:
+\begin{equation}
+w_\infty \sim \mathcal{N}\left( 0, \, \frac{\eta \sigma^2}{2\lambda B} \right).
+\end{equation}
+Notice that the probability density is:
+\begin{equation}
+p_\infty(w) = \frac{1}{\sqrt{2\pi \frac{\eta \sigma^2}{2\lambda B}}} \exp\left( -\frac{w^2}{2 \left( \frac{\eta \sigma^2}{2\lambda B} \right)} \right) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\frac{1}{2}\lambda w^2}{\frac{\eta \sigma^2}{2B}} \right) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\mathcal{L}(w)}{T_{\text{eff}}} \right),
+\end{equation}
+with $T_{\text{eff}} = \frac{\eta \sigma^2}{2B}$, matching Theorem~\ref{thm:stationary_gibbs_measure} identically! \\
+\textbf{(d)} The expected asymptotic loss is:
+\begin{equation}
+\lim_{t \to \infty} \mathbb{E}[\mathcal{L}(w_t)] = \lim_{t \to \infty} \mathbb{E}\left[ \frac{1}{2}\lambda w_t^2 \right] = \frac{1}{2}\lambda \operatorname{Var}(w_\infty) = \frac{1}{2}\lambda \left( \frac{\eta \sigma^2}{2\lambda B} \right) = \frac{\eta \sigma^2}{4 B} = \frac{1}{2} T_{\text{eff}}.
+\end{equation}
+This is precisely the classical \textbf{Equipartition Theorem} of statistical physics: in thermal equilibrium, every quadratic degree of freedom carries an average energy of $\frac{1}{2} k_B T = \frac{1}{2} T_{\text{eff}}$!
+\end{proof}
+
+\begin{exercise}[Kramers Escape Time from a Cubic Ridge]
+\label{ex:kramers_cubic}
+Consider the 1D asymmetric potential landscape:
+\begin{equation}
+\mathcal{L}(w) = \frac{1}{2}\omega_0^2 w^2 - \frac{1}{3}\alpha w^3, \quad \omega_0 > 0, \, \alpha > 0.
+\end{equation}
+\begin{enumerate}
+    \item Compute the critical points of $\mathcal{L}(w)$. Identify the local minimum $w_{\min}$ and the saddle/barrier point $w_{\text{saddle}}$.
+    \item Calculate the barrier height $\Delta V = \mathcal{L}(w_{\text{saddle}}) - \mathcal{L}(w_{\min})$ and the barrier curvature $\omega_b = \sqrt{|\mathcal{L}''(w_{\text{saddle}})|}$.
+    \item Apply Kramers' formula~\eqref{eq:kramers_escape_formula} to compute the analytical escape rate $\Gamma$ as a function of $\omega_0, \alpha, \eta$, and $B$.
+    \item If the mini-batch size is doubled ($B \to 2B$) while keeping learning rate $\eta$ fixed, by what multiplicative factor does the escape time $\tau_{\text{escape}}$ increase?
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The derivative is:
+\begin{equation}
+\mathcal{L}'(w) = \omega_0^2 w - \alpha w^2 = w(\omega_0^2 - \alpha w).
+\end{equation}
+Setting $\mathcal{L}'(w) = 0$ yields two critical points:
+\begin{equation}
+w_{\min} = 0, \quad w_{\text{saddle}} = \frac{\omega_0^2}{\alpha}.
+\end{equation}
+Compute the second derivative: $\mathcal{L}''(w) = \omega_0^2 - 2\alpha w$.
+At $w_{\min} = 0$, $\mathcal{L}''(0) = \omega_0^2 > 0$ (local minimum).
+At $w_{\text{saddle}} = \frac{\omega_0^2}{\alpha}$, $\mathcal{L}''(w_{\text{saddle}}) = \omega_0^2 - 2\omega_0^2 = -\omega_0^2 < 0$ (barrier peak). \\
+\textbf{(b)} The loss at the minimum is $\mathcal{L}(0) = 0$.
+The loss at the barrier peak is:
+\begin{equation}
+\mathcal{L}(w_{\text{saddle}}) = \frac{1}{2}\omega_0^2 \left( \frac{\omega_0^2}{\alpha} \right)^2 - \frac{1}{3}\alpha \left( \frac{\omega_0^2}{\alpha} \right)^3 = \frac{\omega_0^6}{\alpha^2}\left( \frac{1}{2} - \frac{1}{3} \right) = \frac{\omega_0^6}{6\alpha^2}.
+\end{equation}
+Thus the barrier height is $\Delta V = \frac{\omega_0^6}{6\alpha^2}$.
+The barrier curvature is $\omega_b = \sqrt{|-\omega_0^2|} = \omega_0$. \\
+\textbf{(c)} In Kramers' formula, $\omega_a = \omega_0$ and $\omega_b = \omega_0$:
+\begin{equation}
+\Gamma = \frac{\omega_0 \cdot \omega_0}{2\pi} \exp\left( -\frac{\Delta V}{T_{\text{eff}}} \right) = \frac{\omega_0^2}{2\pi} \exp\left( -\frac{\omega_0^6 / (6\alpha^2)}{\frac{\eta \sigma^2}{2B}} \right) = \frac{\omega_0^2}{2\pi} \exp\left( -\frac{B \omega_0^6}{3 \alpha^2 \eta \sigma^2} \right).
+\end{equation}
+\textbf{(d)} The escape time is $\tau = 1/\Gamma = \frac{2\pi}{\omega_0^2} \exp\left( \frac{B \omega_0^6}{3 \alpha^2 \eta \sigma^2} \right)$.
+If $B \to 2B$, the exponent doubles:
+\begin{equation}
+\tau_{\text{new}} = \frac{2\pi}{\omega_0^2} \exp\left( \frac{2B \omega_0^6}{3\alpha^2 \eta \sigma^2} \right) = \frac{\omega_0^2}{2\pi} \left( \tau_{\text{old}} \right)^2.
+\end{equation}
+The escape time is \textbf{squared}, scaling exponentially with batch size!
+Doubling the batch size dramatically suppresses escape, locking the optimizer into the local well.
+\end{proof}
+
+---
+
+\section{Summary and Conceptual Synthesis}
+\label{sec:summary_synthesis}
+
+In this lecture, we demonstrated that Stochastic Gradient Descent is not merely an approximation to gradient descent, but an entirely distinct physical process governed by the thermodynamics of Langevin diffusion:
+
+\begin{enumerate}
+    \item \textbf{SGD as Continuous Langevin Diffusion:}
+    By the Central Limit Theorem, mini-batch gradient noise acts as an artificial thermal bath, transforming the discrete update into the continuous SDE $d\mathbf{w}_t = -\nabla \mathcal{L}(\mathbf{w}_t)dt + \sqrt{2\mathbf{D}}d\mathbf{W}_t$.
+    The effective physical temperature is locked to the hyperparameter ratio:
+    \begin{equation}
+    T_{\text{eff}} = \frac{\eta \sigma^2}{2B} \propto \frac{\eta}{B}.
+    \end{equation}
+    
+    \item \textbf{Fokker-Planck and the Gibbs Equilibrium:}
+    The macroscopic parameter distribution evolves via the Fokker-Planck equation $\frac{\partial p}{\partial t} = -\nabla \cdot \mathbf{J}$.
+    In thermal equilibrium, the stationary measure is the canonical Gibbs-Boltzmann distribution:
+    \begin{equation}
+    p_\infty(\mathbf{w}) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right).
+    \end{equation}
+    
+    \item \textbf{Kramers' Escape and Asymmetric Filtering:}
+    Thermal fluctuations allow SGD to cross potential barriers $\Delta V$ at the Kramers rate $\Gamma \propto \exp(-\Delta V / T_{\text{eff}})$.
+    Escape times scale exponentially with barrier height, turning SGD into a thermodynamic ratchet that rapidly purges shallow traps.
+    
+    \item \textbf{Entropic Selection and Flat Minima Generalization:}
+    At non-zero temperature, the optimizer minimizes Helmholtz Free Energy $F = U - T_{\text{eff}} S$.
+    The basin entropy $S = -\frac{1}{2}\ln \det \mathbf{H}$ scales with dimension $D$.
+    In high dimensions ($D \sim 10^7$), vast phase space volume causes the thermal distribution to concentrate exclusively in flat, low-curvature basins ($\det \mathbf{H} \ll 1$), which are naturally immune to distribution shifts and generalize reliably.
+\end{enumerate}
+
+\end{document}

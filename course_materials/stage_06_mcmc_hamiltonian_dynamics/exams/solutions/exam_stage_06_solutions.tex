@@ -1,0 +1,472 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Qualifying Examination Solutions \& Grading Rubric: Stage 6 Comprehensive}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This document provides the complete, unabridged solutions and comprehensive grading rubrics for the Stage 6 Qualifying Examination. Total score: 100 points.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Question 1: Ergodicity, Detailed Balance, and Asymptotic Variance (20 Points Total)}
+
+\subsection*{Part (a): Derivation of the Metropolis-Hastings Ratio [6 Points]}
+
+\paragraph{Solution:}
+Let $\mathbf{x}, \mathbf{y} \in \mathbb{R}^D$ with $\mathbf{x} \neq \mathbf{y}$.
+The transition kernel is:
+\begin{equation}
+K(\mathbf{x}, d\mathbf{y}) = q(\mathbf{y} \mid \mathbf{x}) \alpha(\mathbf{x}, \mathbf{y}) d\mathbf{y}.
+\end{equation}
+The detailed balance condition with respect to $\pi(\mathbf{x}) = \frac{\tilde{\pi}(\mathbf{x})}{Z}$ requires:
+\begin{equation}
+\pi(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x}) \alpha(\mathbf{x}, \mathbf{y}) = \pi(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y}) \alpha(\mathbf{y}, \mathbf{x}).
+\end{equation}
+Rearranging the ratio of acceptance probabilities:
+\begin{equation}
+\frac{\alpha(\mathbf{x}, \mathbf{y})}{\alpha(\mathbf{y}, \mathbf{x})} = \frac{\pi(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}{\pi(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x})} = \frac{\frac{\tilde{\pi}(\mathbf{y})}{Z} q(\mathbf{x} \mid \mathbf{y})}{\frac{\tilde{\pi}(\mathbf{x})}{Z} q(\mathbf{y} \mid \mathbf{x})} = \frac{\tilde{\pi}(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}{\tilde{\pi}(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x})} \triangleq \rho(\mathbf{x}, \mathbf{y}).
+\end{equation}
+Notice that the intractable partition function $Z$ cancels identically!
+To maximize the acceptance probabilities subject to $0 \le \alpha(\mathbf{x}, \mathbf{y}) \le 1$ and $0 \le \alpha(\mathbf{y}, \mathbf{x}) \le 1$:
+\begin{itemize}
+    \item If $\rho(\mathbf{x}, \mathbf{y}) \ge 1$, set $\alpha(\mathbf{x}, \mathbf{y}) = 1 \implies \alpha(\mathbf{y}, \mathbf{x}) = \frac{1}{\rho(\mathbf{x}, \mathbf{y})} \le 1$.
+    \item If $\rho(\mathbf{x}, \mathbf{y}) < 1$, set $\alpha(\mathbf{y}, \mathbf{x}) = 1 \implies \alpha(\mathbf{x}, \mathbf{y}) = \rho(\mathbf{x}, \mathbf{y}) < 1$.
+\end{itemize}
+Combining both cases into a single unified formula:
+\begin{equation}
+\alpha(\mathbf{x}, \mathbf{y}) = \min\left(1, \rho(\mathbf{x}, \mathbf{y})\right) = \min\left( 1, \frac{\tilde{\pi}(\mathbf{y}) q(\mathbf{x} \mid \mathbf{y})}{\tilde{\pi}(\mathbf{x}) q(\mathbf{y} \mid \mathbf{x})} \right).
+\end{equation}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Correct setup of the continuous detailed balance equality.
+    \item \textbf{2 Points:} Algebraic isolation of the ratio $\frac{\alpha(\mathbf{x}, \mathbf{y})}{\alpha(\mathbf{y}, \mathbf{x})}$ and explicit proof that $Z$ cancels.
+    \item \textbf{2 Points:} Rigorous derivation of the $\min(1, \rho)$ rule from boundary constraints $[0, 1]$.
+\end{itemize}
+
+---
+
+\subsection*{Part (b): Autocorrelation, Asymptotic Variance, and Effective Sample Size [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item The sample path estimator is $\hat{\mu}_N = \frac{1}{N} \sum_{t=0}^{N-1} f(\mathbf{X}_t)$.
+    Its variance under stationarity is:
+    \begin{align}
+    \operatorname{Var}(\hat{\mu}_N) &= \frac{1}{N^2} \sum_{s=0}^{N-1} \sum_{t=0}^{N-1} \operatorname{Cov}\left( f(\mathbf{X}_s), f(\mathbf{X}_t) \right) = \frac{1}{N^2} \sum_{s=0}^{N-1} \sum_{t=0}^{N-1} \sigma_f^2 \rho_{|s-t|} \nonumber \\
+    &= \frac{\sigma_f^2}{N} \left[ 1 + 2 \sum_{k=1}^{N-1} \left( 1 - \frac{k}{N} \right) \rho_k \right].
+    \end{align}
+
+    \item The integrated autocorrelation time is defined as:
+    \begin{equation}
+    \tau_{\text{int}} \triangleq 1 + 2 \sum_{k=1}^\infty \rho_k = \sum_{k=-\infty}^\infty \rho_k.
+    \end{equation}
+    Taking the limit as $N \to \infty$, the factor $\left(1 - \frac{k}{N}\right) \to 1$, yielding:
+    \begin{equation}
+    \lim_{N \to \infty} N \operatorname{Var}(\hat{\mu}_N) = \sigma_f^2 \left( 1 + 2 \sum_{k=1}^\infty \rho_k \right) = \sigma_f^2 \, \tau_{\text{int}} \triangleq \sigma_{\text{asymp}}^2.
+    \end{equation}
+
+    \item Effective Sample Size (ESS) is defined by equating MCMC variance to i.i.d.\ variance:
+    \begin{equation}
+    \frac{\sigma_f^2 \tau_{\text{int}}}{N} = \frac{\sigma_f^2}{N_{\text{eff}}} \implies N_{\text{eff}} = \frac{N}{\tau_{\text{int}}}.
+    \end{equation}
+    For an AR(1) process $X_t = \rho X_{t-1} + \epsilon_t$, $\rho_k = \rho^k$.
+    The geometric series evaluates to:
+    \begin{equation}
+    \tau_{\text{int}} = 1 + 2 \sum_{k=1}^\infty \rho^k = 1 + \frac{2\rho}{1 - \rho} = \frac{1 + \rho}{1 - \rho}.
+    \end{equation}
+    For $\rho = 0.95$:
+    \begin{equation}
+    \tau_{\text{int}} = \frac{1 + 0.95}{1 - 0.95} = \frac{1.95}{0.05} = 39.
+    \end{equation}
+    For $N = 50{,}000$:
+    \begin{equation}
+    N_{\text{eff}} = \frac{50{,}000}{39} \approx \mathbf{1{,}282}.
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Full derivation of double sum variance expansion.
+    \item \textbf{2 Points:} Formal definition of $\tau_{\text{int}}$ and proof of asymptotic variance limit.
+    \item \textbf{3 Points:} Correct derivation of $\tau_{\text{int}} = \frac{1+\rho}{1-\rho}$ and accurate numerical calculation of $N_{\text{eff}} \approx 1{,}282$.
+\end{itemize}
+
+---
+
+\subsection*{Part (c): High-Dimensional Optimal Scaling and 0.234 Acceptance Rate [7 Points]}
+
+\paragraph{Solution:}
+By the Gelman-Roberts-Gilks (1997) theorem, scaling the proposal variance as $\sigma_p^2 = \ell^2 / D$ causes the log-acceptance ratio to converge weakly as $D \to \infty$ to a Gaussian distribution:
+\begin{equation}
+\ln \rho \xrightarrow{d} \mathcal{N}\left( -\frac{\ell^2 I}{2}, \; \ell^2 I \right), \quad \text{where } I = \mathbb{E}_f\left[ \left(\frac{f'}{f}\right)^2 \right].
+\end{equation}
+The expected acceptance rate evaluates to $\bar{\alpha}(\ell) = 2 \, \Phi\left( -\frac{\ell \sqrt{I}}{2} \right)$.
+The exploration speed of coordinate $X_1$ is $h(\ell) = \ell \, \bar{\alpha}(\ell) = 2 \ell \, \Phi\left(-\frac{\ell \sqrt{I}}{2}\right)$.
+Letting $\hat{\ell} = \frac{\ell \sqrt{I}}{2}$, we maximize $\hat{\ell} \, \Phi(-\hat{\ell})$:
+\begin{equation}
+\frac{d}{d\hat{\ell}} \left[ \hat{\ell} \, \Phi(-\hat{\ell}) \right] = \Phi(-\hat{\ell}) - \frac{\hat{\ell}}{\sqrt{2\pi}} e^{-\hat{\ell}^2 / 2} = 0.
+\end{equation}
+The root is $\hat{\ell}^* \approx 1.1906 \implies \ell^* = \frac{2.381}{\sqrt{I}}$.
+At this optimal value:
+\begin{equation}
+\bar{\alpha}^* = 2 \, \Phi(-1.1906) \approx 2(0.1169) = \mathbf{0.2338} \approx \mathbf{23.4\%}.
+\end{equation}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Statement of the Gaussian asymptotic limit $\mathcal{N}(-\sigma^2/2, \sigma^2)$.
+    \item \textbf{2 Points:} Exact formula for $\bar{\alpha} = 2\Phi(-\ell\sqrt{I}/2)$.
+    \item \textbf{3 Points:} Setting up derivative of speed measure and deriving $\alpha^* \approx 0.234$.
+\end{itemize}
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Question 2: Gibbs Sampling, Markov Random Fields, and Variance Reduction (20 Points Total)}
+
+\subsection*{Part (a): Gibbs as Metropolis-Hastings with Unit Acceptance [6 Points]}
+
+\paragraph{Solution:}
+Let candidate $\mathbf{y} = (y_i, \mathbf{x}_{-i})$ be proposed according to:
+\begin{equation}
+q_i(\mathbf{y} \mid \mathbf{x}) = p(y_i \mid \mathbf{x}_{-i}) \delta(\mathbf{y}_{-i} - \mathbf{x}_{-i}).
+\end{equation}
+The target density factorizes as $p(\mathbf{x}) = p(x_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i})$ and $p(\mathbf{y}) = p(y_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i})$.
+The Metropolis-Hastings acceptance ratio is:
+\begin{align}
+\frac{p(\mathbf{y}) q_i(\mathbf{x} \mid \mathbf{y})}{p(\mathbf{x}) q_i(\mathbf{y} \mid \mathbf{x})} &= \frac{\left[ p(y_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i}) \right] \cdot \left[ p(x_i \mid \mathbf{x}_{-i}) \delta(\mathbf{x}_{-i} - \mathbf{y}_{-i}) \right]}{\left[ p(x_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i}) \right] \cdot \left[ p(y_i \mid \mathbf{x}_{-i}) \delta(\mathbf{y}_{-i} - \mathbf{x}_{-i}) \right]} \nonumber \\
+&= \frac{p(y_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i}) p(x_i \mid \mathbf{x}_{-i})}{p(x_i \mid \mathbf{x}_{-i}) p(\mathbf{x}_{-i}) p(y_i \mid \mathbf{x}_{-i})} = 1.0.
+\end{align}
+Therefore:
+\begin{equation}
+\alpha_i(\mathbf{x}, \mathbf{y}) = \min(1, 1.0) = \mathbf{1.0}.
+\end{equation}
+Every proposed full-conditional state is accepted unconditionally with zero probability of rejection.
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Correct definition of proposal and target factorizations.
+    \item \textbf{2 Points:} Full algebraic cancellation showing ratio equals 1.
+    \item \textbf{2 Points:} Concluding that acceptance probability is identically 1.
+\end{itemize}
+
+---
+
+\subsection*{Part (b): Markov Random Fields and Bipartite Parallel Sampling [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item By the Hammersley-Clifford theorem, an MRF factorizes over maximal cliques $\mathcal{C}$: $p(\mathbf{x}) = \frac{1}{Z} \prod_{C \in \mathcal{C}} \psi_C(\mathbf{x}_C)$.
+    The full conditional is:
+    \begin{equation}
+    p(x_i \mid \mathbf{x}_{-i}) = \frac{\prod_{C \in \mathcal{C}: i \in C} \psi_C(\mathbf{x}_C)}{\int \prod_{C \in \mathcal{C}: i \in C} \psi_C(x_i', \mathbf{x}_{C \setminus \{i\}}) dx_i'}.
+    \end{equation}
+    All clique potentials not containing node $i$ cancel from the numerator and denominator.
+    Since cliques containing $i$ only involve immediate graphical neighbors, $p(x_i \mid \mathbf{x}_{-i})$ depends strictly on $\operatorname{MB}(x_i) = \mathcal{N}(i)$.
+
+    \item On a 2D square lattice, the graph is bipartite.
+    Under the checkerboard splitting $\Lambda = \Lambda_{\text{even}} \cup \Lambda_{\text{odd}}$, all neighbors of any even site are odd sites: $\mathcal{N}(i, j) \subset \Lambda_{\text{odd}}$ for all $(i, j) \in \Lambda_{\text{even}}$.
+    Conditioned on $\Lambda_{\text{odd}}$, all even spins are mutually conditionally independent:
+    $$p(\mathbf{s}_{\text{even}} \mid \mathbf{s}_{\text{odd}}) = \prod_{(i, j) \in \Lambda_{\text{even}}} p(s_{i, j} \mid \mathbf{s}_{\mathcal{N}(i, j)}).$$
+    All $L^2/2$ even spins can be updated simultaneously in parallel on vector/GPU hardware, followed by all $L^2/2$ odd spins.
+
+    \item Near $T_c$, the correlation length diverges ($\xi \to \infty$).
+    Single-spin flips propagate information diffusively, requiring $\tau_{\text{int}} \sim L^{2.17}$ sweeps.
+    The Swendsen-Wang algorithm places active bonds $b_{ij}=1$ between aligned spins with probability $p = 1 - e^{-2\beta J}$.
+    Connected components form macroscopic clusters that flip collectively with probability $1/2$.
+    Updating entire correlated domains of scale $\xi$ in a single step collapses the critical exponent to $z \approx 0.25$.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Hammersley-Clifford proof of Markov blanket localization.
+    \item \textbf{2 Points:} Checkerboard bipartite decomposition and parallelization proof.
+    \item \textbf{3 Points:} Physical explanation of critical slowing down and Swendsen-Wang bond percolation.
+\end{itemize}
+
+---
+
+\subsection*{Part (c): Liu-Wong-Kong Theorem and Bivariate Gaussian Autocorrelation [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item The Liu-Wong-Kong theorem states that grouping variables into blocks strictly expands the spectral gap: $\gamma_{\text{block}} \ge \gamma_{\text{std}}$, and reduces asymptotic variance: $\sigma_{\text{asymp}}^2(f, \mathcal{T}_{\text{block}}) \le \sigma_{\text{asymp}}^2(f, \mathcal{T}_{\text{std}})$.
+    \item For a bivariate Gaussian with correlation $\rho$, systematic Gibbs updates:
+    $$x_1^{(t+1)} = \rho x_2^{(t)} + \sqrt{1 - \rho^2} \epsilon_1, \quad x_2^{(t+1)} = \rho x_1^{(t+1)} + \sqrt{1 - \rho^2} \epsilon_2.$$
+    Substituting $x_2^{(t)} = \rho x_1^{(t)} + \sqrt{1 - \rho^2} \epsilon_2^{(t)}$:
+    $$x_1^{(t+1)} = \rho^2 x_1^{(t)} + \eta_t.$$
+    This is an AR(1) process with autoregressive parameter $\lambda = \rho^2$.
+    The integrated autocorrelation time is:
+    $$\tau_{\text{int}} = \frac{1 + \lambda}{1 - \lambda} = \frac{1 + \rho^2}{1 - \rho^2}.$$
+    As $\rho \to 1$, $\tau_{\text{int}} \to \infty$ quadratically.
+    \item In Blocked Gibbs, $(x_1, x_2)$ are sampled jointly: $\mathbf{x}^{(t+1)} \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$.
+    Consecutive samples are completely independent, so $\rho_k = 0$ for all $k \ge 1 \implies \tau_{\text{int}} = 1 + 2(0) = \mathbf{1.0}$.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Accurate statement of Liu-Wong-Kong theorem.
+    \item \textbf{3 Points:} Step-by-step derivation of AR(1) process with parameter $\rho^2$ and $\tau_{\text{int}} = \frac{1+\rho^2}{1-\rho^2}$.
+    \item \textbf{2 Points:} Explanation of joint sampling yielding $\tau_{\text{int}} = 1.0$.
+\end{itemize}
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Question 3: Hamiltonian Mechanics on Symplectic Manifolds (20 Points Total)}
+
+\subsection*{Part (a): Invariance of Symplectic 2-Form and Liouville's Theorem [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item Let $\omega = \sum_{i=1}^D dq_i \wedge dp_i$ and $X_H = \sum_i \left( \frac{\partial H}{\partial p_i} \frac{\partial}{\partial q_i} - \frac{\partial H}{\partial q_i} \frac{\partial}{\partial p_i} \right)$.
+    The interior product is:
+    $$\iota_{X_H} \omega = \sum_{i=1}^D \left[ \left(\iota_{X_H} dq_i\right) dp_i - dq_i \left(\iota_{X_H} dp_i\right) \right] = \sum_{i=1}^D \left[ \frac{\partial H}{\partial p_i} dp_i - dq_i \left(-\frac{\partial H}{\partial q_i}\right) \right] = dH.$$
+    (Using orientation convention $\omega = \sum dp_i \wedge dq_i$ gives $-dH$).
+
+    \item By Cartan's homotopy formula: $\mathcal{L}_{X_H} \omega = \iota_{X_H}(d\omega) + d(\iota_{X_H} \omega)$.
+    Because $\omega$ is closed, $d\omega = 0$.
+    Because $dH$ is exact, $d(\iota_{X_H} \omega) = d(dH) = d^2 H = 0$.
+    Thus:
+    $$\mathcal{L}_{X_H} \omega = 0 + 0 = \mathbf{0}.$$
+
+    \item The volume form is $\Omega = \frac{1}{D!} \omega^{\wedge D}$.
+    Differentiating along the flow:
+    $$\mathcal{L}_{X_H} \Omega = \frac{1}{D!} \sum_{k=1}^D \omega \wedge \dots \wedge (\mathcal{L}_{X_H} \omega) \wedge \dots \wedge \omega = 0.$$
+    Because the Lie derivative of the volume form vanishes, the phase space divergence is zero: $\nabla \cdot \mathbf{v} = 0$.
+    By Jacobi's formula, $\frac{d}{dt} \det \mathbf{J}_t = (\det \mathbf{J}_t)(\nabla \cdot \mathbf{v}) = 0 \implies |\det \mathbf{J}_t| = |\det \mathbf{J}_0| = \mathbf{1}$.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Contraction $\iota_{X_H} \omega = -dH$.
+    \item \textbf{2 Points:} Application of Cartan's formula proving $\mathcal{L}_{X_H} \omega = 0$.
+    \item \textbf{3 Points:} Exterior power derivation of Liouville's theorem $|\det \mathbf{J}_t| = 1$.
+\end{itemize}
+
+---
+
+\subsection*{Part (b): Energy Conservation and Time-Reversibility [6 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item By the chain rule:
+    $$\frac{dH}{dt} = \sum_{i=1}^D \left( \frac{\partial H}{\partial q_i} \dot{q}_i + \frac{\partial H}{\partial p_i} \dot{p}_i \right) = \sum_{i=1}^D \left( \frac{\partial H}{\partial q_i} \frac{\partial H}{\partial p_i} - \frac{\partial H}{\partial p_i} \frac{\partial H}{\partial q_i} \right) = 0.$$
+    Total mechanical energy is strictly conserved.
+
+    \item Under time inversion $t \mapsto -t$ and momentum negation $\mathbf{p} \mapsto -\mathbf{p}$:
+    $$\frac{d\mathbf{q}}{d(-t)} = -\dot{\mathbf{q}} = -\mathbf{M}^{-1}\mathbf{p} = \mathbf{M}^{-1}(-\mathbf{p}), \quad \frac{d(-\mathbf{p})}{d(-t)} = \dot{\mathbf{p}} = -\nabla U(\mathbf{q}).$$
+    The equations of motion are invariant under the involution $\mathcal{R}(\mathbf{q}, \mathbf{p}) = (\mathbf{q}, -\mathbf{p})$, proving $\mathcal{R} \circ \Phi_t \circ \mathcal{R} \circ \Phi_t = \operatorname{Id}$.
+\end{enumerate}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{3 Points:} Full algebraic derivation of $\frac{dH}{dt} = 0$.
+    \item \textbf{3 Points:} Formal proof of time-reversibility under momentum negation involution.
+\end{itemize}
+
+---
+
+\subsection*{Part (c): Typical Set Geometry and Ballistic Acceleration [7 Points]}
+
+\paragraph{Solution:}
+In $D$ dimensions, the radial volume element is $r^{D-1} dr$, while the Gaussian density is $e^{-r^2/2}$.
+The radial probability measure concentrates in a thin hyperspherical shell (typical set) of radius $r \approx \sqrt{D}$ and thickness $\Delta r \sim \mathcal{O}(1)$.
+\begin{itemize}
+    \item \textbf{Random-Walk Metropolis:} Proposals are blind random perturbations.
+    To avoid stepping outside the typical shell of width $\mathcal{O}(1)$, the proposal variance must be restricted to $\sigma^2 \sim 1/D$.
+    Because motion is diffusive, covering distance $R \sim \sqrt{D}$ requires $N \sim R^2 / \sigma^2 \sim (\sqrt{D})^2 / (1/D) = \mathcal{O}(D^2)$ steps.
+    \item \textbf{Hamiltonian Monte Carlo:} Utilizes the gradient $\nabla U(\mathbf{q})$ to compute forces and auxiliary momentum $\mathbf{p}$ to maintain physical inertia.
+    Because energy is conserved, the particle orbits \textit{along} the typical set rather than diffusing radially.
+    Moving ballistically with velocity $v \sim \mathcal{O}(1)$ across distance $R \sim \sqrt{D}$ requires time $\tau \sim \sqrt{D}$.
+    Discretizing with stable step size $\epsilon \sim D^{-1/4}$ requires only $L \sim D^{1/4}$ steps, achieving an acceleration from $\mathcal{O}(D^2)$ to $\mathcal{O}(D^{1/4})$.
+\end{itemize}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{3 Points:} Mathematical description of typical set radius $r \sim \sqrt{D}$ and width $\mathcal{O}(1)$.
+    \item \textbf{2 Points:} Diffusive scaling proof showing $\mathcal{O}(D^2)$ steps for RWMH.
+    \item \textbf{2 Points:} Ballistic orbit proof showing $\mathcal{O}(D^{1/4})$ scaling for HMC.
+\end{itemize}
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Question 4: Symplectic Integrators and Backward Error Analysis (20 Points Total)}
+
+\subsection*{Part (a): Strang Splitting and Symplecticity of Leapfrog [7 Points]}
+
+\paragraph{Solution:}
+The Leapfrog map $\Psi_\epsilon$ is:
+\begin{align}
+\mathbf{p}_{1/2} &= \mathbf{p}_0 - \frac{\epsilon}{2} \nabla U(\mathbf{q}_0), \\
+\mathbf{q}_1 &= \mathbf{q}_0 + \epsilon \mathbf{M}^{-1} \mathbf{p}_{1/2}, \\
+\mathbf{p}_1 &= \mathbf{p}_{1/2} - \frac{\epsilon}{2} \nabla U(\mathbf{q}_1).
+\end{align}
+The Jacobian matrices are:
+\begin{equation}
+\mathbf{J}_1 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2}\nabla^2 U(\mathbf{q}_0) & \mathbf{I} \end{pmatrix}, \quad \mathbf{J}_2 = \begin{pmatrix} \mathbf{I} & \epsilon \mathbf{M}^{-1} \\ \mathbf{0} & \mathbf{I} \end{pmatrix}, \quad \mathbf{J}_3 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2}\nabla^2 U(\mathbf{q}_1) & \mathbf{I} \end{pmatrix}.
+\end{equation}
+Let $\mathbf{J}_0 = \begin{pmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{pmatrix}$.
+Evaluating for shear matrix $\mathbf{J}_2$:
+\begin{equation}
+\mathbf{J}_2^\top \mathbf{J}_0 \mathbf{J}_2 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ \epsilon \mathbf{M}^{-1} & \mathbf{I} \end{pmatrix} \begin{pmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{pmatrix} \begin{pmatrix} \mathbf{I} & \epsilon \mathbf{M}^{-1} \\ \mathbf{0} & \mathbf{I} \end{pmatrix} = \begin{pmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{pmatrix} = \mathbf{J}_0.
+\end{equation}
+Similarly, $\mathbf{J}_1^\top \mathbf{J}_0 \mathbf{J}_1 = \mathbf{J}_0$ and $\mathbf{J}_3^\top \mathbf{J}_0 \mathbf{J}_3 = \mathbf{J}_0$.
+Because the product of symplectic matrices is symplectic:
+\begin{equation}
+\mathbf{J}_{\Psi_\epsilon}^\top \mathbf{J}_0 \mathbf{J}_{\Psi_\epsilon} = (\mathbf{J}_3 \mathbf{J}_2 \mathbf{J}_1)^\top \mathbf{J}_0 (\mathbf{J}_3 \mathbf{J}_2 \mathbf{J}_1) = \mathbf{J}_0.
+\end{equation}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Explicit Strang splitting formulas.
+    \item \textbf{2 Points:} Block triangular form of sub-step Jacobians.
+    \item \textbf{3 Points:} Explicit matrix verification of the symplectic condition.
+\end{itemize}
+
+---
+
+\subsection*{Part (b): Backward Error Analysis and the Metropolis Filter [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item Backward error analysis establishes that the numerical trajectory follows the continuous flow of the Shadow Hamiltonian:
+    $$\tilde{H}(\mathbf{q}, \mathbf{p}) = H(\mathbf{q}, \mathbf{p}) + \epsilon^2 H_2(\mathbf{q}, \mathbf{p}) + \mathcal{O}(\epsilon^4),$$
+    where $H_2(\mathbf{q}, \mathbf{p}) = \frac{1}{12} \mathbf{p}^\top \mathbf{M}^{-1} \nabla^2 U(\mathbf{q}) \mathbf{M}^{-1} \mathbf{p} - \frac{1}{24} (\nabla U)^\top \mathbf{M}^{-1} \nabla U$.
+
+    \item Because Leapfrog is symplectic, it conserves $\tilde{H}$ to exponential precision: $|\tilde{H}(t) - \tilde{H}(0)| \le C e^{-c/\epsilon}$.
+    Subtracting $H$:
+    $$|H(t) - H(0)| = \epsilon^2 |H_2(t) - H_2(0)| + \mathcal{O}(\epsilon^4) \le K \epsilon^2.$$
+    Energy errors do not drift, but oscillate within a bounded $\mathcal{O}(\epsilon^2)$ band forever.
+
+    \item The candidate proposal is generated by the deterministic map $\Psi = \mathcal{R} \circ \Psi_\epsilon^L$, with proposal density $q(\mathbf{z}^* \mid \mathbf{z}) = \delta(\mathbf{z}^* - \Psi(\mathbf{z}))$.
+    Because $\Psi$ is an involution ($\Psi \circ \Psi = \operatorname{Id}$) and has unit Jacobian determinant ($|\det \mathbf{J}_\Psi| = 1$):
+    $$\frac{p(\mathbf{z}^*) q(\mathbf{z} \mid \mathbf{z}^*)}{p(\mathbf{z}) q(\mathbf{z}^* \mid \mathbf{z})} = \frac{e^{-H(\mathbf{z}^*)}}{e^{-H(\mathbf{z})}} \cdot \frac{1}{|\det \mathbf{J}_\Psi|} = e^{-\Delta H}.$$
+    The Metropolis filter $\alpha = \min(1, e^{-\Delta H})$ strictly satisfies detailed balance with respect to the exact target $e^{-H(\mathbf{z})}$, eliminating all $\mathcal{O}(\epsilon^2)$ discretization artifacts.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Shadow Hamiltonian expansion and $H_2$ formula.
+    \item \textbf{2 Points:} Proof of bounded energy fluctuations from $\tilde{H}$ conservation.
+    \item \textbf{3 Points:} Formal proof that Metropolis filter restores exact stationarity.
+\end{itemize}
+
+---
+
+\subsection*{Part (c): Linear Stability Limit for Harmonic Oscillator [6 Points]}
+
+\paragraph{Solution:}
+For $\ddot{q} + \omega^2 q = 0$, the Leapfrog update matrix is:
+\begin{equation}
+\mathbf{T}_{\text{LF}} = \begin{pmatrix} 1 - \frac{\epsilon^2 \omega^2}{2} & \epsilon \\ -\epsilon \omega^2 \left(1 - \frac{\epsilon^2 \omega^2}{4}\right) & 1 - \frac{\epsilon^2 \omega^2}{2} \end{pmatrix}.
+\end{equation}
+The eigenvalues satisfy $\lambda^2 - 2\left(1 - \frac{\epsilon^2\omega^2}{2}\right)\lambda + 1 = 0$:
+\begin{equation}
+\lambda_{\pm} = \left(1 - \frac{\epsilon^2\omega^2}{2}\right) \pm i \epsilon\omega \sqrt{1 - \frac{\epsilon^2\omega^2}{4}}.
+\end{equation}
+For the trajectory to remain bounded on an ellipse ($|\lambda_{\pm}| = 1$), the term under the square root must be strictly positive:
+\begin{equation}
+1 - \frac{\epsilon^2\omega^2}{4} > 0 \implies \epsilon^2 \omega^2 < 4 \implies \boldsymbol{\epsilon < \frac{2}{\omega}}.
+\end{equation}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{2 Points:} Transfer matrix setup.
+    \item \textbf{2 Points:} Eigenvalue equation derivation.
+    \item \textbf{2 Points:} Strict inequality $\epsilon < 2/\omega$.
+\end{itemize}
+
+\vspace{2em}
+\hrule
+\vspace{2em}
+
+\section*{Question 5: Automated NUTS and Riemann Manifold HMC (20 Points Total)}
+
+\subsection*{Part (a): NUTS Stopping Condition and Binary Tree Invariance [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item The squared distance is $D^2(t) = \|\mathbf{q}(t) - \mathbf{q}_0\|^2$.
+    Differentiating:
+    $$\frac{d}{dt} D^2(t) = 2(\mathbf{q}(t) - \mathbf{q}_0)^\top \dot{\mathbf{q}}(t) = 2(\mathbf{q}(t) - \mathbf{q}_0)^\top \mathbf{M}^{-1} \mathbf{p}(t).$$
+    Distance begins contracting when the projection becomes negative: $(\mathbf{q}(t) - \mathbf{q}_0)^\top \mathbf{M}^{-1} \mathbf{p}(t) < 0$.
+
+    \item NUTS builds a balanced binary tree by choosing forward or backward integration $v \in \{-1, +1\}$ uniformly at random at each doubling stage $j$.
+    The probability of generating tree $\mathcal{T}$ from state $\mathbf{z}_A$ equals the probability of generating $\mathcal{T}$ from state $\mathbf{z}_B$: $\mathbb{P}(\mathcal{T} \mid \mathbf{z}_A) = \mathbb{P}(\mathcal{T} \mid \mathbf{z}_B) = (1/2)^J$.
+    Under multinomial weighting $w_i = \exp(-H(\mathbf{z}_i))$:
+    $$p(\mathbf{z}_A) T(\mathbf{z}_A \to \mathbf{z}_B) = \frac{e^{-H(\mathbf{z}_A)}}{Z_H} \sum_{\mathcal{T}} \left(\frac{1}{2}\right)^J \frac{e^{-H(\mathbf{z}_B)}}{\sum_{i \in \mathcal{T}} e^{-H(\mathbf{z}_i)}} = p(\mathbf{z}_B) T(\mathbf{z}_B \to \mathbf{z}_A).$$
+    Detailed balance is strictly preserved.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{3 Points:} Dot product derivation of the U-turn condition.
+    \item \textbf{4 Points:} Proof of detailed balance under binary tree doubling and multinomial weights.
+\end{itemize}
+
+---
+
+\subsection*{Part (b): Riemann Manifold HMC and Generalized Leapfrog [7 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item The non-separable Hamiltonian is:
+    $$H(\mathbf{q}, \mathbf{p}) = U(\mathbf{q}) + \frac{1}{2}\ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2}\mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1}\mathbf{p}.$$
+
+    \item The Generalized Leapfrog integrator equations are:
+    \begin{align}
+    \mathbf{p}\left(t + \frac{\epsilon}{2}\right) &= \mathbf{p}(t) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right) \right), \\
+    \mathbf{q}(t + \epsilon) &= \mathbf{q}(t) + \frac{\epsilon}{2} \left[ \nabla_{\mathbf{p}} H\left(\mathbf{q}(t), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right)\right) + \nabla_{\mathbf{p}} H\left(\mathbf{q}(t + \epsilon), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right)\right) \right], \\
+    \mathbf{p}(t + \epsilon) &= \mathbf{p}\left(t + \frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t + \epsilon), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right) \right).
+    \end{align}
+    Because $\mathbf{p}(t+\epsilon/2)$ appears inside $\nabla_{\mathbf{q}} H$ (due to position-dependent metric in kinetic energy), the half-step kick cannot be computed explicitly.
+    Picard fixed-point iteration is required to solve the implicit algebraic equations to machine tolerance.
+\end{enumerate}
+
+\paragraph{Grading Rubric [7 Points]:}
+\begin{itemize}
+    \item \textbf{3 Points:} Total Riemannian Hamiltonian with log-determinant volume correction.
+    \item \textbf{4 Points:} Generalized Leapfrog implicit equations and Picard contraction explanation.
+\end{itemize}
+
+---
+
+\subsection*{Part (c): Geometric MCMC Diagnostics [6 Points]}
+
+\paragraph{Solution:}
+\begin{enumerate}[(i)]
+    \item \textbf{Divergent Transition ($\Delta H > 1000$):} Signals that the trajectory has entered a region where local curvature exceeds the stability threshold ($\epsilon > 2/\sqrt{\lambda_{\max}}$), causing the symplectic integrator to de-orbit.
+    Even a single divergence indicates that the chain cannot properly explore high-curvature areas (such as funnel necks), introducing systematic posterior bias.
+
+    \item \textbf{E-BFMI $< 0.30$:} The Energy Bayesian Fraction of Missing Information measures the ratio of transition energy variance to marginal energy variance: $\operatorname{E-BFMI} = \frac{\operatorname{Var}(\Delta E)}{2 \operatorname{Var}(E)}$.
+    Values below $0.30$ indicate that momentum refreshment fails to thermalize across different energy shells, leaving the sampler trapped in narrow energy bands and failing to explore heavy tails.
+\end{enumerate}
+
+\paragraph{Grading Rubric [6 Points]:}
+\begin{itemize}
+    \item \textbf{3 Points:} Physical and geometric explanation of divergent transitions.
+    \item \textbf{3 Points:} Definition and diagnostic interpretation of low E-BFMI.
+\end{itemize}
+
+\end{document}

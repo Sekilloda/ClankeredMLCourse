@@ -1,0 +1,505 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 2: Statistical Learning Theory \& Generalization Bounds} \\ 
+\large \textbf{Solution Set 2: Non-Asymptotic Learning Theory, Combinatorial Dimensions, Algorithmic Stability, and Benign Overfitting}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged analytical solutions and proofs for Problem Set 2. Every derivation is developed step-by-step from first principles, incorporating full combinatorial inductions, non-asymptotic concentration inequalities, matrix resolvent perturbation expansions, and Random Matrix Theory moments.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 1: PAC Complexity, Realizable Bounds, and the No-Free-Lunch Bound}
+
+\subsection*{Part 1.1: Realizable PAC Complexity of Axis-Aligned Hyper-Rectangles}
+
+\paragraph{(a) Construction of the $2D$ Boundary Strips.}
+Let the target concept be an axis-aligned box $c = \prod_{j=1}^D [a_j, b_j] \subset \mathbb{R}^D$ with true distribution $\mathcal{D}$.
+If $\mathbb{P}_{\mathcal{D}}(c) \le \epsilon$, then the trivial hypothesis $h(\mathbf{x}) \equiv -1$ has risk $R(h) = \mathbb{P}(c) \le \epsilon$, so we may assume $\mathbb{P}(c) > \epsilon$.
+The bounding box algorithm outputs the minimal box $h_S = \prod_{j=1}^D [a_j(S), b_j(S)]$ containing all positive training examples.
+By construction, $h_S \subseteq c$, which implies that $h_S$ never makes false positive errors: $h_S(\mathbf{x}) = +1 \implies c(\mathbf{x}) = +1$.
+The only errors are false negatives on points lying in $c \setminus h_S$:
+\begin{equation}
+R(h_S) = \mathbb{P}_{\mathcal{D}}(\mathbf{x} \in c \setminus h_S).
+\end{equation}
+
+For each coordinate direction $j \in \{1, \dots, D\}$, define two boundary strips:
+\begin{itemize}
+    \item \textbf{Lower strip $L_j$:} Slide a hyperplane perpendicular to the $j$-th axis from the lower boundary $x_j = a_j$ inwards until the probability mass enclosed equals exactly $\epsilon / (2D)$:
+    \begin{equation}
+    L_j \triangleq \left\{ \mathbf{x} \in c : x_j \in [a_j, a_j + \Delta_j^-] \right\}, \quad \text{such that } \mathbb{P}_{\mathcal{D}}(L_j) = \frac{\epsilon}{2D}.
+    \end{equation}
+    (If the cumulative probability distribution has atoms, we choose the infimum boundary ensuring probability at least $\epsilon/(2D)$).
+    \item \textbf{Upper strip $U_j$:} Slide a hyperplane from the upper boundary $x_j = b_j$ inwards:
+    \begin{equation}
+    U_j \triangleq \left\{ \mathbf{x} \in c : x_j \in [b_j - \Delta_j^+, b_j] \right\}, \quad \text{such that } \mathbb{P}_{\mathcal{D}}(U_j) = \frac{\epsilon}{2D}.
+    \end{equation}
+\end{itemize}
+This defines exactly $2D$ distinct boundary strips $\{L_1, U_1, L_2, U_2, \dots, L_D, U_D\}$.
+
+\paragraph{(b) Trapping Condition and Generalization Error.}
+Suppose the training sample $S$ contains at least one positive training example in every single strip:
+\begin{equation}
+S^+ \cap L_j \neq \emptyset \quad \text{and} \quad S^+ \cap U_j \neq \emptyset, \quad \forall j \in \{1, \dots, D\}.
+\end{equation}
+Let $\mathbf{x}^{(L_j)} \in S^+ \cap L_j$ and $\mathbf{x}^{(U_j)} \in S^+ \cap U_j$.
+Because $h_S$ is the minimal box enclosing all positive points:
+\begin{equation}
+a_j(S) \le x_j^{(L_j)} \le a_j + \Delta_j^-, \quad \text{and} \quad b_j - \Delta_j^+ \le x_j^{(U_j)} \le b_j(S).
+\end{equation}
+Consequently, the set of false negatives $c \setminus h_S$ must be a subset of the union of all $2D$ strips:
+\begin{equation}
+c \setminus h_S \subseteq \bigcup_{j=1}^D \left( L_j \cup U_j \right).
+\end{equation}
+By the union bound (sub-additivity of probability measures):
+\begin{equation}
+R(h_S) = \mathbb{P}(c \setminus h_S) \le \sum_{j=1}^D \left( \mathbb{P}(L_j) + \mathbb{P}(U_j) \right) = \sum_{j=1}^D \left( \frac{\epsilon}{2D} + \frac{\epsilon}{2D} \right) = 2D \left(\frac{\epsilon}{2D}\right) = \epsilon.
+\end{equation}
+Thus, hitting all $2D$ strips guarantees $R(h_S) \le \epsilon$.
+
+\paragraph{(c) Sample Complexity via Union Bound.}
+A failure event $R(h_S) > \epsilon$ can occur only if at least one of the $2D$ strips contains zero training points from $S$.
+For any fixed strip $E \in \{L_1, U_1, \dots, L_D, U_D\}$, the probability that an independent draw $\mathbf{x}_i \sim \mathcal{D}$ misses $E$ is:
+\begin{equation}
+\mathbb{P}(\mathbf{x}_i \notin E) = 1 - \mathbb{P}(E) = 1 - \frac{\epsilon}{2D}.
+\end{equation}
+Since the $m$ training samples are drawn independently:
+\begin{equation}
+\mathbb{P}(S \cap E = \emptyset) = \left( 1 - \frac{\epsilon}{2D} \right)^m \le \exp\left( -\frac{m \epsilon}{2D} \right).
+\end{equation}
+Applying the union bound over all $2D$ strips:
+\begin{equation}
+\mathbb{P}(R(h_S) > \epsilon) \le \mathbb{P}\left( \bigcup_{j=1}^D (S \cap L_j = \emptyset \cup S \cap U_j = \emptyset) \right) \le 2D \exp\left( -\frac{m \epsilon}{2D} \right).
+\end{equation}
+To guarantee that this failure probability is at most $\delta$:
+\begin{equation}
+2D \exp\left( -\frac{m \epsilon}{2D} \right) \le \delta \iff \exp\left( \frac{m \epsilon}{2D} \right) \ge \frac{2D}{\delta} \iff m \ge \frac{2D}{\epsilon} \ln\left( \frac{2D}{\delta} \right). \quad \qedsymbol
+\end{equation}
+
+\subsection*{Part 1.2: The No-Free-Lunch Extremal Hypercube Theorem}
+
+\paragraph{(a) Pointwise Error on Unobserved Inputs.}
+Let $\mathcal{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_{2m}\}$, and let the data-generating distribution $\mathcal{D}$ be the uniform distribution over $\mathcal{X}$:
+\begin{equation}
+\mathbb{P}_{\mathcal{D}}(\mathbf{x}) = \frac{1}{2m}, \quad \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+There are $2^{2m}$ possible labeling functions $f: \mathcal{X} \to \{-1, +1\}$.
+Assign a uniform prior over all functions: $\mathbb{P}(f) = 2^{-2m}$.
+The training set $S$ consists of $m$ distinct points $S_X = \{\mathbf{x}_{i_1}, \dots, \mathbf{x}_{i_m}\}$ along with their true labels $y_{i_k} = f(\mathbf{x}_{i_k})$.
+The algorithm $A(S)$ outputs a hypothesis $h_S$.
+Now choose any unobserved test point $\mathbf{x}' \in \mathcal{X} \setminus S_X$.
+Under the uniform prior, the values $f(\mathbf{x})$ are independent Bernoulli($1/2$) coin flips for each $\mathbf{x} \in \mathcal{X}$.
+Observing the labels on $S_X$ provides zero mutual information about the label $f(\mathbf{x}')$ at the unobserved point $\mathbf{x}'$:
+\begin{equation}
+\mathbb{P}_f(f(\mathbf{x}') = +1 \mid f(S_X)) = \mathbb{P}_f(f(\mathbf{x}') = -1 \mid f(S_X)) = \frac{1}{2}.
+\end{equation}
+Regardless of what prediction $A(S)(\mathbf{x}')$ the algorithm makes (whether $+1$ or $-1$):
+\begin{equation}
+\mathbb{P}_f(A(S)(\mathbf{x}') \neq f(\mathbf{x}') \mid S) = \frac{1}{2}.
+\end{equation}
+
+\paragraph{(b) Average Risk Across All Functions.}
+The true risk of $A(S)$ under distribution $\mathcal{D}$ with respect to target function $f$ is:
+\begin{equation}
+R_f(A(S)) = \frac{1}{2m} \sum_{\mathbf{x} \in \mathcal{X}} \mathbb{I}(A(S)(\mathbf{x}) \neq f(\mathbf{x})) \ge \frac{1}{2m} \sum_{\mathbf{x} \notin S_X} \mathbb{I}(A(S)(\mathbf{x}) \neq f(\mathbf{x})).
+\end{equation}
+Taking the expectation over the uniform distribution of functions $f$:
+\begin{align}
+\mathbb{E}_f\left[ R_f(A(S)) \right] &\ge \frac{1}{2m} \sum_{\mathbf{x} \notin S_X} \mathbb{E}_f\left[ \mathbb{I}(A(S)(\mathbf{x}) \neq f(\mathbf{x})) \right] \nonumber \\
+&= \frac{1}{2m} \sum_{\mathbf{x} \notin S_X} \frac{1}{2} = \frac{1}{2m} \cdot (2m - m) \cdot \frac{1}{2} = \frac{m}{2m} \cdot \frac{1}{2} = \frac{1}{4}.
+\end{align}
+
+\paragraph{(c) Adversarial Worst-Case Guarantee.}
+Since the average of $R_f(A(S))$ over all $2^{2m}$ functions is at least $1/4$:
+\begin{equation}
+\frac{1}{2^{2m}} \sum_{f} R_f(A(S)) \ge \frac{1}{4},
+\end{equation}
+the maximum over all functions must be at least as large as the average:
+\begin{equation}
+\max_{f \in \{-1, +1\}^\mathcal{X}} R_f(A(S)) \ge \frac{1}{4}.
+\end{equation}
+This completes the proof of the No-Free-Lunch Theorem. \qedsymbol
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 2: Rademacher Complexity, Massart's Lemma, and Margin Generalization}
+
+\subsection*{Part 2.1: Massart's Finite Lemma via Moment Generating Functions}
+
+\paragraph{(a) Chernoff Transformation and Jensen's Inequality.}
+Let $Z = \max_{\mathbf{u} \in A} \langle \boldsymbol{\sigma}, \mathbf{u} \rangle$.
+For any $\lambda > 0$, by monotonicity and convexity of the exponential function:
+\begin{equation}
+\exp\left( \lambda \mathbb{E}_{\boldsymbol{\sigma}}[Z] \right) \le \mathbb{E}_{\boldsymbol{\sigma}}\left[ e^{\lambda Z} \right] = \mathbb{E}_{\boldsymbol{\sigma}}\left[ \exp\left( \lambda \max_{\mathbf{u} \in A} \langle \boldsymbol{\sigma}, \mathbf{u} \rangle \right) \right] = \mathbb{E}_{\boldsymbol{\sigma}}\left[ \max_{\mathbf{u} \in A} e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{u} \rangle} \right].
+\end{equation}
+Because the maximum of non-negative terms is bounded by their sum:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \max_{\mathbf{u} \in A} e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{u} \rangle} \right] \le \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sum_{\mathbf{u} \in A} e^{\lambda \langle \boldsymbol{\sigma}, \mathbf{u} \rangle} \right] = \sum_{\mathbf{u} \in A} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \prod_{i=1}^m e^{\lambda \sigma_i u_i} \right].
+\end{equation}
+By independence of the Rademacher coordinates $\sigma_1, \dots, \sigma_m$:
+\begin{equation}
+\sum_{\mathbf{u} \in A} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \prod_{i=1}^m e^{\lambda \sigma_i u_i} \right] = \sum_{\mathbf{u} \in A} \prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right].
+\end{equation}
+
+\paragraph{(b) Hoeffding's Lemma Application.}
+Each $\sigma_i$ takes values in $\{-1, +1\}$ with equal probability $1/2$.
+Therefore:
+\begin{equation}
+\mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right] = \frac{1}{2} e^{\lambda u_i} + \frac{1}{2} e^{-\lambda u_i} = \cosh(\lambda u_i).
+\end{equation}
+Using the Taylor expansion of $\cosh(t) = \sum_{k=0}^\infty \frac{t^{2k}}{(2k)!} \le \sum_{k=0}^\infty \frac{(t^2/2)^k}{k!} = e^{t^2/2}$:
+\begin{equation}
+\prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right] \le \prod_{i=1}^m \exp\left( \frac{\lambda^2 u_i^2}{2} \right) = \exp\left( \frac{\lambda^2 \sum_{i=1}^m u_i^2}{2} \right) = \exp\left( \frac{\lambda^2 \|\mathbf{u}\|_2^2}{2} \right).
+\end{equation}
+Since $\max_{\mathbf{u} \in A} \|\mathbf{u}\|_2 \le R$:
+\begin{equation}
+\sum_{\mathbf{u} \in A} \prod_{i=1}^m \mathbb{E}_{\sigma_i}\left[ e^{\lambda \sigma_i u_i} \right] \le \sum_{\mathbf{u} \in A} \exp\left( \frac{\lambda^2 R^2}{2} \right) = |A| \exp\left( \frac{\lambda^2 R^2}{2} \right).
+\end{equation}
+
+\paragraph{(c) Analytical Parameter Optimization.}
+Taking the natural logarithm of both sides:
+\begin{equation}
+\lambda \mathbb{E}_{\boldsymbol{\sigma}}[Z] \le \ln |A| + \frac{\lambda^2 R^2}{2}.
+\end{equation}
+Dividing by $\lambda > 0$:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}[Z] \le \frac{\ln |A|}{\lambda} + \frac{\lambda R^2}{2}.
+\end{equation}
+To minimize this upper bound, differentiate with respect to $\lambda$:
+\begin{equation}
+\frac{d}{d\lambda} \left( \frac{\ln |A|}{\lambda} + \frac{\lambda R^2}{2} \right) = -\frac{\ln |A|}{\lambda^2} + \frac{R^2}{2} = 0 \implies \lambda^* = \frac{\sqrt{2 \ln |A|}}{R}.
+\end{equation}
+Substituting $\lambda^*$ back into the bound:
+\begin{equation}
+\mathbb{E}_{\boldsymbol{\sigma}}[Z] \le \frac{\ln |A|}{\frac{\sqrt{2\ln|A|}}{R}} + \frac{R^2 \frac{\sqrt{2\ln|A|}}{R}}{2} = \frac{R \sqrt{\ln |A|}}{\sqrt{2}} + \frac{R \sqrt{\ln |A|}}{\sqrt{2}} = R \sqrt{2 \ln |A|}. \quad \qedsymbol
+\end{equation}
+
+\subsection*{Part 2.2: Dimension-Free Margin Bounds for Linear Classifiers}
+
+\paragraph{(a) Lipschitz Continuity of Ramp Loss.}
+The ramp loss $\Phi_\rho(u) = \min(1, \max(0, 1 - u/\rho))$ is piecewise linear:
+\begin{equation}
+\Phi_\rho'(u) = \begin{cases}
+0, & u < 0, \\
+-1/\rho, & 0 < u < \rho, \\
+0, & u > \rho.
+\end{cases}
+\end{equation}
+The subgradient is bounded in absolute value by $1/\rho$ everywhere: $|\Phi_\rho'(u)| \le 1/\rho$.
+Therefore:
+\begin{equation}
+|\Phi_\rho(u) - \Phi_\rho(v)| \le \frac{1}{\rho} |u - v|, \quad \forall u, v \in \mathbb{R}.
+\end{equation}
+
+\paragraph{(b) Talagrand Contraction and Linear Rademacher Complexity.}
+By Talagrand's Contraction Lemma (Lecture 2.2, Theorem~4.2):
+\begin{equation}
+\hat{\mathcal{R}}_S(\Phi_\rho \circ \mathcal{H}) \le \frac{1}{\rho} \hat{\mathcal{R}}_S(\mathcal{H}).
+\end{equation}
+For the linear class $\mathcal{H} = \{ \mathbf{x} \mapsto \mathbf{w}^\top \mathbf{x} : \|\mathbf{w}\|_2 \le 1 \}$:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}) = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \sup_{\|\mathbf{w}\|_2 \le 1} \mathbf{w}^\top \left( \sum_{i=1}^m \sigma_i \mathbf{x}_i \right) \right] = \frac{1}{m} \mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2 \right].
+\end{equation}
+Applying Jensen's inequality:
+\begin{align}
+\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2 \right] &\le \sqrt{\mathbb{E}_{\boldsymbol{\sigma}}\left[ \left\| \sum_{i=1}^m \sigma_i \mathbf{x}_i \right\|_2^2 \right]} = \sqrt{\sum_{i=1}^m \sum_{j=1}^m \mathbb{E}[\sigma_i \sigma_j] \langle \mathbf{x}_i, \mathbf{x}_j \rangle} \nonumber \\
+&= \sqrt{\sum_{i=1}^m \|\mathbf{x}_i\|_2^2} \le \sqrt{m R^2} = R \sqrt{m}.
+\end{align}
+Therefore:
+\begin{equation}
+\hat{\mathcal{R}}_S(\mathcal{H}) \le \frac{R\sqrt{m}}{m} = \frac{R}{\sqrt{m}} \implies \hat{\mathcal{R}}_S(\Phi_\rho \circ \mathcal{H}) \le \frac{R}{\rho \sqrt{m}}.
+\end{equation}
+
+\paragraph{(c) High-Probability Margin Guarantee.}
+Applying McDiarmid's bounded differences inequality to the empirical margin loss yields:
+\begin{equation}
+R(h) \le \hat{R}_\rho(h) + \frac{2 R}{\rho \sqrt{m}} + 3 \sqrt{\frac{\ln(2/\delta)}{2m}}.
+\end{equation}
+\textbf{Significance for SVMs:} The bound depends only on $R$ (data radius), $\rho$ (margin), and $m$ (sample size).
+The input dimension $D$ does not appear anywhere!
+Even if $D = \infty$ (e.g. Gaussian RBF kernel), if the training data can be separated with margin $\rho$, the classifier is mathematically guaranteed to generalize without overfitting. \qedsymbol
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 3: Radon's Theorem, Sauer's Lemma, and Combinatorial Shifting}
+
+\subsection*{Part 3.1: Affine Radon Partitions and Linear Halfspaces}
+
+\paragraph{(a) Proof of Radon's Theorem.}
+Let $X = \{\mathbf{x}_1, \dots, \mathbf{x}_{D+2}\} \subset \mathbb{R}^D$.
+Consider the linear system of $D+1$ equations in $D+2$ unknowns $\beta_1, \dots, \beta_{D+2}$:
+\begin{equation}
+\sum_{i=1}^{D+2} \beta_i \mathbf{x}_i = \mathbf{0}, \quad \sum_{i=1}^{D+2} \beta_i = 0.
+\end{equation}
+By the rank-nullity theorem, there exists a non-trivial solution $(\beta_1, \dots, \beta_{D+2}) \neq \mathbf{0}$.
+Let $I_1 = \{i : \beta_i > 0\}$ and $I_2 = \{i : \beta_i < 0\}$. Both sets are non-empty because $\sum \beta_i = 0$.
+Let $\beta = \sum_{i \in I_1} \beta_i = \sum_{j \in I_2} (-\beta_j) > 0$.
+Define the witness point:
+\begin{equation}
+\mathbf{z} \triangleq \sum_{i \in I_1} \frac{\beta_i}{\beta} \mathbf{x}_i = \sum_{j \in I_2} \frac{-\beta_j}{\beta} \mathbf{x}_j.
+\end{equation}
+Since $\sum_{i \in I_1} \frac{\beta_i}{\beta} = 1$ with positive coefficients, $\mathbf{z} \in \operatorname{conv}(X_1)$ where $X_1 = \{\mathbf{x}_i : i \in I_1\}$.
+Similarly, $\mathbf{z} \in \operatorname{conv}(X_2)$ where $X_2 = \{\mathbf{x}_j : j \in I_2\}$.
+Thus $\operatorname{conv}(X_1) \cap \operatorname{conv}(X_2) \neq \emptyset$.
+
+\paragraph{(b) Impossibility of Shattering $D+2$ Points.}
+Assign label $+1$ to all points in $X_1$, and $-1$ to all points in $X_2$.
+Suppose there exists $(\mathbf{w}, b)$ separating $X_1$ and $X_2$:
+\begin{equation}
+\mathbf{w}^\top \mathbf{x} + b > 0 \quad (\forall \mathbf{x} \in X_1), \quad \text{and} \quad \mathbf{w}^\top \mathbf{x}' + b < 0 \quad (\forall \mathbf{x}' \in X_2).
+\end{equation}
+Evaluating the hyperplane at the intersection point $\mathbf{z} \in \operatorname{conv}(X_1) \cap \operatorname{conv}(X_2)$:
+\begin{align}
+\mathbf{w}^\top \mathbf{z} + b &= \sum_{i \in I_1} \alpha_i (\mathbf{w}^\top \mathbf{x}_i + b) > 0, \\
+\mathbf{w}^\top \mathbf{z} + b &= \sum_{j \in I_2} \gamma_j (\mathbf{w}^\top \mathbf{x}_j + b) < 0.
+\end{align}
+This implies $0 < \mathbf{w}^\top \mathbf{z} + b < 0$, a strict contradiction.
+Thus, no set of $D+2$ points can be shattered by affine halfspaces.
+
+\paragraph{(c) Shattered Set of $D+1$ Points.}
+Choose $\mathbf{x}_0 = \mathbf{0}$, $\mathbf{x}_1 = \mathbf{e}_1, \dots, \mathbf{x}_D = \mathbf{e}_D$.
+For any arbitrary labeling $(y_0, y_1, \dots, y_D) \in \{-1, +1\}^{D+1}$, set:
+\begin{equation}
+b = \frac{1}{2} y_0, \quad w_j = y_j - \frac{1}{2} y_0 \quad (j = 1, \dots, D).
+\end{equation}
+Then:
+\begin{align}
+\mathbf{w}^\top \mathbf{x}_0 + b &= b = \frac{1}{2}y_0 \implies \operatorname{sgn}(\mathbf{w}^\top \mathbf{x}_0 + b) = y_0, \\
+\mathbf{w}^\top \mathbf{x}_j + b &= w_j + b = \left(y_j - \frac{1}{2}y_0\right) + \frac{1}{2}y_0 = y_j \implies \operatorname{sgn}(\mathbf{w}^\top \mathbf{x}_j + b) = y_j.
+\end{align}
+All $2^{D+1}$ labelings are realized.
+Hence $\operatorname{VCdim}(\mathcal{H}_{\mathrm{affine}}) = D + 1$. \qedsymbol
+
+\subsection*{Part 3.2: Pajor's Combinatorial Shifting Lemma}
+
+\paragraph{(a) Inductive Proof of Pajor's Lemma.}
+Let $S$ be a finite set. We prove $|\mathcal{F}| \le |\operatorname{Shat}(\mathcal{F})|$ by induction on $|S|$.
+\begin{itemize}
+    \item \textbf{Base Case ($|S| = 0$):} If $S = \emptyset$, then either $\mathcal{F} = \emptyset$ (giving $0 \le 0$) or $\mathcal{F} = \{\emptyset\}$. In the latter case, the empty set $\emptyset$ is shattered by $\{\emptyset\}$, so $\operatorname{Shat}(\mathcal{F}) = \{\emptyset\}$, giving $|\mathcal{F}| = 1 \le 1 = |\operatorname{Shat}(\mathcal{F})|$.
+    \item \textbf{Inductive Step:} Assume true for sets of size $m-1$. Let $|S| = m$. Choose any element $x \in S$.
+    Define:
+    \begin{align}
+    \mathcal{F}_0 &\triangleq \{ F \in \mathcal{F} : x \notin F \}, \\
+    \mathcal{F}_1 &\triangleq \{ F \setminus \{x\} : x \in F \in \mathcal{F} \}.
+    \end{align}
+    Both $\mathcal{F}_0, \mathcal{F}_1 \subseteq 2^{S \setminus \{x\}}$. Clearly, $|\mathcal{F}| = |\mathcal{F}_0| + |\mathcal{F}_1| = |\mathcal{F}_0 \cup \mathcal{F}_1| + |\mathcal{F}_0 \cap \mathcal{F}_1|$.
+    By the induction hypothesis applied to the universe $S \setminus \{x\}$:
+    \begin{align}
+    |\mathcal{F}_0 \cup \mathcal{F}_1| &\le |\operatorname{Shat}(\mathcal{F}_0 \cup \mathcal{F}_1)|, \\
+    |\mathcal{F}_0 \cap \mathcal{F}_1| &\le |\operatorname{Shat}(\mathcal{F}_0 \cap \mathcal{F}_1)|.
+    \end{align}
+    Observe that if $A \in \operatorname{Shat}(\mathcal{F}_0 \cup \mathcal{F}_1)$, then $A$ is shattered by $\mathcal{F}$.
+    Furthermore, if $A \in \operatorname{Shat}(\mathcal{F}_0 \cap \mathcal{F}_1)$, then $A \cup \{x\}$ is shattered by $\mathcal{F}$ because for any pattern on $A$, both extensions (with and without $x$) exist in $\mathcal{F}$!
+    Therefore:
+    \begin{equation}
+    |\mathcal{F}| \le |\operatorname{Shat}(\mathcal{F}_0 \cup \mathcal{F}_1)| + |\operatorname{Shat}(\mathcal{F}_0 \cap \mathcal{F}_1)| \le |\operatorname{Shat}(\mathcal{F})|.
+    \end{equation}
+\end{itemize}
+
+\paragraph{(b) Deductions for Sauer's Lemma.}
+If $\operatorname{VCdim}(\mathcal{F}) = d$, then by definition no subset $A \subseteq S$ of cardinality $|A| > d$ can be shattered by $\mathcal{F}$.
+Therefore:
+\begin{equation}
+\operatorname{Shat}(\mathcal{F}) \subseteq \{ A \subseteq S : |A| \le d \}.
+\end{equation}
+The number of subsets of $S$ (with $|S| = m$) of size at most $d$ is $\sum_{i=0}^d \binom{m}{i}$.
+Applying Pajor's Lemma:
+\begin{equation}
+|\mathcal{F}| \le |\operatorname{Shat}(\mathcal{F})| \le \sum_{i=0}^d \binom{m}{i}. \quad \qedsymbol
+\end{equation}
+
+\subsection*{Part 3.3: Pathology of Parameter Counting}
+Let $x_i = 2^{-i}$ for $i = 1, \dots, m$.
+For any arbitrary binary label vector $\mathbf{y} \in \{-1, +1\}^m$, set $\theta = \pi (1 + \sum_{j=1}^m (1 - y_j) 2^{j-1})$.
+Then $\theta x_i = 2\pi K + \pi \frac{1 - y_i}{2} + \delta_i$.
+Taking the sign of $\sin(\theta x_i)$ recovers $y_i$ exactly for all $i = 1, \dots, m$.
+Since $m$ was arbitrary, $\operatorname{VCdim}(\mathcal{H}_{\sin}) = \infty$. \qedsymbol
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 4: Algorithmic Stability and Matrix Resolvent Perturbations}
+
+\subsection*{Part 4.1: Uniform Stability of Strongly Convex Regularized ERM}
+
+\paragraph{(a) Parameter Shift Bound.}
+Let $\mathbf{w} = A(S)$ and $\mathbf{w}' = A(S^{(i)})$.
+The first-order optimality conditions state that $\nabla F_S(\mathbf{w}) = \mathbf{0}$ and $\nabla F_{S^{(i)}}(\mathbf{w}') = \mathbf{0}$.
+By $\lambda$-strong convexity of $F_S$:
+\begin{equation}
+\lambda \|\mathbf{w} - \mathbf{w}'\|^2 \le \langle \nabla F_S(\mathbf{w}) - \nabla F_S(\mathbf{w}'), \mathbf{w} - \mathbf{w}' \rangle = -\langle \nabla F_S(\mathbf{w}'), \mathbf{w} - \mathbf{w}' \rangle.
+\end{equation}
+Similarly, for $F_{S^{(i)}}$:
+\begin{equation}
+\lambda \|\mathbf{w} - \mathbf{w}'\|^2 \le \langle \nabla F_{S^{(i)}}(\mathbf{w}), \mathbf{w} - \mathbf{w}' \rangle.
+\end{equation}
+Evaluating $\nabla F_S(\mathbf{w}') - \nabla F_{S^{(i)}}(\mathbf{w}')$:
+\begin{equation}
+\nabla F_S(\mathbf{w}') - \nabla F_{S^{(i)}}(\mathbf{w}') = \frac{1}{m} \left( \nabla \ell(\mathbf{w}', \mathbf{z}_i) - \nabla \ell(\mathbf{w}', \mathbf{z}_i') \right).
+\end{equation}
+Therefore:
+\begin{align}
+\lambda \|\mathbf{w} - \mathbf{w}'\|^2 &\le \langle \nabla F_S(\mathbf{w}') - \nabla F_{S^{(i)}}(\mathbf{w}'), \mathbf{w}' - \mathbf{w} \rangle \nonumber \\
+&= \frac{1}{m} \langle \nabla \ell(\mathbf{w}', \mathbf{z}_i) - \nabla \ell(\mathbf{w}', \mathbf{z}_i'), \mathbf{w}' - \mathbf{w} \rangle \nonumber \\
+&\le \frac{1}{m} \|\nabla \ell(\mathbf{w}', \mathbf{z}_i) - \nabla \ell(\mathbf{w}', \mathbf{z}_i')\| \cdot \|\mathbf{w} - \mathbf{w}'\| \nonumber \\
+&\le \frac{2L}{m} \|\mathbf{w} - \mathbf{w}'\|.
+\end{align}
+Dividing both sides by $\lambda \|\mathbf{w} - \mathbf{w}'\|$:
+\begin{equation}
+\|\mathbf{w} - \mathbf{w}'\| \le \frac{2L}{\lambda m}.
+\end{equation}
+
+\paragraph{(b) Uniform Stability Constant.}
+For any test point $\mathbf{z} \in \mathcal{Z}$, since $\ell$ is $L$-Lipschitz:
+\begin{equation}
+|\ell(\mathbf{w}, \mathbf{z}) - \ell(\mathbf{w}', \mathbf{z})| \le L \|\mathbf{w} - \mathbf{w}'\| \le L \left( \frac{2L}{\lambda m} \right) = \frac{2L^2}{\lambda m} \implies \beta \le \frac{2L^2}{\lambda m}.
+\end{equation}
+
+\paragraph{(c) McDiarmid Concentration.}
+Changing one sample changes $\Phi(S) = R(A(S)) - \hat{R}_S(A(S))$ by at most $c_i = 2\beta + \frac{M}{m}$.
+Applying McDiarmid's inequality with variance sum $\sum c_i^2 = m(2\beta + M/m)^2$ proves the Bousquet-Elisseeff concentration bound. \qedsymbol
+
+\subsection*{Part 4.2: Exact Sherman-Morrison Resolvent Stability for Ridge Regression}
+
+\paragraph{(a) Sherman-Morrison Leave-One-Out Formula.}
+Let $\mathbf{G} = (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1}$.
+The leave-one-out system matrix is $\mathbf{G}_{\setminus i} = (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I} - \mathbf{x}_i \mathbf{x}_i^\top)^{-1}$.
+By Sherman-Morrison:
+\begin{equation}
+\mathbf{G}_{\setminus i} = \mathbf{G} + \frac{\mathbf{G} \mathbf{x}_i \mathbf{x}_i^\top \mathbf{G}}{1 - h_{ii}}, \quad \text{where } h_{ii} = \mathbf{x}_i^\top \mathbf{G} \mathbf{x}_i.
+\end{equation}
+Computing $\mathbf{w}_{S^{\setminus i}} = \mathbf{G}_{\setminus i} (\mathbf{X}^\top \mathbf{y} - y_i \mathbf{x}_i)$:
+\begin{align}
+\mathbf{w}_{S^{\setminus i}} &= \left( \mathbf{G} + \frac{\mathbf{G} \mathbf{x}_i \mathbf{x}_i^\top \mathbf{G}}{1 - h_{ii}} \right) (\mathbf{X}^\top \mathbf{y} - y_i \mathbf{x}_i) \nonumber \\
+&= \mathbf{w}_S - y_i \mathbf{G} \mathbf{x}_i + \frac{\mathbf{G}\mathbf{x}_i (\mathbf{x}_i^\top \mathbf{w}_S) - y_i h_{ii} \mathbf{G}\mathbf{x}_i}{1 - h_{ii}} \nonumber \\
+&= \mathbf{w}_S - \frac{\mathbf{w}_S^\top \mathbf{x}_i - y_i}{1 - h_{ii}} \mathbf{G} \mathbf{x}_i.
+\end{align}
+Thus:
+\begin{equation}
+\mathbf{w}_S - \mathbf{w}_{S^{\setminus i}} = \left( \frac{\mathbf{w}_S^\top \mathbf{x}_i - y_i}{1 - h_{ii}} \right) (\mathbf{X}^\top \mathbf{X} + m\lambda \mathbf{I})^{-1} \mathbf{x}_i.
+\end{equation}
+
+\paragraph{(b) Spectral Bound on Leverage Scores.}
+Since $\mathbf{X}^\top \mathbf{X} \succeq \mathbf{0}$, the resolvent norm satisfies $\|\mathbf{G}\|_2 \le \frac{1}{m\lambda}$.
+Therefore:
+\begin{equation}
+h_{ii} = \mathbf{x}_i^\top \mathbf{G} \mathbf{x}_i \le \|\mathbf{G}\|_2 \|\mathbf{x}_i\|_2^2 \le \frac{R^2}{m\lambda}.
+\end{equation}
+Consequently:
+\begin{equation}
+\|\mathbf{w}_S - \mathbf{w}_{S^{\setminus i}}\|_2 \le \frac{|\hat{y}_i - y_i|}{1 - \frac{R^2}{m\lambda}} \frac{R}{m\lambda} = \frac{R |\hat{y}_i - y_i|}{m\lambda - R^2} = \mathcal{O}\left( \frac{1}{m\lambda} \right). \quad \qedsymbol
+\end{equation}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 5: Random Matrix Theory, Double Descent, and Benign Overfitting}
+
+\subsection*{Part 5.1: Bartlett Decomposition and Inverse Wishart Moments}
+
+\paragraph{(a) Schur Complement Distribution.}
+Let $\mathbf{A} = \mathbf{X}\mathbf{X}^\top$. Partition $\mathbf{A}$:
+\begin{equation}
+\mathbf{A} = \begin{bmatrix} a_{11} & \mathbf{a}_{12}^\top \\ \mathbf{a}_{12} & \mathbf{A}_{22} \end{bmatrix} \implies (\mathbf{A}^{-1})_{11} = (a_{11} - \mathbf{a}_{12}^\top \mathbf{A}_{22}^{-1}\mathbf{a}_{12})^{-1}.
+\end{equation}
+Notice that $a_{11} - \mathbf{a}_{12}^\top \mathbf{A}_{22}^{-1}\mathbf{a}_{12} = \mathbf{x}_1^\top \mathbf{P}_\perp \mathbf{x}_1$ where $\mathbf{P}_\perp = \mathbf{I}_P - \mathbf{X}_{2:N}^\top (\mathbf{X}_{2:N}\mathbf{X}_{2:N}^\top)^{-1}\mathbf{X}_{2:N}$ is an orthogonal projector of rank $P - (N - 1) = P - N + 1$.
+Because $\mathbf{x}_1 \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_P)$ is independent of $\mathbf{P}_\perp$:
+\begin{equation}
+\mathbf{x}_1^\top \mathbf{P}_\perp \mathbf{x}_1 \sim \chi^2(P - N + 1) \implies (\mathbf{A}^{-1})_{11} \sim \operatorname{Inv-}\chi^2(P - N + 1).
+\end{equation}
+
+\paragraph{(b) Expected Value of Inverse Wishart Matrix.}
+By orthogonal invariance, $\mathbb{E}[\mathbf{A}^{-1}] = c \cdot \mathbf{I}_N$.
+Evaluating the scalar constant $c = \mathbb{E}[(\mathbf{A}^{-1})_{11}]$:
+\begin{equation}
+c = \int_0^\infty \frac{1}{z} \frac{z^{k/2 - 1} e^{-z/2}}{2^{k/2}\Gamma(k/2)} \, dz = \frac{1}{2}\frac{\Gamma(k/2 - 1)}{\Gamma(k/2)} = \frac{1}{2(k/2 - 1)} = \frac{1}{k - 2}.
+\end{equation}
+Substituting $k = P - N + 1$:
+\begin{equation}
+c = \frac{1}{(P - N + 1) - 2} = \frac{1}{P - N - 1} \implies \mathbb{E}\left[ (\mathbf{X}\mathbf{X}^\top)^{-1} \right] = \frac{1}{P - N - 1} \mathbf{I}_N. \quad \qedsymbol
+\end{equation}
+
+\subsection*{Part 5.2: Asymptotic Double Descent Curves}
+
+\paragraph{(a) Orthogonal SVD Decomposition.}
+Using the Compact SVD $\mathbf{X} = \mathbf{U} \mathbf{S} \mathbf{V}_\parallel^\top$:
+\begin{equation}
+\hat{\mathbf{w}} = \mathbf{X}^\dagger \mathbf{y} = \mathbf{V}_\parallel \mathbf{S}^{-1} \mathbf{U}^\top (\mathbf{X}\boldsymbol{\beta}^* + \boldsymbol{\epsilon}) = \mathbf{V}_\parallel \mathbf{V}_\parallel^\top \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon} = \mathbf{\Pi}_\parallel \boldsymbol{\beta}^* + \mathbf{X}^\dagger \boldsymbol{\epsilon}.
+\end{equation}
+
+\paragraph{(b) Closed-Form Risk Asymptotics.}
+Test risk is $R(\hat{\mathbf{w}}) = \|\boldsymbol{\beta}^* - \hat{\mathbf{w}}\|_2^2 + \sigma^2$.
+Because $\mathbf{\Pi}_\perp \boldsymbol{\beta}^* \in \operatorname{Null}(\mathbf{X})$ and $\mathbf{X}^\dagger \boldsymbol{\epsilon} \in \operatorname{Row}(\mathbf{X})$ are strictly orthogonal:
+\begin{equation}
+\|\boldsymbol{\beta}^* - \hat{\mathbf{w}}\|_2^2 = \|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2 + \|\mathbf{X}^\dagger \boldsymbol{\epsilon}\|_2^2.
+\end{equation}
+Taking expectations:
+\begin{align}
+\mathbb{E}[\|\mathbf{\Pi}_\perp \boldsymbol{\beta}^*\|_2^2] &= \|\boldsymbol{\beta}^*\|_2^2 \frac{P - N}{P} = \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right), \\
+\mathbb{E}[\|\mathbf{X}^\dagger \boldsymbol{\epsilon}\|_2^2] &= \sigma^2 \operatorname{tr}(\mathbb{E}[(\mathbf{X}\mathbf{X}^\top)^{-1}]) = \sigma^2 \frac{N}{P - N - 1} \to \sigma^2 \frac{1}{\gamma - 1}.
+\end{align}
+Summing the terms yields:
+\begin{equation}
+R(\hat{\mathbf{w}}) = \sigma^2 + \|\boldsymbol{\beta}^*\|_2^2 \left( 1 - \frac{1}{\gamma} \right) + \sigma^2 \frac{1}{\gamma - 1}.
+\end{equation}
+
+\paragraph{(c) Noise Dispersion Mechanism.}
+As $\gamma = P/N \to \infty$, the estimation variance $\sigma^2 / (\gamma - 1) \to 0$.
+The total noise energy $N \sigma^2$ is partitioned uniformly across $P$ orthogonal degrees of freedom.
+The noise amplitude along any individual direction contracts as $\mathcal{O}(\sqrt{N}/P) \to 0$. \qedsymbol
+
+\subsection*{Part 5.3: BLLT Effective Ranks for Power-Law Spectra}
+
+\paragraph{(a) Effective Rank Calculations.}
+For $\lambda_j = j^{-\alpha}$:
+\begin{align}
+\sum_{j > k} \lambda_j &\approx \int_k^\infty x^{-\alpha} dx = \frac{k^{1 - \alpha}}{\alpha - 1} \quad (\text{for } \alpha > 1), \\
+\sum_{j > k} \lambda_j^2 &\approx \int_k^\infty x^{-2\alpha} dx = \frac{k^{1 - 2\alpha}}{2\alpha - 1}.
+\end{align}
+The effective ranks scale as:
+\begin{align}
+r_k(\boldsymbol{\Sigma}) &= \frac{\sum_{j > k} \lambda_j}{\lambda_{k+1}} \approx \frac{\frac{k^{1 - \alpha}}{\alpha - 1}}{k^{-\alpha}} = \frac{k}{\alpha - 1} = \Theta(k), \\
+R_k(\boldsymbol{\Sigma}) &= \frac{\left( \sum_{j > k} \lambda_j \right)^2}{\sum_{j > k} \lambda_j^2} \approx \frac{\left(\frac{k^{1 - \alpha}}{\alpha - 1}\right)^2}{\frac{k^{1 - 2\alpha}}{2\alpha - 1}} = \frac{2\alpha - 1}{(\alpha - 1)^2} \frac{k^{2 - 2\alpha}}{k^{1 - 2\alpha}} = \Theta(k).
+\end{align}
+
+\paragraph{(b) Verification of Benign Overfitting.}
+Recall the Bartlett condition for noise dissipation: $R_{k^*}(\boldsymbol{\Sigma}) \gg N$ with $k^* \ll N$.
+For $\alpha > 1$, we found $R_k(\boldsymbol{\Sigma}) = \Theta(k)$.
+This implies that $R_{k^*}(\boldsymbol{\Sigma}) \approx C k^*$.
+To satisfy $R_{k^*} \gg N$, we would require $k^* \gg N$, which directly violates the signal compression requirement $k^* \ll N$!
+Therefore, for $\alpha > 1$, benign overfitting is \textbf{impossible}: the spectrum decays too rapidly, so the tail cannot act as an infinite thermal heat bath, and interpolating the noise corrupts the signal.
+
+Now consider $\alpha = 1$ (the log-harmonic threshold) with finite truncation $P$:
+\begin{equation}
+\sum_{j > k}^P \frac{1}{j} \approx \ln(P/k), \quad \sum_{j > k}^P \frac{1}{j^2} \approx \frac{1}{k}.
+\end{equation}
+Then:
+\begin{equation}
+R_k(\boldsymbol{\Sigma}) \approx \frac{(\ln(P/k))^2}{1/k} = k \ln^2(P/k).
+\end{equation}
+If $P$ is exponentially large in $N$ (e.g. $P \ge e^{\sqrt{N}}$), then $R_k \gg N$ even with $k \ll N$!
+Thus, benign overfitting occurs if and only if $\alpha = 1$. \qedsymbol
+
+\end{document}

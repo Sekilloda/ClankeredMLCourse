@@ -1,0 +1,714 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{solution}{Solution to Problem}
+
+\title{\textbf{Stage 0 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Complete Analytical Solution Manual \& Detailed Grading Rubric}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Time Allowed: 3 Hours \quad \textbar \quad Total Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Grading Philosophy \& Rubric Overview:}
+This solution manual provides fully unskipped derivations, rigorous analytical proofs, and pedagogical remarks connecting each result to modern machine learning foundations (Generative Adversarial Networks, Support Vector Machines, Information Geometry, Hamiltonian Monte Carlo, and Mirror Descent).
+Each problem carries 20 points, divided as indicated in each section.
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 1: Measure Theory & Singular Measures
+% =========================================================================
+\begin{solution}[Lebesgue Decomposition, Support Mismatch, and Optimal Transport]
+\mbox{}
+
+\paragraph{Part (a): Mutual Singularity and Lebesgue Decomposition [5 Points]}
+Let $\mathcal{M} \subset \mathbb{R}^D$ be a smooth, compact, embedded $d$-dimensional submanifold with $d < D$.
+By smooth manifold theory, $\mathcal{M}$ can be covered by a countable collection of coordinate charts $(U_\alpha, \phi_\alpha)$ where each $\phi_\alpha: U_\alpha \cap \mathcal{M} \to \mathbb{R}^d$ is a diffeomorphism onto an open subset of $\mathbb{R}^d$. The ambient space image $U_\alpha \cap \mathcal{M}$ corresponds in local coordinates to $\mathbb{R}^d \times \{0\}^{D-d} \subset \mathbb{R}^D$.
+Since the $D$-dimensional Lebesgue measure $\mu(\mathbb{R}^d \times \{0\}^{D-d}) = 0$, by countable additivity of measure, the ambient Lebesgue measure of $\mathcal{M}$ is strictly zero:
+\begin{equation}
+\mu(\mathcal{M}) = 0.
+\end{equation}
+However, the data-generating probability measure $P_r$ is supported on $\mathcal{M}$, meaning:
+\begin{equation}
+P_r(\mathcal{M}) = 1 \quad \implies \quad P_r(\mathbb{R}^D \setminus \mathcal{M}) = 0.
+\end{equation}
+Setting $E_0 = \mathcal{M}$ and $E_1 = \mathbb{R}^D \setminus \mathcal{M}$, we have a measurable partition of $\mathbb{R}^D$ such that $\mu(E_0) = 0$ and $P_r(E_1) = 0$. By definition, this establishes that $P_r$ and $\mu$ are mutually singular:
+\begin{equation}
+P_r \perp \mu.
+\end{equation}
+The Lebesgue Decomposition Theorem states that any $\sigma$-finite measure $P_r$ can be uniquely decomposed with respect to $\mu$ as:
+\begin{equation}
+P_r = P_{r, \text{ac}} + P_{r, \text{sing}}, \quad \text{where } P_{r, \text{ac}} \ll \mu \text{ and } P_{r, \text{sing}} \perp \mu.
+\end{equation}
+Because $P_r \perp \mu$, the absolutely continuous component vanishes identically, and the singular component is the full measure:
+\begin{equation}
+P_{r, \text{ac}} \equiv 0, \qquad P_{r, \text{sing}} = P_r.
+\end{equation}
+\textit{Grading Rubric:} 2 pts for proving $\mu(\mathcal{M}) = 0$; 1 pt for stating definition of singularity; 2 pts for explicit decomposition ($P_{r,\text{ac}} = 0, P_{r,\text{sing}} = P_r$).
+
+\paragraph{Part (b): Divergence Pathology and Vanishing Gradients [5 Points]}
+The Radon-Nikodym theorem guarantees the existence of a measurable density function $\frac{dP_r}{dP_\theta}$ if and only if $P_r \ll P_\theta$.
+Here, $P_\theta \ll \mu$ with density $p_\theta(x) > 0$. If $P_r \ll P_\theta$, then for any set $A$ with $P_\theta(A) = 0$, we must have $P_r(A) = 0$.
+However, consider the set $A = \mathcal{M}$. Its Lebesgue measure is $\mu(\mathcal{M}) = 0$. Since $P_\theta \ll \mu$, we have:
+\begin{equation}
+P_\theta(\mathcal{M}) = \int_{\mathcal{M}} p_\theta(x) \, d\mu(x) = 0.
+\end{equation}
+Yet $P_r(\mathcal{M}) = 1 \ne 0$. Thus, $P_r$ is \textbf{not} absolutely continuous with respect to $P_\theta$ ($P_r \not\ll P_\theta$). Consequently, the Radon-Nikodym derivative $\frac{dP_r}{dP_\theta}$ does not exist, and the relative entropy is strictly infinite:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(P_r \parallel P_\theta) = +\infty.
+\end{equation}
+Now consider the Jensen-Shannon divergence $\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = \frac{1}{2} \mathbb{D}_{\text{KL}}(P_r \parallel M) + \frac{1}{2} \mathbb{D}_{\text{KL}}(P_\theta \parallel M)$ where $M = \frac{1}{2}(P_r + P_\theta)$.
+Both $P_r \ll M$ and $P_\theta \ll M$. If $P_\theta$ is also supported on a lower-dimensional manifold $\mathcal{M}_\theta$ such that $\mu_{\mathcal{M}}(\mathcal{M} \cap \mathcal{M}_\theta) = 0$, then the supports are almost everywhere disjoint.
+For $x \in \mathcal{M} \setminus \mathcal{M}_\theta$:
+\begin{equation}
+\frac{dP_r}{dM}(x) = 2, \qquad \frac{dP_\theta}{dM}(x) = 0.
+\end{equation}
+For $x \in \mathcal{M}_\theta \setminus \mathcal{M}$:
+\begin{equation}
+\frac{dP_r}{dM}(x) = 0, \qquad \frac{dP_\theta}{dM}(x) = 2.
+\end{equation}
+Substituting into the KL terms:
+\begin{align}
+\mathbb{D}_{\text{KL}}(P_r \parallel M) &= \int_{\mathcal{M}} \ln(2) \, dP_r = \ln 2, \\
+\mathbb{D}_{\text{KL}}(P_\theta \parallel M) &= \int_{\mathcal{M}_\theta} \ln(2) \, dP_\theta = \ln 2.
+\end{align}
+Therefore:
+\begin{equation}
+\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = \frac{1}{2}\ln 2 + \frac{1}{2}\ln 2 = \ln 2 \approx 0.6931.
+\end{equation}
+Since $\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta)$ evaluates to the constant value $\ln 2$ for all parameter configurations where the supports do not overlap, its parametric gradient is identically zero:
+\begin{equation}
+\nabla_\theta \mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = 0.
+\end{equation}
+This mathematically proves the \textbf{vanishing gradient problem} in original GAN architectures when discriminator training saturates. \\
+\textit{Grading Rubric:} 2 pts for proving $P_r \not\ll P_\theta \implies \mathbb{D}_{\text{KL}} = \infty$; 2 pts for deriving $\mathbb{D}_{\text{JS}} = \ln 2$; 1 pt for concluding $\nabla_\theta \mathbb{D}_{\text{JS}} = 0$.
+
+\paragraph{Part (c): Wasserstein-1 Metric and Kantorovich-Rubinstein Duality [5 Points]}
+The primal formulation of the Wasserstein-1 metric (Earth Mover's Distance) on a metric space $(\mathcal{X}, d)$ is:
+\begin{equation}
+\mathcal{W}_1(P_r, P_\theta) = \inf_{\gamma \in \Pi(P_r, P_\theta)} \mathbb{E}_{(x, y) \sim \gamma}\left[ \|x - y\| \right],
+\end{equation}
+where $\Pi(P_r, P_\theta)$ denotes the set of all joint probability distributions (transport plans) on $\mathcal{X} \times \mathcal{X}$ having marginals $P_r$ and $P_\theta$.
+By the Kantorovich-Rubinstein duality theorem, this infinite-dimensional linear program can be dualized to:
+\begin{equation}
+\mathcal{W}_1(P_r, P_\theta) = \sup_{f \in \mathcal{F}_L} \left( \mathbb{E}_{x \sim P_r}[f(x)] - \mathbb{E}_{y \sim P_\theta}[f(y)] \right),
+\end{equation}
+where $\mathcal{F}_L$ is the class of 1-Lipschitz functions:
+\begin{equation}
+\mathcal{F}_L = \left\{ f: \mathcal{X} \to \mathbb{R} : |f(x) - f(y)| \le \|x - y\| \quad \forall x, y \in \mathcal{X} \right\}, \quad \text{or } \|\nabla f\|_\infty \le 1 \text{ a.e.}
+\end{equation}
+\textit{Grading Rubric:} 2 pts for primal transport definition; 2 pts for dual formulation; 1 pt for precise 1-Lipschitz definition.
+
+\paragraph{Part (d): Analytical Parallel Lines Example [5 Points]}
+Let $P_r$ have support $S_r = \{ (0, x_2) : x_2 \in [0, 1] \}$ and $P_\theta$ have support $S_\theta = \{ (\theta, x_2) : x_2 \in [0, 1] \}$.
+\begin{itemize}
+    \item \textbf{KL Divergence:} If $\theta \ne 0$, $S_r \cap S_\theta = \emptyset \implies P_r \not\ll P_\theta$. Hence $\mathbb{D}_{\text{KL}}(P_r \parallel P_\theta) = +\infty$. When $\theta = 0$, $P_r = P_\theta$, so $\mathbb{D}_{\text{KL}} = 0$.
+    \begin{equation}
+    \mathbb{D}_{\text{KL}}(P_r \parallel P_\theta) = \begin{cases} 0 & \text{if } \theta = 0, \\ +\infty & \text{if } \theta \ne 0. \end{cases}
+    \end{equation}
+    \item \textbf{JS Divergence:} If $\theta \ne 0$, supports are disjoint, so by Part (b): $\mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = \ln 2$. When $\theta = 0$, $\mathbb{D}_{\text{JS}} = 0$.
+    \begin{equation}
+    \mathbb{D}_{\text{JS}}(P_r \parallel P_\theta) = \begin{cases} 0 & \text{if } \theta = 0, \\ \ln 2 & \text{if } \theta \ne 0. \end{cases}
+    \end{equation}
+    \item \textbf{Wasserstein-1 Distance:} The optimal transport plan couples each point $(0, x_2)$ directly to $(\theta, x_2)$. The Euclidean distance between coupled points is $\|(0, x_2) - (\theta, x_2)\|_2 = \sqrt{\theta^2 + 0^2} = |\theta|$. Thus:
+    \begin{equation}
+    \mathcal{W}_1(P_r, P_\theta) = |\theta|.
+    \end{equation}
+\end{itemize}
+\textbf{Continuity and Differentiability Analysis:}
+\begin{itemize}
+    \item Both $\mathbb{D}_{\text{KL}}$ and $\mathbb{D}_{\text{JS}}$ are discontinuous at $\theta = 0$: $\lim_{\theta \to 0} \mathbb{D}_{\text{JS}}(\theta) = \ln 2 \ne \mathbb{D}_{\text{JS}}(0) = 0$. For all $\theta \ne 0$, $\frac{d}{d\theta}\mathbb{D}_{\text{JS}} = 0$, providing no gradient signal.
+    \item $\mathcal{W}_1(P_r, P_\theta) = |\theta|$ is continuous everywhere on $\mathbb{R}$. For all $\theta \ne 0$, it is continuously differentiable with derivative $\frac{d}{d\theta}\mathcal{W}_1 = \operatorname{sgn}(\theta) = \pm 1$. This provides a non-vanishing, constant magnitude gradient directing $\theta \to 0$, explaining why Wasserstein GANs (WGAN) converge where standard GANs diverge.
+\end{itemize}
+\textit{Grading Rubric:} 1 pt for $\mathbb{D}_{\text{KL}}$; 1 pt for $\mathbb{D}_{\text{JS}}$; 1 pt for $\mathcal{W}_1 = |\theta|$; 2 pts for continuity/gradient comparison.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 2: RKHS & Riesz Representation
+% =========================================================================
+\begin{solution}[RKHS, Riesz Duals, and Green's Functions]
+\mbox{}
+
+\paragraph{Part (a): Definition of RKHS and Existence of Kernel via Riesz [4 Points]}
+A Hilbert space $\mathcal{H}$ of functions from $\mathcal{X}$ to $\mathbb{R}$ is a Reproducing Kernel Hilbert Space (RKHS) if for every $x \in \mathcal{X}$, the linear evaluation functional $\delta_x: \mathcal{H} \to \mathbb{R}$, defined by $\delta_x(f) = f(x)$, is continuous (bounded), i.e., there exists $C_x < \infty$ such that:
+\begin{equation}
+|\delta_x(f)| = |f(x)| \le C_x \|f\|_\mathcal{H} \quad \forall f \in \mathcal{H}.
+\end{equation}
+\textbf{Proof of existence via Riesz Representation Theorem:}
+The Riesz-Fr\'echet Representation Theorem states that for any continuous linear functional $L$ on a Hilbert space $\mathcal{H}$, there exists a unique element $u_L \in \mathcal{H}$ such that $L(f) = \langle f, u_L \rangle_\mathcal{H}$ for all $f \in \mathcal{H}$.
+Since $\delta_x \in \mathcal{H}^*$ is continuous for each fixed $x \in \mathcal{X}$, there exists a unique representer, which we denote $K_x \in \mathcal{H}$, such that:
+\begin{equation}
+\delta_x(f) = f(x) = \langle f, K_x \rangle_\mathcal{H} \quad \forall f \in \mathcal{H}.
+\end{equation}
+Defining the bivariate function $K: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$ by $K(y, x) = K_x(y)$, we obtain:
+\begin{equation}
+f(x) = \langle f, K(\cdot, x) \rangle_\mathcal{H} \quad \forall f \in \mathcal{H}, \forall x \in \mathcal{X}.
+\end{equation}
+Uniqueness of $K(\cdot, x)$ follows immediately from the uniqueness of the Riesz representer. \\
+\textit{Grading Rubric:} 1 pt for evaluation functional definition; 1 pt for RKHS definition; 2 pts for Riesz application and uniqueness proof.
+
+\paragraph{Part (b): Reproducing Property, Positivity, and Uniform Convergence [5 Points]}
+\begin{enumerate}
+    \item \textbf{Reproducing Property for $K$:} Applying the reproducing identity $f(x) = \langle f, K(\cdot, x) \rangle_\mathcal{H}$ to the function $f = K(\cdot, y) \in \mathcal{H}$ yields:
+    \begin{equation}
+    K(x, y) = \langle K(\cdot, y), K(\cdot, x) \rangle_\mathcal{H} = \langle K(\cdot, x), K(\cdot, y) \rangle_\mathcal{H}.
+    \end{equation}
+    \item \textbf{Symmetry:} By the symmetry of the inner product in a real Hilbert space:
+    \begin{equation}
+    K(y, x) = \langle K(\cdot, y), K(\cdot, x) \rangle_\mathcal{H} = \langle K(\cdot, x), K(\cdot, y) \rangle_\mathcal{H} = K(x, y).
+    \end{equation}
+    \item \textbf{Positive Semi-Definiteness:} For any $n \in \mathbb{N}$, any points $\{x_i\}_{i=1}^n \subset \mathcal{X}$, and any coefficients $\{c_i\}_{i=1}^n \subset \mathbb{R}$:
+    \begin{align}
+    \sum_{i=1}^n \sum_{j=1}^n c_i c_j K(x_i, x_j) &= \sum_{i=1}^n \sum_{j=1}^n c_i c_j \langle K(\cdot, x_i), K(\cdot, x_j) \rangle_\mathcal{H} \nonumber \\
+    &= \left\langle \sum_{i=1}^n c_i K(\cdot, x_i), \sum_{j=1}^n c_j K(\cdot, x_j) \right\rangle_\mathcal{H} = \left\| \sum_{i=1}^n c_i K(\cdot, x_i) \right\|_\mathcal{H}^2 \ge 0.
+    \end{align}
+    \item \textbf{Uniform Convergence:} Let $\|f_n - f\|_\mathcal{H} \to 0$, and assume $K(x, x) \le M^2 < \infty$. By the Cauchy-Schwarz inequality in $\mathcal{H}$:
+    \begin{equation}
+    |f_n(x) - f(x)| = |\langle f_n - f, K(\cdot, x) \rangle_\mathcal{H}| \le \|f_n - f\|_\mathcal{H} \|K(\cdot, x)\|_\mathcal{H}.
+    \end{equation}
+    Since $\|K(\cdot, x)\|_\mathcal{H} = \sqrt{\langle K(\cdot, x), K(\cdot, x) \rangle_\mathcal{H}} = \sqrt{K(x, x)} \le M$, we have:
+    \begin{equation}
+    \sup_{x \in \mathcal{X}} |f_n(x) - f(x)| \le M \|f_n - f\|_\mathcal{H} \to 0 \quad \text{as } n \to \infty.
+    \end{equation}
+    Thus, convergence in the Hilbert norm implies uniform point-wise convergence.
+\end{enumerate}
+\textit{Grading Rubric:} 1 pt for reproducing property; 1 pt for symmetry; 1 pt for positive semi-definiteness; 2 pts for uniform convergence proof via Cauchy-Schwarz.
+
+\paragraph{Part (c): Sobolev RKHS and Helmholtz Green's Function [6 Points]}
+We are given the inner product on $\mathcal{H} = H^1(\mathbb{R})$:
+\begin{equation}
+\langle f, g \rangle_\mathcal{H} = \int_{-\infty}^\infty \left( f(x)g(x) + \ell^2 f'(x)g'(x) \right) dx.
+\end{equation}
+To find the reproducing kernel $K_y(x) = K(x, y)$, we demand $\langle f, K_y \rangle_\mathcal{H} = f(y)$ for all $f \in \mathcal{H}$.
+Integrating the second term by parts:
+\begin{align}
+\langle f, K_y \rangle_\mathcal{H} &= \int_{-\infty}^\infty f(x) K_y(x) \, dx + \ell^2 \left( \left[ f(x) K_y'(x) \right]_{-\infty}^\infty - \int_{-\infty}^\infty f(x) K_y''(x) \, dx \right) \nonumber \\
+&= \int_{-\infty}^\infty f(x) \left( K_y(x) - \ell^2 K_y''(x) \right) dx,
+\end{align}
+where the boundary terms vanish because $f, K_y \in L^2(\mathbb{R})$ and $f', K_y' \in L^2(\mathbb{R})$.
+For this to equal $f(y) = \int_{-\infty}^\infty f(x) \delta(x - y) dx$ for all test functions $f$, $K_y(x)$ must satisfy the distribution equation:
+\begin{equation}
+\left( 1 - \ell^2 \frac{d^2}{dx^2} \right) K_y(x) = \delta(x - y).
+\end{equation}
+This is the one-dimensional Helmholtz (screened Poisson) Green's function equation.
+For $x \ne y$, the homogeneous equation is:
+\begin{equation}
+K_y''(x) - \frac{1}{\ell^2} K_y(x) = 0 \implies K_y(x) = \begin{cases} A e^{x/\ell} & x < y, \\ B e^{-x/\ell} & x > y, \end{cases}
+\end{equation}
+enforcing decay as $x \to \pm \infty$.
+Continuity at $x = y$ requires:
+\begin{equation}
+A e^{y/\ell} = B e^{-y/\ell} \implies A = C e^{-y/\ell}, \quad B = C e^{y/\ell}.
+\end{equation}
+Integrating the differential equation across an infinitesimal interval $[y - \epsilon, y + \epsilon]$:
+\begin{equation}
+\lim_{\epsilon \to 0} \left[ -\ell^2 K_y'(x) \right]_{y-\epsilon}^{y+\epsilon} = 1 \implies K_y'(y^+) - K_y'(y^-) = -\frac{1}{\ell^2}.
+\end{equation}
+Computing the jump in derivatives:
+\begin{equation}
+\left( -\frac{B}{\ell} e^{-y/\ell} \right) - \left( \frac{A}{\ell} e^{y/\ell} \right) = -\frac{2C}{\ell} = -\frac{1}{\ell^2} \implies C = \frac{1}{2\ell}.
+\end{equation}
+Thus, the reproducing kernel is:
+\begin{equation}
+K(x, y) = \frac{1}{2\ell} \exp\left( -\frac{|x - y|}{\ell} \right).
+\end{equation}
+\textbf{ML Connection:} This is precisely the \textbf{Laplace kernel} (or the \textbf{Mat\'ern-1/2 covariance kernel}), which generates the Ornstein-Uhlenbeck stochastic process (continuous Brownian motion with friction). \\
+\textit{Grading Rubric:} 2 pts for integration by parts formulation; 2 pts for solving ODE and matching jump condition; 2 pts for final kernel expression and identifying it as Laplace/Mat\'ern-1/2.
+
+\paragraph{Part (d): The Representer Theorem [5 Points]}
+\textbf{Theorem:} Let $\mathcal{H}$ be an RKHS over $\mathcal{X}$ with kernel $K$. Consider the optimization:
+\begin{equation}
+\min_{f \in \mathcal{H}} J(f) = \min_{f \in \mathcal{H}} \left\{ \sum_{i=1}^N L(y_i, f(x_i)) + \Omega(\|f\|_\mathcal{H}^2) \right\}.
+\end{equation}
+\textbf{Proof:}
+Let $\mathcal{H}_0 = \operatorname{span}\{ K(\cdot, x_1), \dots, K(\cdot, x_N) \} \subset \mathcal{H}$. By the projection theorem in Hilbert spaces, any $f \in \mathcal{H}$ can be uniquely decomposed into orthogonal components:
+\begin{equation}
+f = f_\parallel + f_\perp, \quad \text{where } f_\parallel \in \mathcal{H}_0 \text{ and } f_\perp \in \mathcal{H}_0^\perp.
+\end{equation}
+By the reproducing property, for any training point $x_j$ ($j = 1, \dots, N$):
+\begin{equation}
+f(x_j) = \langle f, K(\cdot, x_j) \rangle_\mathcal{H} = \langle f_\parallel + f_\perp, K(\cdot, x_j) \rangle_\mathcal{H} = \langle f_\parallel, K(\cdot, x_j) \rangle_\mathcal{H} + \langle f_\perp, K(\cdot, x_j) \rangle_\mathcal{H}.
+\end{equation}
+Since $K(\cdot, x_j) \in \mathcal{H}_0$ and $f_\perp \in \mathcal{H}_0^\perp$, the second term is identically zero: $\langle f_\perp, K(\cdot, x_j) \rangle_\mathcal{H} = 0$.
+Hence:
+\begin{equation}
+f(x_j) = f_\parallel(x_j) \quad \forall j \in \{1, \dots, N\}.
+\end{equation}
+Thus, the empirical loss term depends \textbf{strictly} on $f_\parallel$:
+\begin{equation}
+\sum_{i=1}^N L(y_i, f(x_i)) = \sum_{i=1}^N L(y_i, f_\parallel(x_i)).
+\end{equation}
+Now consider the regularization term. By the Pythagorean theorem in Hilbert spaces:
+\begin{equation}
+\|f\|_\mathcal{H}^2 = \|f_\parallel + f_\perp\|_\mathcal{H}^2 = \|f_\parallel\|_\mathcal{H}^2 + \|f_\perp\|_\mathcal{H}^2 \ge \|f_\parallel\|_\mathcal{H}^2,
+\end{equation}
+with equality holding if and only if $\|f_\perp\|_\mathcal{H}^2 = 0$, i.e., $f_\perp = 0$.
+Since $\Omega: [0, \infty) \to \mathbb{R}$ is strictly monotonically increasing:
+\begin{equation}
+\Omega(\|f\|_\mathcal{H}^2) \ge \Omega(\|f_\parallel\|_\mathcal{H}^2),
+\end{equation}
+with strict inequality if $f_\perp \ne 0$.
+Therefore, any minimizer $f^*$ must satisfy $f_\perp = 0$, meaning:
+\begin{equation}
+f^* = f_\parallel \in \mathcal{H}_0 \implies f^*(x) = \sum_{i=1}^N \alpha_i K(x, x_i) \quad \text{for some } \alpha_1, \dots, \alpha_N \in \mathbb{R}. \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 1 pt for orthogonal decomposition $f = f_\parallel + f_\perp$; 2 pts for showing $f(x_i) = f_\parallel(x_i)$; 2 pts for showing norm inequality and strict monotonicity deduction.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 3: Information Geometry & Dual Connections
+% =========================================================================
+\begin{solution}[Information Geometry, Dual Connections, and Pythagorean Theorem]
+\mbox{}
+
+\paragraph{Part (a): Tensorial Transformation of Fisher-Rao Metric [4 Points]}
+Let $\tilde{\theta} = \phi(\theta)$ be a smooth diffeomorphism. By the multivariable chain rule:
+\begin{equation}
+\frac{\partial \ell}{\partial \tilde{\theta}^a} = \sum_{i=1}^d \frac{\partial \theta^i}{\partial \tilde{\theta}^a} \frac{\partial \ell}{\partial \theta^i}.
+\end{equation}
+The Fisher information metric in the new coordinates $\tilde{\theta}$ is:
+\begin{align}
+\tilde{g}_{ab}(\tilde{\theta}) &= \mathbb{E}_{p_{\tilde{\theta}}}\left[ \frac{\partial \ell}{\partial \tilde{\theta}^a} \frac{\partial \ell}{\partial \tilde{\theta}^b} \right] = \mathbb{E}_{p_\theta}\left[ \left( \sum_{i=1}^d \frac{\partial \theta^i}{\partial \tilde{\theta}^a} \frac{\partial \ell}{\partial \theta^i} \right) \left( \sum_{j=1}^d \frac{\partial \theta^j}{\partial \tilde{\theta}^b} \frac{\partial \ell}{\partial \theta^j} \right) \right] \nonumber \\
+&= \sum_{i=1}^d \sum_{j=1}^d \frac{\partial \theta^i}{\partial \tilde{\theta}^a} \frac{\partial \theta^j}{\partial \tilde{\theta}^b} \mathbb{E}_{p_\theta}\left[ \frac{\partial \ell}{\partial \theta^i} \frac{\partial \ell}{\partial \theta^j} \right] = \sum_{i=1}^d \sum_{j=1}^d \frac{\partial \theta^i}{\partial \tilde{\theta}^a} \frac{\partial \theta^j}{\partial \tilde{\theta}^b} g_{ij}(\theta).
+\end{align}
+This is the transformation law for a $(0, 2)$ covariant tensor. Since $g_{ij}(\theta)$ is symmetric and strictly positive definite (for regular models where score functions are linearly independent), $(\mathcal{S}, g)$ is a Riemannian manifold. \\
+\textit{Grading Rubric:} 2 pts for applying chain rule to score function; 2 pts for pulling Jacobian factors out of expectation.
+
+\paragraph{Part (b): Levi-Civita and Dual Connections [5 Points]}
+Recall that the metric tensor satisfies:
+\begin{equation}
+g_{ij}(\theta) = \int p_\theta(x) \partial_i \ell \, \partial_j \ell \, dx = -\int p_\theta(x) \partial_i \partial_j \ell \, dx = -\mathbb{E}\left[ \partial_i \partial_j \ell \right].
+\end{equation}
+Differentiating $g_{ij}$ with respect to $\theta^k$:
+\begin{align}
+\partial_k g_{ij} &= \partial_k \int p_\theta \partial_i \ell \, \partial_j \ell \, dx \nonumber \\
+&= \int \partial_k p_\theta \partial_i \ell \, \partial_j \ell \, dx + \int p_\theta (\partial_k \partial_i \ell \partial_j \ell + \partial_i \ell \partial_k \partial_j \ell) dx \nonumber \\
+&= \mathbb{E}\left[ \partial_k \ell \partial_i \ell \partial_j \ell \right] + \mathbb{E}\left[ \partial_i \partial_k \ell \partial_j \ell \right] + \mathbb{E}\left[ \partial_j \partial_k \ell \partial_i \ell \right].
+\end{align}
+Now, setting $\alpha = 0$ in the $\alpha$-connection definition:
+\begin{equation}
+\Gamma_{ij, k}^{(0)} = \mathbb{E}\left[ \partial_i \partial_j \ell \partial_k \ell \right] + \frac{1}{2} \mathbb{E}\left[ \partial_i \ell \partial_j \ell \partial_k \ell \right].
+\end{equation}
+Computing the Christoffel symbols of the first kind for the Levi-Civita connection:
+\begin{equation}
+[ij, k] = \frac{1}{2} (\partial_i g_{jk} + \partial_j g_{ik} - \partial_k g_{ij}).
+\end{equation}
+Substituting the expanded derivatives of $g$, the symmetric triple-score expectations combine to $\frac{1}{2} (1 + 1 - 1) = \frac{1}{2} \mathbb{E}[\partial_i \ell \partial_j \ell \partial_k \ell]$, and the mixed terms cancel pairwise except for $\mathbb{E}[\partial_i \partial_j \ell \partial_k \ell]$. Thus:
+\begin{equation}
+[ij, k] = \Gamma_{ij, k}^{(0)}.
+\end{equation}
+Hence, $\nabla^{(0)}$ is the unique torsion-free Riemannian Levi-Civita connection.
+
+For duality, two affine connections $\nabla$ and $\nabla^*$ are dual with respect to $g$ if:
+\begin{equation}
+\partial_k g_{ij} = \Gamma_{ki, j} + \Gamma_{kj, i}^*.
+\end{equation}
+Testing $\nabla^{(\alpha)}$ and $\nabla^{(-\alpha)}$:
+\begin{align}
+\Gamma_{ki, j}^{(\alpha)} + \Gamma_{kj, i}^{(-\alpha)} &= \mathbb{E}\left[ \partial_k \partial_i \ell \partial_j \ell \right] + \frac{1-\alpha}{2}\mathbb{E}[\partial_k \ell \partial_i \ell \partial_j \ell] + \mathbb{E}\left[ \partial_k \partial_j \ell \partial_i \ell \right] + \frac{1+\alpha}{2}\mathbb{E}[\partial_k \ell \partial_j \ell \partial_i \ell] \nonumber \\
+&= \mathbb{E}\left[ \partial_k \partial_i \ell \partial_j \ell \right] + \mathbb{E}\left[ \partial_k \partial_j \ell \partial_i \ell \right] + \mathbb{E}[\partial_k \ell \partial_i \ell \partial_j \ell] = \partial_k g_{ij}.
+\end{align}
+Thus $(\nabla^{(\alpha)})^* = \nabla^{(-\alpha)}$. \\
+\textit{Grading Rubric:} 2 pts for proving $\Gamma^{(0)}$ matches Levi-Civita; 3 pts for duality proof.
+
+\paragraph{Part (c): Dually Flat Exponential Families [5 Points]}
+For the canonical exponential family $p_\theta(x) = h(x) \exp\left( \sum_{i=1}^d \theta^i T_i(x) - \psi(\theta) \right)$:
+The log-likelihood is $\ell(\theta; x) = \ln h(x) + \sum_i \theta^i T_i(x) - \psi(\theta)$.
+First and second derivatives:
+\begin{equation}
+\partial_i \ell = T_i(x) - \partial_i \psi(\theta), \qquad \partial_i \partial_j \ell = -\partial_i \partial_j \psi(\theta).
+\end{equation}
+Notice that $\partial_i \partial_j \ell$ is completely independent of the random variable $x$!
+Now evaluate the exponential connection ($\alpha = 1$):
+\begin{equation}
+\Gamma_{ij, k}^{(1)}(\theta) = \mathbb{E}\left[ \partial_i \partial_j \ell \, \partial_k \ell \right] = -\partial_i \partial_j \psi(\theta) \mathbb{E}\left[ \partial_k \ell \right] = 0,
+\end{equation}
+because the score function has zero expectation: $\mathbb{E}[\partial_k \ell] = 0$.
+Since the connection coefficients vanish globally in the $\theta$-coordinate chart, $\theta$ is an affine coordinate system, and the Riemann curvature tensor vanishes identically:
+\begin{equation}
+R_{ijk}^{(1) \ell} \equiv 0 \implies \mathcal{S} \text{ is flat with respect to } \nabla^{(1)} \text{ ($e$-flat)}.
+\end{equation}
+Now, the dual expectation coordinates are:
+\begin{equation}
+\eta_i = \mathbb{E}_{p_\theta}[T_i(X)] = \partial_i \psi(\theta).
+\end{equation}
+By the Legendre transform, the dual potential is the negative entropy $\phi(\eta) = \sup_\theta \{ \theta^\top \eta - \psi(\theta) \}$. In the $\eta$-coordinates, the mixture connection ($\alpha = -1$) coefficients vanish:
+\begin{equation}
+\Gamma_{ij, k}^{(-1)}(\eta) = 0 \implies \mathcal{S} \text{ is flat with respect to } \nabla^{(-1)} \text{ ($m$-flat)}.
+\end{equation}
+Thus, exponential families form a dually flat Riemannian manifold $(\mathcal{S}, g, \nabla^{(1)}, \nabla^{(-1)})$. \\
+\textit{Grading Rubric:} 2 pts for computing derivatives and showing $\Gamma^{(1)} = 0$; 1 pt for deduction of $e$-flatness; 2 pts for dual coordinates $\eta$ and $m$-flatness.
+
+\paragraph{Part (d): Generalized Pythagorean Theorem and Projections [6 Points]}
+On a dually flat manifold, the KL divergence between two distributions $P$ and $Q$ with canonical coordinates $\theta_P, \theta_Q$ and dual coordinates $\eta_P, \eta_Q$ equals the Bregman divergence generated by $\psi$:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(P \parallel Q) = \psi(\theta_Q) - \psi(\theta_P) - \sum_{i=1}^d (\theta_Q^i - \theta_P^i) \eta_i^P.
+\end{equation}
+Now, consider three points $P, Q, R \in \mathcal{S}$. We compute the defect:
+\begin{align}
+\Delta &\equiv \mathbb{D}_{\text{KL}}(P \parallel R) - \mathbb{D}_{\text{KL}}(P \parallel Q) - \mathbb{D}_{\text{KL}}(Q \parallel R) \nonumber \\
+&= \left[ \psi(\theta_R) - \psi(\theta_P) - \langle \theta_R - \theta_P, \eta_P \rangle \right] \nonumber \\
+&\quad - \left[ \psi(\theta_Q) - \psi(\theta_P) - \langle \theta_Q - \theta_P, \eta_P \rangle \right] \nonumber \\
+&\quad - \left[ \psi(\theta_R) - \psi(\theta_Q) - \langle \theta_R - \theta_Q, \eta_Q \rangle \right].
+\end{align}
+Notice that the potential terms $\psi(\theta_R), \psi(\theta_P), \psi(\theta_Q)$ cancel identically:
+\begin{align}
+\Delta &= -\langle \theta_R - \theta_P, \eta_P \rangle + \langle \theta_Q - \theta_P, \eta_P \rangle + \langle \theta_R - \theta_Q, \eta_Q \rangle \nonumber \\
+&= -\langle \theta_R - \theta_Q, \eta_P \rangle + \langle \theta_R - \theta_Q, \eta_Q \rangle \nonumber \\
+&= -\langle \theta_R - \theta_Q, \eta_P - \eta_Q \rangle.
+\end{align}
+Recall that the geodesic connecting $P$ and $Q$ under $\nabla^{(1)}$ is an affine line in $\theta$-space: $\dot{\theta}_{P \to Q} \propto \theta_Q - \theta_P$.
+The geodesic connecting $Q$ and $R$ under $\nabla^{(-1)}$ is an affine line in $\eta$-space: $\dot{\eta}_{Q \to R} \propto \eta_R - \eta_Q$.
+At point $Q$, the Riemannian inner product between the tangent vector of the $e$-geodesic from $P$ to $Q$ and the tangent vector of the $m$-geodesic from $Q$ to $R$ is given by:
+\begin{equation}
+\langle \theta_P - \theta_Q, \eta_R - \eta_Q \rangle = \langle \theta_R - \theta_Q, \eta_P - \eta_Q \rangle.
+\end{equation}
+If these two geodesics are orthogonal at $Q$, this inner product is zero:
+\begin{equation}
+\langle \theta_R - \theta_Q, \eta_P - \eta_Q \rangle = 0 \implies \Delta = 0.
+\end{equation}
+Therefore:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(P \parallel R) = \mathbb{D}_{\text{KL}}(P \parallel Q) + \mathbb{D}_{\text{KL}}(Q \parallel R). \quad \qedsymbol
+\end{equation}
+
+\textbf{Pedagogical Interpretation in Machine Learning:}
+\begin{itemize}
+    \item \textbf{M-Projection (Maximum Likelihood):} Given data empirical distribution $P$, finding the closest model $Q^* \in \mathcal{M}_{\text{model}}$ minimizing $\mathbb{D}_{\text{KL}}(P \parallel Q)$ projects $P$ onto the model submanifold along an $m$-geodesic. By the Pythagorean theorem, for any other candidate $R$, $\mathbb{D}_{\text{KL}}(P \parallel R) = \mathbb{D}_{\text{KL}}(P \parallel Q^*) + \mathbb{D}_{\text{KL}}(Q^* \parallel R) \ge \mathbb{D}_{\text{KL}}(P \parallel Q^*)$, ensuring a unique projection.
+    \item \textbf{I-Projection (Variational Inference):} When approximating an intractable posterior $P$ by minimizing $\mathbb{D}_{\text{KL}}(Q \parallel P)$ over tractable family $Q$, this is an I-projection along an $e$-geodesic. It leads to mode-seeking (under-dispersed) behavior, contrasting with the moment-matching (over-dispersed) behavior of the M-projection.
+\end{itemize}
+\textit{Grading Rubric:} 3 pts for algebraic proof of $\Delta = -\langle \theta_R - \theta_Q, \eta_P - \eta_Q \rangle$; 1 pt for orthogonality condition; 2 pts for ML interpretation (MLE vs VI).
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 4: Symplectic Mechanics & Geometric Integration
+% =========================================================================
+\begin{solution}[Symplectic Mechanics, Integrators, and Shadow Hamiltonians]
+\mbox{}
+
+\paragraph{Part (a): Symplectic Condition, Determinant, and Counterexample [4 Points]}
+A mapping $\Phi: \mathbb{R}^{2d} \to \mathbb{R}^{2d}$ preserves the 2-form $\omega = dz^\top \mathbb{J} dz$ if and only if its Jacobian matrix $J = D\Phi(z)$ satisfies:
+\begin{equation}
+J^\top \mathbb{J} J = \mathbb{J}, \quad \text{where } \mathbb{J} = \begin{pmatrix} 0 & I_d \\ -I_d & 0 \end{pmatrix}.
+\end{equation}
+Taking the determinant of both sides:
+\begin{equation}
+\det(J^\top \mathbb{J} J) = \det(\mathbb{J}) \implies (\det J)^2 \det(\mathbb{J}) = \det(\mathbb{J}).
+\end{equation}
+Since $\det(\mathbb{J}) = 1 \ne 0$, we have $(\det J)^2 = 1 \implies \det J = \pm 1$.
+Because $\Phi$ is connected to the identity (for flows $\Phi_t$ with $\Phi_0 = \text{Id}$), $\det J = +1$ strictly. Hence, every symplectic map preserves phase space volume (Liouville's theorem).
+
+\textbf{Counterexample ($d=2$):}
+Volume preservation ($\det J = 1$) does \textbf{not} imply symplecticity for $d \ge 2$.
+In $\mathbb{R}^4$ ($d=2$), let $J$ be the diagonal matrix:
+\begin{equation}
+J = \operatorname{diag}(2, 1, 1/2, 1).
+\end{equation}
+Clearly, $\det J = 2 \cdot 1 \cdot (1/2) \cdot 1 = 1$, so $J$ preserves volume.
+Now compute $J^\top \mathbb{J} J$:
+\begin{equation}
+J^\top \mathbb{J} J = \begin{pmatrix} 0 & 0 & 2 \cdot \frac{1}{2} & 0 \\ 0 & 0 & 0 & 1 \cdot 1 \\ -2 \cdot \frac{1}{2} & 0 & 0 & 0 \\ 0 & -1 \cdot 1 & 0 & 0 \end{pmatrix} \dots \text{Wait, consider } J = \operatorname{diag}(2, 1, 1, 1/2).
+\end{equation}
+Let $J = \operatorname{diag}(c_1, c_2, d_1, d_2) = \operatorname{diag}(2, 3, 1/2, 1/3)$ so $\det J = 1$.
+The blocks are:
+\begin{equation}
+J^\top \mathbb{J} J = \begin{pmatrix} 0 & C^\top D \\ -D^\top C & 0 \end{pmatrix} = \begin{pmatrix} 0 & \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} \\ -\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} & 0 \end{pmatrix} = \mathbb{J} \quad (\text{if } C D = I).
+\end{equation}
+To make $J^\top \mathbb{J} J \ne \mathbb{J}$, choose $J = \operatorname{diag}(2, 1, 1, 1/2)$.
+Then $\det J = 2 \cdot 1 \cdot 1 \cdot (1/2) = 1$.
+Then $C = \operatorname{diag}(2, 1)$ and $D = \operatorname{diag}(1, 1/2)$.
+Then $C^\top D = \operatorname{diag}(2, 1/2) \ne I_2$.
+Therefore:
+\begin{equation}
+J^\top \mathbb{J} J = \begin{pmatrix} 0 & 0 & 2 & 0 \\ 0 & 0 & 0 & 1/2 \\ -2 & 0 & 0 & 0 \\ 0 & -1/2 & 0 & 0 \end{pmatrix} \ne \mathbb{J}.
+\end{equation}
+This proves that volume preservation is strictly weaker than symplecticity for $d \ge 2$. \\
+\textit{Grading Rubric:} 1 pt for Jacobian condition; 1 pt for proving $\det J = 1$; 2 pts for valid counterexample in $\mathbb{R}^4$.
+
+\paragraph{Part (b): Hamiltonian Vector Fields and Symplectic Flows [5 Points]}
+Hamilton's equations are:
+\begin{equation}
+\dot{q} = \nabla_p H = M^{-1}p, \qquad \dot{p} = -\nabla_q H = -\nabla V(q).
+\end{equation}
+In compact phase space notation $z = (q, p)^\top$:
+\begin{equation}
+\dot{z} = X_H(z) = \mathbb{J} \nabla_z H(z).
+\end{equation}
+Let $\Phi_t^H$ be the flow mapping $z(0) \mapsto z(t)$. The variational equation for the Jacobian $J(t) = D\Phi_t^H(z(0))$ is:
+\begin{equation}
+\dot{J}(t) = D X_H(z(t)) J(t) = \mathbb{J} \nabla^2 H(z(t)) J(t).
+\end{equation}
+We compute the time derivative of $J(t)^\top \mathbb{J} J(t)$:
+\begin{align}
+\frac{d}{dt}\left[ J^\top \mathbb{J} J \right] &= \dot{J}^\top \mathbb{J} J + J^\top \mathbb{J} \dot{J} \nonumber \\
+&= \left( \mathbb{J} \nabla^2 H J \right)^\top \mathbb{J} J + J^\top \mathbb{J} \left( \mathbb{J} \nabla^2 H J \right) \nonumber \\
+&= J^\top \left( \nabla^2 H \right)^\top \mathbb{J}^\top \mathbb{J} J + J^\top \mathbb{J}^2 \nabla^2 H J.
+\end{align}
+Recall that $\mathbb{J}^\top = -\mathbb{J}$ and $\mathbb{J}^2 = -I_{2d}$. Hence:
+\begin{equation}
+\mathbb{J}^\top \mathbb{J} = (-\mathbb{J})\mathbb{J} = -\mathbb{J}^2 = I_{2d}.
+\end{equation}
+Substituting this and using the symmetry of the Hessian matrix $(\nabla^2 H)^\top = \nabla^2 H$:
+\begin{equation}
+\frac{d}{dt}\left[ J^\top \mathbb{J} J \right] = J^\top \left( \nabla^2 H - \nabla^2 H \right) J = 0.
+\end{equation}
+Since at $t=0$, $J(0) = D\Phi_0 = I_{2d}$ and $I^\top \mathbb{J} I = \mathbb{J}$, it follows that:
+\begin{equation}
+J(t)^\top \mathbb{J} J(t) = \mathbb{J} \quad \forall t \ge 0.
+\end{equation}
+Thus, the continuous Hamiltonian flow $\Phi_t^H$ is symplectic. \\
+\textit{Grading Rubric:} 1 pt for equations of motion; 2 pts for variational equation $\dot{J} = \mathbb{J}\nabla^2 H J$; 2 pts for showing derivative vanishes.
+
+\paragraph{Part (c): Symplecticity of the Leapfrog Integrator [5 Points]}
+The Leapfrog scheme can be factored into a composition of three distinct coordinate transformations $\Phi_\epsilon = \Phi_B \circ \Phi_A \circ \Phi_B$:
+\begin{align}
+\Phi_B &: (q, p) \mapsto \left(q, \, p - \frac{\epsilon}{2} \nabla V(q) \right), \\
+\Phi_A &: (q, p) \mapsto \left(q + \epsilon M^{-1} p, \, p \right).
+\end{align}
+The Jacobian matrices of these shear maps are:
+\begin{equation}
+J_B = \begin{pmatrix} I_d & 0 \\ -\frac{\epsilon}{2} \nabla^2 V(q) & I_d \end{pmatrix}, \qquad J_A = \begin{pmatrix} I_d & \epsilon M^{-1} \\ 0 & I_d \end{pmatrix}.
+\end{equation}
+We verify symplecticity for each block matrix:
+\begin{align}
+J_B^\top \mathbb{J} J_B &= \begin{pmatrix} I & -\frac{\epsilon}{2} \nabla^2 V \\ 0 & I \end{pmatrix} \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix} \begin{pmatrix} I & 0 \\ -\frac{\epsilon}{2} \nabla^2 V & I \end{pmatrix} \nonumber \\
+&= \begin{pmatrix} \frac{\epsilon}{2} \nabla^2 V & I \\ -I & 0 \end{pmatrix} \begin{pmatrix} I & 0 \\ -\frac{\epsilon}{2} \nabla^2 V & I \end{pmatrix} \nonumber \\
+&= \begin{pmatrix} \frac{\epsilon}{2}\nabla^2 V - \frac{\epsilon}{2}\nabla^2 V & I \\ -I & 0 \end{pmatrix} = \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix} = \mathbb{J},
+\end{align}
+where we used the symmetry of the Hessian $\nabla^2 V = (\nabla^2 V)^\top$.
+Similarly:
+\begin{align}
+J_A^\top \mathbb{J} J_A &= \begin{pmatrix} I & 0 \\ \epsilon M^{-1} & I \end{pmatrix} \begin{pmatrix} 0 & I \\ -I & 0 \end{pmatrix} \begin{pmatrix} I & \epsilon M^{-1} \\ 0 & I \end{pmatrix} \nonumber \\
+&= \begin{pmatrix} 0 & I \\ -I & \epsilon M^{-1} \end{pmatrix} \begin{pmatrix} I & \epsilon M^{-1} \\ 0 & I \end{pmatrix} \nonumber \\
+&= \begin{pmatrix} 0 & I \\ -I & -\epsilon M^{-1} + \epsilon M^{-1} \end{pmatrix} = \mathbb{J},
+\end{align}
+where we used the symmetry of the mass matrix $M^{-1} = (M^{-1})^\top$.
+By the chain rule, the Jacobian of the composite map $\Phi_\epsilon = \Phi_B \circ \Phi_A \circ \Phi_B$ is $J = J_B^{(2)} J_A J_B^{(1)}$.
+Since the product of symplectic matrices is symplectic:
+\begin{equation}
+J^\top \mathbb{J} J = (J_B^{(1)})^\top J_A^\top (J_B^{(2)})^\top \mathbb{J} J_B^{(2)} J_A J_B^{(1)} = (J_B^{(1)})^\top J_A^\top \mathbb{J} J_A J_B^{(1)} = (J_B^{(1)})^\top \mathbb{J} J_B^{(1)} = \mathbb{J}.
+\end{equation}
+Thus, the Leapfrog integrator is strictly symplectic. \\
+\textit{Grading Rubric:} 2 pts for splitting Leapfrog into shear flows $\Phi_B, \Phi_A$; 2 pts for verifying $J_B^\top \mathbb{J} J_B = \mathbb{J}$ and $J_A^\top \mathbb{J} J_A = \mathbb{J}$; 1 pt for product rule argument.
+
+\paragraph{Part (d): Shadow Hamiltonian and HMC Energy Stability [6 Points]}
+\textbf{Backward Error Analysis Concept:}
+Instead of viewing the numerical integrator as generating an approximate trajectory of the true Hamiltonian $H$, backward error analysis establishes that the numerical trajectory generated by a symplectic integrator is the \textbf{exact} trajectory of a modified (shadow) Hamiltonian:
+\begin{equation}
+\widetilde{H}(q, p) = H(q, p) + \epsilon^2 H_2(q, p) + \epsilon^4 H_4(q, p) + \dots
+\end{equation}
+\textbf{Derivation via Baker-Campbell-Hausdorff (BCH) Formula:}
+Associate each Hamiltonian $F$ with its Lie derivative operator $\mathcal{L}_F = \{ \cdot, F \}$.
+The exact flow is generated by $\exp(\epsilon \mathcal{L}_H) = \exp(\epsilon(\mathcal{L}_T + \mathcal{L}_V))$.
+The symmetric Strang splitting (Leapfrog) operator is:
+\begin{equation}
+\Psi_\epsilon = \exp\left( \frac{\epsilon}{2} \mathcal{L}_V \right) \exp\left( \epsilon \mathcal{L}_T \right) \exp\left( \frac{\epsilon}{2} \mathcal{L}_V \right).
+\end{equation}
+Applying the symmetric BCH formula:
+\begin{equation}
+\Psi_\epsilon = \exp\left( \epsilon \mathcal{L}_{\widetilde{H}} \right),
+\end{equation}
+where:
+\begin{equation}
+\mathcal{L}_{\widetilde{H}} = \mathcal{L}_T + \mathcal{L}_V + \epsilon^2 \left( \frac{1}{24} [\mathcal{L}_T, [\mathcal{L}_T, \mathcal{L}_V]] - \frac{1}{12} [\mathcal{L}_V, [\mathcal{L}_V, \mathcal{L}_T]] \right) + \mathcal{O}(\epsilon^4).
+\end{equation}
+Note that all odd powers of $\epsilon$ vanish identically due to time-reversal symmetry: $\Psi_{-\epsilon}^{-1} = \Psi_\epsilon$.
+Translating the Lie brackets into Poisson brackets: $[\mathcal{L}_A, \mathcal{L}_B] = \mathcal{L}_{\{B, A\}}$.
+Evaluating the Poisson brackets for $T(p) = \frac{1}{2} p^\top M^{-1} p$ and $V(q)$:
+\begin{align}
+\{ V, T \} &= \sum_k \left( \frac{\partial V}{\partial q_k} \frac{\partial T}{\partial p_k} - \frac{\partial V}{\partial p_k} \frac{\partial T}{\partial q_k} \right) = \nabla V(q)^\top M^{-1} p. \\
+\{ \{ V, T \}, T \} &= \sum_k \frac{\partial \{V, T\}}{\partial q_k} (M^{-1}p)_k = p^\top M^{-1} \nabla^2 V(q) M^{-1} p. \\
+\{ \{ V, T \}, V \} &= -\sum_k \frac{\partial \{V, T\}}{\partial p_k} \frac{\partial V}{\partial q_k} = -\nabla V(q)^\top M^{-1} \nabla V(q) = -\|\nabla V(q)\|_{M^{-1}}^2.
+\end{align}
+Hence, the leading correction to the Hamiltonian is:
+\begin{equation}
+H_2(q, p) = \frac{1}{24} p^\top M^{-1} \nabla^2 V(q) M^{-1} p - \frac{1}{12} \|\nabla V(q)\|_{M^{-1}}^2.
+\end{equation}
+\textbf{Significance for Hamiltonian Monte Carlo (HMC):}
+In standard non-symplectic integrators (like Runge-Kutta 4 or forward Euler), truncation errors accumulate secularly, causing energy $H(q, p)$ to drift exponentially over time ($|H(t) - H(0)| \sim t$ or $e^{c t}$).
+Because Leapfrog is symplectic, the numerical trajectory remains confined to the compact energy hypersurface $\widetilde{H}(q, p) = E_0$ of the shadow Hamiltonian for exponentially long times $\mathcal{O}(e^{c/\epsilon})$.
+Therefore:
+\begin{equation}
+H(q(t), p(t)) - H(q(0), p(0)) = \mathcal{O}(\epsilon^2) \quad \forall t \in [0, T],
+\end{equation}
+with \textbf{zero secular drift}. In HMC, the Metropolis acceptance probability $\alpha = \min(1, \exp(-\Delta H))$ depends only on $\Delta H = \mathcal{O}(\epsilon^2)$, ensuring high acceptance rates ($> 80\%$) and exact, unbiased sampling from the Boltzmann distribution $\pi(q, p) \propto e^{-H(q, p)}$. \\
+\textit{Grading Rubric:} 2 pts for stating backward error analysis principle; 2 pts for BCH formula expansion and derivation of $H_2$; 2 pts for explaining bounded energy oscillation vs secular drift in HMC.
+\end{solution}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Solution 5: Convex Analysis & Legendre Duality
+% =========================================================================
+\begin{solution}[Legendre-Fenchel Conjugates and Bregman Mirror Descent]
+\mbox{}
+
+\paragraph{Part (a): Fenchel-Young Inequality and Subdifferential Equality [4 Points]}
+By definition, the Fenchel conjugate of $f$ is:
+\begin{equation}
+f^*(y) = \sup_{z \in \mathbb{R}^d} \left\{ \langle z, y \rangle - f(z) \right\}.
+\end{equation}
+Since the supremum of a set is an upper bound for any specific element, evaluating at $z = x$:
+\begin{equation}
+f^*(y) \ge \langle x, y \rangle - f(x) \quad \forall x, y \in \mathbb{R}^d.
+\end{equation}
+Adding $f(x)$ to both sides immediately yields the \textbf{Fenchel-Young inequality}:
+\begin{equation}
+\langle x, y \rangle \le f(x) + f^*(y).
+\end{equation}
+\textbf{Condition for Equality:}
+Equality $\langle x, y \rangle = f(x) + f^*(y)$ holds if and only if $x$ achieves the global maximum in the definition of $f^*(y)$:
+\begin{equation}
+x \in \arg\max_{z \in \mathbb{R}^d} \left\{ \langle z, y \rangle - f(z) \right\}.
+\end{equation}
+The necessary and sufficient first-order condition for unconstrained maximization of a concave function (or minimization of $f(z) - \langle z, y \rangle$) is that 0 belongs to the subdifferential:
+\begin{equation}
+0 \in \partial \left( f(z) - \langle z, y \rangle \right)\Big|_{z=x} \iff 0 \in \partial f(x) - y \iff y \in \partial f(x).
+\end{equation}
+For differentiable $f$, this reduces to $y = \nabla f(x)$. \\
+\textit{Grading Rubric:} 2 pts for proof of Fenchel-Young; 2 pts for subdifferential condition $y \in \partial f(x)$.
+
+\paragraph{Part (b): Closed Form of Log-Sum-Exp Conjugate and Shannon Entropy [5 Points]}
+Let $f(x) = \ln \left( \sum_{i=1}^d e^{x_i} \right)$.
+The conjugate is:
+\begin{equation}
+f^*(y) = \sup_{x \in \mathbb{R}^d} \left\{ \sum_{i=1}^d x_i y_i - \ln \left( \sum_{i=1}^d e^{x_i} \right) \right\}.
+\end{equation}
+First, observe that if any $y_j < 0$, taking $x_j \to -\infty$ drives $x_j y_j \to +\infty$ while the log-sum-exp remains bounded below, making the supremum $+\infty$.
+Second, if $\sum_{i=1}^d y_i \ne 1$, let $x = (c, c, \dots, c)^\top$. Then:
+\begin{equation}
+\langle x, y \rangle - f(x) = c \sum_{i=1}^d y_i - \ln(d e^c) = c \left( \sum_{i=1}^d y_i - 1 \right) - \ln d.
+\end{equation}
+If $\sum_i y_i > 1$, taking $c \to +\infty$ gives $+\infty$. If $\sum_i y_i < 1$, taking $c \to -\infty$ gives $+\infty$.
+Therefore, the effective domain is restricted to the probability simplex:
+\begin{equation}
+\operatorname{dom}(f^*) = \Delta^{d-1} = \left\{ y \in \mathbb{R}^d : y_i \ge 0, \, \sum_{i=1}^d y_i = 1 \right\}.
+\end{equation}
+On the simplex, taking the gradient with respect to $x_i$ and setting to zero:
+\begin{equation}
+y_i = \frac{e^{x_i}}{\sum_{j=1}^d e^{x_j}} \implies x_i - \ln \left( \sum_{j=1}^d e^{x_j} \right) = \ln y_i.
+\end{equation}
+Multiplying by $y_i$ and summing over $i$:
+\begin{equation}
+\sum_{i=1}^d x_i y_i - \ln \left( \sum_{j=1}^d e^{x_j} \right) \sum_{i=1}^d y_i = \sum_{i=1}^d y_i \ln y_i.
+\end{equation}
+Since $\sum_i y_i = 1$, the left-hand side is exactly $\langle x, y \rangle - f(x)$.
+Thus:
+\begin{equation}
+f^*(y) = \begin{cases} \displaystyle \sum_{i=1}^d y_i \ln y_i & \text{if } y \in \Delta^{d-1}, \\ +\infty & \text{otherwise}. \end{cases}
+\end{equation}
+(with the standard continuous convention $0 \ln 0 = 0$).
+
+\textbf{Physical Meaning:}
+In statistical physics, $f^*(y) = -S_{\text{Gibbs}}(y)$, where $S_{\text{Gibbs}}(y) = -\sum_i y_i \ln y_i$ is the \textbf{Gibbs-Shannon entropy}. The log-partition function (free energy) and negative entropy are Legendre duals. \\
+\textit{Grading Rubric:} 2 pts for establishing domain $\Delta^{d-1}$; 2 pts for algebraic derivation of $\sum y_i \ln y_i$; 1 pt for physical entropy identification.
+
+\paragraph{Part (c): Bregman Divergence Dual Identity [5 Points]}
+Let $\phi$ be strictly convex and differentiable. Under the Legendre transform, $x^* = \nabla \phi(x)$ and $y^* = \nabla \phi(y)$.
+By the properties of Legendre duality:
+\begin{equation}
+\nabla \phi^*(x^*) = x, \qquad \nabla \phi^*(y^*) = y,
+\end{equation}
+and the Fenchel equality holds:
+\begin{equation}
+\phi^*(x^*) = \langle x, x^* \rangle - \phi(x), \qquad \phi^*(y^*) = \langle y, y^* \rangle - \phi(y).
+\end{equation}
+The Bregman divergence generated by $\phi^*$ evaluated at $(y^*, x^*)$ is:
+\begin{align}
+D_{\phi^*}(y^*, x^*) &= \phi^*(y^*) - \phi^*(x^*) - \langle \nabla \phi^*(x^*), y^* - x^* \rangle \nonumber \\
+&= \left( \langle y, y^* \rangle - \phi(y) \right) - \left( \langle x, x^* \rangle - \phi(x) \right) - \langle x, y^* - x^* \rangle \nonumber \\
+&= \langle y, y^* \rangle - \phi(y) - \langle x, x^* \rangle + \phi(x) - \langle x, y^* \rangle + \langle x, x^* \rangle \nonumber \\
+&= \phi(x) - \phi(y) + \langle y, y^* \rangle - \langle x, y^* \rangle \nonumber \\
+&= \phi(x) - \phi(y) - \langle y^*, x - y \rangle.
+\end{align}
+Recalling that $y^* = \nabla \phi(y)$:
+\begin{equation}
+D_{\phi^*}(y^*, x^*) = \phi(x) - \phi(y) - \langle \nabla \phi(y), x - y \rangle = D_\phi(x, y). \quad \qedsymbol
+\end{equation}
+\textit{Grading Rubric:} 2 pts for Legendre inversion relations; 3 pts for expansion and cancellation of cross-terms.
+
+\paragraph{Part (d): Mirror Descent: Projected GD and Exponentiated Gradient [6 Points]}
+The general mirror descent step is:
+\begin{equation}
+x_{t+1} = \arg\min_{x \in \mathcal{C}} \left\{ \langle \nabla h(x_t), x \rangle + \frac{1}{\eta} D_\phi(x, x_t) \right\}.
+\end{equation}
+
+\textbf{Case 1: Standard Euclidean Metric ($\phi(x) = \frac{1}{2}\|x\|_2^2$)}
+Here, $\nabla \phi(x) = x$, and:
+\begin{equation}
+D_\phi(x, x_t) = \frac{1}{2}\|x\|_2^2 - \frac{1}{2}\|x_t\|_2^2 - \langle x_t, x - x_t \rangle = \frac{1}{2}\|x - x_t\|_2^2.
+\end{equation}
+The objective function to minimize over $\mathcal{C}$ is:
+\begin{align}
+\langle \nabla h(x_t), x \rangle + \frac{1}{2\eta} \|x - x_t\|_2^2 &= \frac{1}{2\eta} \left( \|x - x_t\|_2^2 + 2\eta \langle x - x_t, \nabla h(x_t) \rangle + \eta^2 \|\nabla h(x_t)\|^2 \right) + \text{const} \nonumber \\
+&= \frac{1}{2\eta} \|x - (x_t - \eta \nabla h(x_t))\|_2^2 + \text{const}.
+\end{align}
+The minimizer over $\mathcal{C}$ is by definition the Euclidean projection:
+\begin{equation}
+x_{t+1} = \Pi_\mathcal{C}\left( x_t - \eta \nabla h(x_t) \right).
+\end{equation}
+Thus, mirror descent with the Euclidean norm recovers Projected Gradient Descent.
+
+\textbf{Case 2: Probability Simplex with Negative Entropy}
+Let $\mathcal{C} = \Delta^{d-1}$ and $\phi(x) = \sum_{i=1}^d x_i \ln x_i$.
+Then $\nabla \phi(x)_i = 1 + \ln x_i$, and the Bregman divergence is:
+\begin{equation}
+D_\phi(x, x_t) = \sum_{i=1}^d x_i \ln x_i - \sum_{i=1}^d x_{t,i} \ln x_{t,i} - \sum_{i=1}^d (1 + \ln x_{t,i})(x_i - x_{t,i}) = \sum_{i=1}^d x_i \ln\left( \frac{x_i}{x_{t,i}} \right),
+\end{equation}
+which is the Kullback-Leibler divergence $\mathbb{D}_{\text{KL}}(x \parallel x_t)$.
+The optimization problem is:
+\begin{equation}
+\min_{x \ge 0, \, \sum_i x_i = 1} \left\{ \sum_{i=1}^d x_i \nabla_i h(x_t) + \frac{1}{\eta} \sum_{i=1}^d x_i \ln\left( \frac{x_i}{x_{t,i}} \right) \right\}.
+\end{equation}
+Formulating the Lagrangian with multiplier $\lambda$ for the equality constraint $\sum_i x_i = 1$:
+\begin{equation}
+\mathcal{L}(x, \lambda) = \sum_{i=1}^d x_i \nabla_i h(x_t) + \frac{1}{\eta} \sum_{i=1}^d x_i \left( \ln x_i - \ln x_{t,i} \right) + \lambda \left( \sum_{i=1}^d x_i - 1 \right).
+\end{equation}
+Taking the partial derivative with respect to $x_i$ and setting to zero:
+\begin{align}
+\frac{\partial \mathcal{L}}{\partial x_i} &= \nabla_i h(x_t) + \frac{1}{\eta} \left( \ln x_i - \ln x_{t,i} + 1 \right) + \lambda = 0 \nonumber \\
+\implies \ln\left( \frac{x_i}{x_{t,i}} \right) &= -\eta \nabla_i h(x_t) - (1 + \eta \lambda) \nonumber \\
+\implies x_i &= x_{t,i} \exp\left( -\eta \nabla_i h(x_t) \right) \cdot \exp(-(1 + \eta \lambda)).
+\end{align}
+Enforcing the normalization constraint $\sum_{i=1}^d x_i = 1$:
+\begin{equation}
+\exp(-(1 + \eta \lambda)) = \frac{1}{\sum_{j=1}^d x_{t,j} \exp\left( -\eta \nabla_j h(x_t) \right)}.
+\end{equation}
+Substituting this back yields the final update:
+\begin{equation}
+x_{t+1, i} = \frac{x_{t, i} \exp\left( -\eta \nabla_i h(x_t) \right)}{\sum_{j=1}^d x_{t, j} \exp\left( -\eta \nabla_j h(x_t) \right)}.
+\end{equation}
+This is the celebrated \textbf{Exponentiated Gradient Descent} (or Multiplicative Weights Update Algorithm). \\
+\textit{Grading Rubric:} 2 pts for deriving Euclidean projected gradient descent; 2 pts for KL divergence from entropy generator; 2 pts for Lagrangian multiplier solution and final normalized update.
+\end{solution}
+
+\vfill
+\begin{center}
+\textbf{--- END OF SOLUTIONS ---}
+\end{center}
+
+\end{document}

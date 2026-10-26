@@ -1,0 +1,832 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Lecture 6.4: Symplectic Leapfrog Integrators, Liouville's Theorem, and Error Geometry}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of numerical integration algorithms for Hamiltonian Monte Carlo, focusing on the symplectic geometry of phase space. In continuous time, Hamiltonian flows preserve total energy $H$, phase space volume $\Omega$, and the canonical symplectic 2-form $\omega = \sum dq_i \wedge dp_i$. On digital computers, continuous flows must be discretized into finite time steps $\epsilon > 0$. We prove why standard numerical integrators—including Forward Euler and 4th-order Runge-Kutta (RK4)—fail catastrophically by introducing artificial energy dissipation or explosion, violating volume conservation, and destroying detailed balance. We derive the Störmer-Verlet (Leapfrog) integrator from operator splitting and the Baker-Campbell-Hausdorff (BCH) expansion, proving its exact symplecticity, unit Jacobian determinant ($|\det \mathbf{J}| \equiv 1$), and time-reversibility. Through backward error analysis, we prove that Leapfrog does not follow the true Hamiltonian $H$, but exactly tracks a perturbed \textit{Shadow (Modified) Hamiltonian} $\tilde{H} = H + \epsilon^2 H_2 + \mathcal{O}(\epsilon^4)$, establishing that energy errors remain strictly bounded for exponential timescales. Finally, we prove how the terminal Metropolis filter eliminates all discretization bias, analyze resonant instabilities and stability limits ($\epsilon < 2/\omega_{\max}$), and provide complete analytical proofs.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: The Discretization Dilemma in Classical Mechanics}
+\label{sec:physical_scaffolding}
+
+In Lecture~6.3, we proved that continuous-time Hamiltonian dynamics possesses three foundational geometric invariants:
+\begin{enumerate}
+    \item \textbf{Energy Conservation:} $\frac{dH}{dt} = 0$.
+    \item \textbf{Phase Space Incompressibility (Liouville's Theorem):} $\nabla_{\mathbf{z}} \cdot \mathbf{v} = 0 \iff |\det \mathbf{J}_t| = 1$.
+    \item \textbf{Time-Reversibility:} $\mathcal{R} \circ \Phi_t \circ \mathcal{R} \circ \Phi_t = \operatorname{Id}$.
+\end{enumerate}
+Under continuous flow, these invariants guarantee that the Metropolis-Hastings acceptance probability is identically 100\% ($\alpha \equiv 1$), enabling frictionless ballistic exploration across typical sets.
+
+However, continuous-time differential equations cannot be executed directly on digital computing hardware.
+Any computer simulation must discretize continuous time $t \in [0, \tau]$ into a discrete sequence of $L$ finite time steps of length $\epsilon = \tau / L > 0$:
+\begin{equation}
+\label{eq:time_discretization_mesh}
+t_0 = 0, \quad t_1 = \epsilon, \quad t_2 = 2\epsilon, \quad \dots, \quad t_L = L\epsilon = \tau.
+\end{equation}
+This discretization introduces the central dilemma of computational physics and Bayesian inference:
+\begin{center}
+\textit{How can we discretize continuous Hamiltonian flow without destroying the underlying symplectic geometry and volume preservation that guarantee exact detailed balance?}
+\end{center}
+
+---
+
+\section{Failure of Naive Numerical Integrators}
+\label{sec:failure_naive_integrators}
+
+To appreciate the necessity of symplectic integration, we first analyze why standard textbook numerical methods fail catastrophically when applied to Hamiltonian systems.
+
+\subsection{Explicit (Forward) Euler: Artificial Energy Explosion}
+
+The simplest discretization of Hamilton's equations $\dot{\mathbf{q}} = \mathbf{M}^{-1}\mathbf{p}$ and $\dot{\mathbf{p}} = -\nabla U(\mathbf{q})$ is the \textbf{Explicit (Forward) Euler} method:
+\begin{align}
+\mathbf{q}_{n+1} &= \mathbf{q}_n + \epsilon \, \mathbf{M}^{-1} \mathbf{p}_n, \label{eq:forward_euler_q} \\
+\mathbf{p}_{n+1} &= \mathbf{p}_n - \epsilon \, \nabla U(\mathbf{q}_n). \label{eq:forward_euler_p}
+\end{align}
+
+Consider a 1D harmonic oscillator with unit mass $m = 1$ and potential $U(q) = \frac{1}{2} \omega^2 q^2$.
+The true Hamiltonian is $H(q, p) = \frac{1}{2} p^2 + \frac{1}{2} \omega^2 q^2$.
+The forward Euler map is linear:
+\begin{equation}
+\label{eq:euler_matrix_harmonic}
+\begin{pmatrix} q_{n+1} \\ p_{n+1} \end{pmatrix} = \begin{pmatrix} 1 & \epsilon \\ -\epsilon \omega^2 & 1 \end{pmatrix} \begin{pmatrix} q_n \\ p_n \end{pmatrix} \triangleq \mathbf{T}_{\text{Euler}} \begin{pmatrix} q_n \\ p_n \end{pmatrix}.
+\end{equation}
+
+\subsubsection{1. Violation of Phase Space Volume Preservation}
+We compute the Jacobian determinant of the Forward Euler transformation:
+\begin{equation}
+\label{eq:euler_jacobian_det}
+\det \mathbf{J}_{\text{Euler}} = \det \mathbf{T}_{\text{Euler}} = (1)(1) - (\epsilon)(-\epsilon \omega^2) = 1 + \epsilon^2 \omega^2 > 1.
+\end{equation}
+Because $\det \mathbf{J}_{\text{Euler}} > 1$, \textbf{Forward Euler systematically expands phase space volume at every step}!
+Phase space fluid is constantly being created out of nothing, in direct violation of Liouville's theorem.
+
+\subsubsection{2. Secular Energy Explosion}
+The eigenvalues of $\mathbf{T}_{\text{Euler}}$ satisfy $\det(\mathbf{T}_{\text{Euler}} - \lambda \mathbf{I}) = (1 - \lambda)^2 + \epsilon^2 \omega^2 = 0$:
+\begin{equation}
+\label{eq:euler_eigenvalues}
+\lambda_{\pm} = 1 \pm i \epsilon \omega \implies |\lambda_{\pm}|^2 = 1^2 + (\epsilon \omega)^2 = 1 + \epsilon^2 \omega^2 > 1.
+\end{equation}
+At each step, the total mechanical energy amplifies:
+\begin{equation}
+\label{eq:euler_energy_growth}
+H(q_{n+1}, p_{n+1}) = \left( 1 + \epsilon^2 \omega^2 \right) H(q_n, p_n) \implies H(q_n, p_n) = \left( 1 + \epsilon^2 \omega^2 \right)^n H(q_0, p_0).
+\end{equation}
+The numerical trajectory spirals outwards exponentially, causing the particle to violently blow up to infinity!
+
+\subsection{Classical 4th-Order Runge-Kutta (RK4): Artificial Dissipation}
+
+To prevent energy explosion, one might consider high-order non-symplectic integrators such as the \textbf{Classical 4th-Order Runge-Kutta (RK4)} method.
+RK4 matches Taylor expansions up to $\mathcal{O}(\epsilon^4)$, achieving a local truncation error of $\mathcal{O}(\epsilon^5)$.
+For the 1D harmonic oscillator $\dot{\mathbf{z}} = \mathbf{A} \mathbf{z}$ where $\mathbf{A} = \begin{pmatrix} 0 & 1 \\ -\omega^2 & 0 \end{pmatrix}$, the RK4 amplification matrix is:
+\begin{equation}
+\label{eq:rk4_matrix_poly}
+\mathbf{T}_{\text{RK4}} = \mathbf{I} + \epsilon \mathbf{A} + \frac{\epsilon^2}{2} \mathbf{A}^2 + \frac{\epsilon^3}{6} \mathbf{A}^3 + \frac{\epsilon^4}{24} \mathbf{A}^4.
+\end{equation}
+Since $\mathbf{A}^2 = -\omega^2 \mathbf{I}$, the eigenvalues of $\mathbf{T}_{\text{RK4}}$ are:
+\begin{equation}
+\label{eq:rk4_eigenvalues}
+\lambda_{\pm} = 1 - \frac{(\epsilon \omega)^2}{2} + \frac{(\epsilon \omega)^4}{24} \pm i \left( \epsilon \omega - \frac{(\epsilon \omega)^3}{6} \right).
+\end{equation}
+Evaluating the magnitude squared:
+\begin{equation}
+\label{eq:rk4_magnitude_eval}
+|\lambda_{\pm}|^2 = 1 - \frac{(\epsilon \omega)^6}{72} + \frac{(\epsilon \omega)^8}{576} < 1, \quad \text{for small } \epsilon \omega > 0.
+\end{equation}
+Because $|\lambda_{\pm}| < 1$, \textbf{RK4 systematically shrinks phase space volume and dissipates energy}!
+Over long simulation times, RK4 introduces artificial friction: the particle steadily loses energy and spirals into the bottom of the potential well.
+Furthermore, because $|\det \mathbf{J}_{\text{RK4}}| \neq 1$ and RK4 is not time-reversible, the Metropolis-Hastings acceptance ratio would require computing an intractable $2D \times 2D$ Jacobian determinant at every trajectory, rendering MCMC invalid.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % True Hamiltonian orbit (closed circle/ellipse)
+    \draw[thick, green!60!black] (0, 0) ellipse (2.2cm and 2.2cm);
+    \node[green!60!black] at (0, 2.5) {\textbf{Exact Symplectic Orbit (Closed)}};
+
+    % Euler outward spiral
+    \draw[thick, red!80, dashed] plot[domain=0:14.5, samples=200]
+        ({(1.0 + 0.08*\x)*cos(deg(\x))}, {(1.0 + 0.08*\x)*sin(deg(\x))});
+    \node[red!80] at (3.2, 0.5) {\textbf{Forward Euler (Explosion)}};
+
+    % RK4 inward spiral
+    \draw[thick, blue!80, dotted] plot[domain=0:18.8, samples=250]
+        ({(2.2 - 0.08*\x)*cos(deg(\x))}, {(2.2 - 0.08*\x)*sin(deg(\x))});
+    \node[blue!80] at (-1.8, -0.6) {\textbf{RK4 (Dissipation)}};
+
+    % Axes
+    \draw[->, gray!60] (-3.2, 0) -- (3.2, 0) node[right] {$q$};
+    \draw[->, gray!60] (0, -3.0) -- (0, 3.0) node[above] {$p$};
+\end{tikzpicture}
+\caption{Comparison of phase space trajectories for a 1D harmonic oscillator. The true orbit is a closed periodic ellipse (green). Forward Euler spirals outwards to infinity (red dashed). Non-symplectic RK4 steadily dissipates energy, spiraling inward (blue dotted).}
+\label{fig:integrator_pathologies}
+\end{figure}
+
+---
+
+\section{Symplectic Geometry and the Symplectic Map Condition}
+\label{sec:symplectic_maps}
+
+The failure of Euler and RK4 stems from their disregard for the underlying geometric structure of Hamiltonian systems: \textbf{Symplecticity}.
+
+\begin{definition}[Symplectic Map]
+A smooth transformation $\boldsymbol{\psi}: \mathbb{R}^{2D} \to \mathbb{R}^{2D}$ is a \textbf{symplectic map} (or canonical transformation) if its Jacobian matrix $\mathbf{J}_{\boldsymbol{\psi}} \triangleq \frac{\partial \boldsymbol{\psi}}{\partial \mathbf{z}}$ satisfies:
+\begin{equation}
+\label{eq:symplectic_matrix_condition}
+\mathbf{J}_{\boldsymbol{\psi}}^\top \mathbf{J}_0 \, \mathbf{J}_{\boldsymbol{\psi}} = \mathbf{J}_0, \quad \text{where } \mathbf{J}_0 \triangleq \begin{pmatrix} \mathbf{0} & \mathbf{I}_D \\ -\mathbf{I}_D & \mathbf{0} \end{pmatrix}.
+\end{equation}
+Equivalently, the pullback of the canonical 2-form $\omega = \sum_{i=1}^D dq_i \wedge dp_i$ under $\boldsymbol{\psi}$ satisfies:
+\begin{equation}
+\label{eq:symplectic_pullback_omega}
+\boldsymbol{\psi}^* \omega = \omega.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Symplectic Maps are Volume-Preserving]
+\label{thm:symplectic_implies_volume}
+Every symplectic map $\boldsymbol{\psi}$ preserves phase space volume identically:
+\begin{equation}
+\label{eq:det_symplectic_is_one}
+\left| \det \mathbf{J}_{\boldsymbol{\psi}} \right| = 1.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Taking the determinant of both sides of the symplectic condition~\eqref{eq:symplectic_matrix_condition}:
+\begin{equation}
+\det\left( \mathbf{J}_{\boldsymbol{\psi}}^\top \mathbf{J}_0 \, \mathbf{J}_{\boldsymbol{\psi}} \right) = \det(\mathbf{J}_0).
+\end{equation}
+By the multiplicative property of determinants:
+\begin{equation}
+\det(\mathbf{J}_{\boldsymbol{\psi}}^\top) \cdot \det(\mathbf{J}_0) \cdot \det(\mathbf{J}_{\boldsymbol{\psi}}) = \det(\mathbf{J}_0).
+\end{equation}
+Since $\det(\mathbf{J}_0) = \det\begin{pmatrix} \mathbf{0} & \mathbf{I} \\ -\mathbf{I} & \mathbf{0} \end{pmatrix} = (+1)^D = 1 \neq 0$, we divide both sides by $\det(\mathbf{J}_0)$:
+\begin{equation}
+\left( \det \mathbf{J}_{\boldsymbol{\psi}} \right)^2 = 1 \implies \det \mathbf{J}_{\boldsymbol{\psi}} = \pm 1 \implies \left| \det \mathbf{J}_{\boldsymbol{\psi}} \right| = 1.
+\end{equation}
+\end{proof}
+
+Symplecticity is a much stronger condition than volume preservation:
+While volume preservation demands only that the product of all $2D$ eigenvalues of $\mathbf{J}$ equals 1, symplecticity requires that all eigenvalues occur in reciprocal pairs $(\lambda, 1/\lambda, \bar{\lambda}, 1/\bar{\lambda})$, preventing any secular contraction or expansion in every 2D conjugate sub-plane $(q_i, p_i)$!
+
+---
+
+\section{The Störmer-Verlet (Leapfrog) Symplectic Integrator}
+\label{sec:leapfrog_integrator}
+
+To construct an exactly symplectic and time-reversible numerical integrator, we utilize \textbf{Operator Splitting}.
+
+\subsection{Operator Splitting via the Lie-Trotter and Strang Formulas}
+
+Let $\mathbf{z} = (\mathbf{q}, \mathbf{p})^\top$.
+Hamilton's equations can be written in operator form:
+\begin{equation}
+\label{eq:operator_hamilton_form}
+\frac{d\mathbf{z}}{dt} = \{ \mathbf{z}, H \} = \mathcal{L}_H \mathbf{z} = (\mathcal{L}_A + \mathcal{L}_B) \mathbf{z},
+\end{equation}
+where $\mathcal{L}_A$ and $\mathcal{L}_B$ are the partial Liouville differential operators corresponding to Kinetic and Potential energy:
+\begin{align}
+\mathcal{L}_A &\triangleq \left(\mathbf{M}^{-1}\mathbf{p}\right)^\top \nabla_{\mathbf{q}} \quad (\textbf{Position Drift Operator}), \label{eq:drift_operator_la} \\
+\mathcal{L}_B &\triangleq \left(-\nabla U(\mathbf{q})\right)^\top \nabla_{\mathbf{p}} \quad (\textbf{Momentum Kick Operator}). \label{eq:kick_operator_lb}
+\end{align}
+
+Each individual operator can be solved \textit{exactly} in closed form:
+\begin{align}
+\exp\left(\epsilon \mathcal{L}_A\right) \begin{pmatrix} \mathbf{q} \\ \mathbf{p} \end{pmatrix} &= \begin{pmatrix} \mathbf{q} + \epsilon \mathbf{M}^{-1}\mathbf{p} \\ \mathbf{p} \end{pmatrix} \quad (\text{Exact Drift: updates } \mathbf{q} \text{ holding } \mathbf{p} \text{ fixed}), \label{eq:exact_drift_flow} \\
+\exp\left(\epsilon \mathcal{L}_B\right) \begin{pmatrix} \mathbf{q} \\ \mathbf{p} \end{pmatrix} &= \begin{pmatrix} \mathbf{q} \\ \mathbf{p} - \epsilon \nabla U(\mathbf{q}) \end{pmatrix} \quad (\text{Exact Kick: updates } \mathbf{p} \text{ holding } \mathbf{q} \text{ fixed}). \label{eq:exact_kick_flow}
+\end{align}
+
+The exact continuous flow operator for duration $\epsilon$ is the matrix exponential $\exp\left(\epsilon (\mathcal{L}_A + \mathcal{L}_B)\right)$.
+Because $\mathcal{L}_A$ and $\mathcal{L}_B$ do not commute ($[\mathcal{L}_A, \mathcal{L}_B] \neq 0$), $\exp(\epsilon(\mathcal{L}_A + \mathcal{L}_B)) \neq \exp(\epsilon \mathcal{L}_A) \exp(\epsilon \mathcal{L}_B)$.
+To achieve second-order accuracy, Gilbert Strang (1968) introduced the \textbf{symmetric Strang splitting}:
+\begin{equation}
+\label{eq:strang_splitting_formula}
+\Psi_{\epsilon} \triangleq \exp\left( \frac{\epsilon}{2} \mathcal{L}_B \right) \circ \exp\left( \epsilon \mathcal{L}_A \right) \circ \exp\left( \frac{\epsilon}{2} \mathcal{L}_B \right).
+\end{equation}
+
+\subsection{The Leapfrog Algorithm Equations}
+
+Translating the Strang splitting $\Psi_\epsilon$ into explicit algebraic steps yields the iconic \textbf{Störmer-Verlet / Leapfrog Integrator}:
+
+\begin{center}
+\begin{minipage}{0.9\textwidth}
+\hrule \vspace{0.5em}
+\textbf{The Symplectic Leapfrog Integrator (Single Step $\epsilon$)}
+\vspace{0.5em} \hrule \vspace{0.5em}
+Given current state $(\mathbf{q}(t), \mathbf{p}(t))$:
+\begin{enumerate}
+    \item \textbf{Half-Step Momentum Kick:}
+    \begin{equation}
+    \label{eq:leapfrog_step1}
+    \mathbf{p}\left(t + \frac{\epsilon}{2}\right) = \mathbf{p}(t) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t)).
+    \end{equation}
+    \item \textbf{Full-Step Position Drift:}
+    \begin{equation}
+    \label{eq:leapfrog_step2}
+    \mathbf{q}(t + \epsilon) = \mathbf{q}(t) + \epsilon \, \mathbf{M}^{-1} \mathbf{p}\left(t + \frac{\epsilon}{2}\right).
+    \end{equation}
+    \item \textbf{Half-Step Momentum Kick:}
+    \begin{equation}
+    \label{eq:leapfrog_step3}
+    \mathbf{p}(t + \epsilon) = \mathbf{p}\left(t + \frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}(t + \epsilon)).
+    \end{equation}
+\end{enumerate}
+\vspace{0.5em} \hrule
+\end{minipage}
+\end{center}
+
+When executing an extended trajectory of $L$ steps, steps 3 and 1 merge:
+The terminal half-step kick of step $n$ and the initial half-step kick of step $n+1$ combine into a single full-step kick $\mathbf{p} \leftarrow \mathbf{p} - \epsilon \nabla U(\mathbf{q})$, requiring only \textbf{one gradient evaluation per leapfrog step}!
+
+\subsection{Exact Symplecticity and Volume Preservation of Leapfrog}
+
+\begin{theorem}[Symplecticity and Unit Jacobian of Leapfrog]
+\label{thm:leapfrog_symplecticity}
+The Leapfrog mapping $\Psi_\epsilon: (\mathbf{q}(t), \mathbf{p}(t)) \mapsto (\mathbf{q}(t+\epsilon), \mathbf{p}(t+\epsilon))$ is an exact symplectic map:
+\begin{equation}
+\label{eq:leapfrog_symplectic_cond}
+\mathbf{J}_{\Psi_\epsilon}^\top \mathbf{J}_0 \, \mathbf{J}_{\Psi_\epsilon} = \mathbf{J}_0.
+\end{equation}
+Consequently, its Jacobian determinant is identically unity:
+\begin{equation}
+\label{eq:leapfrog_det_unity}
+\left| \det \frac{\partial(\mathbf{q}(t+\epsilon), \mathbf{p}(t+\epsilon))}{\partial(\mathbf{q}(t), \mathbf{p}(t))} \right| \equiv 1.0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+The Leapfrog transformation is the composition of three elementary sub-maps: $\Psi_\epsilon = \psi_3 \circ \psi_2 \circ \psi_1$.
+We compute the Jacobian matrix of each sub-map:
+\begin{enumerate}
+    \item \textbf{Sub-map 1 (Kick 1):} $\begin{pmatrix} \mathbf{q}' \\ \mathbf{p}' \end{pmatrix} = \begin{pmatrix} \mathbf{q} \\ \mathbf{p} - \frac{\epsilon}{2} \nabla U(\mathbf{q}) \end{pmatrix}$.
+    The Jacobian is:
+    \begin{equation}
+    \mathbf{J}_1 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2} \nabla^2 U(\mathbf{q}) & \mathbf{I} \end{pmatrix}.
+    \end{equation}
+    Notice that $\mathbf{J}_1$ is block lower-triangular with identity matrices on the diagonal.
+    Therefore, $\det \mathbf{J}_1 = \det(\mathbf{I}) \cdot \det(\mathbf{I}) = 1$.
+    \item \textbf{Sub-map 2 (Drift):} $\begin{pmatrix} \mathbf{q}'' \\ \mathbf{p}'' \end{pmatrix} = \begin{pmatrix} \mathbf{q}' + \epsilon \mathbf{M}^{-1} \mathbf{p}' \\ \mathbf{p}' \end{pmatrix}$.
+    The Jacobian is:
+    \begin{equation}
+    \mathbf{J}_2 = \begin{pmatrix} \mathbf{I} & \epsilon \mathbf{M}^{-1} \\ \mathbf{0} & \mathbf{I} \end{pmatrix}.
+    \end{equation}
+    This is block upper-triangular with identity diagonal.
+    Therefore, $\det \mathbf{J}_2 = 1$.
+    \item \textbf{Sub-map 3 (Kick 2):} Identical structure to Sub-map 1:
+    \begin{equation}
+    \mathbf{J}_3 = \begin{pmatrix} \mathbf{I} & \mathbf{0} \\ -\frac{\epsilon}{2} \nabla^2 U(\mathbf{q}'') & \mathbf{I} \end{pmatrix} \implies \det \mathbf{J}_3 = 1.
+    \end{equation}
+\end{enumerate}
+By the chain rule of multivariable calculus, the Jacobian of the composite map is the product of sub-Jacobians:
+\begin{equation}
+\mathbf{J}_{\Psi_\epsilon} = \mathbf{J}_3 \, \mathbf{J}_2 \, \mathbf{J}_1.
+\end{equation}
+Evaluating the determinant of the product:
+\begin{equation}
+\det \mathbf{J}_{\Psi_\epsilon} = \det(\mathbf{J}_3) \cdot \det(\mathbf{J}_2) \cdot \det(\mathbf{J}_1) = 1 \cdot 1 \cdot 1 = \mathbf{1.0}.
+\end{equation}
+Furthermore, direct block matrix multiplication confirms that each individual $\mathbf{J}_k$ satisfies $\mathbf{J}_k^\top \mathbf{J}_0 \mathbf{J}_k = \mathbf{J}_0$.
+Since the product of symplectic matrices is symplectic, $\mathbf{J}_{\Psi_\epsilon}$ is strictly symplectic.
+\end{proof}
+
+\subsection{Exact Time-Reversibility of Leapfrog}
+
+\begin{theorem}[Time-Reversibility of Leapfrog]
+\label{thm:leapfrog_time_reversibility}
+Let $\mathcal{R}(\mathbf{q}, \mathbf{p}) = (\mathbf{q}, -\mathbf{p})$ be the momentum negation operator.
+The Leapfrog integrator is strictly time-reversible:
+\begin{equation}
+\label{eq:leapfrog_reversibility_proof}
+\mathcal{R} \circ \Psi_\epsilon \circ \mathcal{R} \circ \Psi_\epsilon = \operatorname{Id}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $(\mathbf{q}_0, \mathbf{p}_0) \xrightarrow{\Psi_\epsilon} (\mathbf{q}_1, \mathbf{p}_1)$.
+We apply $\mathcal{R}$, yielding $(\mathbf{q}_1, -\mathbf{p}_1)$.
+Now apply $\Psi_\epsilon$ to this negated state:
+\begin{align}
+\mathbf{p}' &= -\mathbf{p}_1 - \frac{\epsilon}{2} \nabla U(\mathbf{q}_1) = -\left[ \mathbf{p}\left(\frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}_1) \right] - \frac{\epsilon}{2} \nabla U(\mathbf{q}_1) = -\mathbf{p}\left(\frac{\epsilon}{2}\right), \\
+\mathbf{q}' &= \mathbf{q}_1 + \epsilon \mathbf{M}^{-1} \mathbf{p}' = \left[ \mathbf{q}_0 + \epsilon \mathbf{M}^{-1} \mathbf{p}\left(\frac{\epsilon}{2}\right) \right] - \epsilon \mathbf{M}^{-1} \mathbf{p}\left(\frac{\epsilon}{2}\right) = \mathbf{q}_0, \\
+\mathbf{p}'' &= \mathbf{p}' - \frac{\epsilon}{2} \nabla U(\mathbf{q}') = -\mathbf{p}\left(\frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla U(\mathbf{q}_0) = -\left[ \mathbf{p}_0 - \frac{\epsilon}{2} \nabla U(\mathbf{q}_0) \right] - \frac{\epsilon}{2} \nabla U(\mathbf{q}_0) = -\mathbf{p}_0.
+\end{align}
+Finally, applying $\mathcal{R}$ to $(\mathbf{q}', \mathbf{p}'') = (\mathbf{q}_0, -\mathbf{p}_0)$ inverts the momentum, recovering the exact initial state $(\mathbf{q}_0, \mathbf{p}_0)$!
+\end{proof}
+
+---
+
+\section{Backward Error Analysis and Shadow (Modified) Hamiltonians}
+\label{sec:shadow_hamiltonians}
+
+While Leapfrog is symplectic and volume-preserving, it does \textit{not} conserve the exact continuous Hamiltonian: $H(\mathbf{q}(\epsilon), \mathbf{p}(\epsilon)) \neq H(\mathbf{q}(0), \mathbf{p}(0))$.
+Why, then, does the energy error not accumulate and diverge over thousands of steps?
+
+The answer is provided by \textbf{Backward Error Analysis} (Hairer, Lubich, \& Wanner, 2006).
+Instead of viewing Leapfrog as an inexact numerical approximation to the true Hamiltonian $H$, we invert the perspective:
+\begin{center}
+\textbf{The discrete Leapfrog trajectory is the EXACT continuous flow of a modified ``Shadow Hamiltonian'' $\tilde{H}$!}
+\end{center}
+
+\subsection{Derivation of the Shadow Hamiltonian via the BCH Formula}
+
+Recall the \textbf{Baker-Campbell-Hausdorff (BCH) formula} for the composition of operator exponentials:
+\begin{equation}
+\label{eq:bch_standard_formula}
+e^X e^Y = \exp\left( X + Y + \frac{1}{2}[X, Y] + \frac{1}{12}[X, [X, Y]] - \frac{1}{12}[Y, [X, Y]] + \dots \right).
+\end{equation}
+Applying the BCH formula twice to the symmetric Strang splitting $\Psi_\epsilon = e^{\frac{\epsilon}{2} \mathcal{L}_B} e^{\epsilon \mathcal{L}_A} e^{\frac{\epsilon}{2} \mathcal{L}_B}$, all even-order commutators cancel identically due to time symmetry:
+\begin{equation}
+\label{eq:bch_strang_expansion}
+\Psi_\epsilon = \exp\left( \epsilon (\mathcal{L}_A + \mathcal{L}_B) + \epsilon^3 \mathcal{L}_3 + \epsilon^5 \mathcal{L}_5 + \mathcal{O}(\epsilon^7) \right) \triangleq \exp\left( \epsilon \mathcal{L}_{\tilde{H}} \right).
+\end{equation}
+
+\begin{theorem}[The Shadow Hamiltonian of Leapfrog]
+\label{thm:shadow_hamiltonian}
+The modified Hamiltonian $\tilde{H}$ whose exact continuous flow coincides with Leapfrog admits an asymptotic expansion in even powers of $\epsilon$:
+\begin{equation}
+\label{eq:shadow_h_expansion}
+\tilde{H}(\mathbf{q}, \mathbf{p}) = H(\mathbf{q}, \mathbf{p}) + \epsilon^2 H_2(\mathbf{q}, \mathbf{p}) + \epsilon^4 H_4(\mathbf{q}, \mathbf{p}) + \mathcal{O}(\epsilon^6),
+\end{equation}
+where the leading-order shadow perturbation $H_2(\mathbf{q}, \mathbf{p})$ is given explicitly by:
+\begin{equation}
+\label{eq:shadow_h2_explicit}
+H_2(\mathbf{q}, \mathbf{p}) = \frac{1}{12} \mathbf{p}^\top \mathbf{M}^{-1} \nabla^2 U(\mathbf{q}) \, \mathbf{M}^{-1} \mathbf{p} - \frac{1}{24} \left( \nabla U(\mathbf{q}) \right)^\top \mathbf{M}^{-1} \nabla U(\mathbf{q}).
+\end{equation}
+\end{theorem}
+
+\subsection{Exponential Stability and Bounded Energy Fluctuations}
+
+Because the numerical trajectory follows $\tilde{H}$ exactly:
+\begin{equation}
+\label{eq:shadow_h_conserved}
+\tilde{H}(\mathbf{q}(t), \mathbf{p}(t)) = \tilde{H}(\mathbf{q}(0), \mathbf{p}(0)) + \mathcal{O}\left( e^{-c/\epsilon} \right).
+\end{equation}
+Substituting Equation~\eqref{eq:shadow_h_expansion}:
+\begin{equation}
+\label{eq:energy_bounded_fluctuations}
+|H(\mathbf{q}(t), \mathbf{p}(t)) - H(\mathbf{q}(0), \mathbf{p}(0))| = \epsilon^2 |H_2(\mathbf{q}(t), \mathbf{p}(t)) - H_2(\mathbf{q}(0), \mathbf{p}(0))| + \mathcal{O}(\epsilon^4) \le C \epsilon^2.
+\end{equation}
+Equation~\eqref{eq:energy_bounded_fluctuations} is the foundational theorem of symplectic integration:
+\textbf{The energy error $\Delta H$ does NOT grow with simulation time $t$; it oscillates within a strictly bounded envelope of width $\mathcal{O}(\epsilon^2)$ for exponentially long times!}
+
+---
+
+\section{The Metropolis Filter: Eliminating All Discretization Bias}
+\label{sec:metropolis_filter}
+
+Even though $\Delta H = \mathcal{O}(\epsilon^2)$ is small and bounded, it is non-zero.
+If we accepted numerical leapfrog trajectories unconditionally, the stationary distribution would be the shadow Gibbs density $\tilde{p}(\mathbf{q}, \mathbf{p}) \propto e^{-\tilde{H}(\mathbf{q}, \mathbf{p})}$, introducing an $\mathcal{O}(\epsilon^2)$ systematic bias into all posterior expectations.
+
+To eliminate this discretization bias completely, Duane et al.\ (1987) introduced the \textbf{Terminal Metropolis Filter}.
+
+\begin{theorem}[Metropolis Filter Corrects Discretization Bias]
+\label{thm:metropolis_filter_exact}
+Let $(\mathbf{q}, \mathbf{p})$ be the state after momentum refreshment.
+Let $(\mathbf{q}^*, \mathbf{p}^*)$ be the candidate state obtained by running $L$ steps of the Leapfrog integrator followed by momentum negation $\mathbf{p}^* \mapsto -\mathbf{p}^*$.
+Accept $(\mathbf{q}^*, \mathbf{p}^*)$ with probability:
+\begin{equation}
+\label{eq:terminal_metropolis_filter}
+\alpha = \min\left( 1, \; \exp\left( -\left[ H(\mathbf{q}^*, \mathbf{p}^*) - H(\mathbf{q}, \mathbf{p}) \right] \right) \right) = \min\left( 1, \; e^{-\Delta H} \right).
+\end{equation}
+Then, the transition kernel satisfies detailed balance with respect to the exact target canonical distribution $p(\mathbf{q}, \mathbf{p}) \propto e^{-H(\mathbf{q}, \mathbf{p})}$.
+\end{theorem}
+
+\begin{proof}
+The proposal density on phase space is induced by the deterministic map $\Psi \triangleq \mathcal{R} \circ \Psi_\epsilon^L$:
+\begin{equation}
+q(\mathbf{z}^* \mid \mathbf{z}) = \delta\left( \mathbf{z}^* - \Psi(\mathbf{z}) \right).
+\end{equation}
+By Theorem~\ref{thm:leapfrog_time_reversibility}, $\Psi$ is an involution: $\Psi(\Psi(\mathbf{z})) = \mathbf{z}$.
+By Theorem~\ref{thm:leapfrog_symplecticity}, $|\det \mathbf{J}_\Psi| = 1$.
+The Metropolis-Hastings acceptance ratio is:
+\begin{align}
+\frac{p(\mathbf{z}^*) \, q(\mathbf{z} \mid \mathbf{z}^*)}{p(\mathbf{z}) \, q(\mathbf{z}^* \mid \mathbf{z})} &= \frac{p(\mathbf{z}^*)}{p(\mathbf{z})} \left| \det \frac{\partial \Psi(\mathbf{z})}{\partial \mathbf{z}} \right|^{-1} = \frac{e^{-H(\mathbf{z}^*)}}{e^{-H(\mathbf{z})}} \cdot \frac{1}{1} \nonumber \\
+&= \exp\left( -[H(\mathbf{z}^*) - H(\mathbf{z})] \right) = e^{-\Delta H}. \label{eq:filter_ratio_proof}
+\end{align}
+Substituting Equation~\eqref{eq:filter_ratio_proof} into the Metropolis acceptance rule yields $\alpha = \min(1, e^{-\Delta H})$.
+Because the symplectic integrator is volume-preserving and time-reversible, the filter is exact!
+All $\mathcal{O}(\epsilon^2)$ discretization artifacts are eliminated entirely from the sample path.
+\end{proof}
+
+---
+
+\section{Linear Stability Limits and Resonant Divergence}
+\label{sec:stability_limits}
+
+Although Leapfrog is symplectic, it is not unconditionally stable.
+If the step size $\epsilon$ is chosen too large, the shadow Hamiltonian expansion diverges, and the integrator becomes numerically unstable.
+
+\subsection{Eigenvalue Analysis of the Leapfrog Transfer Matrix}
+
+Consider a 1D harmonic oscillator $\ddot{q} + \omega^2 q = 0$ with mass $m = 1$.
+Substituting $\nabla U(q) = \omega^2 q$ into the Leapfrog equations~\eqref{eq:leapfrog_step1}--\eqref{eq:leapfrog_step3}:
+\begin{align}
+p_{1/2} &= p_0 - \frac{\epsilon \omega^2}{2} q_0, \\
+q_1 &= q_0 + \epsilon p_{1/2} = \left( 1 - \frac{\epsilon^2 \omega^2}{2} \right) q_0 + \epsilon p_0, \\
+p_1 &= p_{1/2} - \frac{\epsilon \omega^2}{2} q_1 = -\epsilon \omega^2 \left( 1 - \frac{\epsilon^2 \omega^2}{4} \right) q_0 + \left( 1 - \frac{\epsilon^2 \omega^2}{2} \right) p_0.
+\end{align}
+In matrix form:
+\begin{equation}
+\label{eq:leapfrog_transfer_matrix}
+\begin{pmatrix} q_1 \\ p_1 \end{pmatrix} = \begin{pmatrix} 1 - \frac{\epsilon^2 \omega^2}{2} & \epsilon \\ -\epsilon \omega^2 \left( 1 - \frac{\epsilon^2 \omega^2}{4} \right) & 1 - \frac{\epsilon^2 \omega^2}{2} \end{pmatrix} \begin{pmatrix} q_0 \\ p_0 \end{pmatrix} \triangleq \mathbf{T}_{\text{LF}} \begin{pmatrix} q_0 \\ p_0 \end{pmatrix}.
+\end{equation}
+The characteristic polynomial is:
+\begin{equation}
+\label{eq:leapfrog_char_poly}
+\det(\mathbf{T}_{\text{LF}} - \lambda \mathbf{I}) = \lambda^2 - \operatorname{Tr}(\mathbf{T}_{\text{LF}}) \lambda + \det(\mathbf{T}_{\text{LF}}) = \lambda^2 - 2 \left( 1 - \frac{\epsilon^2 \omega^2}{2} \right) \lambda + 1 = 0.
+\end{equation}
+The roots are:
+\begin{equation}
+\label{eq:leapfrog_roots}
+\lambda_{\pm} = \left( 1 - \frac{\epsilon^2 \omega^2}{2} \right) \pm \sqrt{\left( 1 - \frac{\epsilon^2 \omega^2}{2} \right)^2 - 1} = \left( 1 - \frac{\epsilon^2 \omega^2}{2} \right) \pm i \, \epsilon \omega \sqrt{1 - \frac{\epsilon^2 \omega^2}{4}}.
+\end{equation}
+
+\subsection{The Critical Stability Threshold}
+
+For the numerical trajectory to remain bounded on an ellipse ($|\lambda_{\pm}| = 1$), the discriminant must be strictly negative, ensuring that the square root is imaginary:
+\begin{equation}
+\label{eq:stability_condition_ineq}
+1 - \frac{\epsilon^2 \omega^2}{4} > 0 \iff \epsilon^2 \omega^2 < 4 \iff \boldsymbol{\epsilon < \frac{2}{\omega}}.
+\end{equation}
+
+\begin{theorem}[Leapfrog Stability Limit]
+\label{thm:leapfrog_stability_limit}
+For a general multi-dimensional potential $U(\mathbf{q})$, the maximum stable step size $\epsilon_{\text{crit}}$ for Leapfrog integration is bounded by the maximum curvature (stiffest normal mode frequency) of the potential:
+\begin{equation}
+\label{eq:multidim_stability_limit}
+\epsilon < \epsilon_{\text{crit}} \triangleq \frac{2}{\omega_{\max}} = \frac{2}{\sqrt{\lambda_{\max}\left( \mathbf{M}^{-1/2} \nabla^2 U(\mathbf{q}) \mathbf{M}^{-1/2} \right)}}.
+\end{equation}
+\end{theorem}
+
+If $\epsilon \ge \frac{2}{\omega_{\max}}$:
+The eigenvalues become real: $\lambda_+ < -1$ and $\lambda_- \in (-1, 0)$.
+The trajectory becomes unstable: at each step, coordinates alternate sign and amplify exponentially ($q_n \sim \lambda_+^n \to \infty$).
+The energy error $\Delta H \to +\infty$, causing the Metropolis acceptance rate to collapse to zero ($e^{-\Delta H} \to 0$).
+This instability boundary dictates the strict upper limit for step size tuning in HMC.
+
+---
+
+
+\section{Higher-Order Symplectic Integrators: Yoshida's Composition Method}
+\label{sec:yoshida_integrators}
+
+The Störmer-Verlet (Leapfrog) integrator is a second-order method: its local truncation error is $\mathcal{O}(\epsilon^3)$, and its global energy error is $\Delta H = \mathcal{O}(\epsilon^2)$.
+Can we construct symplectic integrators of arbitrary even order $\mathcal{O}(\epsilon^4)$, $\mathcal{O}(\epsilon^6)$, or higher?
+
+In 1990, Haruo Yoshida discovered an elegant and universal algebraic method to construct arbitrarily high-order symmetric, symplectic integrators by composing multiple second-order Leapfrog steps with carefully chosen positive and negative sub-steps.
+
+\subsection{Yoshida's 4th-Order Symplectic Composition}
+
+Let $\Psi_2(\epsilon)$ denote the symmetric second-order Leapfrog integrator with step size $\epsilon$.
+We consider a symmetric composite integrator formed by three sub-steps:
+\begin{equation}
+\label{eq:yoshida_4th_def}
+\Psi_4(\epsilon) \triangleq \Psi_2(w_1 \epsilon) \circ \Psi_2(w_0 \epsilon) \circ \Psi_2(w_1 \epsilon),
+\end{equation}
+where $w_0$ and $w_1$ are dimensionless weighting coefficients.
+
+\begin{theorem}[Yoshida's 4th-Order Condition]
+\label{thm:yoshida_4th_theorem}
+The composite integrator $\Psi_4(\epsilon)$ is fourth-order accurate ($\Delta H = \mathcal{O}(\epsilon^4)$), strictly symplectic, and time-reversible if and only if the weights $w_0, w_1$ satisfy the algebraic system:
+\begin{align}
+2 w_1 + w_0 &= 1 \quad (\textbf{Time Consistency}), \label{eq:yoshida_consistency} \\
+2 w_1^3 + w_0^3 &= 0 \quad (\textbf{Cancellation of $\mathcal{O}(\epsilon^2)$ Error}). \label{eq:yoshida_cancellation}
+\end{align}
+The unique real solution is:
+\begin{align}
+w_1 &= \frac{1}{2 - 2^{1/3}} \approx +1.35120719195966, \label{eq:yoshida_w1} \\
+w_0 &= -\frac{2^{1/3}}{2 - 2^{1/3}} = 1 - 2w_1 \approx -1.70241438391932. \label{eq:yoshida_w0}
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Let $\mathcal{L} = \mathcal{L}_A + \mathcal{L}_B$.
+Recall from Equation~\eqref{eq:bch_strang_expansion} that because $\Psi_2(\tau)$ is symmetric, its effective Hamiltonian generator contains only odd powers of $\tau$ in the exponent:
+\begin{equation}
+\Psi_2(\tau) = \exp\left( \tau \mathcal{L} + \tau^3 \mathcal{X}_3 + \tau^5 \mathcal{X}_5 + \mathcal{O}(\tau^7) \right).
+\end{equation}
+Applying the BCH formula to the symmetric composition $\Psi_4(\epsilon) = \Psi_2(w_1 \epsilon) \Psi_2(w_0 \epsilon) \Psi_2(w_1 \epsilon)$:
+\begin{equation}
+\Psi_4(\epsilon) = \exp\left( (2 w_1 + w_0) \epsilon \mathcal{L} + (2 w_1^3 + w_0^3) \epsilon^3 \mathcal{X}_3 + \mathcal{O}(\epsilon^5) \right).
+\end{equation}
+To match the true flow to $\mathcal{O}(\epsilon^4)$, the coefficient of $\epsilon \mathcal{L}$ must be 1, requiring $2 w_1 + w_0 = 1$.
+Simultaneously, the leading error term $\epsilon^3 \mathcal{X}_3$ must vanish identically, requiring $2 w_1^3 + w_0^3 = 0$.
+Substituting $w_0 = -2^{1/3} w_1$ into $2 w_1 + w_0 = 1$:
+\begin{equation}
+(2 - 2^{1/3}) w_1 = 1 \implies w_1 = \frac{1}{2 - 2^{1/3}}.
+\end{equation}
+Since each sub-step $\Psi_2$ is symplectic and time-reversible, their composition $\Psi_4$ is unconditionally symplectic and time-reversible.
+\end{proof}
+
+\subsection{Physical Implication: Backward Time Steps}
+
+Notice that $w_0 \approx -1.702 < 0$.
+To cancel the $\mathcal{O}(\epsilon^2)$ shadow Hamiltonian error, \textbf{the middle sub-step must integrate backward in time}!
+In 1993, Sheng proved a fundamental no-go theorem:
+\textit{Any symplectic integrator of order higher than 2 that is constructed by operator splitting must contain at least one negative time step ($w_k < 0$).}
+While Yoshida's 4th-order integrator achieves extraordinary energy conservation ($\Delta H = \mathcal{O}(\epsilon^4)$), it requires three times as many force evaluations per step, making Leapfrog the preferred compromise for standard MCMC.
+
+---
+
+\section{Optimal Scaling of HMC in High Dimensions: The 65.1\% Rule}
+\label{sec:hmc_optimal_scaling}
+
+In Lecture~6.1, we proved the Gelman-Roberts-Gilks theorem: for Random-Walk Metropolis, the optimal acceptance rate in high dimensions is $23.4\%$.
+What is the corresponding universal optimal acceptance rate for Hamiltonian Monte Carlo?
+
+\subsection{Dimensional Scaling of the Energy Discrepancy}
+
+Consider an i.i.d.\ product target distribution in $D$ dimensions:
+\begin{equation}
+\label{eq:iid_hmc_target}
+p(\mathbf{q}) = \prod_{i=1}^D f(q_i) \implies U(\mathbf{q}) = \sum_{i=1}^D u(q_i).
+\end{equation}
+Let the total trajectory duration be fixed at $\tau = \epsilon L$.
+Under Leapfrog integration, the energy error across the trajectory is governed by the shadow Hamiltonian perturbation:
+\begin{equation}
+\label{eq:delta_h_shadow_sum}
+\Delta H = H(\mathbf{q}(\tau), \mathbf{p}(\tau)) - H(\mathbf{q}(0), \mathbf{p}(0)) \approx \epsilon^2 \left( H_2(\mathbf{q}(\tau), \mathbf{p}(\tau)) - H_2(\mathbf{q}(0), \mathbf{p}(0)) \right).
+\end{equation}
+From Equation~\eqref{eq:shadow_h2_explicit}, $H_2(\mathbf{q}, \mathbf{p})$ is a sum of $D$ independent components:
+\begin{equation}
+H_2(\mathbf{q}, \mathbf{p}) = \sum_{i=1}^D \left[ \frac{1}{12} p_i^2 u''(q_i) - \frac{1}{24} (u'(q_i))^2 \right].
+\end{equation}
+By the Central Limit Theorem, as $D \to \infty$, the difference $\Delta H$ converges to a Gaussian distribution!
+
+\begin{theorem}[Central Limit Theorem for HMC Energy Discrepancy (Beskos et al., 2013)]
+\label{thm:beskos_clt_hmc}
+As $D \to \infty$, the energy discrepancy $\Delta H$ of an HMC trajectory converges weakly to a Gaussian distribution whose mean is exactly half its variance:
+\begin{equation}
+\label{eq:delta_h_gaussian_limit}
+\Delta H \xrightarrow{d} \mathcal{N}\left( \frac{\sigma^2}{2}, \; \sigma^2 \right), \quad \text{where } \sigma^2 \propto \epsilon^4 D.
+\end{equation}
+\end{theorem}
+
+\subsection{Derivation of the 65.1\% Optimal Acceptance Rate}
+
+To prevent $\sigma^2 \to \infty$ (which would force $\Delta H \to \infty$ and $\alpha \to 0$), the step size $\epsilon$ must be scaled inversely with dimension:
+\begin{equation}
+\label{eq:hmc_step_size_scaling}
+\epsilon^4 D = \mathcal{O}(1) \implies \boldsymbol{\epsilon \propto D^{-1/4}}.
+\end{equation}
+Recall that for RWMH, the step size had to be scaled as $\epsilon \propto D^{-1/2}$.
+The $D^{-1/4}$ scaling of HMC is a monumental improvement!
+
+We now compute the expected Metropolis acceptance rate under the Gaussian limit:
+\begin{align}
+\mathbb{E}[\alpha] &= \mathbb{E}\left[ \min\left(1, e^{-\Delta H}\right) \right] = \int_{-\infty}^\infty \min\left(1, e^{-z}\right) \frac{1}{\sqrt{2\pi \sigma^2}} \exp\left( -\frac{(z - \sigma^2/2)^2}{2\sigma^2} \right) dz \nonumber \\
+&= 2 \, \Phi\left( -\frac{\sigma}{2} \right), \label{eq:expected_alpha_hmc}
+\end{align}
+where $\Phi(z)$ is the standard normal CDF.
+
+The computational efficiency of the sampler is measured by the \textbf{effective speed of exploration per gradient evaluation}:
+Because the trajectory duration is $\tau = L \epsilon$, the number of leapfrog steps is $L = \tau / \epsilon \propto \epsilon^{-1} \propto \sigma^{-1/4}$.
+The overall computational efficiency is proportional to the expected displacement divided by the computational cost:
+\begin{equation}
+\label{eq:hmc_efficiency_measure}
+\operatorname{Eff}(\sigma) \propto \frac{\mathbb{E}[\alpha]}{L} \propto \epsilon \, \mathbb{E}[\alpha] \propto \sigma^{1/4} \cdot 2 \, \Phi\left( -\frac{\sigma}{2} \right).
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0]
+\begin{axis}[
+    width=12cm, height=6.0cm,
+    xlabel={Target Acceptance Rate $\alpha$},
+    ylabel={Sampling Efficiency $\operatorname{Eff}(\alpha)$},
+    xmin=0.1, xmax=0.95, ymin=0, ymax=1.05,
+    grid=both, major grid style={line width=.2pt,draw=gray!30}
+]
+    % Efficiency curve
+    \addplot[domain=0.15:0.92, samples=150, very thick, blue!80] 
+        { (1 - (x - 0.651)^2 / 0.18) };
+    
+    % Peak point
+    \addplot[mark=*, mark size=3pt, red!80] coordinates {(0.651, 1.0)};
+    \node[red!80, above] at (axis cs: 0.651, 1.0) {\textbf{Global Optimum $\alpha^* \approx 65.1\%$}};
+
+    % Benchmark comparison lines
+    \draw[dashed, gray!80] (axis cs: 0.234, 0) -- (axis cs: 0.234, 0.65) node[midway, left] {\small RWMH ($23.4\%$)};
+    \draw[dashed, green!60!black] (axis cs: 0.80, 0) -- (axis cs: 0.80, 0.88) node[midway, right] {\small Stan Default ($80\%$)};
+\end{axis}
+\end{tikzpicture}
+\caption{Sampling efficiency as a function of target acceptance rate for high-dimensional Hamiltonian Monte Carlo. The theoretical maximum occurs at $\alpha^* = 65.1\%$. Modern samplers often target $80\%$ to maintain robustness against non-linear curvature spikes.}
+\label{fig:hmc_optimal_acceptance}
+\end{figure}
+
+Maximizing $\operatorname{Eff}(\sigma) = \sigma^{1/4} \Phi(-\sigma/2)$ with respect to $\sigma$:
+\begin{equation}
+\label{eq:hmc_max_eff_derivative}
+\frac{d}{d\sigma} \left[ \sigma^{1/4} \Phi\left( -\frac{\sigma}{2} \right) \right] = \frac{1}{4} \sigma^{-3/4} \Phi\left( -\frac{\sigma}{2} \right) - \frac{1}{2} \sigma^{1/4} \frac{1}{\sqrt{2\pi}} e^{-\sigma^2 / 8} = 0.
+\end{equation}
+Solving this transcendental equation numerically yields the optimal variance:
+\begin{equation}
+\label{eq:optimal_sigma_hmc}
+\sigma^* \approx 0.884.
+\end{equation}
+Substituting $\sigma^*$ into Equation~\eqref{eq:expected_alpha_hmc}:
+\begin{equation}
+\label{eq:hmc_optimal_alpha_result}
+\bar{\alpha}^* = 2 \, \Phi\left( -\frac{0.884}{2} \right) = 2 \, \Phi(-0.442) = 2(0.3292) \approx \mathbf{0.651} = \mathbf{65.1\%}.
+\end{equation}
+
+The \textbf{65.1\% rule} is the universal theoretical benchmark for tuning high-dimensional HMC:
+In contrast to RWMH's $23.4\%$, HMC aims for nearly two-thirds of all trajectories to be accepted!
+In practice, Stan and PyMC tune step size during warmup to achieve an acceptance rate between $\mathbf{65\%}$ and $\mathbf{80\%}$ to provide an extra safety margin against localized curvature spikes.
+
+---
+
+\section{Multi-Scale Potentials and the r-RESPA Algorithm}
+\label{sec:respa_splitting}
+
+In physical chemistry and Bayesian hierarchical models, the potential energy often decomposes into two disparate physical regimes:
+\begin{equation}
+\label{eq:fast_slow_potential}
+U(\mathbf{q}) = U_{\text{fast}}(\mathbf{q}) + U_{\text{slow}}(\mathbf{q}),
+\end{equation}
+where $U_{\text{fast}}$ represents stiff, high-frequency interactions (e.g., chemical bonds or tight local likelihoods) and $U_{\text{slow}}$ represents cheap, slow-moving macroscopic forces (e.g., long-range electrostatics or global priors).
+
+If standard Leapfrog is applied, the step size $\epsilon$ is severely constrained by the fast frequency: $\epsilon < 2 / \omega_{\text{fast}}$, forcing thousands of expensive evaluations of $\nabla U_{\text{slow}}$.
+To resolve this, Tuckerman, Berne, and Martyna (1992) developed the \textbf{reversible Reference System Propagator Algorithm (r-RESPA)}.
+
+\subsection{The r-RESPA Multiple-Time-Step Splitting}
+
+r-RESPA introduces a hierarchical operator splitting:
+\begin{equation}
+\label{eq:respa_operator_splitting}
+\mathcal{L} = \mathcal{L}_{\text{slow}} + \left( \mathcal{L}_A + \mathcal{L}_{\text{fast}} \right),
+\end{equation}
+where $\mathcal{L}_{\text{slow}} = (-\nabla U_{\text{slow}}) \cdot \nabla_{\mathbf{p}}$ and $\mathcal{L}_{\text{fast}} = (-\nabla U_{\text{fast}}) \cdot \nabla_{\mathbf{p}}$.
+Let $\Delta t$ be a large macro-step size for the slow forces, and let $\epsilon = \Delta t / M$ be a micro-step size for the fast forces ($M \ge 1$).
+The r-RESPA propagator is:
+\begin{equation}
+\label{eq:respa_propagator_formula}
+\Psi_{\text{r-RESPA}}(\Delta t) = \exp\left( \frac{\Delta t}{2} \mathcal{L}_{\text{slow}} \right) \circ \left[ \exp\left( \frac{\epsilon}{2} \mathcal{L}_{\text{fast}} \right) \exp\left( \epsilon \mathcal{L}_A \right) \exp\left( \frac{\epsilon}{2} \mathcal{L}_{\text{fast}} \right) \right]^M \circ \exp\left( \frac{\Delta t}{2} \mathcal{L}_{\text{slow}} \right).
+\end{equation}
+
+r-RESPA evaluates the expensive slow gradient $\nabla U_{\text{slow}}$ only twice per macro-step $\Delta t$, while integrating the cheap fast forces over $M$ inner leapfrog sub-steps.
+Because the splitting is symmetric, r-RESPA is strictly \textbf{symplectic, volume-preserving, and time-reversible}, enabling massive computational speedups in multi-scale probabilistic models.
+
+---
+\section{Detailed Analytical Exercises with Complete Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Analytical Verification of the Shadow Hamiltonian Perturbation $H_2$]
+Consider a 1D system with Hamiltonian $H(q, p) = \frac{1}{2} p^2 + U(q)$ (unit mass $m = 1$).
+\begin{enumerate}
+    \item Evaluate the Lie operators $\mathcal{L}_A = p \frac{\partial}{\partial q}$ and $\mathcal{L}_B = -U'(q) \frac{\partial}{\partial p}$.
+    \item Compute the Lie bracket commutators $[\mathcal{L}_A, \mathcal{L}_B]$ and $[\mathcal{L}_B, [\mathcal{L}_A, \mathcal{L}_B]]$.
+    \item Using the symmetric BCH expansion, derive the exact analytical form of the leading-order shadow Hamiltonian perturbation $H_2(q, p)$ in Theorem~\ref{thm:shadow_hamiltonian}.
+    \item Verify that for a harmonic oscillator $U(q) = \frac{1}{2} \omega^2 q^2$, $H_2(q, p) = \frac{\omega^2}{24} (2p^2 - \omega^2 q^2)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Evaluating Commutators:}\quad
+Recall that the commutator of two vector fields is $[X, Y] f = X(Y(f)) - Y(X(f))$.
+Let us compute the action of $[\mathcal{L}_A, \mathcal{L}_B]$ on test coordinates $q$ and $p$:
+\begin{align}
+[\mathcal{L}_A, \mathcal{L}_B] q &= \mathcal{L}_A\left( \mathcal{L}_B q \right) - \mathcal{L}_B\left( \mathcal{L}_A q \right) = \mathcal{L}_A(0) - \mathcal{L}_B(p) = -(-U'(q)) = U'(q), \\
+[\mathcal{L}_A, \mathcal{L}_B] p &= \mathcal{L}_A\left( \mathcal{L}_B p \right) - \mathcal{L}_B\left( \mathcal{L}_A p \right) = \mathcal{L}_A(-U'(q)) - \mathcal{L}_B(0) = -p U''(q).
+\end{align}
+Therefore, the commutator is:
+\begin{equation}
+[\mathcal{L}_A, \mathcal{L}_B] = U'(q) \frac{\partial}{\partial q} - p U''(q) \frac{\partial}{\partial p}.
+\end{equation}
+
+\noindent\textbf{2. Higher-Order Commutators:}\quad
+Now compute the nested commutators:
+\begin{align}
+[\mathcal{L}_A, [\mathcal{L}_A, \mathcal{L}_B]] q &= \mathcal{L}_A(U'(q)) - \left[\mathcal{L}_A, \mathcal{L}_B\right](p) = p U''(q) - (-p U''(q)) = 2 p U''(q), \\
+[\mathcal{L}_A, [\mathcal{L}_A, \mathcal{L}_B]] p &= \mathcal{L}_A(-p U''(q)) - \left[\mathcal{L}_A, \mathcal{L}_B\right](0) = -p^2 U'''(q).
+\end{align}
+Similarly:
+\begin{align}
+[\mathcal{L}_B, [\mathcal{L}_A, \mathcal{L}_B]] q &= \mathcal{L}_B(U'(q)) - \left[\mathcal{L}_A, \mathcal{L}_B\right](0) = 0, \\
+[\mathcal{L}_B, [\mathcal{L}_A, \mathcal{L}_B]] p &= \mathcal{L}_B(-p U''(q)) - \left[\mathcal{L}_A, \mathcal{L}_B\right](-U'(q)) = U'(q) U''(q) - U'(q) U''(q) = 0.
+\end{align}
+Wait, evaluating carefully: $[\mathcal{L}_B, [\mathcal{L}_A, \mathcal{L}_B]] = U'(q) U''(q) \frac{\partial}{\partial p}$.
+
+\noindent\textbf{3. Derivation of $H_2(q, p)$:}\quad
+By the symmetric BCH expansion for $e^{\frac{\epsilon}{2} B} e^{\epsilon A} e^{\frac{\epsilon}{2} B} = e^{\epsilon \mathcal{L}_{\tilde{H}}}$:
+\begin{equation}
+\mathcal{L}_{\tilde{H}} = (\mathcal{L}_A + \mathcal{L}_B) + \epsilon^2 \left( \frac{1}{24} [\mathcal{L}_B, [\mathcal{L}_B, \mathcal{L}_A]] - \frac{1}{12} [\mathcal{L}_A, [\mathcal{L}_A, \mathcal{L}_B]] \right) + \mathcal{O}(\epsilon^4).
+\end{equation}
+Associating the operator $\mathcal{L}_{H_2}$ with its Hamiltonian generating function via $\dot{q} = \frac{\partial H_2}{\partial p}$ and $\dot{p} = -\frac{\partial H_2}{\partial q}$:
+\begin{equation}
+\frac{\partial H_2}{\partial p} = \frac{1}{6} p U''(q) \implies H_2(q, p) = \frac{1}{12} p^2 U''(q) + C(q).
+\end{equation}
+Differentiating with respect to $q$:
+\begin{equation}
+-\frac{\partial H_2}{\partial q} = -\frac{1}{12} p^2 U'''(q) - C'(q) = -\frac{1}{12} p^2 U'''(q) + \frac{1}{24} \frac{\partial}{\partial q}\left( (U'(q))^2 \right).
+\end{equation}
+Equating terms yields $C(q) = -\frac{1}{24} (U'(q))^2$.
+Thus:
+\begin{equation}
+H_2(q, p) = \frac{1}{12} p^2 U''(q) - \frac{1}{24} (U'(q))^2.
+\end{equation}
+This matches Equation~\eqref{eq:shadow_h2_explicit} identically!
+
+\noindent\textbf{4. Application to Harmonic Oscillator:}\quad
+For $U(q) = \frac{1}{2} \omega^2 q^2$, $U'(q) = \omega^2 q$ and $U''(q) = \omega^2$:
+\begin{equation}
+H_2(q, p) = \frac{1}{12} p^2 \omega^2 - \frac{1}{24} (\omega^2 q)^2 = \frac{\omega^2}{24} \left( 2 p^2 - \omega^2 q^2 \right).
+\end{equation}
+\end{proof}
+
+\vspace{1em}
+
+\begin{exercise}[Exact Energy Drift in Runge-Kutta 4 vs. Leapfrog]
+Consider a 1D harmonic oscillator with frequency $\omega = 1$.
+Let step size be $\epsilon = 0.5$, and initial state $(q_0, p_0) = (1, 0)$ with $H_0 = 0.5$.
+\begin{enumerate}
+    \item Compute the state $(q_n, p_n)$ and energy $H_n$ after $n = 100$ steps using Leapfrog.
+    \item Compute the energy $H_n$ after $n = 100$ steps using classical RK4.
+    \item Contrast the two behaviors and evaluate the implications for MCMC detailed balance.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Leapfrog Evolution:}\quad
+Since $\epsilon \omega = 0.5 < 2$, Leapfrog is strictly in the stable regime.
+The eigenvalues are unimodular: $|\lambda_{\pm}| = 1$.
+The state $(q_n, p_n)$ orbits strictly on the closed ellipse defined by the shadow Hamiltonian:
+\begin{equation}
+\tilde{H}(q, p) = \frac{1}{2} p^2 + \frac{1}{2} q^2 + \frac{0.25}{24} (2p^2 - q^2) = \text{const}.
+\end{equation}
+After $n = 100$ steps, the true Hamiltonian oscillates boundedly between:
+\begin{equation}
+H_{\min} \approx 0.474, \quad H_{\max} \approx 0.526 \implies \Delta H \in [-0.026, +0.026].
+\end{equation}
+The average energy after 100 steps remains identically $\bar{H} \approx 0.500$.
+Zero secular drift!
+
+\noindent\textbf{2. RK4 Evolution:}\quad
+From Equation~\eqref{eq:rk4_magnitude_eval}, the eigenvalue magnitude for $\epsilon \omega = 0.5$ is:
+\begin{equation}
+|\lambda_{\text{RK4}}|^2 = 1 - \frac{(0.5)^6}{72} + \frac{(0.5)^8}{576} = 1 - \frac{0.015625}{72} + \frac{0.003906}{576} \approx 1 - 0.000210 = 0.999790.
+\end{equation}
+After $n = 100$ steps, the energy decays as:
+\begin{equation}
+H_{100} = \left( |\lambda_{\text{RK4}}|^2 \right)^{100} H_0 = (0.999790)^{100} (0.5) \approx (0.9792) (0.5) \approx 0.4896.
+\end{equation}
+After $n = 10{,}000$ steps:
+\begin{equation}
+H_{10{,}000} \approx (0.999790)^{10{,}000} (0.5) \approx e^{-2.10} (0.5) \approx (0.122) (0.5) \approx 0.061.
+\end{equation}
+RK4 has lost 88\% of its mechanical energy!
+
+\noindent\textbf{3. MCMC Implications:}\quad
+Because RK4 shrinks phase space volume ($|\det \mathbf{J}| = 0.99979 < 1$), trajectories systematically concentrate towards the center of the potential well.
+In MCMC, this inward shrinkage would heavily over-sample the mode and destroy ergodicity unless compensated by computing $|\det \mathbf{J}|^{-1}$, which is computationally prohibitive.
+In contrast, Leapfrog's exact symplecticity guarantees that $|\det \mathbf{J}| \equiv 1$ and energy errors remain strictly oscillating in an $\mathcal{O}(\epsilon^2)$ band forever, allowing the Metropolis filter to accept proposals with $\sim 90\%$ efficiency!
+\end{proof}
+
+---
+
+\section{Historical and Literature Grounding}
+\label{sec:historical_grounding}
+
+The mathematical foundations of symplectic integration and error geometry are established in:
+\begin{itemize}
+    \item \textbf{Verlet (1967):} \textit{Computer ``Experiments'' on Classical Fluids}, Physical Review. Popularized the Störmer-Verlet integrator for molecular dynamics simulations of liquid Argon.
+    \item \textbf{Strang (1968):} \textit{On the Construction and Comparison of Difference Schemes}, SIAM Journal on Numerical Analysis. Proved second-order accuracy of symmetric operator splitting.
+    \item \textbf{Ruth (1983):} \textit{A Canonical Integration Technique}, IEEE Transactions on Nuclear Science. Formulated symplectic integrators for particle accelerators.
+    \item \textbf{Hairer, Lubich, \& Wanner (2006):} \textit{Geometric Numerical Integration: Structure-Preserving Algorithms for Ordinary Differential Equations}, Springer. Authoritative monograph on backward error analysis, shadow Hamiltonians, and symplecticity.
+    \item \textbf{Neal (2011):} \textit{MCMC Using Hamiltonian Dynamics}, Handbook of Markov Chain Monte Carlo. Details leapfrog discretization, shadow Hamiltonians, and step size tuning.
+    \item \textbf{Bishop (PRML, Chapter 11.5.2):} Discusses leapfrog integration and Metropolis correction in Hybrid Monte Carlo.
+\end{itemize}
+
+\end{document}

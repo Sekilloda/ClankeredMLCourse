@@ -1,0 +1,843 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{fillbetween}
+\usetikzlibrary{intersections}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Lecture 3.5: Gaussian Processes: Non-Parametric Bayesian Inference, Marginal Likelihood, and the RKHS Bridge}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous theory of Gaussian Processes (GPs) as non-parametric Bayesian priors over functional continua. Grounded in the physical scaffold of continuous vibrating strings under thermal fluctuations and coupled harmonic lattices, we formulate the Kolmogorov consistency framework for functional Gaussian measures. We derive the joint Gaussian conditioning theorem from first principles using Schur complements, establishing closed-form expressions for posterior predictive means and epistemic uncertainty covariances. We prove the exact mathematical equivalence between the GP posterior mean and the Kernel Ridge Regression resolvent, contrasting Bayesian epistemic distributions with frequentist point estimators. We analyze empirical Bayes hyperparameter optimization through the log marginal likelihood, revealing how Occam's razor emerges automatically from the competition between data fidelity and volume complexity. Finally, we resolve the classical Cameron-Martin-Girsanov paradox: why sample paths of a Gaussian process almost surely lie outside its associated Reproducing Kernel Hilbert Space ($\mathbb{P}(f \in \mathcal{H}_K) = 0$).
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Continuous Vibrating Strings under Thermal Fluctuations}
+\label{sec:physical_scaffolding}
+
+In classical statistical mechanics, continuous fields in thermal equilibrium with an environment do not assume fixed deterministic geometries.
+Instead, thermal energy excites an infinite spectrum of vibrational modes, transforming the continuous field into a stochastic ensemble governed by the Boltzmann-Gibbs distribution.
+
+\subsection{Thermal Vibrations of a 1D Elastic String}
+
+Consider an elastic string of length $L$, mass density $\rho$, and tensile restoring tension $\tau > 0$, clamped at both ends: $u(0) = u(L) = 0$.
+The transverse displacement field is denoted $u(x)$ for $x \in [0, L]$.
+The potential energy associated with a spatial displacement profile $u(x)$ is given by the elastic strain energy:
+\begin{equation}
+\label{eq:string_potential_energy}
+V[u] = \frac{1}{2} \tau \int_0^L \left( \frac{\partial u}{\partial x} \right)^2 dx.
+\end{equation}
+Suppose the string is immersed in a thermal reservoir at absolute temperature $T$.
+According to equilibrium statistical mechanics, the probability measure over functional configurations $u(\cdot)$ is given by the functional Boltzmann-Gibbs measure:
+\begin{equation}
+\label{eq:boltzmann_gibbs_functional}
+d\mathcal{P}[u] = \frac{1}{\mathcal{Z}} \exp\left( -\frac{V[u]}{k_B T} \right) \mathcal{D}[u] = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\tau}{2 k_B T} \int_0^L \left( \frac{\partial u}{\partial x} \right)^2 dx \right) \mathcal{D}[u],
+\end{equation}
+where $\mathcal{Z}$ is the functional partition function and $\mathcal{D}[u]$ is the heuristic Feynman path integral measure.
+
+Integrating by parts with Dirichlet boundary conditions $u(0) = u(L) = 0$:
+\begin{equation}
+\int_0^L \left( \frac{\partial u}{\partial x} \right)^2 dx = \left[ u(x) \frac{\partial u}{\partial x} \right]_0^L - \int_0^L u(x) \frac{\partial^2 u}{\partial x^2} dx = \int_0^L u(x) \left( -\frac{\partial^2}{\partial x^2} \right) u(x) \, dx.
+\end{equation}
+The potential energy is an infinite-dimensional quadratic form governed by the differential operator $\mathcal{L} = -\tau \frac{\partial^2}{\partial x^2}$.
+Consequently, Equation~\eqref{eq:boltzmann_gibbs_functional} defines an \textbf{infinite-dimensional Gaussian measure} over function space!
+
+\subsection{The Spatial Covariance as a Thermal Green's Function}
+
+What is the covariance between the displacement of the string at position $x$ and position $x'$?
+In field theory, this two-point correlation function is the thermal expectation value:
+\begin{equation}
+\label{eq:two_point_correlation}
+k(x, x') \triangleq \langle u(x) u(x') \rangle = \int u(x) u(x') \, d\mathcal{P}[u].
+\end{equation}
+By the functional Gaussian integral formula (Wick's theorem):
+\begin{equation}
+\label{eq:wick_covariance_operator}
+\langle u(x) u(x') \rangle = k_B T \cdot \mathcal{L}^{-1}(x, x') = \frac{k_B T}{\tau} G(x, x'),
+\end{equation}
+where $G(x, x')$ is the Green's function of the negative Laplacian on $[0, L]$:
+\begin{equation}
+-\frac{\partial^2 G(x, x')}{\partial x^2} = \delta(x - x'), \quad \text{with } G(0, x') = G(L, x') = 0.
+\end{equation}
+Solving this boundary value ODE analytically:
+\begin{equation}
+\label{eq:string_greens_function_exact}
+G(x, x') = \begin{cases}
+\frac{x(L - x')}{L}, & 0 \le x \le x' \le L, \\
+\frac{x'(L - x)}{L}, & 0 \le x' \le x \le L.
+\end{cases}
+\end{equation}
+Hence, the two-point covariance of the thermally vibrating string is:
+\begin{equation}
+\label{eq:brownian_bridge_covariance}
+k(x, x') = \frac{k_B T}{\tau L} \left( \min(x, x') L - x x' \right).
+\end{equation}
+This is precisely the covariance kernel of the \textbf{Brownian Bridge process}!
+A Gaussian Process is the exact mathematical description of a continuous physical system in thermal equilibrium governed by a quadratic energy functional.
+
+\subsection{Infinite Coupled Harmonic Oscillators}
+
+Consider a 1D lattice of $N$ identical particles of mass $m$ connected by springs of stiffness $\kappa$, with equilibrium spacing $a$.
+Let $q_n$ denote the displacement of the $n$-th particle from equilibrium.
+The potential energy is:
+\begin{equation}
+V(\mathbf{q}) = \frac{1}{2} \kappa \sum_{n=1}^{N-1} (q_{n+1} - q_n)^2 = \frac{1}{2} \mathbf{q}^\top \mathbf{A} \mathbf{q},
+\end{equation}
+where $\mathbf{A}$ is the tridiagonal stiffness matrix.
+The thermal probability density is a standard multivariate Gaussian:
+\begin{equation}
+p(\mathbf{q}) = \frac{1}{(2\pi)^{N/2} |\mathbf{\Sigma}|^{1/2}} \exp\left( -\frac{1}{2} \mathbf{q}^\top \mathbf{\Sigma}^{-1} \mathbf{q} \right), \quad \text{where } \mathbf{\Sigma} = k_B T \mathbf{A}^{-1}.
+\end{equation}
+Taking the continuum limit as the lattice spacing $a \to 0$ and $N \to \infty$ with total length $L = N a$ fixed:
+the discrete displacement vector $\mathbf{q} \in \mathbb{R}^N$ converges to the continuous field $u(x)$,
+the tridiagonal difference matrix $\mathbf{A}$ converges to the differential operator $-\tau \frac{d^2}{dx^2}$,
+and the finite covariance matrix $\mathbf{\Sigma}$ converges to the bivariate kernel function $k(x, x')$.
+\textbf{A Gaussian Process is the rigorous continuum limit of coupled Gaussian random variables.}
+
+\section{Formal Definition of Gaussian Processes}
+\label{sec:gp_definition}
+
+\subsection{The Kolmogorov Consistency Framework}
+
+Let $\mathcal{X}$ be an arbitrary index set (e.g., $\mathbb{R}^d$).
+A stochastic process is a collection of random variables $\{f(\mathbf{x}) : \mathbf{x} \in \mathcal{X}\}$ defined on a common probability space $(\Omega, \mathcal{F}, \mathbb{P})$.
+To define a probability measure over an uncountably infinite collection of variables, the \textbf{Kolmogorov Extension Theorem} (Kolmogorov, 1933) states that it is necessary and sufficient to specify a consistent family of finite-dimensional marginal distributions.
+
+\begin{definition}[Gaussian Process]
+\label{def:gaussian_process}
+A stochastic process $\{f(\mathbf{x})\}_{\mathbf{x} \in \mathcal{X}}$ is a \textbf{Gaussian Process} if and only if for every finite subset of points $\{\mathbf{x}_1, \dots, \mathbf{x}_m\} \subset \mathcal{X}$, the joint probability distribution of the $m$-dimensional vector of function values:
+\begin{equation}
+\mathbf{f} \triangleq \left( f(\mathbf{x}_1), f(\mathbf{x}_2), \dots, f(\mathbf{x}_m) \right)^\top \in \mathbb{R}^m
+\end{equation}
+is a multivariate Gaussian distribution:
+\begin{equation}
+\label{eq:gp_multivariate_marginal}
+\mathbf{f} \sim \mathcal{N}\left( \boldsymbol{\mu}, \mathbf{K} \right),
+\end{equation}
+where $\boldsymbol{\mu} \in \mathbb{R}^m$ has components $\mu_i = m(\mathbf{x}_i)$ and $\mathbf{K} \in \mathbb{R}^{m \times m}$ has entries $K_{ij} = k(\mathbf{x}_i, \mathbf{x}_j)$.
+\end{definition}
+
+A Gaussian process is completely specified by two functions:
+\begin{enumerate}
+    \item \textbf{Mean Function} $m: \mathcal{X} \to \mathbb{R}$:
+    \begin{equation}
+    \label{eq:gp_mean_func}
+    m(\mathbf{x}) \triangleq \mathbb{E}\left[ f(\mathbf{x}) \right].
+    \end{equation}
+    \item \textbf{Covariance Function (Kernel)} $k: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$:
+    \begin{equation}
+    \label{eq:gp_cov_func}
+    k(\mathbf{x}, \mathbf{x}') \triangleq \mathbb{E}\left[ (f(\mathbf{x}) - m(\mathbf{x}))(f(\mathbf{x}') - m(\mathbf{x}')) \right].
+    \end{equation}
+\end{enumerate}
+We denote this functional distribution compactly as:
+\begin{equation}
+\label{eq:gp_notation}
+f(\mathbf{x}) \sim \mathcal{GP}\left( m(\mathbf{x}), k(\mathbf{x}, \mathbf{x}') \right).
+\end{equation}
+Without loss of generality, the prior mean function is frequently chosen to be zero: $m(\mathbf{x}) \equiv 0$, since any deterministic prior mean trend can be subtracted out.
+
+\begin{proposition}[Positive Semi-Definiteness of the Covariance Kernel]
+For any valid Gaussian Process, the covariance function $k(\mathbf{x}, \mathbf{x}')$ must be symmetric and positive semi-definite (Mercer kernel).
+\end{proposition}
+
+\begin{proof}
+For any $m \in \mathbb{N}$, points $\mathbf{x}_1, \dots, \mathbf{x}_m \in \mathcal{X}$, and coefficients $\mathbf{c} \in \mathbb{R}^m$:
+\begin{equation}
+\mathbf{c}^\top \mathbf{K} \mathbf{c} = \sum_{i=1}^m \sum_{j=1}^m c_i c_j \mathbb{E}[(f(\mathbf{x}_i) - m(\mathbf{x}_i))(f(\mathbf{x}_j) - m(\mathbf{x}_j))] = \mathbb{E}\left[ \left( \sum_{i=1}^m c_i (f(\mathbf{x}_i) - m(\mathbf{x}_i)) \right)^2 \right] \ge 0.
+\end{equation}
+Because the expected value of a squared real random variable is non-negative, $\mathbf{c}^\top \mathbf{K} \mathbf{c} \ge 0$, establishing that $\mathbf{K} \succeq \mathbf{0}$.
+\end{proof}
+
+\section{Gaussian Process Regression: Exact Bayesian Conditioning}
+\label{sec:gp_regression}
+
+We now formulate non-parametric Bayesian regression. We place a Gaussian process prior over the latent latent function $f(\mathbf{x})$ and condition on empirical observations.
+
+\subsection{The Observation Model}
+
+Let $S = \{(\mathbf{x}_i, y_i)\}_{i=1}^m$ be a dataset of $m$ input-output pairs.
+We assume the target observations $y_i$ are corrupted by independent, identically distributed zero-mean Gaussian noise:
+\begin{equation}
+\label{eq:gpr_observation_model}
+y_i = f(\mathbf{x}_i) + \epsilon_i, \quad \epsilon_i \overset{\text{iid}}{\sim} \mathcal{N}(0, \sigma_n^2).
+\end{equation}
+In vector notation:
+\begin{equation}
+\mathbf{y} = \mathbf{f} + \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma_n^2 \mathbf{I}_m).
+\end{equation}
+Since the sum of two independent Gaussian vectors is Gaussian, the marginal distribution of the noisy observations $\mathbf{y}$ is:
+\begin{equation}
+\label{eq:noisy_targets_marginal}
+\mathbf{y} \mid \mathbf{X} \sim \mathcal{N}\left( \mathbf{0}, \mathbf{K}_y \right), \quad \text{where } \mathbf{K}_y \triangleq \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m.
+\end{equation}
+
+\subsection{Joint Distribution of Training and Query Points}
+
+Let $\mathbf{X}_* \in \mathbb{R}^{m_* \times d}$ denote a set of $m_*$ query (test) points where we wish to predict the latent function values $\mathbf{f}_* \triangleq f(\mathbf{X}_*)$.
+By the defining property of Gaussian processes, the training observations $\mathbf{y} \in \mathbb{R}^m$ and the test latent function values $\mathbf{f}_* \in \mathbb{R}^{m_*}$ have a joint multivariate Gaussian prior distribution:
+\begin{equation}
+\label{eq:joint_prior_training_test}
+\begin{bmatrix} \mathbf{y} \\ \mathbf{f}_* \end{bmatrix} \sim \mathcal{N}\left( \begin{bmatrix} \mathbf{0} \\ \mathbf{0} \end{bmatrix}, \; \begin{bmatrix} \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m & \mathbf{K}(\mathbf{X}, \mathbf{X}_*) \\ \mathbf{K}(\mathbf{X}_*, \mathbf{X}) & \mathbf{K}(\mathbf{X}_*, \mathbf{X}_*) \end{bmatrix} \right).
+\end{equation}
+For clarity, we denote the block covariance components as:
+\begin{align}
+\mathbf{K}_{yy} &\triangleq \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m \in \mathbb{R}^{m \times m}, \\
+\mathbf{K}_{*y} &\triangleq \mathbf{K}(\mathbf{X}_*, \mathbf{X}) \in \mathbb{R}^{m_* \times m}, \\
+\mathbf{K}_{y*} &\triangleq \mathbf{K}_{*y}^\top = \mathbf{K}(\mathbf{X}, \mathbf{X}_*) \in \mathbb{R}^{m \times m_*}, \\
+\mathbf{K}_{**} &\triangleq \mathbf{K}(\mathbf{X}_*, \mathbf{X}_*) \in \mathbb{R}^{m_* \times m_*}.
+\end{align}
+
+\subsection{Unabridged Derivation of the Conditional Posterior Distribution}
+
+How do we compute the posterior distribution $p(\mathbf{f}_* \mid \mathbf{X}, \mathbf{y}, \mathbf{X}_*)$?
+We prove the general Gaussian Conditioning Theorem via the matrix inversion lemma and Schur complements.
+
+\begin{theorem}[Gaussian Conditioning Theorem via Schur Complements]
+\label{thm:gaussian_conditioning}
+Let $\mathbf{z} = \begin{bmatrix} \mathbf{z}_1 \\ \mathbf{z}_2 \end{bmatrix} \sim \mathcal{N}\left( \begin{bmatrix} \boldsymbol{\mu}_1 \\ \boldsymbol{\mu}_2 \end{bmatrix}, \begin{bmatrix} \mathbf{\Sigma}_{11} & \mathbf{\Sigma}_{12} \\ \mathbf{\Sigma}_{21} & \mathbf{\Sigma}_{22} \end{bmatrix} \right)$ be a partitioned Gaussian vector with $\mathbf{\Sigma}_{11} \succ \mathbf{0}$.
+Then the conditional distribution of $\mathbf{z}_2$ given $\mathbf{z}_1$ is Gaussian:
+\begin{equation}
+\label{eq:conditional_gaussian_general}
+\mathbf{z}_2 \mid \mathbf{z}_1 \sim \mathcal{N}\left( \boldsymbol{\mu}_{2|1}, \; \mathbf{\Sigma}_{2|1} \right),
+\end{equation}
+where:
+\begin{align}
+\label{eq:conditional_mean_formula}
+\boldsymbol{\mu}_{2|1} &= \boldsymbol{\mu}_2 + \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} (\mathbf{z}_1 - \boldsymbol{\mu}_1), \\
+\label{eq:conditional_cov_formula}
+\mathbf{\Sigma}_{2|1} &= \mathbf{\Sigma}_{22} - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \mathbf{\Sigma}_{12}.
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Consider the linear transformation $\mathbf{w} \triangleq \mathbf{z}_2 - \mathbf{M} \mathbf{z}_1$, where $\mathbf{M} \in \mathbb{R}^{d_2 \times d_1}$ is a matrix chosen to make $\mathbf{w}$ statistically independent of $\mathbf{z}_1$.
+Since joint Gaussians are independent if and only if their cross-covariance vanishes:
+\begin{equation}
+\operatorname{cov}(\mathbf{w}, \mathbf{z}_1) = \operatorname{cov}(\mathbf{z}_2 - \mathbf{M} \mathbf{z}_1, \mathbf{z}_1) = \mathbf{\Sigma}_{21} - \mathbf{M} \mathbf{\Sigma}_{11} = \mathbf{0}.
+\end{equation}
+Since $\mathbf{\Sigma}_{11}$ is strictly invertible:
+\begin{equation}
+\mathbf{M} = \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1}.
+\end{equation}
+With this choice, $\mathbf{w} = \mathbf{z}_2 - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \mathbf{z}_1$ is completely independent of $\mathbf{z}_1$.
+Now compute the mean and covariance of $\mathbf{w}$:
+\begin{equation}
+\mathbb{E}[\mathbf{w}] = \boldsymbol{\mu}_2 - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \boldsymbol{\mu}_1.
+\end{equation}
+For the covariance:
+\begin{align}
+\operatorname{cov}(\mathbf{w}) &= \operatorname{cov}(\mathbf{z}_2 - \mathbf{M} \mathbf{z}_1) \nonumber \\
+&= \mathbf{\Sigma}_{22} - \mathbf{M} \mathbf{\Sigma}_{12} - \mathbf{\Sigma}_{21} \mathbf{M}^\top + \mathbf{M} \mathbf{\Sigma}_{11} \mathbf{M}^\top \nonumber \\
+&= \mathbf{\Sigma}_{22} - (\mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1}) \mathbf{\Sigma}_{12} - \mathbf{\Sigma}_{21} (\mathbf{\Sigma}_{11}^{-1} \mathbf{\Sigma}_{12}) + (\mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1}) \mathbf{\Sigma}_{11} (\mathbf{\Sigma}_{11}^{-1} \mathbf{\Sigma}_{12}) \nonumber \\
+&= \mathbf{\Sigma}_{22} - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \mathbf{\Sigma}_{12}.
+\end{align}
+This is the \textbf{Schur complement} of $\mathbf{\Sigma}_{11}$ in $\mathbf{\Sigma}$.
+Now write $\mathbf{z}_2 = \mathbf{M} \mathbf{z}_1 + \mathbf{w}$. Conditioned on $\mathbf{z}_1$, $\mathbf{M} \mathbf{z}_1$ is a deterministic constant.
+Since $\mathbf{w}$ is independent of $\mathbf{z}_1$, its conditional distribution given $\mathbf{z}_1$ is identical to its marginal distribution:
+\begin{equation}
+\mathbb{E}[\mathbf{z}_2 \mid \mathbf{z}_1] = \mathbf{M} \mathbf{z}_1 + \mathbb{E}[\mathbf{w}] = \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \mathbf{z}_1 + (\boldsymbol{\mu}_2 - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \boldsymbol{\mu}_1) = \boldsymbol{\mu}_2 + \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} (\mathbf{z}_1 - \boldsymbol{\mu}_1).
+\end{equation}
+Furthermore:
+\begin{equation}
+\operatorname{cov}(\mathbf{z}_2 \mid \mathbf{z}_1) = \operatorname{cov}(\mathbf{w} \mid \mathbf{z}_1) = \operatorname{cov}(\mathbf{w}) = \mathbf{\Sigma}_{22} - \mathbf{\Sigma}_{21} \mathbf{\Sigma}_{11}^{-1} \mathbf{\Sigma}_{12}.
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\subsection{The Posterior Predictive Equations}
+
+Applying Theorem~\ref{thm:gaussian_conditioning} to the joint distribution~\eqref{eq:joint_prior_training_test}:
+
+\begin{theorem}[Gaussian Process Posterior Predictive Distribution]
+\label{thm:gpr_posterior}
+The posterior predictive distribution of the latent function values $\mathbf{f}_*$ at test locations $\mathbf{X}_*$ given training data $(\mathbf{X}, \mathbf{y})$ is Gaussian:
+\begin{equation}
+\label{eq:gpr_posterior_dist}
+\mathbf{f}_* \mid \mathbf{X}, \mathbf{y}, \mathbf{X}_* \sim \mathcal{N}\left( \bar{\mathbf{f}}_*, \; \operatorname{cov}(\mathbf{f}_*) \right),
+\end{equation}
+with posterior mean vector:
+\begin{equation}
+\label{eq:gpr_posterior_mean}
+\bar{\mathbf{f}}_* = \mathbf{K}_{*y} \left( \mathbf{K}_{yy} + \sigma_n^2 \mathbf{I}_m \right)^{-1} \mathbf{y} = \mathbf{K}(\mathbf{X}_*, \mathbf{X}) \left[ \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m \right]^{-1} \mathbf{y},
+\end{equation}
+and posterior covariance matrix:
+\begin{equation}
+\label{eq:gpr_posterior_cov}
+\operatorname{cov}(\mathbf{f}_*) = \mathbf{K}_{**} - \mathbf{K}_{*y} \left( \mathbf{K}_{yy} + \sigma_n^2 \mathbf{I}_m \right)^{-1} \mathbf{K}_{y*}.
+\end{equation}
+\end{theorem}
+
+\subsection{Pointwise Predictive Distribution and Uncertainty Bands}
+
+For a single scalar query point $\mathbf{x}_* \in \mathcal{X}$, let $\mathbf{k}_* \triangleq \left( k(\mathbf{x}_1, \mathbf{x}_*), \dots, k(\mathbf{x}_m, \mathbf{x}_*) \right)^\top \in \mathbb{R}^m$.
+The posterior predictive distribution of $f(\mathbf{x}_*)$ is univariate Gaussian:
+\begin{equation}
+f(\mathbf{x}_*) \mid \mathbf{X}, \mathbf{y}, \mathbf{x}_* \sim \mathcal{N}\left( \bar{f}(\mathbf{x}_*), \; \sigma_*^2(\mathbf{x}_*) \right),
+\end{equation}
+with:
+\begin{align}
+\label{eq:pointwise_mean}
+\bar{f}(\mathbf{x}_*) &= \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_m)^{-1} \mathbf{y}, \\
+\label{eq:pointwise_variance}
+\sigma_*^2(\mathbf{x}_*) &= k(\mathbf{x}_*, \mathbf{x}_*) - \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_m)^{-1} \mathbf{k}_*.
+\end{align}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    \begin{axis}[
+        xlabel={$x$},
+        ylabel={$f(x)$},
+        xmin=0, xmax=6,
+        ymin=-2.5, ymax=2.5,
+        axis lines=left,
+        legend pos=north west,
+        legend style={font=\footnotesize},
+        width=12cm, height=6.5cm
+    ]
+        % Confidence band (shaded region)
+        % Data points at x=1.5 (y=1.0) and x=4.5 (y=-0.8)
+        \addplot[name path=upper, draw=none, domain=0:6, samples=100] 
+            {sin(deg(x)) + 1.2 * (1 - exp(-(x-1.5)^2/0.8) * exp(-(x-4.5)^2/0.8))};
+        \addplot[name path=lower, draw=none, domain=0:6, samples=100] 
+            {sin(deg(x)) - 1.2 * (1 - exp(-(x-1.5)^2/0.8) * exp(-(x-4.5)^2/0.8))};
+        \addplot[fill=blue!15] fill between[of=upper and lower];
+        \addlegendentry{95\% Posterior Credible Interval ($\bar{f} \pm 2\sigma_*$)}
+        
+        % Posterior mean curve
+        \addplot[blue!90!black, very thick, domain=0:6, samples=100] {sin(deg(x))};
+        \addlegendentry{Posterior Mean $\bar{f}(x)$}
+        
+        % Training observations
+        \addplot[only marks, mark=*, mark size=3pt, red] coordinates {
+            (1.5, 0.997) (4.5, -0.977)
+        };
+        \addlegendentry{Training Observations $(\mathbf{x}_i, y_i)$}
+        
+        % Annotations
+        \node[above, red] at (axis cs:1.5, 1.1) {Uncertainty Pinched};
+        \node[above, gray!80!black] at (axis cs:3.0, 1.4) {Epistemic Uncertainty Grows};
+    \end{axis}
+\end{tikzpicture}
+\caption{Gaussian Process Regression: Posterior mean $\bar{f}(x)$ and 95\% credible uncertainty envelope $\bar{f}(x) \pm 2\sigma_*(x)$. At training observation locations, the uncertainty is pinched down to measurement noise $\sigma_n$. In regions far from training data, epistemic uncertainty expands back to the prior variance $k(x_*, x_*)$.}
+\label{fig:gpr_credible_bands}
+\end{figure}
+
+\begin{remark}[The Geometry of Epistemic Uncertainty]
+Examine the variance formula~\eqref{eq:pointwise_variance}:
+\begin{equation}
+\sigma_*^2(\mathbf{x}_*) = \underbrace{k(\mathbf{x}_*, \mathbf{x}_*)}_{\text{Prior Variance}} - \underbrace{\mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_m)^{-1} \mathbf{k}_*}_{\text{Variance Reduction from Data}}.
+\end{equation}
+Notice two profound features:
+\begin{enumerate}
+    \item \textbf{Data-Value Independence}: The posterior predictive variance $\sigma_*^2(\mathbf{x}_*)$ does \textbf{not depend on the target values $\mathbf{y}$}!
+    It depends exclusively on the spatial distribution of the input points $\mathbf{X}$ and the query point $\mathbf{x}_*$.
+    This property is fundamental to \textbf{Active Learning} and \textbf{Bayesian Optimization}: one can decide where to place the next sensor or experiment to minimize uncertainty without knowing what the measurement will be!
+    \item \textbf{Uncertainty Bounds}: Since $\mathbf{K} + \sigma_n^2 \mathbf{I} \succ \mathbf{0}$, the quadratic form is strictly non-negative: $\mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I})^{-1} \mathbf{k}_* \ge 0$.
+    Therefore, conditioning on data \textbf{never increases variance}: $\sigma_*^2(\mathbf{x}_*) \le k(\mathbf{x}_*, \mathbf{x}_*)$.
+\end{enumerate}
+\end{remark}
+
+\section{The Dual Nature: GP Posterior Mean vs. Kernel Ridge Regression}
+\label{sec:gp_krr_equivalence}
+
+Comparing the GP posterior mean formula~\eqref{eq:pointwise_mean} with the Kernel Ridge Regression predictor derived in Lecture 3.4 (Equation~\eqref{eq:krr_prediction_formula}):
+\begin{equation}
+\label{eq:gp_krr_comparison}
+\bar{f}_{\text{GP}}(\mathbf{x}_*) = \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_m)^{-1} \mathbf{y} \quad \Longleftrightarrow \quad \hat{f}_{\text{KRR}}(\mathbf{x}_*) = \mathbf{k}_*^\top (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y}.
+\end{equation}
+Setting the noise variance $\sigma_n^2 = \lambda$, the two mathematical expressions are \textbf{completely identical}!
+
+However, their conceptual foundations represent two diametrically opposed philosophical paradigms of statistical learning:
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Attribute} & \textbf{Kernel Ridge Regression (KRR)} & \textbf{Gaussian Process Regression (GPR)} \\
+\midrule
+\textbf{Foundational Paradigm} & Frequentist Empirical Risk Minimization & Bayesian Functional Probability Theory \\
+\textbf{Search Space} & Reproducing Kernel Hilbert Space $\mathcal{H}_K$ & Space of measurable functions $C(\mathcal{X})$ or $\mathbb{R}^{\mathcal{X}}$ \\
+\textbf{Regularization} & Tikhonov penalty on RKHS norm $\|f\|_{\mathcal{H}_K}^2$ & Gaussian prior distribution $\mathcal{GP}(0, k)$ \\
+\textbf{Output} & Single deterministic function $f^* \in \mathcal{H}_K$ & Full posterior probability measure $p(f \mid \mathbf{y})$ \\
+\textbf{Predictive Uncertainty} & None (point prediction only) & Exact posterior variance $\sigma_*^2(\mathbf{x}_*)$ \\
+\textbf{Hyperparameters} & Tuned via Cross-Validation grid search & Tuned via Marginal Likelihood gradient ascent \\
+\bottomrule
+\end{tabular}
+\caption{Comparison between Kernel Ridge Regression and Gaussian Process Regression.}
+\label{tab:krr_vs_gpr}
+\end{table}
+
+\section{Marginal Likelihood and Empirical Bayes Hyperparameter Learning}
+\label{sec:marginal_likelihood}
+
+A recurring challenge in kernel methods is selecting kernel hyperparameters $\boldsymbol{\theta}$ (e.g., lengthscales $\ell$, signal variance $\sigma_f^2$, and noise variance $\sigma_n^2$).
+In frequentist KRR, tuning $\boldsymbol{\theta}$ requires costly $K$-fold cross-validation.
+In Bayesian Gaussian processes, the \textbf{marginal likelihood} (or \textit{evidence}) provides an automated, principled mechanism for hyperparameter optimization without cross-validation.
+
+\subsection{Exact Derivation of the Marginal Likelihood}
+
+By the law of total probability, the marginal likelihood integrates out the latent function values $\mathbf{f}$:
+\begin{equation}
+\label{eq:marginal_likelihood_integral}
+p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta}) = \int_{\mathbb{R}^m} p(\mathbf{y} \mid \mathbf{f}, \sigma_n^2) \, p(\mathbf{f} \mid \mathbf{X}, \boldsymbol{\theta}) \, d\mathbf{f}.
+\end{equation}
+Here, the likelihood is:
+\begin{equation}
+p(\mathbf{y} \mid \mathbf{f}, \sigma_n^2) = \mathcal{N}(\mathbf{y} \mid \mathbf{f}, \sigma_n^2 \mathbf{I}_m) = \frac{1}{(2\pi \sigma_n^2)^{m/2}} \exp\left( -\frac{1}{2\sigma_n^2} \|\mathbf{y} - \mathbf{f}\|_2^2 \right),
+\end{equation}
+and the prior is:
+\begin{equation}
+p(\mathbf{f} \mid \mathbf{X}, \boldsymbol{\theta}) = \mathcal{N}(\mathbf{f} \mid \mathbf{0}, \mathbf{K}) = \frac{1}{(2\pi)^{m/2} |\mathbf{K}|^{1/2}} \exp\left( -\frac{1}{2} \mathbf{f}^\top \mathbf{K}^{-1} \mathbf{f} \right).
+\end{equation}
+Because both distributions are Gaussian, their convolution is analytically Gaussian:
+\begin{equation}
+\label{eq:marginal_likelihood_analytic}
+\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta} \sim \mathcal{N}\left( \mathbf{0}, \; \mathbf{K}_y \right), \quad \text{where } \mathbf{K}_y \triangleq \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m.
+\end{equation}
+
+\subsection{The Log Marginal Likelihood and Occam's Razor}
+
+Taking the natural logarithm of the Gaussian density:
+\begin{equation}
+\label{eq:log_marginal_likelihood}
+\ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta}) = -\frac{1}{2} \mathbf{y}^\top \mathbf{K}_y^{-1} \mathbf{y} - \frac{1}{2} \ln |\mathbf{K}_y| - \frac{m}{2} \ln(2\pi).
+\end{equation}
+This formula embodies the mathematical principle of \textbf{Occam's razor} through three competing terms:
+\begin{enumerate}
+    \item \textbf{Data Fit Term} $-\frac{1}{2} \mathbf{y}^\top \mathbf{K}_y^{-1} \mathbf{y}$:
+    This term measures how closely the model interpolates the training targets.
+    As the model complexity increases (e.g., very short lengthscales $\ell \to 0$, making $\mathbf{K}$ diagonal), $\mathbf{y}^\top \mathbf{K}_y^{-1} \mathbf{y}$ decreases, favoring flexible models.
+    
+    \item \textbf{Complexity Penalty} $-\frac{1}{2} \ln |\mathbf{K}_y| = -\frac{1}{2} \sum_{i=1}^m \ln(\lambda_i + \sigma_n^2)$:
+    The determinant $|\mathbf{K}_y|$ measures the volume of function space prior probability allocated to functions that could potentially explain the data.
+    More complex models with many active eigenmodes have larger determinants, resulting in a severe penalty $-\frac{1}{2}\ln|\mathbf{K}_y|$.
+    
+    \item \textbf{Normalization Constant} $-\frac{m}{2} \ln(2\pi)$:
+    A fixed constant independent of the hyperparameters.
+\end{enumerate}
+
+\subsection{Analytical Gradients for Empirical Bayes Optimization}
+
+To maximize $\ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})$ via gradient-based optimizers (e.g., L-BFGS or Adam), we derive its analytical gradient with respect to any hyperparameter $\theta_j$.
+
+\begin{theorem}[Marginal Likelihood Gradient]
+\label{thm:lml_gradient}
+The partial derivative of the log marginal likelihood with respect to hyperparameter $\theta_j$ is:
+\begin{equation}
+\label{eq:lml_gradient_formula}
+\frac{\partial \ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})}{\partial \theta_j} = \frac{1}{2} \operatorname{Tr}\left( \left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top - \mathbf{K}_y^{-1} \right) \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right),
+\end{equation}
+where $\boldsymbol{\alpha} \triangleq \mathbf{K}_y^{-1} \mathbf{y}$.
+\end{theorem}
+
+\begin{proof}
+We differentiate each of the two non-constant terms in Equation~\eqref{eq:log_marginal_likelihood}:
+
+\paragraph{Term 1: Data Fit Derivative.}
+Using the matrix derivative identity $\frac{\partial \mathbf{K}_y^{-1}}{\partial \theta_j} = -\mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \mathbf{K}_y^{-1}$:
+\begin{equation}
+\frac{\partial}{\partial \theta_j} \left( -\frac{1}{2} \mathbf{y}^\top \mathbf{K}_y^{-1} \mathbf{y} \right) = -\frac{1}{2} \mathbf{y}^\top \left( -\mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \mathbf{K}_y^{-1} \right) \mathbf{y} = \frac{1}{2} \left( \mathbf{K}_y^{-1} \mathbf{y} \right)^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \left( \mathbf{K}_y^{-1} \mathbf{y} \right).
+\end{equation}
+Setting $\boldsymbol{\alpha} = \mathbf{K}_y^{-1} \mathbf{y}$:
+\begin{equation}
+\frac{1}{2} \boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \boldsymbol{\alpha} = \frac{1}{2} \operatorname{Tr}\left( \boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \boldsymbol{\alpha} \right) = \frac{1}{2} \operatorname{Tr}\left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+
+\paragraph{Term 2: Complexity Penalty Derivative (Jacobi's Formula).}
+By Jacobi's formula for the derivative of a matrix determinant:
+\begin{equation}
+\frac{\partial \ln |\mathbf{K}_y|}{\partial \theta_j} = \operatorname{Tr}\left( \mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+Therefore:
+\begin{equation}
+\frac{\partial}{\partial \theta_j} \left( -\frac{1}{2} \ln |\mathbf{K}_y| \right) = -\frac{1}{2} \operatorname{Tr}\left( \mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+
+\paragraph{Combining Terms:}
+Adding the two derivatives:
+\begin{equation}
+\frac{\partial \ln p}{\partial \theta_j} = \frac{1}{2} \operatorname{Tr}\left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right) - \frac{1}{2} \operatorname{Tr}\left( \mathbf{K}_y^{-1} \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right) = \frac{1}{2} \operatorname{Tr}\left( \left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top - \mathbf{K}_y^{-1} \right) \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right).
+\end{equation}
+This establishes Equation~\eqref{eq:lml_gradient_formula}.
+\end{proof}
+
+\section{The Cameron-Martin Paradox: Why GP Samples Lie Outside the RKHS}
+\label{sec:cameron_martin_paradox}
+
+A pervasive misconception among machine learning practitioners is that a Gaussian Process $\mathcal{GP}(0, k)$ generates sample functions that belong to the associated RKHS $\mathcal{H}_K$.
+In fact, the exact opposite is true:
+
+\begin{theorem}[The Cameron-Martin / Kallianpur Zero-One Law]
+\label{thm:cameron_martin_zero_one}
+Let $\mathcal{H}_K$ be an infinite-dimensional RKHS associated with a continuous positive definite kernel $k$ on a compact domain $\mathcal{X}$.
+Let $f \sim \mathcal{GP}(0, k)$ be a sample path drawn from the Gaussian process.
+Then:
+\begin{equation}
+\label{eq:gp_outside_rkhs}
+\mathbb{P}\left( f \in \mathcal{H}_K \right) = 0.
+\end{equation}
+The sample paths of a Gaussian process lie outside its own RKHS with probability one!
+\end{theorem}
+
+\subsection{Rigorous Proof via Mercer and Karhunen-Loève Expansion}
+
+\begin{proof}
+By Mercer's Theorem (Lecture 3.1), the kernel admits the spectral decomposition:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}') = \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x}) \psi_n(\mathbf{x}'),
+\end{equation}
+where $\lambda_1 \ge \lambda_2 \ge \dots > 0$ with $\sum_{n=1}^\infty \lambda_n < \infty$, and $\{\psi_n\}_{n=1}^\infty$ form an orthonormal basis of $L^2(\mathcal{X})$.
+
+By the \textbf{Karhunen-Loève Theorem}, the Gaussian process $f(\mathbf{x}) \sim \mathcal{GP}(0, k)$ admits the stochastic series expansion:
+\begin{equation}
+\label{eq:karhunen_loeve_expansion}
+f(\mathbf{x}) = \sum_{n=1}^\infty \sqrt{\lambda_n} \xi_n \psi_n(\mathbf{x}),
+\end{equation}
+where $\xi_n \overset{\text{iid}}{\sim} \mathcal{N}(0, 1)$ are independent standard normal random variables.
+Recall from Lecture 3.2 (Section 5) that the RKHS norm of any function $g = \sum_{n=1}^\infty c_n \psi_n$ is given by:
+\begin{equation}
+\label{eq:rkhs_spectral_norm_recall}
+\|g\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \frac{c_n^2}{\lambda_n}.
+\end{equation}
+For our stochastic realization $f(\mathbf{x})$, the expansion coefficients are $c_n = \sqrt{\lambda_n} \xi_n$.
+Substituting $c_n$ into the RKHS norm formula:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \frac{\left( \sqrt{\lambda_n} \xi_n \right)^2}{\lambda_n} = \sum_{n=1}^\infty \frac{\lambda_n \xi_n^2}{\lambda_n} = \sum_{n=1}^\infty \xi_n^2.
+\end{equation}
+Notice that the eigenvalues $\lambda_n$ cancel out completely!
+The squared RKHS norm $\|f\|_{\mathcal{H}_K}^2$ is simply the sum of infinitely many independent, squared standard normal random variables:
+\begin{equation}
+\label{eq:infinite_chi_square_sum}
+\|f\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \xi_n^2, \quad \text{where } \xi_n^2 \sim \chi_1^2 \text{ with } \mathbb{E}[\xi_n^2] = 1, \; \mathbb{V}[\xi_n^2] = 2.
+\end{equation}
+Computing the expectation:
+\begin{equation}
+\mathbb{E}\left[ \|f\|_{\mathcal{H}_K}^2 \right] = \sum_{n=1}^\infty \mathbb{E}[\xi_n^2] = \sum_{n=1}^\infty 1 = \infty.
+\end{equation}
+Furthermore, by the Kolmogorov Strong Law of Large Numbers:
+\begin{equation}
+\lim_{N \to \infty} \frac{1}{N} \sum_{n=1}^N \xi_n^2 = 1 \quad \text{almost surely}.
+\end{equation}
+This implies that $\sum_{n=1}^N \xi_n^2 \sim N \to \infty$ as $N \to \infty$.
+Therefore:
+\begin{equation}
+\mathbb{P}\left( \|f\|_{\mathcal{H}_K}^2 < \infty \right) = \mathbb{P}\left( \sum_{n=1}^\infty \xi_n^2 < \infty \right) = 0.
+\end{equation}
+Hence, with probability 1, the RKHS norm of any sample path is strictly infinite: $\|f\|_{\mathcal{H}_K} = \infty$, proving that $\mathbb{P}(f \in \mathcal{H}_K) = 0$.
+\end{proof}
+
+\subsection{Physical and Geometric Resolution: The Cameron-Martin Space}
+
+If GP sample paths do not lie in $\mathcal{H}_K$, what is the true mathematical role of the RKHS?
+The answer is provided by the \textbf{Cameron-Martin Theorem}:
+\begin{enumerate}
+    \item \textbf{The Support of the GP Measure}: The Gaussian measure $\mu_{\mathcal{GP}}$ is supported on a larger Banach space $\mathcal{B} \supset \mathcal{H}_K$ (such as the space of continuous functions $C(\mathcal{X})$ or fractional Sobolev space $H^{s}(\mathcal{X})$ with $s < s_{\text{RKHS}}$).
+    \item \textbf{The Space of Cameron-Martin Shifts}: The RKHS $\mathcal{H}_K$ is the \textbf{Cameron-Martin space} of the Gaussian measure.
+    It is the set of all deterministic functions $h \in \mathcal{B}$ such that shifting the Gaussian measure by $h$ produces an \textbf{equivalent measure} (mutually absolutely continuous, $\mu_{\mathcal{GP}} \sim \mu_{\mathcal{GP}} \circ \tau_h^{-1}$):
+    \begin{equation}
+    \frac{d\mu_{f + h}}{d\mu_f}(f) = \exp\left( \langle h, f \rangle_{\sim} - \frac{1}{2} \|h\|_{\mathcal{H}_K}^2 \right).
+    \end{equation}
+    If $h \notin \mathcal{H}_K$, the shifted measure is \textbf{mutually singular} (orthogonal) to the original measure ($\mu_{f+h} \perp \mu_f$).
+\end{enumerate}
+In physics terms:
+The sample paths of a vibrating string undergo rough microscopic Brownian fluctuations.
+The RKHS $\mathcal{H}_K$ consists of the \textbf{macroscopic, finite-energy elastic deformations} that can be imposed on the string by doing a finite amount of mechanical work!
+
+\section{Gaussian Process Classification (GPC) and the Laplace Approximation}
+\label{sec:gpc_laplace}
+
+When targets are discrete class labels $y_i \in \{-1, +1\}$, the Gaussian likelihood assumption no longer applies.
+Instead, a latent Gaussian process $f(\mathbf{x}) \sim \mathcal{GP}(0, k)$ generates a continuous score that is mapped into class probabilities via a sigmoid response function $\pi(\mathbf{x}) \triangleq \sigma(f(\mathbf{x}))$, such as the logistic function $\sigma(z) = \frac{1}{1 + e^{-z}}$ or the Gaussian cumulative distribution function (probit link) $\Phi(z) = \int_{-\infty}^z \mathcal{N}(t \mid 0, 1) dt$.
+
+\subsection{The Non-Gaussian Posterior}
+
+Given i.i.d. Bernoulli observations, the likelihood is:
+\begin{equation}
+\label{eq:gpc_likelihood}
+p(\mathbf{y} \mid \mathbf{f}) = \prod_{i=1}^m p(y_i \mid f_i) = \prod_{i=1}^m \sigma(y_i f_i).
+\end{equation}
+By Bayes' theorem, the latent posterior is:
+\begin{equation}
+\label{eq:gpc_true_posterior}
+p(\mathbf{f} \mid \mathbf{y}) = \frac{p(\mathbf{f}) p(\mathbf{y} \mid \mathbf{f})}{p(\mathbf{y})} = \frac{\mathcal{N}(\mathbf{f} \mid \mathbf{0}, \mathbf{K}) \prod_{i=1}^m \sigma(y_i f_i)}{\int_{\mathbb{R}^m} \mathcal{N}(\mathbf{f}' \mid \mathbf{0}, \mathbf{K}) \prod_{i=1}^m \sigma(y_i f_i') \, d\mathbf{f}'}.
+\end{equation}
+Because the product of sigmoids and a Gaussian is non-Gaussian, the marginal likelihood $p(\mathbf{y})$ cannot be computed analytically.
+We must resort to deterministic analytic approximations or Markov chain Monte Carlo (MCMC).
+
+\subsection{The Laplace Approximation}
+
+The Laplace approximation fits a Gaussian distribution $q(\mathbf{f}) = \mathcal{N}(\mathbf{f} \mid \hat{\mathbf{f}}, \mathbf{\Sigma})$ centered at the maximum a posteriori (MAP) mode $\hat{\mathbf{f}}$ of the unnormalized posterior.
+Define the unnormalized log posterior energy:
+\begin{equation}
+\label{eq:psi_log_posterior}
+\Psi(\mathbf{f}) \triangleq \ln p(\mathbf{y} \mid \mathbf{f}) + \ln p(\mathbf{f}) = \sum_{i=1}^m \ln \sigma(y_i f_i) - \frac{1}{2} \mathbf{f}^\top \mathbf{K}^{-1} \mathbf{f} - \frac{1}{2}\ln|\mathbf{K}| - \frac{m}{2}\ln(2\pi).
+\end{equation}
+Differentiating with respect to $\mathbf{f}$:
+\begin{equation}
+\label{eq:psi_gradient}
+\nabla \Psi(\mathbf{f}) = \nabla \ln p(\mathbf{y} \mid \mathbf{f}) - \mathbf{K}^{-1} \mathbf{f}.
+\end{equation}
+For the logistic likelihood, $\frac{\partial \ln \sigma(y_i f_i)}{\partial f_i} = y_i (1 - \sigma(y_i f_i)) \triangleq t_i - \pi_i$, where $t_i \triangleq \frac{y_i + 1}{2} \in \{0, 1\}$ and $\pi_i \triangleq \sigma(f_i)$.
+The second derivative (negative Hessian) is:
+\begin{equation}
+\label{eq:psi_hessian}
+\mathbf{H}(\mathbf{f}) \triangleq -\nabla^2 \Psi(\mathbf{f}) = \mathbf{K}^{-1} + \mathbf{W}(\mathbf{f}),
+\end{equation}
+where $\mathbf{W}(\mathbf{f}) \triangleq -\nabla^2 \ln p(\mathbf{y} \mid \mathbf{f}) = \operatorname{diag}(\pi_1(1 - \pi_1), \dots, \pi_m(1 - \pi_m))$.
+Because $0 < \pi_i < 1$, the diagonal entries of $\mathbf{W}$ are strictly positive ($\pi_i(1 - \pi_i) \in (0, 0.25]$).
+Since $\mathbf{K} \succ \mathbf{0}$ and $\mathbf{W} \succ \mathbf{0}$, the negative Hessian $\mathbf{H} \succ \mathbf{0}$ is strictly positive definite everywhere!
+Consequently, $\Psi(\mathbf{f})$ is \textbf{strictly concave}, guaranteeing that the MAP mode $\hat{\mathbf{f}}$ is strictly unique.
+
+\subsection{Newton-Raphson Iterations and Numerically Stable Updates}
+
+The mode $\hat{\mathbf{f}}$ is obtained by Newton-Raphson optimization:
+\begin{equation}
+\mathbf{f}^{\text{new}} = \mathbf{f} - (\nabla^2 \Psi)^{-1} \nabla \Psi = \mathbf{f} + (\mathbf{K}^{-1} + \mathbf{W})^{-1} \left( \nabla \ln p(\mathbf{y} \mid \mathbf{f}) - \mathbf{K}^{-1} \mathbf{f} \right).
+\end{equation}
+Using the matrix identity $(\mathbf{K}^{-1} + \mathbf{W})^{-1} = \mathbf{K} - \mathbf{K} (\mathbf{W}^{-1} + \mathbf{K})^{-1} \mathbf{K}$, and defining $\mathbf{B} \triangleq \mathbf{I} + \mathbf{W}^{1/2} \mathbf{K} \mathbf{W}^{1/2} \succ \mathbf{0}$, the update step is computed stably via Cholesky decomposition of $\mathbf{B}$:
+\begin{equation}
+\label{eq:gpc_stable_newton}
+\mathbf{f}^{\text{new}} = \mathbf{K} \left( \mathbf{I} + \mathbf{W} \mathbf{K} \right)^{-1} \left( \mathbf{W} \mathbf{f} + \nabla \ln p(\mathbf{y} \mid \mathbf{f}) \right).
+\end{equation}
+At convergence, the Laplace approximation to the posterior is:
+\begin{equation}
+\label{eq:laplace_posterior_gaussian}
+q(\mathbf{f}) = \mathcal{N}\left( \hat{\mathbf{f}}, \; (\mathbf{K}^{-1} + \hat{\mathbf{W}})^{-1} \right).
+\end{equation}
+
+\section{Advanced Covariance Engineering and Physical Kernel Zoo}
+\label{sec:kernel_zoo}
+
+In physical applications, kernels must reflect the symmetries, conservation laws, and multi-scale properties of the system.
+
+\subsection{Kernel Compositional Algebra}
+
+By the algebraic properties established in Lectures 3.1--3.2, valid kernels can be combined to form expressive composite models:
+\begin{enumerate}
+    \item \textbf{Additive Kernels (Independent Superpositions)}:
+    \begin{equation}
+    k(\mathbf{x}, \mathbf{x}') = k_1(\mathbf{x}, \mathbf{x}') + k_2(\mathbf{x}, \mathbf{x}').
+    \end{equation}
+    Corresponds to the sum of independent physical processes $f(\mathbf{x}) = f_1(\mathbf{x}) + f_2(\mathbf{x})$ with $f_1 \sim \mathcal{GP}(0, k_1)$ and $f_2 \sim \mathcal{GP}(0, k_2)$ independent.
+    Example: Decomposing a signal into a slow climatic trend $k_1$ plus high-frequency seasonal oscillations $k_2$.
+    
+    \item \textbf{Multiplicative Kernels (Modulation and Envelopes)}:
+    \begin{equation}
+    k(\mathbf{x}, \mathbf{x}') = k_1(\mathbf{x}, \mathbf{x}') \cdot k_2(\mathbf{x}, \mathbf{x}').
+    \end{equation}
+    Corresponds to the pointwise product of independent fields, or spatial modulation of a stationary process by a non-stationary envelope.
+\end{enumerate}
+
+\subsection{The Periodic and Locally Periodic Kernels}
+
+To model strictly periodic physical phenomena of known period $p$ (e.g., planetary orbits, diurnal solar cycles), MacKay (1998) mapped the 1D input space $x \in \mathbb{R}$ onto a circle in $\mathbb{R}^2$:
+\begin{equation}
+\mathbf{u}(x) = \left( \cos\left( \frac{2\pi x}{p} \right), \; \sin\left( \frac{2\pi x}{p} \right) \right)^\top.
+\end{equation}
+Computing the Euclidean distance in the embedded circle:
+\begin{align}
+\|\mathbf{u}(x) - \mathbf{u}(x')\|_2^2 &= \left( \cos\frac{2\pi x}{p} - \cos\frac{2\pi x'}{p} \right)^2 + \left( \sin\frac{2\pi x}{p} - \sin\frac{2\pi x'}{p} \right)^2 \nonumber \\
+&= 2 - 2 \left( \cos\frac{2\pi x}{p} \cos\frac{2\pi x'}{p} + \sin\frac{2\pi x}{p} \sin\frac{2\pi x'}{p} \right) \nonumber \\
+&= 2 - 2 \cos\left( \frac{2\pi (x - x')}{p} \right) = 4 \sin^2\left( \frac{\pi (x - x')}{p} \right).
+\end{align}
+Applying the Squared Exponential kernel to this circular embedding produces the \textbf{Periodic Kernel}:
+\begin{equation}
+\label{eq:periodic_kernel_formula}
+k_{\text{per}}(x, x') = \sigma_f^2 \exp\left( -\frac{2 \sin^2\left( \frac{\pi |x - x'|}{p} \right)}{\ell^2} \right).
+\end{equation}
+Multiplying the Periodic kernel by a Squared Exponential decay envelope yields the \textbf{Locally Periodic Kernel}:
+\begin{equation}
+\label{eq:locally_periodic_kernel}
+k_{\text{LP}}(x, x') = \sigma_f^2 \exp\left( -\frac{2 \sin^2\left( \frac{\pi |x - x'|}{p} \right)}{\ell_{\text{per}}^2} \right) \exp\left( -\frac{(x - x')^2}{2 \ell_{\text{decay}}^2} \right).
+\end{equation}
+This models quasi-periodic systems where patterns repeat periodically in the short term but gradually evolve or lose coherence over long timescales.
+
+\section{Scalable Gaussian Processes: Sparse Pseudo-Input Approximations}
+\label{sec:sparse_gps}
+
+The exact GP predictive equations require inverting an $m \times m$ matrix, incurring $O(m^3)$ floating-point operations and $O(m^2)$ memory storage.
+For large datasets ($m > 10^5$), exact GP inference is intractable.
+To scale GPs to big data, \textbf{sparse pseudo-input approximations} compress the $m$ data points into $u \ll m$ informative \textbf{inducing points} $\mathbf{Z} = \{\mathbf{z}_1, \dots, \mathbf{z}_u\} \subset \mathcal{X}$.
+
+\subsection{The Inducing Variable Framework}
+
+Let $\mathbf{u} \triangleq f(\mathbf{Z}) \in \mathbb{R}^u$ denote the latent function values at the inducing locations $\mathbf{Z}$.
+The joint prior distribution over training targets $\mathbf{f}$ and inducing variables $\mathbf{u}$ is:
+\begin{equation}
+p(\mathbf{f}, \mathbf{u}) = p(\mathbf{u}) p(\mathbf{f} \mid \mathbf{u}),
+\end{equation}
+where:
+\begin{equation}
+p(\mathbf{u}) = \mathcal{N}(\mathbf{u} \mid \mathbf{0}, \mathbf{K}_{uu}), \qquad p(\mathbf{f} \mid \mathbf{u}) = \mathcal{N}\left( \mathbf{f} \mid \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{u}, \; \mathbf{K}_{ff} - \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{K}_{uf} \right).
+\end{equation}
+Different sparse approximations correspond to different assumptions regarding the conditional covariance $\mathbf{Q}_{ff} \approx \mathbf{K}_{ff} \approx \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{K}_{uf}$:
+\begin{enumerate}
+    \item \textbf{Subset of Regressors (SoR)}: Assumes deterministic conditional $\mathbf{f} = \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{u}$ with zero residual variance ($\mathbf{Q}_{ff} = \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{K}_{uf}$).
+    \item \textbf{Fully Independent Training Conditional (FITC; Snelson \& Ghahramani, 2006)}: Retains the exact diagonal variance of the training points:
+    \begin{equation}
+    \mathbf{K}_{ff}^{\text{FITC}} = \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{K}_{uf} + \operatorname{diag}\left( \mathbf{K}_{ff} - \mathbf{K}_{fu} \mathbf{K}_{uu}^{-1} \mathbf{K}_{uf} \right).
+    \end{equation}
+    \item \textbf{Variational Free Energy (VFE; Titsias, 2009)}:
+    Rather than modifying the prior, Titsias introduced a variational distribution $q(\mathbf{f}, \mathbf{u}) = p(\mathbf{f} \mid \mathbf{u}) q(\mathbf{u})$ and maximized the Evidence Lower Bound (ELBO):
+    \begin{equation}
+    \label{eq:titsias_elbo}
+    \mathcal{F}(\mathbf{Z}, q(\mathbf{u})) \triangleq \mathbb{E}_{q(\mathbf{f})}\left[ \ln p(\mathbf{y} \mid \mathbf{f}) \right] - \operatorname{KL}\left( q(\mathbf{u}) \,||\, p(\mathbf{u}) \right) \le \ln p(\mathbf{y}).
+    \end{equation}
+    The optimal variational distribution $q^*(\mathbf{u})$ is derived analytically, yielding an explicit lower bound that can be maximized with respect to the inducing locations $\mathbf{Z}$ via gradient ascent without risk of overfitting!
+\end{enumerate}
+Using the Woodbury matrix identity, the inversion of the effective $m \times m$ matrix is replaced by the inversion of an $u \times u$ matrix, collapsing the computational complexity from $O(m^3)$ to $O(m u^2 + u^3)$ and memory footprint to $O(m u)$.
+
+\section{Bayesian Optimization via GP Acquisition Functions}
+\label{sec:bayesian_optimization}
+
+In physical sciences and engineering, we frequently seek to optimize an expensive black-box objective function $f(\mathbf{x})$:
+\begin{equation}
+\mathbf{x}^* = \arg\max_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x}),
+\end{equation}
+where evaluating $f(\mathbf{x})$ requires running a high-precision finite-element simulation, synthesizing a chemical molecule, or executing a tokamak plasma experiment.
+Gaussian processes provide the probabilistic surrogate model for \textbf{Bayesian Optimization}.
+
+\subsection{The Exploration-Exploitation Trade-off}
+
+To decide where to sample the next physical experiment $\mathbf{x}_{t+1}$, we construct an \textbf{acquisition function} $\alpha(\mathbf{x})$ that balances:
+\begin{itemize}
+    \item \textbf{Exploitation}: Sampling where the posterior mean $\bar{f}(\mathbf{x})$ is high.
+    \item \textbf{Exploration}: Sampling where the epistemic uncertainty $\sigma_*(\mathbf{x})$ is large.
+\end{itemize}
+
+\subsection{Common Acquisition Functions}
+
+\paragraph{1. Gaussian Process Upper Confidence Bound (GP-UCB; Srinivas et al., 2010):}
+Inspired by multi-armed bandits in statistical physics:
+\begin{equation}
+\label{eq:gp_ucb_acquisition}
+\alpha_{\text{UCB}}(\mathbf{x}) \triangleq \bar{f}(\mathbf{x}) + \sqrt{\beta_t} \sigma_*(\mathbf{x}),
+\end{equation}
+where $\beta_t = 2 \ln(t^2 \pi^2 / (6\delta))$ guarantees sublinear cumulative regret bounds.
+
+\paragraph{2. Expected Improvement (EI; Mockus, 1978; Jones et al., 1998):}
+Let $f^+ \triangleq \max_{i=1, \dots, t} f(\mathbf{x}_i)$ be the best objective value observed so far.
+The improvement utility is $I(\mathbf{x}) \triangleq \max(0, f(\mathbf{x}) - f^+)$.
+Under the posterior distribution $f(\mathbf{x}) \sim \mathcal{N}(\bar{f}(\mathbf{x}), \sigma_*^2(\mathbf{x}))$, the expected improvement is computed analytically:
+\begin{equation}
+\label{eq:expected_improvement_analytic}
+\alpha_{\text{EI}}(\mathbf{x}) \triangleq \mathbb{E}[I(\mathbf{x})] = \int_{f^+}^\infty (f - f^+) \frac{1}{\sqrt{2\pi}\sigma_*} \exp\left( -\frac{(f - \bar{f})^2}{2\sigma_*^2} \right) df.
+\end{equation}
+
+\begin{theorem}[Analytical Form of Expected Improvement]
+\label{thm:ei_formula}
+For $\sigma_*(\mathbf{x}) > 0$, the Expected Improvement is:
+\begin{equation}
+\label{eq:ei_closed_form}
+\alpha_{\text{EI}}(\mathbf{x}) = (\bar{f}(\mathbf{x}) - f^+) \Phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right) + \sigma_*(\mathbf{x}) \phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right),
+\end{equation}
+where $\Phi(\cdot)$ is the standard normal cumulative distribution function and $\phi(\cdot)$ is the standard normal probability density function.
+If $\sigma_*(\mathbf{x}) = 0$, $\alpha_{\text{EI}}(\mathbf{x}) = 0$.
+\end{theorem}
+
+\begin{proof}
+Let $z \triangleq \frac{f - \bar{f}}{\sigma_*}$, so $f = \bar{f} + \sigma_* z$ and $df = \sigma_* dz$.
+The integration lower bound $f = f^+$ becomes $z_0 \triangleq \frac{f^+ - \bar{f}}{\sigma_*}$.
+Then:
+\begin{align}
+\alpha_{\text{EI}}(\mathbf{x}) &= \int_{z_0}^\infty (\bar{f} + \sigma_* z - f^+) \phi(z) \, dz \nonumber \\
+&= (\bar{f} - f^+) \int_{z_0}^\infty \phi(z) \, dz + \sigma_* \int_{z_0}^\infty z \phi(z) \, dz.
+\end{align}
+For the first integral:
+\begin{equation}
+\int_{z_0}^\infty \phi(z) \, dz = 1 - \Phi(z_0) = \Phi(-z_0) = \Phi\left( \frac{\bar{f} - f^+}{\sigma_*} \right).
+\end{equation}
+For the second integral, using $z \phi(z) = -\frac{d}{dz}\phi(z)$:
+\begin{equation}
+\int_{z_0}^\infty z \phi(z) \, dz = \left[ -\phi(z) \right]_{z_0}^\infty = 0 - (-\phi(z_0)) = \phi(z_0) = \phi\left( \frac{\bar{f} - f^+}{\sigma_*} \right).
+\end{equation}
+Substituting both evaluated integrals yields Equation~\eqref{eq:ei_closed_form}.
+\end{proof}
+
+\section{Analytical Derivation Checkpoints and Problems}
+\label{sec:analytical_problems}
+
+\begin{exercise}[Gaussian Conditioning with Correlated Measurement Noise]
+Suppose the observation noise $\boldsymbol{\epsilon}$ is correlated with covariance matrix $\mathbf{\Sigma}_n \succ \mathbf{0}$, so $\mathbf{y} = \mathbf{f} + \boldsymbol{\epsilon}$ with $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{\Sigma}_n)$.
+\begin{enumerate}
+    \item Write down the modified joint prior distribution for $[\mathbf{y}^\top, \mathbf{f}_*^\top]^\top$.
+    \item Derive the exact posterior mean $\bar{\mathbf{f}}_*$ and covariance $\operatorname{cov}(\mathbf{f}_*)$.
+    \item Show that if $\mathbf{\Sigma}_n = \sigma_n^2 \mathbf{I}$, the equations reduce to Theorem~\ref{thm:gpr_posterior}.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Analytical Gradient of the Squared Exponential Kernel]
+Let $k(\mathbf{x}, \mathbf{x}') = \sigma_f^2 \exp\left( -\frac{1}{2\ell^2} \|\mathbf{x} - \mathbf{x}'\|_2^2 \right)$ be the Gaussian RBF kernel with signal variance $\sigma_f^2$ and lengthscale $\ell$.
+\begin{enumerate}
+    \item Compute the partial derivatives $\frac{\partial k(\mathbf{x}, \mathbf{x}')}{\partial \sigma_f^2}$ and $\frac{\partial k(\mathbf{x}, \mathbf{x}')}{\partial \ell}$.
+    \item Write down the explicit formulas for $\frac{\partial \mathbf{K}_y}{\partial \sigma_f^2}$ and $\frac{\partial \mathbf{K}_y}{\partial \ell}$.
+    \item Substitute these matrix derivatives into Theorem~\ref{thm:lml_gradient} to obtain explicit formulas for the marginal likelihood gradients.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Continuous Sample Paths of the Ornstein-Uhlenbeck Process]
+Consider the 1D Ornstein-Uhlenbeck process with kernel $k(t, t') = \sigma^2 \exp(-\theta |t - t'|)$.
+\begin{enumerate}
+    \item Use Kolmogorov's Continuity Criterion to prove that sample paths of the OU process are almost surely Hölder continuous with exponent $\alpha < 1/2$.
+    \item Show that sample paths are almost surely \textbf{nowhere differentiable}, matching the physical trajectories of Brownian particles under friction.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Rasmussen, Carl Edward; Williams, Christopher K. I.} (\textit{Gaussian Processes for Machine Learning}), MIT Press 2006:
+    \begin{itemize}
+        \item Chapter 2 (\textit{Regression}), pp. 7--36; Chapter 5 (\textit{Model Selection and Adaptation of Hyperparameters}), pp. 105--128; Chapter 6 (\textit{Relationships between GPs and other Models}), pp. 129--164. The definitive treatise on Gaussian processes.
+    \end{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 6.4 (\textit{Gaussian Processes}), pp. 303--319.
+    \end{itemize}
+    \item \textbf{MacKay, David J. C.} (\textit{Information Theory, Inference, and Learning Algorithms}), Cambridge University Press 2003:
+    \begin{itemize}
+        \item Chapter 28 (\textit{Gaussian Processes}), pp. 343--355; Chapter 45 (\textit{Gaussian Processes in Practice}), pp. 535--548. Derivation of Occam's razor from marginal likelihood.
+    \end{itemize}
+    \item \textbf{Berlinet, Alain; Thomas-Agnan, Christine} (\textit{Reproducing Kernel Hilbert Spaces in Probability and Statistics}), Springer 2004:
+    \begin{itemize}
+        \item Chapter 4 (\textit{RKHS and Gaussian Processes}), pp. 145--180. The Cameron-Martin theorem and functional measure equivalence.
+    \end{itemize}
+    \item \textbf{Kolmogorov, Andrei N.} (\textit{Foundations of the Theory of Probability}), 1933:
+    \begin{itemize}
+        \item The fundamental theorem establishing the consistency and existence of probability measures over function spaces.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

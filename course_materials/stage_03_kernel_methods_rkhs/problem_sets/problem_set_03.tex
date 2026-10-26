@@ -1,0 +1,216 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Problem Set 3: Mercer Spectra, RKHS Constructions, Convex Duality, Resolvent Operators, and Gaussian Processes}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This problem set challenges students on the analytical, operator-theoretic, and non-parametric Bayesian foundations developed in Stage 3. Problems require complete proofs from first principles, Sturm-Liouville boundary value ODE solutions, Green's function evaluations, convex duality and Karush-Kuhn-Tucker (KKT) derivations, leave-one-out algebraic shortcuts via Sherman-Morrison rank-one updates, and analytical gradients of Gaussian process marginal likelihoods. Students are expected to show all intermediate mathematical steps without skipping algebra.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: Sturm-Liouville Boundary Value Problems and the Mercer Spectrum of the Brownian Bridge}
+
+Let $\mathcal{X} = [0, 1]$ equipped with standard Lebesgue measure $d\mu(x) = dx$.
+Consider the Brownian Bridge covariance kernel:
+\begin{equation}
+k(x, y) = \min(x, y) - x y, \quad x, y \in [0, 1].
+\end{equation}
+
+\begin{enumerate}[label=\textbf{1.\arabic*}, leftmargin=*]
+    \item \textbf{Green's Function Derivation:}
+    Consider the Sturm-Liouville boundary value problem for the negative Laplacian on $[0, 1]$:
+    \begin{equation}
+    -\frac{d^2 u}{dx^2} = f(x), \quad \text{subject to } u(0) = 0 \text{ and } u(1) = 0.
+    \end{equation}
+    Prove that the fundamental solution (Green's function) $G(x, y)$ satisfying:
+    \begin{equation}
+    -\frac{\partial^2 G(x, y)}{\partial x^2} = \delta(x - y), \quad G(0, y) = G(1, y) = 0
+    \end{equation}
+    is identically the Brownian bridge kernel $k(x, y) = \min(x, y) - x y$.
+
+    \item \textbf{Mercer Integral Eigenvalue Equation:}
+    The Fredholm integral operator $T_k: L^2[0, 1] \to L^2[0, 1]$ is defined by:
+    \begin{equation}
+    (T_k \psi)(x) = \int_0^1 k(x, y) \psi(y) \, dy = \lambda \psi(x).
+    \end{equation}
+    \begin{enumerate}[label=(\alph*)]
+        \item Differentiate the integral equation twice with respect to $x$ using Leibniz's rule to convert it into a second-order ordinary differential equation for $\psi(x)$.
+        \item Derive the boundary conditions satisfied by $\psi(0)$ and $\psi(1)$.
+        \item Solve the differential eigenvalue problem to find all orthonormal eigenfunctions $\{\psi_n(x)\}_{n=1}^\infty$ and corresponding eigenvalues $\{\lambda_n\}_{n=1}^\infty$.
+    \end{enumerate}
+
+    \item \textbf{Mercer Series and Nuclear Trace Verification:}
+    \begin{enumerate}[label=(\alph*)]
+        \item Write out the explicit Mercer series expansion of $k(x, y)$.
+        \item Verify Mercer's theorem by evaluating the nuclear trace $\operatorname{Tr}(T_k) = \sum_{n=1}^\infty \lambda_n$ and comparing it to $\int_0^1 k(x, x) \, dx$.
+        (Hint: recall the Basel sum $\sum_{n=1}^\infty \frac{1}{n^2} = \frac{\pi^2}{6}$.)
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 2: Sobolev Spaces as RKHSs, Differential Operators, and the Matérn-3/2 Kernel}
+
+Consider the second-order Sobolev space $H^2(\mathbb{R}) = W^{2, 2}(\mathbb{R})$ equipped with the differential energy inner product:
+\begin{equation}
+\langle f, g \rangle_{H^2} \triangleq \int_{-\infty}^\infty \left( f(x) g(x) + 2 \ell^2 f'(x) g'(x) + \ell^4 f''(x) g''(x) \right) dx,
+\end{equation}
+where $\ell > 0$ is a characteristic length scale.
+
+\begin{enumerate}[label=\textbf{2.\arabic*}, leftmargin=*]
+    \item \textbf{Underlying Differential Operator:}
+    Integrate by parts to show that for smooth functions decaying rapidly at infinity:
+    \begin{equation}
+    \langle f, g \rangle_{H^2} = \int_{-\infty}^\infty f(x) \left( 1 - \ell^2 \frac{d^2}{dx^2} \right)^2 g(x) \, dx.
+    \end{equation}
+    Identify the linear self-adjoint differential operator $\mathcal{L}$.
+
+    \item \textbf{Green's Function via Fourier Transformation:}
+    To find the reproducing kernel $k(x, y)$, solve the fourth-order differential equation:
+    \begin{equation}
+    \left( 1 - \ell^2 \frac{d^2}{dx^2} \right)^2 k(x, y) = \delta(x - y), \quad \lim_{|x| \to \infty} k(x, y) = 0.
+    \end{equation}
+    \begin{enumerate}[label=(\alph*)]
+        \item Apply the Fourier transform $\hat{k}(\omega) = \int_{-\infty}^\infty k(x, 0) e^{-i \omega x} dx$ to express $\hat{k}(\omega)$ as an algebraic function of $\omega$.
+        \item Compute the inverse Fourier transform using contour integration in the complex plane (Cauchy's Residue Theorem) with double poles at $\omega = \pm i / \ell$.
+        \item Prove that the resulting reproducing kernel is:
+        \begin{equation}
+        k(x, y) = \frac{1}{4 \ell} \left( 1 + \frac{|x - y|}{\ell} \right) \exp\left( -\frac{|x - y|}{\ell} \right).
+        \end{equation}
+        Verify that this is precisely the 1D \textbf{Matérn-3/2 kernel}!
+    \end{enumerate}
+
+    \item \textbf{Infimal Convolution for Direct Sum Kernels:}
+    Let $k_1(x, y) = \frac{1}{2} e^{-|x-y|}$ (the $H^1$ kernel) and $k_2(x, y)$ be another positive definite kernel.
+    Consider the sum kernel $k = k_1 + k_2$.
+    State Aronszajn's Infimal Convolution Theorem and prove that for any $f \in \mathcal{H}_1 + \mathcal{H}_2$, the unique minimizers $f_1^*, f_2^*$ satisfy:
+    \begin{equation}
+    \langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2} \quad \forall h \in \mathcal{H}_1 \cap \mathcal{H}_2.
+    \end{equation}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 3: Convex Duality and KKT Geometry of Support Vector Regression with Elastic Regularization}
+
+Consider the Support Vector Regression problem with elastic net regularization on the weight vector:
+\begin{equation}
+\begin{aligned}
+\min_{\mathbf{w} \in \mathbb{R}^d, \; b \in \mathbb{R}, \; \boldsymbol{\xi}, \boldsymbol{\xi}^* \in \mathbb{R}^m} \quad & \frac{1}{2} \|\mathbf{w}\|_2^2 + \frac{\gamma}{2} \sum_{i=1}^m (\xi_i^2 + (\xi_i^*)^2) + C \sum_{i=1}^m (\xi_i + \xi_i^*) \\
+\text{subject to} \quad & y_i - (\mathbf{w}^\top \mathbf{x}_i + b) \le \epsilon + \xi_i, \quad i = 1, \dots, m, \\
+& (\mathbf{w}^\top \mathbf{x}_i + b) - y_i \le \epsilon + \xi_i^*, \quad i = 1, \dots, m, \\
+& \xi_i \ge 0, \quad \xi_i^* \ge 0, \quad i = 1, \dots, m,
+\end{aligned}
+\end{equation}
+where $\gamma > 0$, $C > 0$, and $\epsilon > 0$.
+
+\begin{enumerate}[label=\textbf{3.\arabic*}, leftmargin=*]
+    \item \textbf{Lagrangian Formulation:}
+    Formulate the generalized Lagrangian $\mathcal{L}(\mathbf{w}, b, \boldsymbol{\xi}, \boldsymbol{\xi}^*, \boldsymbol{\alpha}, \boldsymbol{\alpha}^*, \boldsymbol{\mu}, \boldsymbol{\mu}^*)$ with non-negative multipliers $\alpha_i, \alpha_i^*, \mu_i, \mu_i^* \ge 0$.
+
+    \item \textbf{Stationarity Conditions:}
+    Derive the first-order stationarity conditions with respect to $\mathbf{w}$, $b$, $\xi_i$, and $\xi_i^*$.
+    Show that the optimal slack variables satisfy:
+    \begin{equation}
+    \xi_i = \frac{\alpha_i + \mu_i - C}{\gamma}, \qquad \xi_i^* = \frac{\alpha_i^* + \mu_i^* - C}{\gamma}.
+    \end{equation}
+
+    \item \textbf{Wolfe Dual Program:}
+    Eliminate the primal variables to derive the Wolfe Dual Problem in terms of $\boldsymbol{\beta} \triangleq \boldsymbol{\alpha}^* - \boldsymbol{\alpha}$.
+    Show that the dual Hessian matrix is regularized by an explicit diagonal term proportional to $\frac{1}{\gamma} \mathbf{I}$.
+
+    \item \textbf{Complementary Slackness and Strict Disjointness:}
+    Prove that for any $\epsilon > 0$, at most one of the dual multipliers $\alpha_i, \alpha_i^*$ can be non-zero for any given data point:
+    \begin{equation}
+    \alpha_i \cdot \alpha_i^* = 0 \quad \forall i \in \{1, \dots, m\}.
+    \end{equation}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 4: Sherman-Morrison Leave-One-Out Shortcut in Kernel Ridge Regression}
+
+In Kernel Ridge Regression, the predictor trained on all $m$ data points is:
+\begin{equation}
+\hat{f}(\mathbf{x}) = \mathbf{k}_{\mathbf{x}}^\top (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y} \triangleq \mathbf{k}_{\mathbf{x}}^\top \boldsymbol{\alpha}^*.
+\end{equation}
+Let $S^{\setminus i} \triangleq S \setminus \{(\mathbf{x}_i, y_i)\}$ denote the dataset with the $i$-th training point removed, and let $\hat{f}_{S^{\setminus i}}$ denote the KRR model trained on $S^{\setminus i}$.
+The leave-one-out cross-validation error is $e_i \triangleq y_i - \hat{f}_{S^{\setminus i}}(\mathbf{x}_i)$.
+
+\begin{enumerate}[label=\textbf{4.\arabic*}, leftmargin=*]
+    \item \textbf{Rank-One Perturbation Representation:}
+    Define $\mathbf{A} \triangleq \mathbf{K} + \lambda \mathbf{I}_m$.
+    Show that training without point $i$ is equivalent to replacing target $y_i$ with the unknown prediction $\hat{y}_i \triangleq \hat{f}_{S^{\setminus i}}(\mathbf{x}_i)$ in the full system:
+    \begin{equation}
+    \mathbf{A} \tilde{\boldsymbol{\alpha}} = \mathbf{y} + (\hat{y}_i - y_i) \mathbf{e}_i,
+    \end{equation}
+    where $\mathbf{e}_i = (0, \dots, 1, \dots, 0)^\top$ is the $i$-th standard basis vector.
+
+    \item \textbf{Closed-Form LOO Error Formula:}
+    Using the identity $(\mathbf{A}^{-1})_{ii} = \mathbf{e}_i^\top \mathbf{A}^{-1} \mathbf{e}_i$, prove that:
+    \begin{equation}
+    \label{eq:loo_shortcut_formula}
+    y_i - \hat{f}_{S^{\setminus i}}(\mathbf{x}_i) = \frac{y_i - \hat{f}(\mathbf{x}_i)}{1 - (\mathbf{S}_\lambda)_{ii}} = \frac{\alpha_i^*}{(\mathbf{A}^{-1})_{ii}},
+    \end{equation}
+    where $\mathbf{S}_\lambda = \mathbf{K} \mathbf{A}^{-1}$ is the KRR hat matrix.
+
+    \item \textbf{Computational Complexity Advantage:}
+    Explain why Equation~\eqref{eq:loo_shortcut_formula} allows computing the leave-one-out cross-validation score for \textbf{all} $m$ points in $O(m^3)$ total operations rather than $O(m^4)$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 5: Gaussian Process Marginal Likelihood Gradients and Expected Improvement}
+
+Consider a Gaussian process regression model with Gaussian RBF kernel:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}') = \sigma_f^2 \exp\left( -\frac{1}{2} \sum_{d=1}^D \frac{(x_d - x_d')^2}{\ell_d^2} \right),
+\end{equation}
+with observation noise $\sigma_n^2$, and hyperparameters $\boldsymbol{\theta} = (\ln \sigma_f, \ln \ell_1, \dots, \ln \ell_D, \ln \sigma_n)^\top$.
+
+\begin{enumerate}[label=\textbf{5.\arabic*}, leftmargin=*]
+    \item \textbf{Log-Transformed ARD Gradients:}
+    Derive the exact matrix derivative $\frac{\partial \mathbf{K}_y}{\partial \ln \ell_d}$ with respect to the log lengthscale $\ln \ell_d$.
+    Write down the explicit trace formula for $\frac{\partial \ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})}{\partial \ln \ell_d}$ using $\boldsymbol{\alpha} = \mathbf{K}_y^{-1} \mathbf{y}$.
+
+    \item \textbf{Expected Improvement Acquisition Gradient:}
+    In Bayesian Optimization, the Expected Improvement acquisition function is:
+    \begin{equation}
+    \alpha_{\text{EI}}(\mathbf{x}) = (\bar{f}(\mathbf{x}) - f^+) \Phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right) + \sigma_*(\mathbf{x}) \phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right).
+    \end{equation}
+    \begin{enumerate}[label=(\alph*)]
+        \item Compute the spatial gradient $\nabla_{\mathbf{x}} \bar{f}(\mathbf{x})$ and $\nabla_{\mathbf{x}} \sigma_*^2(\mathbf{x})$ in terms of the kernel derivatives $\nabla_{\mathbf{x}} \mathbf{k}_{\mathbf{x}}$.
+        \item Differentiate $\alpha_{\text{EI}}(\mathbf{x})$ with respect to $\mathbf{x}$. Prove the remarkable simplification:
+        \begin{equation}
+        \nabla_{\mathbf{x}} \alpha_{\text{EI}}(\mathbf{x}) = \nabla \bar{f}(\mathbf{x}) \cdot \Phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right) + \nabla \sigma_*(\mathbf{x}) \cdot \phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right).
+        \end{equation}
+        (Hint: verify that the terms involving the derivative of $\Phi$ and $\phi$ cancel identically!)
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,788 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Lecture 7.5: Adaptive Preconditioning, Natural Gradients, Adam, and Decoupled Weight Decay}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exploration of adaptive preconditioning in machine learning optimization, unifying Riemannian information geometry, preconditioned gradient flows, and non-equilibrium dissipation. We begin with the physical scaffolding of anisotropic Stokes drag tensors in complex media, proving that standard Euclidean gradient descent is coordinate-dependent while preconditioned flows $\dot{\mathbf{w}} = -\mathbf{P}^{-1} \nabla \mathcal{L}(\mathbf{w})$ restore affine invariance. We formulate Shun-ichi Amari's Natural Gradient Descent on statistical manifolds, deriving the Fisher Information Matrix (FIM) as the unique Riemannian metric tensor invariant under diffeomorphism (Chentsov's theorem) and establishing its equivalence to the Generalized Gauss-Newton (GGN) matrix. We trace the lineage of diagonal metric approximations from AdaGrad's cumulative outer products to RMSprop's exponential moving average. We execute an unabridged derivation of the Adam optimizer, proving the exact algebraic necessity of the first- and second-moment initialization bias corrections ($1 - \beta_1^t$ and $1 - \beta_2^t$). We then dissect the Sashank Reddi et al. non-convergence proof of Adam, analyzing their 1D counterexample and the AMSGrad monotonic variance fix. Finally, we resolve the historical confusion between $L_2$ regularization and weight decay in adaptive methods, deriving Loshchilov and Hutter's AdamW decoupled weight decay and concluding with comprehensive analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Anisotropic Friction Tensors and Metric Invariance}
+\label{sec:physical_scaffolding}
+
+In classical hydrodynamics, when a macroscopic particle moves through an isotropic Newtonian fluid (such as water), the viscous drag force is collinear and proportional to the velocity vector: $\mathbf{F}_{\text{diss}} = -\gamma \dot{\mathbf{w}}$, where $\gamma > 0$ is a scalar friction coefficient.
+However, in anisotropic or structured media—such as a liquid crystal, a magnetized plasma, or a non-cubic crystalline lattice—the resisting medium possesses preferred spatial orientations.
+The viscous friction is governed not by a scalar, but by a symmetric, positive-definite \textbf{friction tensor} (damping matrix) $\boldsymbol{\Gamma}(\mathbf{w}) \in \mathbb{R}^{D \times D}$:
+\begin{equation}
+\label{eq:anisotropic_friction_force}
+\mathbf{F}_{\text{diss}}(\dot{\mathbf{w}}) = -\boldsymbol{\Gamma}(\mathbf{w}) \dot{\mathbf{w}}(t).
+\end{equation}
+
+Under Rayleigh dissipation with potential energy field $V(\mathbf{w}) = \mathcal{L}(\mathbf{w})$, the overdamped equation of motion is:
+\begin{equation}
+\boldsymbol{\Gamma}(\mathbf{w}) \dot{\mathbf{w}}(t) = -\nabla \mathcal{L}(\mathbf{w}(t)).
+\end{equation}
+Multiplying by the inverse friction tensor $\boldsymbol{\Gamma}^{-1}(\mathbf{w})$ yields the \textbf{Preconditioned Continuous Gradient Flow}:
+\begin{equation}
+\label{eq:preconditioned_gradient_flow}
+\dot{\mathbf{w}}(t) = -\mathbf{P}(\mathbf{w})^{-1} \nabla \mathcal{L}(\mathbf{w}(t)), \quad \text{where } \mathbf{P}(\mathbf{w}) \triangleq \boldsymbol{\Gamma}(\mathbf{w}) \succ \mathbf{0}.
+\end{equation}
+
+\subsection{The Coordinate Dependence of Euclidean Gradient Descent}
+Standard gradient descent $\dot{\mathbf{w}} = -\nabla \mathcal{L}(\mathbf{w})$ implicitly assumes $\mathbf{P} = \mathbf{I}$, identifying the tangent space $T_{\mathbf{w}}\mathcal{M}$ with the cotangent space $T_{\mathbf{w}}^*\mathcal{M}$ via the Euclidean metric $g_{ij} = \delta_{ij}$.
+However, Euclidean distance in parameter space is fundamentally arbitrary.
+
+Consider a bijective linear change of coordinates $\mathbf{u} = \mathbf{A} \mathbf{w}$, where $\mathbf{A} \in \mathbb{R}^{D \times D}$ is an invertible matrix.
+The loss in the new coordinates is $\tilde{\mathcal{L}}(\mathbf{u}) \triangleq \mathcal{L}(\mathbf{A}^{-1}\mathbf{u})$.
+By the multivariable chain rule, the gradient transforms as a covariant covector (1-form):
+\begin{equation}
+\label{eq:covector_gradient_transformation}
+\nabla_{\mathbf{u}} \tilde{\mathcal{L}}(\mathbf{u}) = \mathbf{A}^{-\top} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}).
+\end{equation}
+If we execute standard Euclidean gradient descent in the $\mathbf{u}$-coordinates:
+\begin{equation}
+\dot{\mathbf{u}} = -\nabla_{\mathbf{u}} \tilde{\mathcal{L}}(\mathbf{u}) = -\mathbf{A}^{-\top} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}).
+\end{equation}
+Transforming back to the original parameter space $\mathbf{w} = \mathbf{A}^{-1}\mathbf{u}$:
+\begin{equation}
+\dot{\mathbf{w}} = \mathbf{A}^{-1}\dot{\mathbf{u}} = -\mathbf{A}^{-1} \mathbf{A}^{-\top} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}) = -(\mathbf{A}^\top \mathbf{A})^{-1} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}) \neq -\nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w})!
+\end{equation}
+
+Standard gradient descent produces \textbf{entirely different physical trajectories} depending on how the parameters are scaled!
+If layer weights are scaled in millivolts instead of volts, or if a parameterization is re-expressed in logarithmic coordinates, gradient descent crawls along a distorted path.
+
+\subsection{Affine Invariance via Preconditioning}
+Now consider the preconditioned flow~\eqref{eq:preconditioned_gradient_flow}.
+Suppose the preconditioner $\mathbf{P}(\mathbf{w})$ transforms as a rank-2 covariant metric tensor under $\mathbf{u} = \mathbf{A}\mathbf{w}$:
+\begin{equation}
+\label{eq:metric_tensor_transformation}
+\tilde{\mathbf{P}}(\mathbf{u}) = \mathbf{A}^{-\top} \mathbf{P}(\mathbf{w}) \mathbf{A}^{-1} \iff \tilde{\mathbf{P}}(\mathbf{u})^{-1} = \mathbf{A} \mathbf{P}(\mathbf{w})^{-1} \mathbf{A}^\top.
+\end{equation}
+Then the preconditioned update in $\mathbf{u}$-coordinates becomes:
+\begin{equation}
+\dot{\mathbf{u}} = -\tilde{\mathbf{P}}(\mathbf{u})^{-1} \nabla_{\mathbf{u}} \tilde{\mathcal{L}}(\mathbf{u}) = -\left( \mathbf{A} \mathbf{P}(\mathbf{w})^{-1} \mathbf{A}^\top \right) \left( \mathbf{A}^{-\top} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}) \right) = -\mathbf{A} \mathbf{P}(\mathbf{w})^{-1} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}).
+\end{equation}
+Transforming back to $\mathbf{w}$:
+\begin{equation}
+\dot{\mathbf{w}} = \mathbf{A}^{-1} \dot{\mathbf{u}} = -\mathbf{P}(\mathbf{w})^{-1} \nabla_{\mathbf{w}} \mathcal{L}(\mathbf{w}).
+\end{equation}
+The trajectory in parameter space is \textbf{completely invariant} under any linear reparameterization!
+This demonstrates that the search for optimal optimizers is the search for intrinsic, geometrically invariant metric tensors.
+
+---
+
+\section{Riemannian Information Geometry and Natural Gradient Descent}
+\label{sec:natural_gradients}
+
+In parametric machine learning, a parameter vector $\mathbf{w} \in \mathbb{R}^D$ does not represent an isolated mechanical point; it indexes a conditional probability distribution $p_{\mathbf{w}}(y \mid \mathbf{x})$ over target outputs.
+The true space of the model is not the parameter space $\mathbb{R}^D$, but the \textbf{statistical manifold} $\mathcal{S} \triangleq \{ p_{\mathbf{w}} \mid \mathbf{w} \in \mathbb{R}^D \}$ of probability densities.
+
+\subsection{The Kullback-Leibler Divergence as a Metric}
+To measure the intrinsic distance between two nearby probability distributions $p_{\mathbf{w}}$ and $p_{\mathbf{w} + d\mathbf{w}}$, we invoke the Kullback-Leibler (KL) divergence:
+\begin{equation}
+\label{eq:kl_divergence_def}
+D_{\text{KL}}(p_{\mathbf{w}} \,\|\, p_{\mathbf{w} + d\mathbf{w}}) \triangleq \int p_{\mathbf{w}}(y \mid \mathbf{x}) \ln\left( \frac{p_{\mathbf{w}}(y \mid \mathbf{x})}{p_{\mathbf{w} + d\mathbf{w}}(y \mid \mathbf{x})} \right) dy.
+\end{equation}
+
+\begin{theorem}[Second-Order Expansion of KL Divergence]
+\label{thm:kl_second_order}
+Let $p_{\mathbf{w}}$ be a smooth parametric family of probability distributions.
+The second-order Taylor series expansion of the KL divergence around $d\mathbf{w} = \mathbf{0}$ is:
+\begin{equation}
+\label{eq:kl_taylor_expansion}
+D_{\text{KL}}(p_{\mathbf{w}} \,\|\, p_{\mathbf{w} + d\mathbf{w}}) = \frac{1}{2} d\mathbf{w}^\top \mathbf{F}(\mathbf{w}) \, d\mathbf{w} + \mathcal{O}(\|d\mathbf{w}\|^3),
+\end{equation}
+where $\mathbf{F}(\mathbf{w}) \in \mathbb{R}^{D \times D}$ is the \textbf{Fisher Information Matrix (FIM)}:
+\begin{equation}
+\label{eq:fisher_information_matrix}
+\mathbf{F}(\mathbf{w}) \triangleq \mathbb{E}_{x \sim p_{\text{data}}, \, y \sim p_{\mathbf{w}}(\cdot \mid x)}\left[ \nabla_{\mathbf{w}} \ln p_{\mathbf{w}}(y \mid x) \, \nabla_{\mathbf{w}} \ln p_{\mathbf{w}}(y \mid x)^\top \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Define the scalar function $\psi(d\mathbf{w}) \triangleq D_{\text{KL}}(p_{\mathbf{w}} \,\|\, p_{\mathbf{w} + d\mathbf{w}})$.
+At $d\mathbf{w} = \mathbf{0}$, identical distributions have zero divergence: $\psi(\mathbf{0}) = 0$.
+Furthermore, since $D_{\text{KL}} \ge 0$ everywhere, $d\mathbf{w} = \mathbf{0}$ is a global minimum, which guarantees that the first gradient vanishes identically: $\nabla \psi(\mathbf{0}) = \mathbf{0}$.
+Now evaluate the Hessian:
+\begin{align}
+\frac{\partial^2 \psi}{\partial w_i \partial w_j}(\mathbf{0}) &= \frac{\partial^2}{\partial w_i' \partial w_j'}\left[ \int p_{\mathbf{w}}(y) \left( \ln p_{\mathbf{w}}(y) - \ln p_{\mathbf{w}'}(y) \right) dy \right]_{\mathbf{w}' = \mathbf{w}} \notag \\
+&= -\int p_{\mathbf{w}}(y) \left[ \frac{\partial^2 \ln p_{\mathbf{w}'}(y)}{\partial w_i' \partial w_j'} \right]_{\mathbf{w}' = \mathbf{w}} dy.
+\end{align}
+Recall the identity $\frac{\partial^2 \ln p}{\partial w_i \partial w_j} = \frac{1}{p}\frac{\partial^2 p}{\partial w_i \partial w_j} - \frac{1}{p^2}\frac{\partial p}{\partial w_i}\frac{\partial p}{\partial w_j} = \frac{1}{p}\frac{\partial^2 p}{\partial w_i \partial w_j} - \frac{\partial \ln p}{\partial w_i}\frac{\partial \ln p}{\partial w_j}$.
+Substituting this into the integral:
+\begin{equation}
+\frac{\partial^2 \psi}{\partial w_i \partial w_j}(\mathbf{0}) = -\int \frac{\partial^2 p_{\mathbf{w}}(y)}{\partial w_i \partial w_j} dy + \int p_{\mathbf{w}}(y) \frac{\partial \ln p_{\mathbf{w}}(y)}{\partial w_i}\frac{\partial \ln p_{\mathbf{w}}(y)}{\partial w_j} dy.
+\end{equation}
+Because the total probability integrates to 1 ($\int p_{\mathbf{w}}(y) dy = 1$), exchanging differentiation and integration gives:
+\begin{equation}
+\int \frac{\partial^2 p_{\mathbf{w}}(y)}{\partial w_i \partial w_j} dy = \frac{\partial^2}{\partial w_i \partial w_j}\left( \int p_{\mathbf{w}}(y) dy \right) = \frac{\partial^2}{\partial w_i \partial w_j}(1) = 0.
+\end{equation}
+Thus, the Hessian simplifies to:
+\begin{equation}
+\frac{\partial^2 \psi}{\partial w_i \partial w_j}(\mathbf{0}) = \mathbb{E}_{p_{\mathbf{w}}}\left[ \frac{\partial \ln p_{\mathbf{w}}}{\partial w_i}\frac{\partial \ln p_{\mathbf{w}}}{\partial w_j} \right] = F_{ij}(\mathbf{w}).
+\end{equation}
+By Taylor expansion, $\psi(d\mathbf{w}) = \frac{1}{2} d\mathbf{w}^\top \mathbf{F}(\mathbf{w}) d\mathbf{w} + \mathcal{O}(\|d\mathbf{w}\|^3)$.
+\end{proof}
+
+\begin{theorem}[Chentsov's Uniqueness Theorem (1982)]
+The Fisher Information Matrix $\mathbf{F}(\mathbf{w})$ is the \textbf{unique Riemannian metric tensor} (up to a scalar multiplicative constant) on a statistical manifold that is invariant under congruent embeddings and Markov category morphisms (sufficient statistics).
+\end{theorem}
+
+\subsection{The Natural Gradient Direction}
+To construct an optimization update that is invariant under reparameterization, Shun-ichi Amari (1998) formulated the steepest descent direction on the Riemannian manifold $(\mathcal{S}, \mathbf{F})$:
+\begin{equation}
+\label{eq:natural_gradient_optimization_problem}
+\mathbf{s}^* \triangleq \operatorname{argmin}_{d\mathbf{w} \in \mathbb{R}^D} \left\{ \langle \nabla \mathcal{L}(\mathbf{w}), d\mathbf{w} \rangle \quad \text{subject to } \frac{1}{2} d\mathbf{w}^\top \mathbf{F}(\mathbf{w}) d\mathbf{w} \le \epsilon^2 \right\}.
+\end{equation}
+
+Solving this constrained quadratic program via Lagrange multipliers yields the \textbf{Natural Gradient}:
+\begin{definition}[Natural Gradient]
+The Natural Gradient $\widetilde{\nabla} \mathcal{L}(\mathbf{w}) \in \mathbb{R}^D$ is defined by:
+\begin{equation}
+\label{eq:natural_gradient_def}
+\widetilde{\nabla} \mathcal{L}(\mathbf{w}) \triangleq \mathbf{F}(\mathbf{w})^{-1} \nabla \mathcal{L}(\mathbf{w}).
+\end{equation}
+The continuous Natural Gradient Flow is:
+\begin{equation}
+\label{eq:natural_gradient_flow}
+\dot{\mathbf{w}}(t) = -\mathbf{F}(\mathbf{w})^{-1} \nabla \mathcal{L}(\mathbf{w}(t)).
+\end{equation}
+\end{definition}
+
+\begin{remark}[Equivalence to Generalized Gauss-Newton (GGN)]
+In supervised deep learning under negative log-likelihood loss (cross-entropy or MSE) $\mathcal{L}(\mathbf{w}) = -\mathbb{E}[\ln p_{\mathbf{w}}(y \mid x)]$, the Fisher Information Matrix coincides identically with the \textbf{Generalized Gauss-Newton (GGN)} matrix:
+\begin{equation}
+\mathbf{F}(\mathbf{w}) = \mathbf{G}_{\text{GGN}}(\mathbf{w}) \triangleq \mathbb{E}\left[ \mathbf{J}_{\mathbf{w}}(x)^\top \nabla^2_{\hat{y}} \ell(\hat{y}, y) \mathbf{J}_{\mathbf{w}}(x) \right],
+\end{equation}
+where $\mathbf{J}_{\mathbf{w}}(x) = \frac{\partial \hat{y}}{\partial \mathbf{w}}$ is the network output Jacobian.
+Unlike the true Hessian $\nabla^2 \mathcal{L}$, which can have negative eigenvalues at saddles, the Fisher Information / GGN matrix is \textbf{strictly positive semidefinite} ($\mathbf{F} \succeq \mathbf{0}$) everywhere!
+Natural gradient descent can never be attracted to local maxima or saddles by negative curvature inversion.
+\end{remark}
+
+\subsection{Kronecker-Factored Approximate Curvature (K-FAC)}
+Between full $\mathcal{O}(D^3)$ Natural Gradient Descent and $\mathcal{O}(D)$ diagonal Adam lies a powerful Riemannian structural approximation: \textbf{Kronecker-Factored Approximate Curvature (K-FAC)}, introduced by James Martens and Roger Grosse (2015).
+
+Consider a dense linear layer $\mathbf{s} = \mathbf{W} \mathbf{a}$, where $\mathbf{a} \in \mathbb{R}^{d_{\text{in}}}$ is the incoming activation vector, $\mathbf{W} \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$ is the weight matrix, and $\mathbf{s} \in \mathbb{R}^{d_{\text{out}}}$ is the pre-activation vector.
+Let $\mathbf{g} \triangleq \nabla_{\mathbf{s}} \mathcal{L} \in \mathbb{R}^{d_{\text{out}}}$ denote the backpropagated output gradient.
+By the chain rule, the gradient with respect to the weight matrix is an outer product:
+\begin{equation}
+\label{eq:kfac_outer_product_gradient}
+\nabla_{\mathbf{W}} \mathcal{L} = \mathbf{g} \mathbf{a}^\top \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}.
+\end{equation}
+Vectorizing the weight matrix $\mathbf{w} \triangleq \operatorname{vec}(\mathbf{W}) \in \mathbb{R}^{d_{\text{in}} d_{\text{out}}}$, the gradient vector is given by the Kronecker product:
+\begin{equation}
+\nabla_{\mathbf{w}} \mathcal{L} = \mathbf{a} \otimes \mathbf{g}.
+\end{equation}
+
+The exact Fisher Information block corresponding to layer $\mathbf{W}$ is:
+\begin{equation}
+\label{eq:exact_layer_fisher}
+\mathbf{F}_{\mathbf{W}} = \mathbb{E}\left[ (\nabla_{\mathbf{w}} \mathcal{L})(\nabla_{\mathbf{w}} \mathcal{L})^\top \right] = \mathbb{E}\left[ (\mathbf{a} \otimes \mathbf{g})(\mathbf{a} \otimes \mathbf{g})^\top \right] = \mathbb{E}\left[ (\mathbf{a} \mathbf{a}^\top) \otimes (\mathbf{g} \mathbf{g}^\top) \right].
+\end{equation}
+The matrix $\mathbf{F}_{\mathbf{W}}$ has dimension $(d_{\text{in}} d_{\text{out}}) \times (d_{\text{in}} d_{\text{out}})$.
+Directly inverting $\mathbf{F}_{\mathbf{W}}$ requires $\mathcal{O}((d_{\text{in}} d_{\text{out}})^3) = \mathcal{O}(d_{\text{in}}^3 d_{\text{out}}^3)$ operations, which is intractable for $d_{\text{in}}, d_{\text{out}} \ge 1000$.
+
+\begin{theorem}[K-FAC Decoupling and Inversion Property]
+\label{thm:kfac_inversion}
+K-FAC approximates the expectation of the Kronecker product as the Kronecker product of expectations:
+\begin{equation}
+\label{eq:kfac_approximation}
+\mathbf{F}_{\mathbf{W}} \approx \mathbf{A} \otimes \mathbf{G},
+\end{equation}
+where $\mathbf{A} \triangleq \mathbb{E}[\mathbf{a} \mathbf{a}^\top] \in \mathbb{R}^{d_{\text{in}} \times d_{\text{in}}}$ is the activation covariance, and $\mathbf{G} \triangleq \mathbb{E}[\mathbf{g} \mathbf{g}^\top] \in \mathbb{R}^{d_{\text{out}} \times d_{\text{out}}}$ is the gradient covariance.
+By the fundamental algebraic properties of Kronecker products, the inverse of $\mathbf{F}_{\mathbf{W}}$ factors into two independent small matrix inverses:
+\begin{equation}
+\label{eq:kfac_inverse_property}
+\mathbf{F}_{\mathbf{W}}^{-1} \approx (\mathbf{A} \otimes \mathbf{G})^{-1} = \mathbf{A}^{-1} \otimes \mathbf{G}^{-1}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Recall the mixed-product property of Kronecker products: for any conformal matrices $(\mathbf{M}_1 \otimes \mathbf{N}_1)(\mathbf{M}_2 \otimes \mathbf{N}_2) = (\mathbf{M}_1 \mathbf{M}_2) \otimes (\mathbf{N}_1 \mathbf{N}_2)$.
+Evaluating the product:
+\begin{equation}
+(\mathbf{A} \otimes \mathbf{G}) (\mathbf{A}^{-1} \otimes \mathbf{G}^{-1}) = (\mathbf{A} \mathbf{A}^{-1}) \otimes (\mathbf{G} \mathbf{G}^{-1}) = \mathbf{I}_{d_{\text{in}}} \otimes \mathbf{I}_{d_{\text{out}}} = \mathbf{I}_{d_{\text{in}} d_{\text{out}}}.
+\end{equation}
+Hence, $(\mathbf{A} \otimes \mathbf{G})^{-1} = \mathbf{A}^{-1} \otimes \mathbf{G}^{-1}$.
+\end{proof}
+
+\begin{corollary}[Computational Speedup of K-FAC]
+Instead of inverting an unmanageable matrix of size $10^6 \times 10^6$ taking $\sim 10^{18}$ FLOPs, K-FAC inverts two small matrices $\mathbf{A} \in \mathbb{R}^{1000 \times 1000}$ and $\mathbf{G} \in \mathbb{R}^{1000 \times 1000}$, requiring only:
+\begin{equation}
+\mathcal{O}(d_{\text{in}}^3 + d_{\text{out}}^3) = 10^9 + 10^9 = 2 \times 10^9 \text{ FLOPs},
+\end{equation}
+achieving a computational speedup of nearly \textbf{one billion times} ($\sim 10^9\times$) while preserving cross-coordinate covariance!
+The Natural Gradient update in matrix form is:
+\begin{equation}
+\label{eq:kfac_matrix_update}
+\Delta \mathbf{W} = -\eta \, \mathbf{G}^{-1} (\nabla_{\mathbf{W}} \mathcal{L}) \mathbf{A}^{-1}.
+\end{equation}
+\end{corollary}
+
+---
+
+\section{The Lineage of Diagonal Adaptive Preconditioners}
+\label{sec:diagonal_preconditioners}
+
+Despite its theoretical perfection, exact Natural Gradient Descent faces an insurmountable computational barrier in modern deep architectures:
+For a model with $D = 10^9$ parameters:
+\begin{itemize}
+    \item Storing the full Fisher matrix $\mathbf{F} \in \mathbb{R}^{D \times D}$ requires $10^{18}$ floating-point numbers ($4$ Exabytes of RAM!).
+    \item Inverting the Fisher matrix requires $\mathcal{O}(D^3) = 10^{27}$ FLOPs per step.
+\end{itemize}
+
+To bypass this barrier, practical machine learning relies on \textbf{Diagonal Preconditioning}:
+Approximate the full Riemannian metric tensor by a diagonal matrix:
+\begin{equation}
+\mathbf{P}(\mathbf{w}) \approx \operatorname{diag}(s_1, \dots, s_D) \implies \mathbf{P}^{-1} = \operatorname{diag}\left( \frac{1}{s_1}, \dots, \frac{1}{s_D} \right).
+\end{equation}
+Storage drops from $\mathcal{O}(D^2)$ to $\mathcal{O}(D)$, and matrix inversion drops from $\mathcal{O}(D^3)$ to $\mathcal{O}(D)$ trivial scalar divisions!
+
+\subsection{AdaGrad: Cumulative Fisher Diagonal Tracking}
+In 2011, John Duchi, Elad Hazan, and Yoram Singer introduced \textbf{AdaGrad} (Adaptive Gradient Algorithm).
+Recognizing that the Fisher Information Matrix is the expectation of outer products $\mathbf{F} = \mathbb{E}[\mathbf{g} \mathbf{g}^\top]$, AdaGrad tracks the historical sum of outer products:
+\begin{equation}
+\label{eq:adagrad_outer_product_sum}
+\mathbf{G}_t \triangleq \sum_{\tau=1}^t \mathbf{g}_\tau \mathbf{g}_\tau^\top.
+\end{equation}
+Extracting strictly the diagonal elements:
+\begin{equation}
+\label{eq:adagrad_diag}
+G_{t, ii} = \sum_{\tau=1}^t g_{\tau, i}^2.
+\end{equation}
+The discrete AdaGrad parameter update is:
+\begin{equation}
+\label{eq:adagrad_update}
+w_{t+1, i} = w_{t, i} - \frac{\eta}{\sqrt{G_{t, ii}} + \epsilon} g_{t, i}, \quad \text{or in vector form: } \mathbf{w}_{t+1} = \mathbf{w}_t - \frac{\eta}{\sqrt{\mathbf{G}_t} + \epsilon} \odot \mathbf{g}_t.
+\end{equation}
+
+\subsubsection{The Pathology of AdaGrad: Premature Gradient Freezing}
+AdaGrad was designed for sparse convex optimization (e.g., text processing where rare features require large learning rates).
+However, in non-convex deep learning, AdaGrad suffers a fatal flaw:
+Because each term $g_{\tau, i}^2 \ge 0$ is non-negative, the diagonal sum is \textbf{monotonically increasing}:
+\begin{equation}
+G_{t, ii} = G_{t-1, ii} + g_{t, i}^2 \ge G_{t-1, ii}.
+\end{equation}
+As optimization progresses ($t \to \infty$), $G_{t, ii} \to \infty$.
+Consequently, the effective learning rate along every coordinate decays to zero:
+\begin{equation}
+\eta_{\text{eff}, i}(t) = \frac{\eta}{\sqrt{G_{t, ii}}} \xrightarrow{t \to \infty} 0.
+\end{equation}
+The algorithm freezes prematurely, losing the capacity to explore the loss landscape even if it is miles away from any critical point!
+
+\subsection{RMSprop: Resolving Freezing via Exponential Moving Averages}
+In 2012, Geoffrey Hinton proposed \textbf{RMSprop} (Root Mean Square Propagation) in his Coursera lectures.
+To eliminate the monotonic accumulation of past gradients, RMSprop replaces the unweighted cumulative sum with an \textbf{Exponential Moving Average (EMA)}:
+\begin{equation}
+\label{eq:rmsprop_ema}
+\mathbf{v}_t = \beta_2 \mathbf{v}_{t-1} + (1 - \beta_2) \mathbf{g}_t^2,
+\end{equation}
+where $\beta_2 \in [0, 1)$ is the exponential decay factor (typically $\beta_2 = 0.99$ or $0.999$), and $\mathbf{g}_t^2 \triangleq \mathbf{g}_t \odot \mathbf{g}_t$.
+The update is:
+\begin{equation}
+\label{eq:rmsprop_update}
+\mathbf{w}_{t+1} = \mathbf{w}_t - \frac{\eta}{\sqrt{\mathbf{v}_t} + \epsilon} \odot \mathbf{g}_t.
+\end{equation}
+
+Expanding the recursive definition of $\mathbf{v}_t$:
+\begin{equation}
+\mathbf{v}_t = (1 - \beta_2) \sum_{\tau=1}^t \beta_2^{t - \tau} \mathbf{g}_\tau^2.
+\end{equation}
+The effective memory horizon of RMSprop is given by the characteristic relaxation time:
+\begin{equation}
+\label{eq:memory_horizon}
+\tau_{\text{eff}} \triangleq \sum_{k=0}^\infty \beta_2^k = \frac{1}{1 - \beta_2}.
+\end{equation}
+For $\beta_2 = 0.99$, $\tau_{\text{eff}} = 100$ steps.
+Old gradients from thousands of steps ago are exponentially forgotten ($0.99^{1000} \approx 4 \times 10^{-5}$), completely eliminating AdaGrad's premature freezing!
+
+---
+
+\section{Adam: Adaptive Moment Estimation}
+\label{sec:adam_optimizer}
+
+In 2014, Diederik P. Kingma and Jimmy Ba introduced \textbf{Adam} (Adaptive Moment Estimation), which combined the kinetic momentum of Polyak with the diagonal adaptive preconditioning of RMSprop, while adding rigorous \textbf{initialization bias corrections}.
+
+\subsection{The Discrete Adam Algorithm}
+Let $\beta_1 \in [0, 1)$ denote the first-moment decay factor (typically $\beta_1 = 0.9$), and $\beta_2 \in [0, 1)$ denote the second-moment decay factor (typically $\beta_2 = 0.999$).
+At each iteration $t \ge 1$:
+\begin{align}
+\label{eq:adam_first_moment}
+\mathbf{m}_t &= \beta_1 \mathbf{m}_{t-1} + (1 - \beta_1) \mathbf{g}_t, \\
+\label{eq:adam_second_moment}
+\mathbf{v}_t &= \beta_2 \mathbf{v}_{t-1} + (1 - \beta_2) \mathbf{g}_t^2.
+\end{align}
+Because $\mathbf{m}_0 = \mathbf{0}$ and $\mathbf{v}_0 = \mathbf{0}$ are initialized to zero vectors, the estimators $\mathbf{m}_t$ and $\mathbf{v}_t$ are severely biased toward zero during the initial iterations.
+Adam corrects this via the \textbf{bias-corrected estimators}:
+\begin{align}
+\label{eq:adam_bias_corr_m}
+\hat{\mathbf{m}}_t &\triangleq \frac{\mathbf{m}_t}{1 - \beta_1^t}, \\
+\label{eq:adam_bias_corr_v}
+\hat{\mathbf{v}}_t &\triangleq \frac{\mathbf{v}_t}{1 - \beta_2^t}.
+\end{align}
+The final parameter update is:
+\begin{equation}
+\label{eq:adam_parameter_update}
+\mathbf{w}_{t+1} = \mathbf{w}_t - \frac{\eta}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon} \odot \hat{\mathbf{m}}_t.
+\end{equation}
+
+\subsection{Unabridged Derivation of the Bias Corrections}
+Why are the exact correction denominators $1 - \beta_1^t$ and $1 - \beta_2^t$?
+We provide the rigorous statistical proof.
+
+\begin{theorem}[First-Moment Bias Correction]
+\label{thm:first_moment_bias_correction}
+Assume that the true underlying gradient expectation $\mathbb{E}[\mathbf{g}_i]$ is stationary up to time $t$: $\mathbb{E}[\mathbf{g}_i] \approx \mathbb{E}[\mathbf{g}_t]$ for all $i \in \{1, \dots, t\}$.
+Then the raw estimator $\mathbf{m}_t$ satisfies:
+\begin{equation}
+\label{eq:m_expectation}
+\mathbb{E}[\mathbf{m}_t] = (1 - \beta_1^t) \mathbb{E}[\mathbf{g}_t].
+\end{equation}
+Hence, $\hat{\mathbf{m}}_t \triangleq \frac{\mathbf{m}_t}{1 - \beta_1^t}$ is an strictly unbiased estimator: $\mathbb{E}[\hat{\mathbf{m}}_t] = \mathbb{E}[\mathbf{g}_t]$.
+\end{theorem}
+
+\begin{proof}
+Unroll the recursive equation~\eqref{eq:adam_first_moment} starting from $\mathbf{m}_0 = \mathbf{0}$:
+\begin{align}
+\mathbf{m}_1 &= (1 - \beta_1) \mathbf{g}_1, \notag \\
+\mathbf{m}_2 &= \beta_1 \mathbf{m}_1 + (1 - \beta_1) \mathbf{g}_2 = \beta_1(1 - \beta_1)\mathbf{g}_1 + (1 - \beta_1)\mathbf{g}_2, \notag \\
+\mathbf{m}_3 &= \beta_1^2(1 - \beta_1)\mathbf{g}_1 + \beta_1(1 - \beta_1)\mathbf{g}_2 + (1 - \beta_1)\mathbf{g}_3.
+\end{align}
+By mathematical induction, for any arbitrary time $t \ge 1$:
+\begin{equation}
+\label{eq:m_unrolled_sum}
+\mathbf{m}_t = (1 - \beta_1) \sum_{i=1}^t \beta_1^{t - i} \mathbf{g}_i.
+\end{equation}
+Now take the mathematical expectation $\mathbb{E}[\cdot]$ of both sides:
+\begin{equation}
+\mathbb{E}[\mathbf{m}_t] = \mathbb{E}\left[ (1 - \beta_1) \sum_{i=1}^t \beta_1^{t - i} \mathbf{g}_i \right] = (1 - \beta_1) \sum_{i=1}^t \beta_1^{t - i} \mathbb{E}[\mathbf{g}_i].
+\end{equation}
+Under the assumption that $\mathbb{E}[\mathbf{g}_i] = \mathbb{E}[\mathbf{g}_t]$:
+\begin{equation}
+\mathbb{E}[\mathbf{m}_t] = \mathbb{E}[\mathbf{g}_t] (1 - \beta_1) \sum_{i=1}^t \beta_1^{t - i}.
+\end{equation}
+Change the summation index to $j \triangleq t - i$:
+\begin{equation}
+\sum_{i=1}^t \beta_1^{t - i} = \sum_{j=0}^{t-1} \beta_1^j.
+\end{equation}
+This is a standard finite geometric series with common ratio $\beta_1 \in [0, 1)$:
+\begin{equation}
+\sum_{j=0}^{t-1} \beta_1^j = \frac{1 - \beta_1^t}{1 - \beta_1}.
+\end{equation}
+Substitute this into the expectation formula:
+\begin{equation}
+\mathbb{E}[\mathbf{m}_t] = \mathbb{E}[\mathbf{g}_t] (1 - \beta_1) \left( \frac{1 - \beta_1^t}{1 - \beta_1} \right) = (1 - \beta_1^t) \mathbb{E}[\mathbf{g}_t].
+\end{equation}
+Dividing by $(1 - \beta_1^t)$ proves that $\mathbb{E}[\hat{\mathbf{m}}_t] = \mathbb{E}[\mathbf{g}_t]$.
+\end{proof}
+
+\begin{theorem}[Second-Moment Bias Correction]
+\label{thm:second_moment_bias_correction}
+Assume that the true underlying second moment $\mathbb{E}[\mathbf{g}_i^2]$ is stationary up to time $t$: $\mathbb{E}[\mathbf{g}_i^2] \approx \mathbb{E}[\mathbf{g}_t^2]$.
+Then:
+\begin{equation}
+\mathbb{E}[\mathbf{v}_t] = (1 - \beta_2^t) \mathbb{E}[\mathbf{g}_t^2],
+\end{equation}
+and $\hat{\mathbf{v}}_t \triangleq \frac{\mathbf{v}_t}{1 - \beta_2^t}$ is an unbiased estimator: $\mathbb{E}[\hat{\mathbf{v}}_t] = \mathbb{E}[\mathbf{g}_t^2]$.
+\end{theorem}
+
+\begin{proof}
+The proof is identical to Theorem~\ref{thm:first_moment_bias_correction}, replacing $\beta_1$ with $\beta_2$ and $\mathbf{g}_i$ with $\mathbf{g}_i^2$.
+\end{proof}
+
+\begin{remark}[The Impact of Bias Correction at Early Iterations]
+Consider iteration $t = 1$ with standard hyperparameters $\beta_1 = 0.9$ and $\beta_2 = 0.999$:
+\begin{align}
+\mathbf{m}_1 &= (1 - 0.9) \mathbf{g}_1 = 0.1 \mathbf{g}_1 \implies \hat{\mathbf{m}}_1 = \frac{0.1 \mathbf{g}_1}{1 - 0.9^1} = \frac{0.1 \mathbf{g}_1}{0.1} = \mathbf{g}_1, \\
+\mathbf{v}_1 &= (1 - 0.999) \mathbf{g}_1^2 = 0.001 \mathbf{g}_1^2 \implies \hat{\mathbf{v}}_1 = \frac{0.001 \mathbf{g}_1^2}{1 - 0.999^1} = \frac{0.001 \mathbf{g}_1^2}{0.001} = \mathbf{g}_1^2.
+\end{align}
+Without the bias correction, $\mathbf{v}_1 = 0.001 \mathbf{g}_1^2$.
+The denominator $\sqrt{\mathbf{v}_1} = \sqrt{0.001} |\mathbf{g}_1| \approx 0.0316 |\mathbf{g}_1|$ would be artificially small by a factor of 31.6!
+The parameter step $\frac{\eta \mathbf{m}_1}{\sqrt{\mathbf{v}_1}} \approx \frac{\eta (0.1 \mathbf{g}_1)}{0.0316 |\mathbf{g}_1|} \approx 3.16 \eta \operatorname{sgn}(\mathbf{g}_1)$ would take massive, unstable initial leaps.
+Bias correction ensures that at $t = 1$, the update reduces exactly to $\eta \operatorname{sgn}(\mathbf{g}_1)$, stabilizing early exploration.
+\end{remark}
+
+\subsection{Physical Interpretation: Signal-to-Noise Ratio (SNR) Scaling}
+Examine the coordinate-wise Adam update:
+\begin{equation}
+\label{eq:adam_snr_interpretation}
+\Delta w_i = -\eta \frac{\hat{m}_i}{\sqrt{\hat{v}_i} + \epsilon}.
+\end{equation}
+In statistics, the \textbf{Signal-to-Noise Ratio (SNR)} of a random variable $X$ is defined as $\operatorname{SNR} \triangleq \frac{|\mathbb{E}[X]|}{\sqrt{\operatorname{Var}(X)}}$.
+Recall that $\mathbb{E}[g_i^2] = \operatorname{Var}(g_i) + (\mathbb{E}[g_i])^2$.
+\begin{enumerate}
+    \item \textbf{High SNR Regime ($\operatorname{Var}(g_i) \ll (\mathbb{E}[g_i])^2$):}
+    When the gradient noise is tiny and the force points consistently in the same direction:
+    \begin{equation}
+    \sqrt{\hat{v}_i} \approx \sqrt{(\mathbb{E}[g_i])^2} = |\mathbb{E}[g_i]| \approx |\hat{m}_i|.
+    \end{equation}
+    The update magnitude is:
+    \begin{equation}
+    |\Delta w_i| \approx \eta \frac{|\hat{m}_i|}{|\hat{m}_i|} = \eta \implies \Delta w_i \approx -\eta \operatorname{sgn}(\hat{m}_i).
+    \end{equation}
+    Adam acts as a coordinate-wise sign-based optimizer, taking a constant step size $\eta$ regardless of gradient scale!
+    \item \textbf{Low SNR Regime ($|\mathbb{E}[g_i]| \approx 0, \operatorname{Var}(g_i) \gg 0$):}
+    When thermal fluctuations dominate and the true mean gradient is near zero:
+    \begin{equation}
+    \hat{m}_i \approx 0, \quad \sqrt{\hat{v}_i} \approx \sigma_i > 0 \implies \Delta w_i \approx -\eta \frac{\hat{m}_i}{\sigma_i} \approx 0.
+    \end{equation}
+    Adam automatically dampens step sizes along noisy, uninformative coordinates, preventing thermal jitter from destabilizing convergence!
+\end{enumerate}
+
+---
+
+\section{The Non-Convergence of Adam and the AMSGrad Resolution}
+\label{sec:amsgrad_nonconvergence}
+
+In the original Adam paper, Kingma and Ba provided a proof claiming global convergence with rate $\mathcal{O}(1/\sqrt{T})$ in the online convex optimization setting.
+In 2018, Sashank J. Reddi, Satyen Kale, and Sanjiv Kumar published a landmark paper proving that \textbf{Adam can fail to converge even on simple 1D convex problems}, and can in fact diverge to infinity!
+
+\subsection{The Reddi et al. 1D Counterexample}
+Consider a one-dimensional periodic online optimization problem on the domain $x \in [-1, 1]$.
+At each time step $t$, the loss function is chosen as:
+\begin{equation}
+\label{eq:reddi_counterexample_loss}
+f_t(x) = \begin{cases} C x & \text{if } t \equiv 1 \pmod 3, \\ -x & \text{otherwise}, \end{cases}
+\end{equation}
+where $C > 2$ is a large constant (e.g., $C = 10$).
+Notice the average loss function over any 3-step cycle:
+\begin{equation}
+\bar{f}(x) = \frac{1}{3}(C x - x - x) = \frac{C - 2}{3} x.
+\end{equation}
+Since $C > 2$, $\frac{C-2}{3} > 0$.
+The true global minimum of the average loss on $[-1, 1]$ is strictly at $x^* = -1$.
+
+Let us trace the Adam updates without bias correction for simplicity:
+\begin{itemize}
+    \item When $t \equiv 1 \pmod 3$: The gradient is $g_t = C$.
+    The second moment spikes: $v_t = \beta_2 v_{t-1} + (1 - \beta_2) C^2$.
+    The step taken is negative: $\Delta x \approx -\frac{\eta C}{\sqrt{v_t}} \approx -\eta$.
+    \item When $t \not\equiv 1 \pmod 3$: The gradient is $g_t = -1$.
+    Because this occurs for two consecutive steps, the second moment decays: $v_t = \beta_2 v_{t-1} + (1 - \beta_2)(1)$.
+    If $\beta_2$ is chosen such that $v_t$ drops significantly, the step taken is:
+    \begin{equation}
+    \Delta x \approx -\frac{\eta (-1)}{\sqrt{v_t}} = +\frac{\eta}{\sqrt{v_t}}.
+    \end{equation}
+    If $v_t$ has decayed to a small value, $\frac{\eta}{\sqrt{v_t}} \gg \eta$!
+\end{itemize}
+Over a full cycle of 3 steps, the positive steps $+2 \frac{\eta}{\sqrt{v_t}}$ vastly overwhelm the single negative step $-\eta$.
+The iterate $x_t$ moves relentlessly to the right, converging to $x = +1$ (the worst possible point on the domain), incurring an $\mathcal{O}(T)$ linear regret!
+
+\subsection{The Mathematical Flaw in Adam}
+Where did Kingma and Ba's original proof fail?
+In online convex optimization, the regret bound relies on the telescoping of the quantity:
+\begin{equation}
+\label{eq:telescoping_preconditioner}
+\sum_{t=1}^T \langle \mathbf{w}_t - \mathbf{w}^*, \, \boldsymbol{\Gamma}_t \mathbf{w}_t - \boldsymbol{\Gamma}_{t-1} \mathbf{w}_{t-1} \rangle.
+\end{equation}
+For this sum to telescope and remain upper-bounded, the preconditioner matrix $\boldsymbol{\Gamma}_t \triangleq \operatorname{diag}\left( \frac{\sqrt{\mathbf{v}_t}}{\eta} \right)$ must satisfy the positive semi-definite monotonicity condition:
+\begin{equation}
+\label{eq:monotonicity_condition}
+\boldsymbol{\Gamma}_{t+1} \succeq \boldsymbol{\Gamma}_t \iff v_{t+1, i} \ge v_{t, i}, \quad \forall i, \, t.
+\end{equation}
+In AdaGrad, $v_{t+1} = v_t + g_{t+1}^2 \ge v_t$ is strictly monotonic, so the proof holds.
+In Adam, the exponential moving average allows $v_{t+1} = \beta_2 v_t + (1 - \beta_2) g_{t+1}^2$ to \textbf{decrease} when gradients become small ($v_{t+1} < v_t$).
+This causes the effective learning rate $\frac{\eta}{\sqrt{v_t}}$ to explode unexpectedly, destroying the telescoping bound and causing divergence.
+
+\subsection{The AMSGrad Fix}
+To repair the proof and guarantee convergence, Reddi et al. introduced \textbf{AMSGrad}:
+Instead of using the raw EMA second moment $\mathbf{v}_t$, AMSGrad maintains the \textbf{running coordinate-wise maximum} over all past history:
+\begin{equation}
+\label{eq:amsgrad_v_max}
+\hat{\mathbf{v}}_t^{\text{AMS}} \triangleq \max\left( \hat{\mathbf{v}}_{t-1}^{\text{AMS}}, \, \mathbf{v}_t \right), \quad \hat{\mathbf{v}}_0^{\text{AMS}} = \mathbf{v}_0.
+\end{equation}
+The parameter update is:
+\begin{equation}
+\label{eq:amsgrad_update}
+\mathbf{w}_{t+1} = \mathbf{w}_t - \frac{\eta}{\sqrt{\hat{\mathbf{v}}_t^{\text{AMS}}} + \epsilon} \odot \hat{\mathbf{m}}_t.
+\end{equation}
+Because $\hat{\mathbf{v}}_t^{\text{AMS}}$ is non-decreasing by construction ($\hat{\mathbf{v}}_{t+1}^{\text{AMS}} \ge \hat{\mathbf{v}}_t^{\text{AMS}}$), the monotonicity condition~\eqref{eq:monotonicity_condition} is strictly restored, guaranteeing $\mathcal{O}(1/\sqrt{T})$ convergence for all online convex problems.
+
+---
+
+\section{Weight Decay vs. $L_2$ Regularization: AdamW}
+\label{sec:adamw_breakthrough}
+
+In deep learning literature prior to 2017, the terms \textbf{$L_2$ Regularization} and \textbf{Weight Decay} were used interchangeably.
+In standard Stochastic Gradient Descent, this equivalence is mathematically exact.
+However, in adaptive gradient methods like Adam, this conflation led to a massive performance penalty that was uncovered and resolved by Ilya Loshchilov and Frank Hutter (2019) with \textbf{AdamW}.
+
+\subsection{The Equivalence in Standard SGD}
+Consider the standard unregularized loss $\mathcal{L}(\mathbf{w})$.
+\begin{enumerate}
+    \item \textbf{$L_2$ Regularization:} Augment the loss function with an $L_2$ norm penalty:
+    \begin{equation}
+    \mathcal{L}_{\text{reg}}(\mathbf{w}) \triangleq \mathcal{L}(\mathbf{w}) + \frac{\lambda}{2}\|\mathbf{w}\|^2.
+    \end{equation}
+    The gradient of the regularized objective is:
+    \begin{equation}
+    \nabla \mathcal{L}_{\text{reg}}(\mathbf{w}) = \nabla \mathcal{L}(\mathbf{w}) + \lambda \mathbf{w}.
+    \end{equation}
+    Standard gradient descent on $\mathcal{L}_{\text{reg}}$ gives:
+    \begin{equation}
+    \mathbf{w}_{t+1} = \mathbf{w}_t - \eta \nabla \mathcal{L}_{\text{reg}}(\mathbf{w}_t) = \mathbf{w}_t - \eta (\nabla \mathcal{L}(\mathbf{w}_t) + \lambda \mathbf{w}_t) = (1 - \eta \lambda) \mathbf{w}_t - \eta \nabla \mathcal{L}(\mathbf{w}_t).
+    \end{equation}
+
+    \item \textbf{Weight Decay (Shrinkage):} Perform a standard gradient update, and subsequently shrink the weight vector by a factor $(1 - \eta \lambda)$:
+    \begin{equation}
+    \mathbf{w}_{t+1} = (1 - \eta \lambda) \mathbf{w}_t - \eta \nabla \mathcal{L}(\mathbf{w}_t).
+    \end{equation}
+\end{enumerate}
+In standard SGD, both formulations are identical!
+
+\subsection{The Breakdown of Equivalence in Adam}
+What happens when $L_2$ regularization is applied to Adam?
+The augmented gradient $\mathbf{g}_t^{\text{reg}} \triangleq \nabla \mathcal{L}(\mathbf{w}_t) + \lambda \mathbf{w}_t$ is fed directly into both the first and second moment estimators:
+\begin{align}
+\mathbf{m}_t &= \beta_1 \mathbf{m}_{t-1} + (1 - \beta_1)(\mathbf{g}_t + \lambda \mathbf{w}_t), \\
+\mathbf{v}_t &= \beta_2 \mathbf{v}_{t-1} + (1 - \beta_2)(\mathbf{g}_t + \lambda \mathbf{w}_t)^2.
+\end{align}
+The resulting parameter update is:
+\begin{equation}
+\label{eq:flawed_adam_l2}
+\mathbf{w}_{t+1} = \mathbf{w}_t - \frac{\eta}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon} \odot \hat{\mathbf{m}}_t \approx \mathbf{w}_t - \frac{\eta \lambda \mathbf{w}_t}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon} - \frac{\eta \mathbf{g}_t}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon}.
+\end{equation}
+
+Notice the fatal pathology:
+The effective regularization weight decay rate along coordinate $i$ is:
+\begin{equation}
+\label{eq:distorted_decay_rate}
+\lambda_{\text{eff}, i} = \frac{\eta \lambda}{\sqrt{\hat{v}_{t, i}} + \epsilon}.
+\end{equation}
+\begin{itemize}
+    \item If a parameter has a \textbf{large gradient or large weight}, $\hat{v}_{t, i}$ is huge.
+    The effective weight decay $\frac{\eta \lambda}{\sqrt{\hat{v}_{t, i}}} \ll \eta \lambda$ is \textbf{suppressed}, so the large weight receives almost zero shrinkage!
+    \item If a parameter has a \textbf{tiny gradient}, $\hat{v}_{t, i}$ is tiny.
+    The effective weight decay $\frac{\eta \lambda}{\sqrt{\hat{v}_{t, i}}} \gg \eta \lambda$ is \textbf{massively amplified}, aggressively penalizing weights that are already small!
+\end{itemize}
+$L_2$ regularization in Adam completely distorts the intended shrinkage dynamics.
+
+\subsection{Decoupled Weight Decay: The AdamW Algorithm}
+To restore true weight decay, Loshchilov and Hutter decoupled the regularization step from the adaptive gradient preconditioning:
+\begin{theorem}[AdamW Algorithm]
+\label{thm:adamw_algorithm}
+The Decoupled Weight Decay Adam (AdamW) algorithm computes moments strictly from the unregularized loss gradient $\mathbf{g}_t = \nabla \mathcal{L}(\mathbf{w}_t)$, applying weight decay directly to the parameter vector:
+\begin{align}
+\label{eq:adamw_m}
+\mathbf{m}_t &= \beta_1 \mathbf{m}_{t-1} + (1 - \beta_1) \mathbf{g}_t, \\
+\label{eq:adamw_v}
+\mathbf{v}_t &= \beta_2 \mathbf{v}_{t-1} + (1 - \beta_2) \mathbf{g}_t^2, \\
+\label{eq:adamw_update}
+\mathbf{w}_{t+1} &= (1 - \eta \lambda) \mathbf{w}_t - \frac{\eta}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon} \odot \hat{\mathbf{m}}_t.
+\end{align}
+\end{theorem}
+
+Under AdamW, every parameter experiences exactly the same relative rate of weight decay $(1 - \eta \lambda)$, completely independent of its historical gradient variance $\hat{\mathbf{v}}_t$.
+AdamW dramatically improved generalization in modern transformers (BERT, GPT, LLaMA), becoming the universal standard optimizer for contemporary deep learning.
+
+\begin{table}[htbp]
+\centering
+\caption{Evolution of First-Order Adaptive Optimizers.}
+\label{tab:adaptive_optimizers_comparison}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Algorithm} & \textbf{First Moment} & \textbf{Second Moment} & \textbf{Bias Corrected} & \textbf{Regularization} \\ \midrule
+Standard SGD & None & None & N/A & $L_2 \equiv$ Weight Decay \\
+SGD + Momentum & $\beta \mathbf{v} + \mathbf{g}$ & None & No & $L_2 \equiv$ Weight Decay \\
+AdaGrad (2011) & None & Cumulative $\sum g_t^2$ & No & Distorted $L_2$ \\
+RMSprop (2012) & None & EMA $(1-\beta_2)\sum \beta_2^{t-\tau} g_\tau^2$ & No & Distorted $L_2$ \\
+Adam (2014) & EMA $\hat{\mathbf{m}}_t$ & EMA $\hat{\mathbf{v}}_t$ & Yes ($1-\beta_1^t, 1-\beta_2^t$) & Distorted $L_2$ \\
+AMSGrad (2018) & EMA $\hat{\mathbf{m}}_t$ & Monotonic $\max(\hat{\mathbf{v}}_{t-1}, \mathbf{v}_t)$ & Yes & Distorted $L_2$ \\
+AdamW (2019) & EMA $\hat{\mathbf{m}}_t$ & EMA $\hat{\mathbf{v}}_t$ & Yes & Decoupled Shrinkage \\ \bottomrule
+\end{tabular}
+\end{table}
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Natural Gradient Descent on a 1D Gaussian Location-Scale Model]
+\label{ex:gaussian_natural_gradient}
+Consider a one-dimensional Gaussian distribution parameterized by its mean $\mu$ and standard deviation $\sigma > 0$:
+\begin{equation}
+p_{\mathbf{w}}(x) = \frac{1}{\sqrt{2\pi}\sigma} \exp\left( -\frac{(x - \mu)^2}{2\sigma^2} \right), \quad \mathbf{w} = \begin{pmatrix} \mu \\ \sigma \end{pmatrix} \in \mathbb{R} \times \mathbb{R}^+.
+\end{equation}
+\begin{enumerate}
+    \item Compute the log-likelihood score vector $\nabla_{\mathbf{w}} \ln p_{\mathbf{w}}(x) = \begin{pmatrix} \frac{\partial \ln p}{\partial \mu} \\ \frac{\partial \ln p}{\partial \sigma} \end{pmatrix}$.
+    \item Evaluate the $2 \times 2$ Fisher Information Matrix $\mathbf{F}(\mu, \sigma) = \mathbb{E}\left[ \nabla \ln p \, \nabla \ln p^\top \right]$ by performing the Gaussian integrals explicitly.
+    \item Show that the metric tensor defines the classical \textbf{Poincar\'e Upper Half-Plane} hyperbolic geometry with Riemannian line element:
+    \begin{equation}
+    ds^2 = \frac{d\mu^2 + 2 d\sigma^2}{\sigma^2}.
+    \end{equation}
+    \item Compute the inverse Fisher matrix $\mathbf{F}^{-1}(\mu, \sigma)$ and write down the Natural Gradient update for an arbitrary loss $\mathcal{L}(\mu, \sigma)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The log-likelihood is $\ln p(x) = -\ln\sqrt{2\pi} - \ln\sigma - \frac{(x - \mu)^2}{2\sigma^2}$.
+The derivatives are:
+\begin{align}
+\frac{\partial \ln p}{\partial \mu} &= \frac{x - \mu}{\sigma^2}, \\
+\frac{\partial \ln p}{\partial \sigma} &= -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3} = \frac{(x - \mu)^2 - \sigma^2}{\sigma^3}.
+\end{align}
+\textbf{(b)} Compute expectations under $x \sim \mathcal{N}(\mu, \sigma^2)$:
+Let $z \triangleq \frac{x - \mu}{\sigma} \sim \mathcal{N}(0, 1)$, so $\mathbb{E}[z] = 0, \mathbb{E}[z^2] = 1, \mathbb{E}[z^3] = 0, \mathbb{E}[z^4] = 3$.
+\begin{align}
+F_{\mu\mu} &= \mathbb{E}\left[ \left(\frac{x - \mu}{\sigma^2}\right)^2 \right] = \frac{1}{\sigma^2} \mathbb{E}[z^2] = \frac{1}{\sigma^2}, \\
+F_{\mu\sigma} &= \mathbb{E}\left[ \left(\frac{x - \mu}{\sigma^2}\right) \left(\frac{(x - \mu)^2 - \sigma^2}{\sigma^3}\right) \right] = \frac{1}{\sigma^3} \mathbb{E}[z(z^2 - 1)] = \frac{1}{\sigma^3}(\mathbb{E}[z^3] - \mathbb{E}[z]) = 0, \\
+F_{\sigma\sigma} &= \mathbb{E}\left[ \left(\frac{(x - \mu)^2 - \sigma^2}{\sigma^3}\right)^2 \right] = \frac{1}{\sigma^2} \mathbb{E}[(z^2 - 1)^2] = \frac{1}{\sigma^2}(\mathbb{E}[z^4] - 2\mathbb{E}[z^2] + 1) = \frac{3 - 2 + 1}{\sigma^2} = \frac{2}{\sigma^2}.
+\end{align}
+Thus the Fisher Information Matrix is diagonal:
+\begin{equation}
+\mathbf{F}(\mu, \sigma) = \begin{pmatrix} \frac{1}{\sigma^2} & 0 \\ 0 & \frac{2}{\sigma^2} \end{pmatrix}.
+\end{equation}
+\textbf{(c)} The Riemannian line element is:
+\begin{equation}
+ds^2 = d\mathbf{w}^\top \mathbf{F} d\mathbf{w} = \frac{1}{\sigma^2} d\mu^2 + \frac{2}{\sigma^2} d\sigma^2 = \frac{d\mu^2 + 2 d\sigma^2}{\sigma^2}.
+\end{equation}
+This is homomorphic to the hyperbolic Poincar\'e metric on the upper half-plane ($\sigma > 0$), having constant negative Gaussian curvature $K = -1/2$. \\
+\textbf{(d)} The inverse Fisher matrix is:
+\begin{equation}
+\mathbf{F}^{-1}(\mu, \sigma) = \begin{pmatrix} \sigma^2 & 0 \\ 0 & \frac{1}{2}\sigma^2 \end{pmatrix}.
+\end{equation}
+The Natural Gradient update is:
+\begin{equation}
+\widetilde{\nabla}\mathcal{L} = \mathbf{F}^{-1}\nabla \mathcal{L} \implies \begin{pmatrix} \dot{\mu} \\ \dot{\sigma} \end{pmatrix} = -\begin{pmatrix} \sigma^2 \frac{\partial \mathcal{L}}{\partial \mu} \\ \frac{1}{2}\sigma^2 \frac{\partial \mathcal{L}}{\partial \sigma} \end{pmatrix}.
+\end{equation}
+Notice that when $\sigma$ is small, the parameter step sizes automatically contract proportional to $\sigma^2$, preventing catastrophic probability divergence!
+\end{proof}
+
+\begin{exercise}[AMSGrad vs. Adam on Oscillating Gradients]
+\label{ex:amsgrad_oscillation}
+Consider a single scalar parameter $w \in \mathbb{R}$.
+Suppose that over 4 successive time steps, the stochastic gradients are $g_1 = 10, g_2 = 1, g_3 = 0.1, g_4 = 0.01$.
+Let $\beta_2 = 0.9$ and $\epsilon = 10^{-8}$.
+\begin{enumerate}
+    \item Compute the uncorrected second-moment sequence $v_1, v_2, v_3, v_4$ for standard Adam.
+    \item Compute the AMSGrad second-moment sequence $\hat{v}_1^{\text{AMS}}, \hat{v}_2^{\text{AMS}}, \hat{v}_3^{\text{AMS}}, \hat{v}_4^{\text{AMS}}$.
+    \item Compare the effective preconditioners $\frac{1}{\sqrt{v_4}}$ and $\frac{1}{\sqrt{\hat{v}_4^{\text{AMS}}}}$ at step 4.
+    Explain physically how AMSGrad prevents the learning rate from surging when entering quiet flat regions.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} For standard Adam, $v_t = 0.9 v_{t-1} + 0.1 g_t^2$:
+\begin{align}
+v_1 &= 0.1(10^2) = 10.0, \\
+v_2 &= 0.9(10.0) + 0.1(1^2) = 9.0 + 0.1 = 9.1, \\
+v_3 &= 0.9(9.1) + 0.1(0.1^2) = 8.19 + 0.001 = 8.191, \\
+v_4 &= 0.9(8.191) + 0.1(0.01^2) = 7.3719 + 0.00001 = 7.37191.
+\end{align}
+\textbf{(b)} For AMSGrad, $\hat{v}_t^{\text{AMS}} = \max(\hat{v}_{t-1}^{\text{AMS}}, v_t)$:
+\begin{align}
+\hat{v}_1^{\text{AMS}} &= v_1 = 10.0, \\
+\hat{v}_2^{\text{AMS}} &= \max(10.0, 9.1) = 10.0, \\
+\hat{v}_3^{\text{AMS}} &= \max(10.0, 8.191) = 10.0, \\
+\hat{v}_4^{\text{AMS}} &= \max(10.0, 7.37191) = 10.0.
+\end{align}
+\textbf{(c)} At step 4:
+\begin{align}
+\text{Adam Preconditioner:} \quad &\frac{1}{\sqrt{v_4}} = \frac{1}{\sqrt{7.37191}} \approx 0.368, \\
+\text{AMSGrad Preconditioner:} \quad &\frac{1}{\sqrt{\hat{v}_4^{\text{AMS}}}} = \frac{1}{\sqrt{10.0}} \approx 0.316.
+\end{align}
+In Adam, as gradients decay, $v_t \to 0$, causing $\frac{1}{\sqrt{v_t}}$ to increase monotonically.
+If the optimizer exits a steep cliff and enters a delicate flat saddle, Adam's decaying $v_t$ amplifies the learning rate, potentially overshooting the target.
+AMSGrad locks the denominator to the maximum observed variance ($10.0$), ensuring that the effective learning rate is monotonically non-increasing, preventing explosive instability.
+\end{proof}
+
+\begin{exercise}[Analytical Derivation of AdamW Decoupled Shrinkage]
+\label{ex:adamw_shrinkage}
+Consider a deep linear network where weight $w_1$ has high historical gradient variance $\hat{v}_1 = 100$, and weight $w_2$ has low historical gradient variance $\hat{v}_2 = 0.01$.
+Let learning rate $\eta = 0.001$, weight decay coefficient $\lambda = 0.1$, and $\epsilon = 10^{-8}$.
+Suppose both weights currently have identical magnitude $w_1 = w_2 = 1.0$, and current gradients are zero ($g_1 = g_2 = 0, \hat{m}_1 = \hat{m}_2 = 0$).
+\begin{enumerate}
+    \item Compute the updated weights $w_{1, \text{new}}$ and $w_{2, \text{new}}$ under standard $L_2$-regularized Adam (Equation~\eqref{eq:flawed_adam_l2}).
+    \item Compute the updated weights under AdamW (Equation~\eqref{eq:adamw_update}).
+    \item Calculate the ratio of shrinkage applied to $w_1$ versus $w_2$ under both optimizers, and interpret the result.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} In standard $L_2$-regularized Adam, $\Delta w_i = -\frac{\eta \lambda w_i}{\sqrt{\hat{v}_i} + \epsilon}$:
+\begin{align}
+\Delta w_1 &= -\frac{0.001 \times 0.1 \times 1.0}{\sqrt{100}} = -\frac{0.0001}{10} = -0.00001 \implies w_{1, \text{new}} = 0.99999, \\
+\Delta w_2 &= -\frac{0.001 \times 0.1 \times 1.0}{\sqrt{0.01}} = -\frac{0.0001}{0.1} = -0.001 \implies w_{2, \text{new}} = 0.99900.
+\end{align}
+Weight $w_2$ is shrunk by $0.001$, whereas weight $w_1$ is shrunk by only $0.00001$—a factor of $100\times$ less! \\
+\textbf{(b)} In AdamW, weight decay is decoupled: $\Delta w_i = -\eta \lambda w_i$:
+\begin{align}
+\Delta w_1 &= -0.001 \times 0.1 \times 1.0 = -0.0001 \implies w_{1, \text{new}} = 0.99990, \\
+\Delta w_2 &= -0.001 \times 0.1 \times 1.0 = -0.0001 \implies w_{2, \text{new}} = 0.99990.
+\end{align}
+\textbf{(c)} Under standard Adam with $L_2$ regularization:
+\begin{equation}
+\frac{|\Delta w_2|}{|\Delta w_1|} = \frac{0.001}{0.00001} = 100 = \frac{\sqrt{\hat{v}_1}}{\sqrt{\hat{v}_2}}.
+\end{equation}
+The shrinkage ratio is inversely proportional to gradient scale!
+Under AdamW:
+\begin{equation}
+\frac{|\Delta w_2|}{|\Delta w_1|} = \frac{0.0001}{0.0001} = 1.0.
+\end{equation}
+AdamW applies exactly uniform, scale-invariant shrinkage to all weights, restoring true regularization.
+\end{proof}
+
+---
+
+\section{Summary and Conceptual Synthesis}
+\label{sec:summary_synthesis}
+
+In this lecture, we completed the theoretical architecture of modern deep network optimization:
+
+\begin{enumerate}
+    \item \textbf{Preconditioning as Metric Invariance:}
+    Standard Euclidean gradient descent is coordinate-dependent.
+    Preconditioned gradient flows $\dot{\mathbf{w}} = -\mathbf{P}^{-1}\nabla \mathcal{L}$ restore affine invariance when $\mathbf{P}$ transforms as a Riemannian metric tensor.
+    
+    \item \textbf{Natural Gradients and Fisher Information:}
+    The Fisher Information Matrix $\mathbf{F} = \mathbb{E}[\nabla \ln p \nabla \ln p^\top]$ is the unique invariant Riemannian metric on statistical manifolds.
+    The Natural Gradient $\widetilde{\nabla} \mathcal{L} = \mathbf{F}^{-1}\nabla \mathcal{L}$ is equivalent to the Generalized Gauss-Newton (GGN) matrix for log-likelihood loss functions, providing positive semidefiniteness and optimal curvature correction.
+    
+    \item \textbf{Diagonal Metric Evolution:}
+    Because full $\mathbf{F}^{-1}$ requires $\mathcal{O}(D^3)$ computation, adaptive optimizers track the diagonal of the empirical Fisher:
+    AdaGrad accumulates outer products monotonically ($\sum g_t^2$), causing premature freezing.
+    RMSprop introduces an Exponential Moving Average ($(1-\beta_2)\sum \beta_2^{t-\tau} g_\tau^2$), limiting memory to $\tau_{\text{eff}} = \frac{1}{1-\beta_2}$.
+    
+    \item \textbf{Adam's Moments and Bias Corrections:}
+    Adam combines first-moment momentum $\mathbf{m}_t$ with second-moment preconditioning $\mathbf{v}_t$.
+    Because moments are initialized to zero, division by $1 - \beta_1^t$ and $1 - \beta_2^t$ is algebraically mandatory to ensure unbiased estimation.
+    The update scales steps by the Signal-to-Noise Ratio: $\Delta w_i \approx \eta \operatorname{sgn}(m_i)$ when confident, and dampens steps when noisy.
+    
+    \item \textbf{AMSGrad and AdamW:}
+    Reddi et al. proved that Adam can diverge due to non-monotonic preconditioners; AMSGrad guarantees convergence by tracking the running maximum $\max(\hat{\mathbf{v}}_{t-1}^{\text{AMS}}, \mathbf{v}_t)$.
+    Loshchilov and Hutter proved that $L_2$ regularization in Adam distorts shrinkage inversely with gradient variance; AdamW decouples weight decay $\mathbf{w}_{t+1} = (1-\eta\lambda)\mathbf{w}_t - \frac{\eta}{\sqrt{\hat{\mathbf{v}}_t}+\epsilon}\hat{\mathbf{m}}_t$, establishing the state-of-the-art training standard across modern deep learning.
+\end{enumerate}
+
+\end{document}

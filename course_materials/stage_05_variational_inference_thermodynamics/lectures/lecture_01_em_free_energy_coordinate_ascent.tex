@@ -1,0 +1,919 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Lecture 5.1: The Expectation-Maximization (EM) Algorithm as Free Energy Coordinate Ascent}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture presents an exhaustive, mathematically rigorous exposition of the Expectation-Maximization (EM) algorithm, formulated through the lens of equilibrium statistical thermodynamics as coordinate ascent on a negative variational Helmholtz free energy functional. We resolve the fundamental intractability of incomplete-data maximum likelihood estimation by decomposing the marginal log-likelihood into a variational free energy (the Evidence Lower Bound, or ELBO) and a Kullback-Leibler divergence penalty. We prove from first principles that the E-step is an exact thermodynamic equilibration of unobserved microscopic degrees of freedom, while the M-step is a macroscopic parameter optimization under the equilibrated heat bath. We provide an unabridged proof of the Dempster-Laird-Rubin Monotonicity Theorem, establish the convergence properties and rates governed by missing information fractions, and generalize the framework to Partial and Generalized EM. Finally, we execute full step-by-step mathematical derivations for Gaussian Mixture Models (including parameter-space boundary singularities and MAP regularization) and Hidden Markov Models (the Baum-Welch forward-backward algorithm), concluding with an information-geometric interpretation of EM as alternating dual projections.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Thermodynamic Potentials and Latent Microstates}
+\label{sec:physical_scaffolding}
+
+In classical thermodynamics, when a physical system is isolated from its environment, its equilibrium macroscopic state maximizes thermodynamic entropy $S$ subject to total energy conservation (the microcanonical ensemble).
+However, realistic physical systems are rarely completely isolated; rather, they exchange thermal energy with a massive heat reservoir at fixed absolute temperature $T$.
+Under these isothermal conditions, the spontaneous evolution of the system is governed not by entropy alone, but by the \textbf{Helmholtz Free Energy} $F$:
+\begin{equation}
+\label{eq:helmholtz_definition}
+F \triangleq U - T S,
+\end{equation}
+where $U \triangleq \langle E \rangle$ is the internal energy (the ensemble average of the microscopic Hamiltonian) and $S \triangleq -k_B \int p(\mathbf{z}) \ln p(\mathbf{z}) d\mathbf{z}$ is the Gibbs-Shannon entropy of the microscopic state distribution $p(\mathbf{z})$.
+According to the Second Law of Thermodynamics, any spontaneous isothermal process at constant volume must decrease or leave invariant the Helmholtz free energy:
+\begin{equation}
+\label{eq:second_law_free_energy}
+\Delta F \le 0.
+\end{equation}
+Equilibrium is reached when $F$ attains its global minimum.
+At this minimum, the system achieves a fundamental variational balance: it minimizes its internal energy $\langle E \rangle$ (favoring ordered, low-energy configurations) while simultaneously maximizing its microscopic entropy $S$ (favoring disordered, high-entropy configurations), with the balance determined by the thermal bath parameter $T$.
+
+\subsection{Incomplete Data as Latent Degrees of Freedom}
+
+In mathematical statistics and statistical machine learning, we encounter an identical structural problem when modeling observed phenomena $\mathbf{x} \in \mathcal{X}$ that arise from underlying, unobserved physical degrees of freedom $\mathbf{z} \in \mathcal{Z}$.
+Such unobserved variables are termed \textbf{latent variables} or hidden states.
+Examples abound in the physical and computational sciences:
+\begin{enumerate}
+    \item \textbf{Gas Mixtures and Clustering:} The macroscopic measurement $\mathbf{x}_i$ is the velocity vector of a molecule, while the latent variable $z_i \in \{1, \dots, K\}$ specifies which species of gas in a multi-component mixture emitted the particle.
+    \item \textbf{Quantum State Tomography:} The measurement $\mathbf{x}_i$ represents an imperfect macroscopic detector outcome, while $\mathbf{z}_i$ represents the underlying microscopic quantum state.
+    \item \textbf{Image Denoising and Inverse Problems:} The observed image $\mathbf{x}$ is a corrupted, noisy, or projected signal, while $\mathbf{z}$ is the latent pristine image field.
+\end{enumerate}
+
+Let $p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})$ denote the joint probability density of observed data $\mathbf{x}$ and latent variables $\mathbf{z}$, parameterized by macroscopic parameters $\boldsymbol{\theta} \in \Theta \subseteq \mathbb{R}^P$.
+In the language of statistical physics, the joint distribution defines the complete energy landscape of the microscopic configuration:
+\begin{equation}
+\label{eq:hamiltonian_latent}
+\mathcal{H}_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) \triangleq -\ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}),
+\end{equation}
+where we adopt the natural temperature scale $\beta \triangleq \frac{1}{k_B T} = 1$.
+The observed data likelihood is obtained by integrating (or summing) out the unobserved microscopic degrees of freedom:
+\begin{equation}
+\label{eq:marginal_likelihood_def}
+p(\mathbf{x} \mid \boldsymbol{\theta}) = \int_{\mathcal{Z}} p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) d\mathbf{z} = \int_{\mathcal{Z}} \exp\left( -\mathcal{H}_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) \right) d\mathbf{z}.
+\end{equation}
+Notice the exact physical equivalence: the marginal probability density $p(\mathbf{x} \mid \boldsymbol{\theta})$ is identically the \textbf{canonical partition function} $Z(\mathbf{x}; \boldsymbol{\theta})$ of the latent system conditioned on the macroscopic observation $\mathbf{x}$!
+
+\section{The Incomplete-Data Maximum Likelihood Problem}
+\label{sec:incomplete_data_problem}
+
+Given an independently and identically distributed (i.i.d.) dataset $\mathbf{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$, our inferential objective is to compute the Maximum Likelihood Estimator (MLE) of the parameter vector $\boldsymbol{\theta}$:
+\begin{equation}
+\label{eq:mle_objective}
+\hat{\boldsymbol{\theta}}_{\text{MLE}} \triangleq \arg\max_{\boldsymbol{\theta} \in \Theta} \ln p(\mathbf{X} \mid \boldsymbol{\theta}) = \arg\max_{\boldsymbol{\theta} \in \Theta} \sum_{i=1}^N \ln \left( \int_{\mathcal{Z}} p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) d\mathbf{z}_i \right).
+\end{equation}
+If we had direct access to the complete data $\mathbf{Y} = (\mathbf{X}, \mathbf{Z})$, where $\mathbf{Z} = \{\mathbf{z}_1, \dots, \mathbf{z}_N\}$, the complete-data log-likelihood would be:
+\begin{equation}
+\label{eq:complete_data_log_lik}
+\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) = \sum_{i=1}^N \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}).
+\end{equation}
+In almost all models of practical interest (such as exponential families), the complete-data log-likelihood $\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta})$ is a concave, well-behaved function of $\boldsymbol{\theta}$ whose gradient equations yield closed-form analytical solutions.
+
+However, in the incomplete-data log-likelihood \eqref{eq:mle_objective}, the summation or integral over latent states $\mathbf{z}_i$ appears \emph{inside} the logarithm:
+\begin{equation}
+\label{eq:log_sum_difficulty}
+\ln p(\mathbf{x}_i \mid \boldsymbol{\theta}) = \ln \int_{\mathcal{Z}} p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) d\mathbf{z}_i.
+\end{equation}
+This operation introduces severe mathematical complications:
+\begin{enumerate}
+    \item \textbf{Loss of Convexity and Modality:} The logarithm of a sum is not a sum of logarithms.
+    Even if $p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})$ belongs to a well-behaved exponential family, $p(\mathbf{x} \mid \boldsymbol{\theta})$ is typically non-convex, multimodal, and riddled with multiple local optima and saddle points.
+    \item \textbf{Entangled Gradients:} Let us differentiate the marginal log-likelihood directly using Leibniz's rule:
+    \begin{align}
+    \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i \mid \boldsymbol{\theta}) &= \frac{\nabla_{\boldsymbol{\theta}} p(\mathbf{x}_i \mid \boldsymbol{\theta})}{p(\mathbf{x}_i \mid \boldsymbol{\theta})} = \frac{1}{p(\mathbf{x}_i \mid \boldsymbol{\theta})} \int_{\mathcal{Z}} \nabla_{\boldsymbol{\theta}} p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) d\mathbf{z}_i \nonumber \\
+    &= \int_{\mathcal{Z}} \frac{p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta})}{p(\mathbf{x}_i \mid \boldsymbol{\theta})} \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) d\mathbf{z}_i \nonumber \\
+    &= \int_{\mathcal{Z}} p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta}) \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) d\mathbf{z}_i \nonumber \\
+    &= \mathbb{E}_{p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta})} \left[ \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) \right].
+    \label{eq:marginal_score_identity}
+    \end{align}
+\end{enumerate}
+Equation \eqref{eq:marginal_score_identity} is a beautiful and fundamental identity: the gradient of the incomplete log-likelihood is the conditional expectation of the complete-data score vector, evaluated under the posterior distribution of the latent variables $p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta})$.
+However, setting this gradient to zero produces a coupled, non-linear system of equations:
+\begin{equation}
+\label{eq:coupled_stationary_eq}
+\sum_{i=1}^N \mathbb{E}_{p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta})} \left[ \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) \right] = \mathbf{0}.
+\end{equation}
+This system cannot be solved in closed form because the weighting distribution $p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta})$ itself depends non-linearly on the unknown parameter $\boldsymbol{\theta}$ that we are attempting to find!
+
+\section{The Variational Free Energy Decomposition}
+\label{sec:variational_free_energy}
+
+The breakthrough that unlocked scalable inference in latent variable models was introduced by Neal and Hinton (1998), who recognized that the classical EM algorithm of Dempster, Laird, and Rubin (1977) can be formulated as coordinate ascent on a joint \textbf{variational free energy functional}.
+
+Let $q(\mathbf{z})$ be an arbitrary probability density function over the latent variables $\mathbf{z} \in \mathcal{Z}$, satisfying $q(\mathbf{z}) \ge 0$ and $\int_{\mathcal{Z}} q(\mathbf{z}) d\mathbf{z} = 1$.
+We do not make any prior assumption regarding the functional form of $q(\mathbf{z})$; it serves as a variational test distribution.
+
+\subsection{Derivation via Jensen's Inequality}
+
+Recall that a function $f: \mathbb{R} \to \mathbb{R}$ is strictly concave if for all $\alpha \in (0, 1)$ and $u_1 \neq u_2$, $f(\alpha u_1 + (1-\alpha) u_2) > \alpha f(u_1) + (1-\alpha) f(u_2)$.
+By Jensen's Inequality, if $X$ is a random variable and $f$ is concave, then $\mathbb{E}[f(X)] \le f(\mathbb{E}[X])$.
+Because the natural logarithm $\ln(u)$ is strictly concave on $(0, \infty)$ (its second derivative is $\frac{d^2}{du^2}\ln u = -u^{-2} < 0$), we rewrite the marginal likelihood by inserting $q(\mathbf{z})$ as an importance weight:
+\begin{align}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) &= \ln \int_{\mathcal{Z}} p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) d\mathbf{z} \nonumber \\
+&= \ln \int_{\mathcal{Z}} q(\mathbf{z}) \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right) d\mathbf{z} \nonumber \\
+&= \ln \mathbb{E}_{q(\mathbf{z})} \left[ \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right].
+\label{eq:jensen_step1}
+\end{align}
+Applying Jensen's inequality to move the logarithm inside the expectation yields:
+\begin{align}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) &\ge \mathbb{E}_{q(\mathbf{z})} \left[ \ln \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right] \nonumber \\
+&= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right) d\mathbf{z} \triangleq \mathcal{F}(q, \boldsymbol{\theta}).
+\label{eq:elbo_inequality}
+\end{align}
+The functional $\mathcal{F}(q, \boldsymbol{\theta})$ is universally known in machine learning as the \textbf{Evidence Lower Bound} (ELBO) or the \textbf{negative variational free energy}.
+
+\subsection{Thermodynamic Anatomy of the ELBO}
+
+Let us deconstruct $\mathcal{F}(q, \boldsymbol{\theta})$ to reveal its physical anatomy:
+\begin{align}
+\mathcal{F}(q, \boldsymbol{\theta}) &= \int_{\mathcal{Z}} q(\mathbf{z}) \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) d\mathbf{z} - \int_{\mathcal{Z}} q(\mathbf{z}) \ln q(\mathbf{z}) d\mathbf{z} \nonumber \\
+&= \mathbb{E}_{q(\mathbf{z})} \left[ \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \right] + \mathcal{H}[q],
+\label{eq:free_energy_expansion}
+\end{align}
+where $\mathcal{H}[q] \triangleq -\int_{\mathcal{Z}} q(\mathbf{z}) \ln q(\mathbf{z}) d\mathbf{z}$ is the \textbf{Gibbs-Shannon entropy} of the variational distribution $q$.
+Recalling our Hamiltonian identification \eqref{eq:hamiltonian_latent}, $\mathcal{H}_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) = -\ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})$, we have:
+\begin{equation}
+\label{eq:internal_energy_expectation}
+\mathbb{E}_{q(\mathbf{z})} \left[ \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \right] = -\mathbb{E}_{q(\mathbf{z})} \left[ \mathcal{H}_{\boldsymbol{\theta}}(\mathbf{x}, \mathbf{z}) \right] = -U(q, \boldsymbol{\theta}),
+\end{equation}
+where $U(q, \boldsymbol{\theta})$ is the average internal energy of the latent system.
+Therefore:
+\begin{equation}
+\label{eq:helmholtz_isomorphism}
+\mathcal{F}(q, \boldsymbol{\theta}) = -U(q, \boldsymbol{\theta}) + \mathcal{H}[q] = -\left( U(q, \boldsymbol{\theta}) - T \mathcal{H}[q] \right)_{T=1} = -\mathcal{F}_{\text{Helmholtz}}[q; \boldsymbol{\theta}].
+\end{equation}
+\begin{proposition}[Thermodynamic Equivalence of the ELBO]
+The Evidence Lower Bound $\mathcal{F}(q, \boldsymbol{\theta})$ is identically the negative Helmholtz free energy of the latent physical system at unit temperature ($T=1$).
+Maximizing the ELBO is strictly equivalent to minimizing the thermodynamic Helmholtz free energy.
+\end{proposition}
+
+\subsection{Exact Decomposition and the Kullback-Leibler Divergence}
+
+How tight is this lower bound?
+Let us compute the exact algebraic discrepancy between the true marginal log-likelihood $\ln p(\mathbf{x} \mid \boldsymbol{\theta})$ and the lower bound $\mathcal{F}(q, \boldsymbol{\theta})$.
+Since $\int_{\mathcal{Z}} q(\mathbf{z}) d\mathbf{z} = 1$, we can write $\ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \int_{\mathcal{Z}} q(\mathbf{z}) \ln p(\mathbf{x} \mid \boldsymbol{\theta}) d\mathbf{z}$.
+Subtracting $\mathcal{F}(q, \boldsymbol{\theta})$:
+\begin{align}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) - \mathcal{F}(q, \boldsymbol{\theta}) &= \int_{\mathcal{Z}} q(\mathbf{z}) \ln p(\mathbf{x} \mid \boldsymbol{\theta}) d\mathbf{z} - \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})}{q(\mathbf{z})} \right) d\mathbf{z} \nonumber \\
+&= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{q(\mathbf{z}) p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})} \right) d\mathbf{z}.
+\label{eq:gap_derivation_1}
+\end{align}
+By Bayes' rule, the joint density factors as $p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) = p(\mathbf{x} \mid \boldsymbol{\theta}) p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})$, where $p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})$ is the exact posterior distribution over latent variables given the observation $\mathbf{x}$.
+Substituting this factorization:
+\begin{align}
+\frac{q(\mathbf{z}) p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})} = \frac{q(\mathbf{z}) p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x} \mid \boldsymbol{\theta}) p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})} = \frac{q(\mathbf{z})}{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})}.
+\label{eq:gap_ratio}
+\end{align}
+Inserting this ratio back into the integral:
+\begin{equation}
+\label{eq:gap_is_kl}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) - \mathcal{F}(q, \boldsymbol{\theta}) = \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{q(\mathbf{z})}{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})} \right) d\mathbf{z} \triangleq \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}) \right).
+\end{equation}
+We have arrived at the master equation of variational inference:
+\begin{theorem}[Master Free Energy Decomposition]
+\label{thm:master_decomposition}
+For any observed data $\mathbf{x}$, any parameter vector $\boldsymbol{\theta}$, and any valid probability density $q(\mathbf{z})$ over the latent variables, the marginal log-likelihood admits the exact decomposition:
+\begin{equation}
+\label{eq:master_decomposition}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \mathcal{F}(q, \boldsymbol{\theta}) + \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}) \right),
+\end{equation}
+where
+\begin{equation}
+\label{eq:elbo_def_explicit}
+\mathcal{F}(q, \boldsymbol{\theta}) = \mathbb{E}_{q(\mathbf{z})} \left[ \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \right] + \mathcal{H}[q],
+\end{equation}
+and $\mathbb{D}_{\text{KL}}$ is the relative entropy (Kullback-Leibler divergence).
+\end{theorem}
+
+\begin{proof}
+The algebraic steps leading from \eqref{eq:gap_derivation_1} to \eqref{eq:gap_is_kl} hold identically for any density $q$ with support containing that of $p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})$.
+To verify that $\mathcal{F}(q, \boldsymbol{\theta}) \le \ln p(\mathbf{x} \mid \boldsymbol{\theta})$, we prove Gibbs' inequality, namely $\mathbb{D}_{\text{KL}}(q \parallel p) \ge 0$:
+\begin{align}
+-\mathbb{D}_{\text{KL}}(q \parallel p) &= \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})}{q(\mathbf{z})} \right) d\mathbf{z} \nonumber \\
+&\le \ln \left( \int_{\mathcal{Z}} q(\mathbf{z}) \frac{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})}{q(\mathbf{z})} d\mathbf{z} \right) \quad (\text{by Jensen's inequality}) \nonumber \\
+&= \ln \left( \int_{\mathcal{Z}} p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}) d\mathbf{z} \right) = \ln(1) = 0.
+\end{align}
+Multiplying by $-1$ reverses the inequality: $\mathbb{D}_{\text{KL}}(q \parallel p) \ge 0$.
+Moreover, since $-\ln(u)$ is strictly convex, equality holds if and only if $\frac{p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})}{q(\mathbf{z})} = 1$ almost everywhere with respect to $q$, which implies $q(\mathbf{z}) = p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})$ almost everywhere.
+\end{proof}
+
+\section{The Expectation-Maximization Algorithm as Coordinate Ascent}
+\label{sec:em_coordinate_ascent}
+
+Theorem~\ref{thm:master_decomposition} provides a profound geometric and thermodynamic revelation.
+Instead of directly attacking the non-convex marginal likelihood $\ln p(\mathbf{X} \mid \boldsymbol{\theta})$ in parameter space $\Theta$, we lift the optimization problem into the higher-dimensional product space $\mathcal{P}(\mathcal{Z}) \times \Theta$, where $\mathcal{P}(\mathcal{Z})$ is the space of probability distributions over latent states.
+In this enlarged space, the objective is to maximize the functional $\mathcal{F}(q, \boldsymbol{\theta})$.
+For an i.i.d. dataset $\mathbf{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$ with latent variables $\mathbf{Z} = \{\mathbf{z}_1, \dots, \mathbf{z}_N\}$, the total free energy is additive:
+\begin{equation}
+\label{eq:total_free_energy}
+\mathcal{F}(q, \boldsymbol{\theta}) = \sum_{i=1}^N \mathcal{F}_i(q_i, \boldsymbol{\theta}) = \sum_{i=1}^N \left( \mathbb{E}_{q_i(\mathbf{z}_i)} \left[ \ln p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) \right] + \mathcal{H}[q_i] \right).
+\end{equation}
+The EM algorithm is precisely \textbf{coordinate ascent on the functional} $\mathcal{F}(q, \boldsymbol{\theta})$:
+\begin{itemize}
+    \item \textbf{E-Step (Expectation / Equilibration):} Optimize $\mathcal{F}$ with respect to the distribution $q$, holding parameters $\boldsymbol{\theta}^{(t)}$ fixed.
+    \item \textbf{M-Step (Maximization):} Optimize $\mathcal{F}$ with respect to parameters $\boldsymbol{\theta}$, holding the distribution $q^{(t+1)}$ fixed.
+\end{itemize}
+
+\subsection{The E-Step: Variational Thermodynamic Equilibration}
+
+Let $\boldsymbol{\theta}^{(t)}$ denote the current parameter estimate at iteration $t$.
+In the E-step, we solve:
+\begin{equation}
+\label{eq:e_step_optimization}
+q^{(t+1)} \triangleq \arg\max_{q \in \mathcal{P}(\mathcal{Z})} \mathcal{F}(q, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+Inspect the master decomposition \eqref{eq:master_decomposition} evaluated at $\boldsymbol{\theta}^{(t)}$:
+\begin{equation}
+\label{eq:master_at_theta_t}
+\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)}) = \mathcal{F}(q, \boldsymbol{\theta}^{(t)}) + \mathbb{D}_{\text{KL}}\left( q(\mathbf{Z}) \,\parallel\, p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \right).
+\end{equation}
+Crucially, the left-hand side $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$ is completely \emph{independent} of $q$!
+Therefore, maximizing $\mathcal{F}(q, \boldsymbol{\theta}^{(t)})$ with respect to $q$ is strictly mathematically equivalent to \textbf{minimizing the KL divergence}:
+\begin{equation}
+\label{eq:e_step_kl_equiv}
+\arg\max_{q} \mathcal{F}(q, \boldsymbol{\theta}^{(t)}) = \arg\min_{q} \mathbb{D}_{\text{KL}}\left( q(\mathbf{Z}) \,\parallel\, p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \right).
+\end{equation}
+Since $\mathbb{D}_{\text{KL}} \ge 0$ with equality if and only if the two distributions are identical, the unconstrained global maximum is achieved uniquely by setting:
+\begin{equation}
+\label{eq:e_step_solution}
+q^{(t+1)}(\mathbf{Z}) = p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) = \prod_{i=1}^N p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+At this optimal choice, the KL divergence vanishes identically:
+\begin{equation}
+\label{eq:tightness_identity}
+\mathbb{D}_{\text{KL}}\left( q^{(t+1)}(\mathbf{Z}) \,\parallel\, p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \right) = 0.
+\end{equation}
+Substituting this back into \eqref{eq:master_at_theta_t} reveals a critical result:
+\begin{equation}
+\label{eq:bound_is_exact}
+\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)}) = \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)}).
+\end{equation}
+The lower bound touches and becomes \textbf{locally tangent} to the true marginal log-likelihood surface at $\boldsymbol{\theta}^{(t)}$!
+
+\noindent\textbf{Physical Meaning of the E-Step:}\quad
+The E-step corresponds to thermal relaxation.
+Given fixed macroscopic boundary constraints $\boldsymbol{\theta}^{(t)}$, the unobserved microscopic degrees of freedom $\mathbf{Z}$ equilibrate with the heat bath, relaxing into their canonical Boltzmann posterior distribution $q^*(\mathbf{Z}) = p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$.
+
+\subsection{The M-Step: Macroscopic Energy Optimization}
+
+With the variational distribution frozen at $q^{(t+1)}(\mathbf{Z}) = p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$, we maximize $\mathcal{F}$ with respect to the macroscopic parameter vector $\boldsymbol{\theta}$:
+\begin{equation}
+\label{eq:m_step_opt}
+\boldsymbol{\theta}^{(t+1)} \triangleq \arg\max_{\boldsymbol{\theta} \in \Theta} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}).
+\end{equation}
+Expanding $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta})$ using definition \eqref{eq:free_energy_expansion}:
+\begin{equation}
+\label{eq:m_step_expansion}
+\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}) = \mathbb{E}_{q^{(t+1)}} \left[ \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) \right] + \mathcal{H}[q^{(t+1)}].
+\end{equation}
+Notice that the entropy term $\mathcal{H}[q^{(t+1)}]$ depends exclusively on $q^{(t+1)}$ and is completely \emph{independent} of $\boldsymbol{\theta}$.
+Therefore, dropping the constant entropy term, the M-step objective reduces to maximizing the expected complete-data log-likelihood under the posterior from the E-step:
+\begin{equation}
+\label{eq:q_function_def}
+\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) \triangleq \mathbb{E}_{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})} \left[ \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) \right] = \int_{\mathcal{Z}} p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) d\mathbf{Z}.
+\end{equation}
+The M-step update is therefore formally defined as:
+\begin{equation}
+\label{eq:m_step_formal}
+\boldsymbol{\theta}^{(t+1)} = \arg\max_{\boldsymbol{\theta} \in \Theta} \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+
+\section{The Monotonicity Theorem and Convergence Analysis}
+\label{sec:monotonicity_convergence}
+
+We now provide an unabridged proof that the EM algorithm guarantees monotonic non-decrease of the true marginal log-likelihood at every single iteration.
+
+\subsection{Formal Proof of the Dempster-Laird-Rubin Monotonicity Theorem}
+
+\begin{theorem}[Monotonicity of EM (Dempster, Laird, Rubin, 1977)]
+\label{thm:dlr_monotonicity}
+Let $\boldsymbol{\theta}^{(t)}$ be the parameter vector at iteration $t$, and let $\boldsymbol{\theta}^{(t+1)}$ be generated by the EM algorithm via \eqref{eq:e_step_solution} and \eqref{eq:m_step_formal}.
+Then:
+\begin{equation}
+\label{eq:monotonicity_inequality}
+\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)}).
+\end{equation}
+Strict inequality holds if $\boldsymbol{\theta}^{(t)}$ is not a stationary point of $\ln p(\mathbf{X} \mid \boldsymbol{\theta})$ and $\mathcal{Q}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) > \mathcal{Q}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)})$.
+\end{theorem}
+
+\begin{proof}
+We track the exact value of the variational free energy $\mathcal{F}(q, \boldsymbol{\theta})$ across each half-step of the coordinate ascent cycle:
+\begin{align}
+\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)}) &\overset{(a)}{=} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)}) \nonumber \\
+&\overset{(b)}{\le} \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t+1)}) \nonumber \\
+&\overset{(c)}{=} \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) - \mathbb{D}_{\text{KL}}\left( q^{(t+1)}(\mathbf{Z}) \,\parallel\, p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t+1)}) \right) \nonumber \\
+&\overset{(d)}{\le} \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}).
+\end{align}
+Let us justify each transition with mathematical precision:
+\begin{itemize}
+    \item Step $(a)$ follows directly from equation \eqref{eq:bound_is_exact}: in the E-step, setting $q^{(t+1)}(\mathbf{Z}) = p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$ drives the KL divergence to zero, so $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)}) = \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$.
+    \item Step $(b)$ follows from the definition of the M-step: $\boldsymbol{\theta}^{(t+1)}$ is chosen to maximize $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta})$ over all $\boldsymbol{\theta} \in \Theta$.
+    Because $\boldsymbol{\theta}^{(t)} \in \Theta$ is a candidate in this maximization, it must hold that $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t+1)}) \ge \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)})$.
+    \item Step $(c)$ is simply the Master Free Energy Decomposition (Theorem~\ref{thm:master_decomposition}) evaluated at the new parameter $\boldsymbol{\theta}^{(t+1)}$ with distribution $q^{(t+1)}$.
+    \item Step $(d)$ follows from Gibbs' inequality: the KL divergence $\mathbb{D}_{\text{KL}}\left( q^{(t+1)} \parallel p(\cdot \mid \mathbf{X}, \boldsymbol{\theta}^{(t+1)}) \right) \ge 0$.
+    Subtracting a non-negative quantity from $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)})$ can only yield a value less than or equal to $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)})$.
+\end{itemize}
+Chaining steps $(a)$ through $(d)$ establishes $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$.
+\end{proof}
+
+\subsection{Alternative Proof via the Missing Information Principle}
+
+An alternative, equally illuminating perspective due to Dempster, Laird, and Rubin decomposes the complete-data log-likelihood into:
+\begin{equation}
+\label{eq:dlr_decomposition}
+\ln p(\mathbf{X} \mid \boldsymbol{\theta}) = \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) - \ln p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}).
+\end{equation}
+Taking the expectation of both sides with respect to the conditional distribution $p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$:
+\begin{equation}
+\label{eq:dlr_expectations}
+\ln p(\mathbf{X} \mid \boldsymbol{\theta}) = \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) - \mathcal{R}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}),
+\end{equation}
+where
+\begin{align}
+\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) &\triangleq \mathbb{E}_{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})} \left[ \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) \right], \label{eq:q_def_dlr} \\
+\mathcal{R}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) &\triangleq \mathbb{E}_{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})} \left[ \ln p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}) \right]. \label{eq:r_def_dlr}
+\end{align}
+Now evaluate the change in log-likelihood $\Delta \mathcal{L} \triangleq \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) - \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$:
+\begin{equation}
+\label{eq:delta_l_decomp}
+\Delta \mathcal{L} = \left[ \mathcal{Q}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) - \mathcal{Q}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)}) \right] - \left[ \mathcal{R}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) - \mathcal{R}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)}) \right].
+\end{equation}
+The first bracket is non-negative by definition of the M-step: $\mathcal{Q}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) \ge \mathcal{Q}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)})$.
+Now examine the second bracket:
+\begin{align}
+\mathcal{R}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) - \mathcal{R}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)}) &= \mathbb{E}_{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})} \left[ \ln \frac{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t+1)})}{p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})} \right] \nonumber \\
+&= -\mathbb{D}_{\text{KL}}\left( p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \,\parallel\, p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t+1)}) \right) \le 0.
+\end{align}
+Therefore, $-\left[ \mathcal{R}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) - \mathcal{R}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)}) \right] \ge 0$.
+The total change $\Delta \mathcal{L}$ is the sum of two strictly non-negative quantities, completing the alternative proof.
+
+\subsection{Rate of Convergence and the Fraction of Missing Information}
+
+How rapidly does the sequence $\boldsymbol{\theta}^{(t)}$ converge to a local maximum $\boldsymbol{\theta}^*$?
+Differentiating \eqref{eq:dlr_expectations} twice with respect to $\boldsymbol{\theta}$ and evaluating at a stationary point $\boldsymbol{\theta}^*$ (where $\nabla \ln p(\mathbf{X} \mid \boldsymbol{\theta}^*) = \mathbf{0}$):
+\begin{equation}
+\label{eq:fisher_information_split}
+\mathbf{I}_{\text{obs}}(\boldsymbol{\theta}^*) = \mathbf{I}_{\text{comp}}(\boldsymbol{\theta}^*) - \mathbf{I}_{\text{miss}}(\boldsymbol{\theta}^*),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{I}_{\text{obs}}(\boldsymbol{\theta}^*) \triangleq -\nabla^2 \ln p(\mathbf{X} \mid \boldsymbol{\theta}^*)$ is the \textbf{observed information matrix}.
+    \item $\mathbf{I}_{\text{comp}}(\boldsymbol{\theta}^*) \triangleq -\nabla_{\boldsymbol{\theta}}^2 \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^*)\big|_{\boldsymbol{\theta}=\boldsymbol{\theta}^*}$ is the \textbf{complete information matrix}.
+    \item $\mathbf{I}_{\text{miss}}(\boldsymbol{\theta}^*) \triangleq -\nabla_{\boldsymbol{\theta}}^2 \mathcal{R}(\boldsymbol{\theta}, \boldsymbol{\theta}^*)\big|_{\boldsymbol{\theta}=\boldsymbol{\theta}^*}$ is the \textbf{missing information matrix}.
+\end{itemize}
+Linearizing the EM map $\boldsymbol{\theta}^{(t+1)} = M(\boldsymbol{\theta}^{(t)})$ around the fixed point $\boldsymbol{\theta}^*$:
+\begin{equation}
+\label{eq:em_linearization}
+\boldsymbol{\theta}^{(t+1)} - \boldsymbol{\theta}^* \approx \mathbf{J}_M(\boldsymbol{\theta}^*) \left( \boldsymbol{\theta}^{(t)} - \boldsymbol{\theta}^* \right),
+\end{equation}
+where the Jacobian matrix $\mathbf{J}_M(\boldsymbol{\theta}^*)$ governs the asymptotic rate of convergence:
+\begin{equation}
+\label{eq:jacobian_missing_info}
+\mathbf{J}_M(\boldsymbol{\theta}^*) = \mathbf{I}_{\text{comp}}(\boldsymbol{\theta}^*)^{-1} \mathbf{I}_{\text{miss}}(\boldsymbol{\theta}^*) = \mathbf{I} - \mathbf{I}_{\text{comp}}(\boldsymbol{\theta}^*)^{-1} \mathbf{I}_{\text{obs}}(\boldsymbol{\theta}^*).
+\end{equation}
+\begin{proposition}[Rate of Convergence governed by Missing Information]
+The asymptotic convergence rate of EM is linear with spectral radius:
+\begin{equation}
+\label{eq:spectral_radius_em}
+r = \rho\left( \mathbf{J}_M(\boldsymbol{\theta}^*) \right) = \lambda_{\max}\left( \mathbf{I}_{\text{comp}}^{-1} \mathbf{I}_{\text{miss}} \right).
+\end{equation}
+If the proportion of missing information $\mathbf{I}_{\text{miss}}$ is small relative to complete information $\mathbf{I}_{\text{comp}}$, $r \ll 1$ and EM converges rapidly.
+If the fraction of missing information approaches 1 (e.g., heavily overlapping mixture components or weak observations), $r \to 1$ and EM exhibits extreme critical slowing down.
+\end{proposition}
+
+\section{Generalized and Variational EM Algorithms}
+\label{sec:generalized_em}
+
+In many frontier applications, exact execution of either the E-step or the M-step is analytically or computationally intractable.
+The variational free energy formulation naturally accommodates generalizations:
+
+\subsection{Generalized EM (GEM)}
+
+Suppose the exact global maximizer $\arg\max_{\boldsymbol{\theta}} \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)})$ in the M-step cannot be solved in closed form (for example, in complex neural latent variable models).
+Does monotonic convergence fail?
+No!
+\begin{definition}[Generalized EM (GEM)]
+A \textbf{Generalized EM algorithm} is an iterative procedure where the M-step is relaxed to finding any parameter vector $\boldsymbol{\theta}^{(t+1)}$ that merely \emph{improves} the objective:
+\begin{equation}
+\label{eq:gem_condition}
+\mathcal{Q}(\boldsymbol{\theta}^{(t+1)}, \boldsymbol{\theta}^{(t)}) \ge \mathcal{Q}(\boldsymbol{\theta}^{(t)}, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+\end{definition}
+In practice, GEM is typically implemented by taking one or more steps of gradient ascent:
+\begin{equation}
+\label{eq:gradient_m_step}
+\boldsymbol{\theta}^{(t+1)} = \boldsymbol{\theta}^{(t)} + \gamma_t \nabla_{\boldsymbol{\theta}} \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)})\big|_{\boldsymbol{\theta}=\boldsymbol{\theta}^{(t)}}.
+\end{equation}
+Because $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t+1)}) \ge \mathcal{F}(q^{(t+1)}, \boldsymbol{\theta}^{(t)})$, Step $(b)$ in the proof of Theorem~\ref{thm:dlr_monotonicity} remains strictly satisfied, guaranteeing that $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$.
+
+\subsection{Incremental and Online EM}
+
+For massive datasets where $N \gg 1$, evaluating the E-step across all $N$ data points before updating $\boldsymbol{\theta}$ is wasteful.
+Since $\mathcal{F}(q, \boldsymbol{\theta}) = \sum_{i=1}^N \mathcal{F}_i(q_i, \boldsymbol{\theta})$, Neal and Hinton (1998) introduced \textbf{Incremental EM}:
+\begin{enumerate}
+    \item Select a mini-batch of observations $\mathcal{B} \subset \{1, \dots, N\}$.
+    \item Update $q_i(\mathbf{z}_i) \leftarrow p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta}^{(t)})$ strictly for $i \in \mathcal{B}$, leaving $q_j$ unchanged for $j \notin \mathcal{B}$.
+    \item Update $\boldsymbol{\theta}^{(t+1)}$ by maximizing the total free energy $\sum_{i=1}^N \mathcal{F}_i(q_i, \boldsymbol{\theta})$.
+\end{enumerate}
+Because each mini-batch update is coordinate ascent on the valid joint objective $\mathcal{F}$, incremental EM avoids cycling and converges significantly faster than batch EM on large corpora.
+
+\subsection{Variational EM}
+
+When the true posterior distribution $p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta})$ cannot be computed or normalized (due to high-dimensional non-conjugate interactions), the unconstrained E-step \eqref{eq:e_step_solution} is impossible.
+In \textbf{Variational EM}, we restrict $q(\mathbf{z})$ to belong to a tractable family of distributions $\mathcal{Q}_{\text{tractable}} \subset \mathcal{P}(\mathcal{Z})$ (e.g., factorized mean-field distributions):
+\begin{itemize}
+    \item \textbf{Variational E-Step:} $q^{(t+1)} = \arg\max_{q \in \mathcal{Q}_{\text{tractable}}} \mathcal{F}(q, \boldsymbol{\theta}^{(t)}) = \arg\min_{q \in \mathcal{Q}_{\text{tractable}}} \mathbb{D}_{\text{KL}}\left( q \parallel p(\cdot \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}) \right)$.
+    \item \textbf{Variational M-Step:} $\boldsymbol{\theta}^{(t+1)} = \arg\max_{\boldsymbol{\theta}} \mathbb{E}_{q^{(t+1)}} \left[ \ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) \right]$.
+\end{itemize}
+Here, $\mathcal{F}(q^{(t+1)}, \boldsymbol{\theta})$ remains a rigorous lower bound on the log-likelihood, but the bound is no longer tight at the end of the E-step because $\min_{q \in \mathcal{Q}_{\text{tractable}}} \mathbb{D}_{\text{KL}} > 0$.
+Nonetheless, the algorithm monotonically increases the variational lower bound $\mathcal{F}$, which forms the foundational substrate for Mean-Field Variational Inference (Module 5.2).
+
+\section{Case Study 1: Gaussian Mixture Models (GMMs)}
+\label{sec:gmm_derivation}
+
+We now execute an unabridged, first-principles derivation of the EM algorithm for Gaussian Mixture Models, complete with Lagrange multiplier derivations, parameter boundary pathologies, and Bayesian Maximum A Posteriori (MAP) stabilization.
+
+\subsection{Generative Model and Complete-Data Likelihood}
+
+Let $\mathbf{x}_1, \dots, \mathbf{x}_N \in \mathbb{R}^D$ be observed continuous vectors.
+We assume that each data point $\mathbf{x}_i$ is generated by one of $K$ distinct Gaussian components.
+For each observation $i$, introduce a latent one-hot indicator vector $\mathbf{z}_i \in \{0, 1\}^K$, where:
+\begin{equation}
+\label{eq:one_hot_def}
+z_{ik} \in \{0, 1\}, \quad \sum_{k=1}^K z_{ik} = 1.
+\end{equation}
+The generative process is specified by:
+\begin{enumerate}
+    \item Draw component label $\mathbf{z}_i \sim \text{Categorical}(\boldsymbol{\pi})$, where $\pi_k \ge 0$ and $\sum_{k=1}^K \pi_k = 1$:
+    \begin{equation}
+    \label{eq:prior_z_gmm}
+    p(\mathbf{z}_i \mid \boldsymbol{\pi}) = \prod_{k=1}^K \pi_k^{z_{ik}}.
+    \end{equation}
+    \item Conditioned on $z_{ik} = 1$, draw observation $\mathbf{x}_i \sim \mathcal{N}(\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$:
+    \begin{equation}
+    \label{eq:emission_x_gmm}
+    p(\mathbf{x}_i \mid \mathbf{z}_i, \boldsymbol{\theta}) = \prod_{k=1}^K \left[ \mathcal{N}(\mathbf{x}_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) \right]^{z_{ik}},
+    \end{equation}
+    where $\mathcal{N}(\mathbf{x} \mid \boldsymbol{\mu}, \boldsymbol{\Sigma}) \triangleq (2\pi)^{-D/2} |\boldsymbol{\Sigma}|^{-1/2} \exp\left( -\frac{1}{2}(\mathbf{x}-\boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x}-\boldsymbol{\mu}) \right)$.
+\end{enumerate}
+The complete parameter set is $\boldsymbol{\theta} = \{ \boldsymbol{\pi}, \{\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k\}_{k=1}^K \}$.
+The complete-data joint distribution for a single observation is:
+\begin{equation}
+\label{eq:joint_gmm_single}
+p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) = \prod_{k=1}^K \left[ \pi_k \mathcal{N}(\mathbf{x}_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) \right]^{z_{ik}}.
+\end{equation}
+Taking the logarithm yields the complete-data log-likelihood:
+\begin{equation}
+\label{eq:complete_log_lik_gmm}
+\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) = \sum_{i=1}^N \sum_{k=1}^K z_{ik} \left[ \ln \pi_k + \ln \mathcal{N}(\mathbf{x}_i \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) \right].
+\end{equation}
+
+\subsection{E-Step: Evaluating the Posterior Responsibilities}
+
+In the E-step, we evaluate the expectation of $\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta})$ under the posterior distribution $p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$.
+Because \eqref{eq:complete_log_lik_gmm} is strictly \emph{linear} in the unobserved variables $z_{ik}$, by linearity of expectation we only need to compute the conditional expectation of each indicator variable:
+\begin{equation}
+\label{eq:responsibility_def}
+\gamma_{ik} \triangleq \mathbb{E}_{p(\mathbf{z}_i \mid \mathbf{x}_i, \boldsymbol{\theta}^{(t)})} [z_{ik}] = p(z_{ik} = 1 \mid \mathbf{x}_i, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+Applying Bayes' theorem:
+\begin{align}
+\gamma_{ik} &= \frac{p(z_{ik} = 1 \mid \boldsymbol{\theta}^{(t)}) p(\mathbf{x}_i \mid z_{ik} = 1, \boldsymbol{\theta}^{(t)})}{p(\mathbf{x}_i \mid \boldsymbol{\theta}^{(t)})} \nonumber \\
+&= \frac{p(z_{ik} = 1 \mid \boldsymbol{\theta}^{(t)}) p(\mathbf{x}_i \mid z_{ik} = 1, \boldsymbol{\theta}^{(t)})}{\sum_{j=1}^K p(z_{ij} = 1 \mid \boldsymbol{\theta}^{(t)}) p(\mathbf{x}_i \mid z_{ij} = 1, \boldsymbol{\theta}^{(t)})} \nonumber \\
+&= \frac{\pi_k^{(t)} \mathcal{N}\left(\mathbf{x}_i \mid \boldsymbol{\mu}_k^{(t)}, \boldsymbol{\Sigma}_k^{(t)}\right)}{\sum_{j=1}^K \pi_j^{(t)} \mathcal{N}\left(\mathbf{x}_i \mid \boldsymbol{\mu}_j^{(t)}, \boldsymbol{\Sigma}_j^{(t)}\right)}.
+\label{eq:responsibility_formula}
+\end{align}
+The scalar $\gamma_{ik} \in [0, 1]$ is called the \textbf{responsibility} that component $k$ takes for explaining observation $\mathbf{x}_i$, with $\sum_{k=1}^K \gamma_{ik} = 1$.
+The auxiliary function $\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)})$ is therefore:
+\begin{equation}
+\label{eq:q_func_gmm_explicit}
+\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) = \sum_{i=1}^N \sum_{k=1}^K \gamma_{ik} \left[ \ln \pi_k - \frac{D}{2}\ln(2\pi) - \frac{1}{2}\ln|\boldsymbol{\Sigma}_k| - \frac{1}{2}(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}_k^{-1} (\mathbf{x}_i - \boldsymbol{\mu}_k) \right].
+\end{equation}
+
+\subsection{M-Step: Exact Parameter Updates via Constrained Optimization}
+
+In the M-step, we maximize $\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)})$ with respect to $\boldsymbol{\pi}$, $\{\boldsymbol{\mu}_k\}$, and $\{\boldsymbol{\Sigma}_k\}$.
+Define the effective number of data points assigned to component $k$:
+\begin{equation}
+\label{eq:n_k_effective}
+N_k \triangleq \sum_{i=1}^N \gamma_{ik}.
+\end{equation}
+Notice that $\sum_{k=1}^K N_k = \sum_{i=1}^N \sum_{k=1}^K \gamma_{ik} = \sum_{i=1}^N 1 = N$.
+
+\subsubsection{Updating the Means \texorpdfstring{$\boldsymbol{\mu}_k$}{mu\_k}}
+Differentiating $\mathcal{Q}$ with respect to $\boldsymbol{\mu}_k$:
+\begin{equation}
+\label{eq:grad_mu_k}
+\nabla_{\boldsymbol{\mu}_k} \mathcal{Q} = \sum_{i=1}^N \gamma_{ik} \boldsymbol{\Sigma}_k^{-1} (\mathbf{x}_i - \boldsymbol{\mu}_k) = \boldsymbol{\Sigma}_k^{-1} \left( \sum_{i=1}^N \gamma_{ik} \mathbf{x}_i - \left(\sum_{i=1}^N \gamma_{ik}\right) \boldsymbol{\mu}_k \right).
+\end{equation}
+Multiplying by $\boldsymbol{\Sigma}_k$ and setting the gradient to zero:
+\begin{equation}
+\label{eq:mu_k_update_solved}
+\sum_{i=1}^N \gamma_{ik} \mathbf{x}_i - N_k \boldsymbol{\mu}_k = \mathbf{0} \implies \boldsymbol{\mu}_k^{(t+1)} = \frac{1}{N_k} \sum_{i=1}^N \gamma_{ik} \mathbf{x}_i.
+\end{equation}
+The updated mean is the weighted center of mass of the data, weighted by responsibilities!
+
+\subsubsection{Updating the Covariance Matrices \texorpdfstring{$\boldsymbol{\Sigma}_k$}{Sigma\_k}}
+To differentiate $\mathcal{Q}$ with respect to the precision matrix $\boldsymbol{\Lambda}_k \triangleq \boldsymbol{\Sigma}_k^{-1}$, recall the standard matrix derivative identities:
+\begin{equation}
+\label{eq:matrix_deriv_identities}
+\frac{\partial \ln|\boldsymbol{\Lambda}_k|}{\partial \boldsymbol{\Lambda}_k} = \boldsymbol{\Lambda}_k^{-1} = \boldsymbol{\Sigma}_k, \quad \frac{\partial}{\partial \boldsymbol{\Lambda}_k} \operatorname{Tr}\left( \boldsymbol{\Lambda}_k \mathbf{A} \right) = \mathbf{A}.
+\end{equation}
+Rewrite the quadratic term using trace cyclicity: $(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top \boldsymbol{\Lambda}_k (\mathbf{x}_i - \boldsymbol{\mu}_k) = \operatorname{Tr}\left( \boldsymbol{\Lambda}_k (\mathbf{x}_i - \boldsymbol{\mu}_k)(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top \right)$.
+The relevant terms in $\mathcal{Q}$ are:
+\begin{equation}
+\label{eq:q_sigma_k}
+\mathcal{Q}(\boldsymbol{\Sigma}_k) = \frac{1}{2} \sum_{i=1}^N \gamma_{ik} \left[ \ln|\boldsymbol{\Lambda}_k| - \operatorname{Tr}\left( \boldsymbol{\Lambda}_k (\mathbf{x}_i - \boldsymbol{\mu}_k)(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top \right) \right].
+\end{equation}
+Differentiating with respect to $\boldsymbol{\Lambda}_k$:
+\begin{equation}
+\label{eq:grad_lambda_k}
+\nabla_{\boldsymbol{\Lambda}_k} \mathcal{Q} = \frac{1}{2} \sum_{i=1}^N \gamma_{ik} \left[ \boldsymbol{\Sigma}_k - (\mathbf{x}_i - \boldsymbol{\mu}_k)(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top \right] = \mathbf{0}.
+\end{equation}
+Multiplying by 2 and solving for $\boldsymbol{\Sigma}_k$:
+\begin{equation}
+\label{eq:sigma_k_update_solved}
+N_k \boldsymbol{\Sigma}_k - \sum_{i=1}^N \gamma_{ik} (\mathbf{x}_i - \boldsymbol{\mu}_k^{(t+1)})(\mathbf{x}_i - \boldsymbol{\mu}_k^{(t+1)})^\top = \mathbf{0} \implies \boldsymbol{\Sigma}_k^{(t+1)} = \frac{1}{N_k} \sum_{i=1}^N \gamma_{ik} (\mathbf{x}_i - \boldsymbol{\mu}_k^{(t+1)})(\mathbf{x}_i - \boldsymbol{\mu}_k^{(t+1)})^\top.
+\end{equation}
+This is the sample covariance matrix weighted by component responsibilities.
+
+\subsubsection{Updating the Mixing Coefficients \texorpdfstring{$\boldsymbol{\pi}$}{pi}}
+The mixing coefficients $\boldsymbol{\pi}$ must satisfy the probability simplex constraint: $\sum_{k=1}^K \pi_k = 1$ with $\pi_k \ge 0$.
+We formulate the Lagrangian:
+\begin{equation}
+\label{eq:lagrangian_pi}
+\mathcal{L}(\boldsymbol{\pi}, \lambda) = \sum_{k=1}^K \left( \sum_{i=1}^N \gamma_{ik} \right) \ln \pi_k + \lambda \left( 1 - \sum_{k=1}^K \pi_k \right) = \sum_{k=1}^K N_k \ln \pi_k + \lambda \left( 1 - \sum_{k=1}^K \pi_k \right).
+\end{equation}
+Differentiating with respect to $\pi_k$:
+\begin{equation}
+\label{eq:grad_pi_k}
+\frac{\partial \mathcal{L}}{\partial \pi_k} = \frac{N_k}{\pi_k} - \lambda = 0 \implies \pi_k = \frac{N_k}{\lambda}.
+\end{equation}
+Summing over all $K$ components to determine the multiplier $\lambda$:
+\begin{equation}
+\label{eq:solve_lambda}
+\sum_{k=1}^K \pi_k = \sum_{k=1}^K \frac{N_k}{\lambda} = \frac{1}{\lambda} \sum_{k=1}^K N_k = \frac{N}{\lambda} = 1 \implies \lambda = N.
+\end{equation}
+Substituting $\lambda = N$ back into \eqref{eq:grad_pi_k}:
+\begin{equation}
+\label{eq:pi_k_update_solved}
+\pi_k^{(t+1)} = \frac{N_k}{N}.
+\end{equation}
+
+\subsection{Pathologies of GMM Maximum Likelihood: Singularities and MAP Stabilization}
+
+Despite the elegant closed-form updates, the maximum likelihood objective for continuous mixtures suffers from a fatal pathological defect.
+Suppose during optimization, one Gaussian component collapses onto a single data point $\mathbf{x}_n$, such that $\boldsymbol{\mu}_k = \mathbf{x}_n$.
+In one dimension ($D=1$), as the variance $\sigma_k^2 \to 0$:
+\begin{equation}
+\label{eq:singularity_divergence}
+\mathcal{N}(x_n \mid \mu_k = x_n, \sigma_k^2) = \frac{1}{\sqrt{2\pi \sigma_k^2}} \exp\left( -\frac{0}{2\sigma_k^2} \right) = \frac{1}{\sqrt{2\pi \sigma_k^2}} \to +\infty.
+\end{equation}
+The marginal likelihood satisfies:
+\begin{equation}
+\label{eq:infinite_likelihood}
+p(\mathbf{X} \mid \boldsymbol{\theta}) = \left( \sum_{j=1}^K \pi_j \mathcal{N}(x_n \mid \mu_j, \sigma_j^2) \right) \prod_{i \neq n} p(x_i \mid \boldsymbol{\theta}) \to +\infty.
+\end{equation}
+\begin{remark}[The Likelihood Surface is Unbounded]
+The marginal likelihood function of a Gaussian Mixture Model is unbounded from above.
+Every data point represents a singularity where $p(\mathbf{X} \mid \boldsymbol{\theta}) \to \infty$ as $\boldsymbol{\Sigma}_k \to \mathbf{0}$.
+Global maximum likelihood is mathematically ill-posed; we seek interior local maxima corresponding to meaningful clusters.
+\end{remark}
+
+To eliminate these singularities, we impose a conjugate \textbf{Normal-Inverse-Wishart prior} (or Inverse-Gamma in 1D) over $(\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$ and a \textbf{Dirichlet prior} $\text{Dir}(\boldsymbol{\alpha})$ over $\boldsymbol{\pi}$.
+The Maximum A Posteriori (MAP) EM objective incorporates the prior log-density:
+\begin{equation}
+\label{eq:map_em_objective}
+\mathcal{Q}_{\text{MAP}}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) = \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) + \ln p(\boldsymbol{\pi}) + \sum_{k=1}^K \ln p(\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k).
+\end{equation}
+With an Inverse-Wishart prior $p(\boldsymbol{\Sigma}_k) \propto |\boldsymbol{\Sigma}_k|^{-\frac{\nu_0 + D + 1}{2}} \exp\left( -\frac{1}{2}\operatorname{Tr}(\mathbf{S}_0 \boldsymbol{\Sigma}_k^{-1}) \right)$, the M-step covariance update becomes:
+\begin{equation}
+\label{eq:map_sigma_update}
+\boldsymbol{\Sigma}_k^{(t+1)} = \frac{\mathbf{S}_0 + \sum_{i=1}^N \gamma_{ik} (\mathbf{x}_i - \boldsymbol{\mu}_k)(\mathbf{x}_i - \boldsymbol{\mu}_k)^\top}{N_k + \nu_0 + D + 1}.
+\end{equation}
+The fixed matrix $\mathbf{S}_0 \succ \mathbf{0}$ acts as a physical minimum-volume regularization shield, preventing $\det(\boldsymbol{\Sigma}_k) \to 0$ and completely banishing singularities from the energy landscape!
+
+\section{Case Study 2: Hidden Markov Models (The Baum-Welch Algorithm)}
+\label{sec:hmm_derivation}
+
+We now extend EM to structured temporal sequences where the latent variables form a discrete-time Markov chain, yielding the classical \textbf{Baum-Welch algorithm}.
+
+\subsection{Generative Architecture and Markovian Prior}
+
+Let $\mathbf{X} = (\mathbf{x}_1, \dots, \mathbf{x}_T)$ be a sequence of observations and $\mathbf{Z} = (z_1, \dots, z_T)$ be corresponding latent states taking values in $\{1, \dots, K\}$.
+The model parameters are $\boldsymbol{\theta} = (\boldsymbol{\pi}, \mathbf{A}, \boldsymbol{\phi})$:
+\begin{enumerate}
+    \item \textbf{Initial state distribution:} $\pi_j \triangleq p(z_1 = j)$, with $\sum_{j=1}^K \pi_j = 1$.
+    \item \textbf{Transition probability matrix:} $A_{jk} \triangleq p(z_t = k \mid z_{t-1} = j)$, with $\sum_{k=1}^K A_{jk} = 1$.
+    \item \textbf{Emission probabilities:} $b_k(\mathbf{x}_t) \triangleq p(\mathbf{x}_t \mid z_t = k, \boldsymbol{\phi}_k)$.
+\end{enumerate}
+The complete-data joint probability factors according to the DAG $z_{t-1} \to z_t \to \mathbf{x}_t$:
+\begin{equation}
+\label{eq:hmm_joint_factorization}
+p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) = p(z_1 \mid \boldsymbol{\pi}) \prod_{t=2}^T p(z_t \mid z_{t-1}, \mathbf{A}) \prod_{t=1}^T p(\mathbf{x}_t \mid z_t, \boldsymbol{\phi}).
+\end{equation}
+Taking the logarithm:
+\begin{equation}
+\label{eq:hmm_log_complete}
+\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) = \sum_{j=1}^K [z_1 = j] \ln \pi_j + \sum_{t=2}^T \sum_{j=1}^K \sum_{k=1}^K [z_{t-1}=j, z_t=k] \ln A_{jk} + \sum_{t=1}^T \sum_{k=1}^K [z_t = k] \ln b_k(\mathbf{x}_t),
+\end{equation}
+where $[\cdot]$ denotes the Iverson bracket indicator.
+
+\subsection{E-Step: Forward-Backward Message Passing}
+
+Taking the expectation of \eqref{eq:hmm_log_complete} under $p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta}^{(t)})$ requires two sets of marginal posteriors:
+\begin{align}
+\gamma_t(j) &\triangleq p(z_t = j \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}), \label{eq:hmm_gamma_def} \\
+\xi_t(j, k) &\triangleq p(z_{t-1} = j, z_t = k \mid \mathbf{X}, \boldsymbol{\theta}^{(t)}). \label{eq:hmm_xi_def}
+\end{align}
+To compute these efficiently without enumerating $K^T$ paths, we define the \textbf{forward} and \textbf{backward} recursion variables:
+\begin{align}
+\alpha_t(j) &\triangleq p(\mathbf{x}_1, \dots, \mathbf{x}_t, z_t = j \mid \boldsymbol{\theta}), \label{eq:alpha_forward_def} \\
+\beta_t(j) &\triangleq p(\mathbf{x}_{t+1}, \dots, \mathbf{x}_T \mid z_t = j, \boldsymbol{\theta}). \label{eq:beta_backward_def}
+\end{align}
+\begin{proposition}[Forward-Backward Recursions]
+The quantities $\alpha_t(j)$ and $\beta_t(j)$ satisfy the exact dynamic programming recursions:
+\begin{align}
+\alpha_1(j) &= \pi_j b_j(\mathbf{x}_1), \label{eq:alpha_init} \\
+\alpha_t(k) &= b_k(\mathbf{x}_t) \sum_{j=1}^K \alpha_{t-1}(j) A_{jk}, \quad (t = 2, \dots, T), \label{eq:alpha_rec} \\
+\beta_T(j) &= 1, \label{eq:beta_init} \\
+\beta_t(j) &= \sum_{k=1}^K A_{jk} b_k(\mathbf{x}_{t+1}) \beta_{t+1}(k), \quad (t = T-1, \dots, 1). \label{eq:beta_rec}
+\end{align}
+\end{proposition}
+
+\begin{proof}
+For the forward recursion, marginalize over $z_{t-1}$:
+\begin{align}
+\alpha_t(k) &= p(\mathbf{x}_{1:t}, z_t = k) = \sum_{j=1}^K p(\mathbf{x}_{1:t}, z_{t-1} = j, z_t = k) \nonumber \\
+&= \sum_{j=1}^K p(\mathbf{x}_t \mid \mathbf{x}_{1:t-1}, z_{t-1}=j, z_t=k) p(z_t=k \mid \mathbf{x}_{1:t-1}, z_{t-1}=j) p(\mathbf{x}_{1:t-1}, z_{t-1}=j) \nonumber \\
+&= b_k(\mathbf{x}_t) \sum_{j=1}^K A_{jk} \alpha_{t-1}(j).
+\end{align}
+For the backward recursion, marginalize over $z_{t+1}$:
+\begin{align}
+\beta_t(j) &= p(\mathbf{x}_{t+1:T} \mid z_t = j) = \sum_{k=1}^K p(\mathbf{x}_{t+1:T}, z_{t+1}=k \mid z_t = j) \nonumber \\
+&= \sum_{k=1}^K p(\mathbf{x}_{t+2:T} \mid z_{t+1}=k) p(\mathbf{x}_{t+1} \mid z_{t+1}=k) p(z_{t+1}=k \mid z_t=j) \nonumber \\
+&= \sum_{k=1}^K \beta_{t+1}(k) b_k(\mathbf{x}_{t+1}) A_{jk}.
+\end{align}
+\end{proof}
+
+From $\alpha_t$ and $\beta_t$, the single-node and two-slice marginals are obtained by direct normalization:
+\begin{align}
+\gamma_t(j) &= \frac{\alpha_t(j) \beta_t(j)}{\sum_{k=1}^K \alpha_t(k) \beta_t(k)}, \label{eq:gamma_from_alpha_beta} \\
+\xi_t(j, k) &= \frac{\alpha_{t-1}(j) A_{jk} b_k(\mathbf{x}_t) \beta_t(k)}{\sum_{a=1}^K \sum_{b=1}^K \alpha_{t-1}(a) A_{ab} b_b(\mathbf{x}_t) \beta_t(b)}. \label{eq:xi_from_alpha_beta}
+\end{align}
+
+\subsection{M-Step: Baum-Welch Closed-Form Updates}
+
+Substituting $\gamma_t(j)$ and $\xi_t(j, k)$ into the expected log-likelihood yields:
+\begin{equation}
+\label{eq:hmm_q_function}
+\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) = \sum_{j=1}^K \gamma_1(j) \ln \pi_j + \sum_{t=2}^T \sum_{j=1}^K \sum_{k=1}^K \xi_t(j, k) \ln A_{jk} + \sum_{t=1}^T \sum_{k=1}^K \gamma_t(k) \ln b_k(\mathbf{x}_t).
+\end{equation}
+Applying Lagrange multipliers to enforce the row-stochastic constraints $\sum_j \pi_j = 1$ and $\sum_k A_{jk} = 1$:
+\begin{align}
+\pi_j^{(t+1)} &= \gamma_1(j), \label{eq:baum_welch_pi} \\
+A_{jk}^{(t+1)} &= \frac{\sum_{t=2}^T \xi_t(j, k)}{\sum_{t=2}^T \sum_{l=1}^K \xi_t(j, l)} = \frac{\sum_{t=2}^T \xi_t(j, k)}{\sum_{t=1}^{T-1} \gamma_t(j)}. \label{eq:baum_welch_A}
+\end{align}
+For Gaussian emissions $b_k(\mathbf{x}_t) = \mathcal{N}(\mathbf{x}_t \mid \boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k)$, the updates for $\boldsymbol{\mu}_k$ and $\boldsymbol{\Sigma}_k$ match the GMM updates \eqref{eq:mu_k_update_solved} and \eqref{eq:sigma_k_update_solved} exactly, with $\gamma_t(k)$ serving as the temporal responsibility!
+
+\section{Information-Geometric Formulation: Alternating Projections}
+\label{sec:information_geometry_em}
+
+We conclude with a deep geometric formulation due to Amari (1995), viewing the EM algorithm as alternating projections on the manifold of probability distributions under the dual affine connections of information geometry.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+    % Draw Data Manifold D (m-flat)
+    \draw[thick, blue, fill=blue!5] (0, 0) -- (4, 4) -- (2, 5) -- (-2, 1) -- cycle;
+    \node[blue] at (1.5, 4.5) {\textbf{Data Manifold} $\mathcal{D}$ ($m$-flat)};
+    
+    % Draw Model Manifold M (e-flat)
+    \draw[thick, red, fill=red!5] (6, 0) to[out=110, in=250] (6, 5) to[out=200, in=20] (3.5, 4.5) to[out=260, in=120] (4.5, -0.5) -- cycle;
+    \node[red] at (6.2, 2.5) {\textbf{Model Manifold} $\mathcal{M}$};
+    
+    % Points and Projections
+    \coordinate (P0) at (5.0, 0.8);
+    \coordinate (Q1) at (2.2, 1.8);
+    \coordinate (P1) at (4.8, 2.7);
+    \coordinate (Q2) at (1.8, 3.4);
+    \coordinate (P2) at (4.4, 4.0);
+    
+    \fill[red] (P0) circle (2.5pt) node[right] {$p_{\boldsymbol{\theta}^{(0)}}$};
+    \fill[blue] (Q1) circle (2.5pt) node[left] {$q^{(1)} = \Pi_e(p_{\boldsymbol{\theta}^{(0)}})$};
+    \fill[red] (P1) circle (2.5pt) node[right] {$p_{\boldsymbol{\theta}^{(1)}} = \Pi_m(q^{(1)})$};
+    \fill[blue] (Q2) circle (2.5pt) node[left] {$q^{(2)} = \Pi_e(p_{\boldsymbol{\theta}^{(1)}})$};
+    \fill[red] (P2) circle (2.5pt) node[right] {$p_{\boldsymbol{\theta}^{(2)}} = \Pi_m(q^{(2)})$};
+    
+    % Projection arrows
+    \draw[->, thick, dashed, green!60!black] (P0) -- node[above, sloped] {\footnotesize E-step ($e$-projection)} (Q1);
+    \draw[->, thick, dashed, orange!80!black] (Q1) -- node[above, sloped] {\footnotesize M-step ($m$-projection)} (P1);
+    \draw[->, thick, dashed, green!60!black] (P1) -- (Q2);
+    \draw[->, thick, dashed, orange!80!black] (Q2) -- (P2);
+\end{tikzpicture}
+\caption{Information geometric interpretation of the EM algorithm as alternating dual $e$- and $m$-projections between the data-constrained manifold $\mathcal{D}$ and the parametric model manifold $\mathcal{M}$.}
+\label{fig:info_geom_em}
+\end{figure}
+
+\subsection{The Manifolds of Joint Distributions}
+
+Consider the grand simplex $\mathcal{P}(\mathcal{X} \times \mathcal{Z})$ of all joint probability distributions over observed data and latent states.
+We define two submanifolds within $\mathcal{P}$:
+\begin{enumerate}
+    \item \textbf{The Model Manifold $\mathcal{M}$:}
+    The parametric family of complete-data models:
+    \begin{equation}
+    \label{eq:model_manifold_def}
+    \mathcal{M} \triangleq \left\{ p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) : \boldsymbol{\theta} \in \Theta \right\}.
+    \end{equation}
+    If $p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})$ belongs to an exponential family with natural parameters $\boldsymbol{\theta}$, $\mathcal{M}$ is an \textbf{$e$-flat submanifold} (exponentially flat).
+    \item \textbf{The Data-Constrained Manifold $\mathcal{D}$:}
+    The set of all joint distributions $q(\mathbf{x}, \mathbf{z})$ whose marginal over $\mathbf{x}$ matches the empirical data distribution $\tilde{p}(\mathbf{x}) = \frac{1}{N}\sum_{i=1}^N \delta(\mathbf{x} - \mathbf{x}_i)$:
+    \begin{equation}
+    \label{eq:data_manifold_def}
+    \mathcal{D} \triangleq \left\{ q(\mathbf{x}, \mathbf{z}) \in \mathcal{P} : \int_{\mathcal{Z}} q(\mathbf{x}, \mathbf{z}) d\mathbf{z} = \tilde{p}(\mathbf{x}) \right\}.
+    \end{equation}
+    The manifold $\mathcal{D}$ is an \textbf{$m$-flat submanifold} (mixture flat) because any affine mixture of two distributions in $\mathcal{D}$ remains in $\mathcal{D}$.
+\end{enumerate}
+
+\subsection{E-Step as an e-Projection}
+
+In information geometry, the projection of a distribution $p$ onto a manifold $\mathcal{S}$ minimizing $\mathbb{D}_{\text{KL}}(q \parallel p)$ is called an \textbf{$e$-projection} (exponential projection).
+The E-step solves:
+\begin{equation}
+\label{eq:e_projection_def}
+q^{(t+1)} = \Pi_e^{(\mathcal{D})}(p_{\boldsymbol{\theta}^{(t)}}) \triangleq \arg\min_{q \in \mathcal{D}} \mathbb{D}_{\text{KL}}\left( q(\mathbf{x}, \mathbf{z}) \,\parallel\, p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}^{(t)}) \right).
+\end{equation}
+Because the marginal constraint fixes $q(\mathbf{x}) = \tilde{p}(\mathbf{x})$, we factor $q(\mathbf{x}, \mathbf{z}) = \tilde{p}(\mathbf{x}) q(\mathbf{z} \mid \mathbf{x})$.
+Expanding the KL divergence:
+\begin{align}
+\mathbb{D}_{\text{KL}}(q \parallel p_{\boldsymbol{\theta}^{(t)}}) &= \int \tilde{p}(\mathbf{x}) q(\mathbf{z} \mid \mathbf{x}) \ln \left( \frac{\tilde{p}(\mathbf{x}) q(\mathbf{z} \mid \mathbf{x})}{p(\mathbf{x} \mid \boldsymbol{\theta}^{(t)}) p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}^{(t)})} \right) d\mathbf{x} d\mathbf{z} \nonumber \\
+&= \mathbb{D}_{\text{KL}}(\tilde{p} \parallel p_{\boldsymbol{\theta}^{(t)}}) + \int \tilde{p}(\mathbf{x}) \mathbb{D}_{\text{KL}}\left( q(\mathbf{z} \mid \mathbf{x}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}^{(t)}) \right) d\mathbf{x}.
+\end{align}
+Minimizing over $q \in \mathcal{D}$ sets the conditional divergence to zero, yielding $q^*(\mathbf{z} \mid \mathbf{x}) = p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}^{(t)})$.
+This is an exact geodesic projection with respect to the dual $+1$ connection ($\alpha = +1$).
+
+\subsection{M-Step as an m-Projection}
+
+In contrast, the projection of a distribution $q$ onto a manifold $\mathcal{S}$ minimizing the reverse divergence $\mathbb{D}_{\text{KL}}(q \parallel p)$ with respect to the second argument $p$ is called an \textbf{$m$-projection} (mixture projection).
+The M-step solves:
+\begin{equation}
+\label{eq:m_projection_def}
+p_{\boldsymbol{\theta}^{(t+1)}} = \Pi_m^{(\mathcal{M})}(q^{(t+1)}) \triangleq \arg\min_{p_{\boldsymbol{\theta}} \in \mathcal{M}} \mathbb{D}_{\text{KL}}\left( q^{(t+1)}(\mathbf{x}, \mathbf{z}) \,\parallel\, p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \right).
+\end{equation}
+Expanding this objective:
+\begin{equation}
+\label{eq:m_proj_expand}
+\arg\min_{\boldsymbol{\theta}} \left[ -\int q^{(t+1)}(\mathbf{x}, \mathbf{z}) \ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) d\mathbf{x} d\mathbf{z} \right] = \arg\max_{\boldsymbol{\theta}} \mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}).
+\end{equation}
+The M-step is an exact geodesic projection with respect to the $-1$ connection ($\alpha = -1$).
+By the generalized \textbf{Pythagorean Theorem of Information Geometry}, because $\mathcal{D}$ is $m$-flat and the $e$-geodesic intersects orthogonally, the divergence monotonically contracts across each alternating projection step, providing the ultimate geometric proof of EM stability.
+
+\section{Analytical Exercises with Full Solutions}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[EM for Multivariate Bernoulli Mixtures]
+Consider an observed dataset $\mathbf{x}_1, \dots, \mathbf{x}_N$ of $D$-dimensional binary vectors $\mathbf{x}_i \in \{0, 1\}^D$.
+We model this data using a mixture of $K$ multivariate Bernoulli distributions with latent indicator $\mathbf{z}_i \in \{0, 1\}^K$ ($\sum_k z_{ik} = 1$):
+\begin{equation}
+p(\mathbf{z}_i \mid \boldsymbol{\pi}) = \prod_{k=1}^K \pi_k^{z_{ik}}, \quad p(\mathbf{x}_i \mid z_{ik} = 1, \boldsymbol{\mu}_k) = \prod_{d=1}^D \mu_{kd}^{x_{id}} (1 - \mu_{kd})^{1 - x_{id}},
+\end{equation}
+where $\mu_{kd} \in [0, 1]$ is the probability that feature $d$ is active in cluster $k$, and $\sum_{k=1}^K \pi_k = 1$.
+Derive the complete closed-form E-step and M-step update equations.
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Complete-Data Log-Likelihood:}\quad
+The joint distribution of $\mathbf{x}_i$ and $\mathbf{z}_i$ is:
+\begin{equation}
+p(\mathbf{x}_i, \mathbf{z}_i \mid \boldsymbol{\theta}) = \prod_{k=1}^K \left[ \pi_k \prod_{d=1}^D \mu_{kd}^{x_{id}} (1 - \mu_{kd})^{1 - x_{id}} \right]^{z_{ik}}.
+\end{equation}
+Taking the logarithm and summing over all $N$ data points:
+\begin{equation}
+\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta}) = \sum_{i=1}^N \sum_{k=1}^K z_{ik} \left[ \ln \pi_k + \sum_{d=1}^D \left( x_{id} \ln \mu_{kd} + (1 - x_{id}) \ln(1 - \mu_{kd}) \right) \right].
+\end{equation}
+
+\noindent\textbf{2. E-Step:}\quad
+Because $\ln p(\mathbf{X}, \mathbf{Z} \mid \boldsymbol{\theta})$ is linear in $z_{ik}$, the E-step evaluates responsibilities $\gamma_{ik} \triangleq \mathbb{E}[z_{ik} \mid \mathbf{x}_i, \boldsymbol{\theta}^{(t)}]$:
+\begin{equation}
+\gamma_{ik} = \frac{\pi_k^{(t)} \prod_{d=1}^D (\mu_{kd}^{(t)})^{x_{id}} (1 - \mu_{kd}^{(t)})^{1 - x_{id}}}{\sum_{j=1}^K \pi_j^{(t)} \prod_{d=1}^D (\mu_{jd}^{(t)})^{x_{id}} (1 - \mu_{jd}^{(t)})^{1 - x_{id}}}.
+\end{equation}
+
+\noindent\textbf{3. M-Step:}\quad
+The surrogate function $\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)})$ is:
+\begin{equation}
+\mathcal{Q}(\boldsymbol{\theta}, \boldsymbol{\theta}^{(t)}) = \sum_{i=1}^N \sum_{k=1}^K \gamma_{ik} \left[ \ln \pi_k + \sum_{d=1}^D \left( x_{id} \ln \mu_{kd} + (1 - x_{id}) \ln(1 - \mu_{kd}) \right) \right].
+\end{equation}
+For the mixing weights $\pi_k$, the derivation is identical to the GMM case with constraint $\sum_k \pi_k = 1$, yielding:
+\begin{equation}
+\pi_k^{(t+1)} = \frac{N_k}{N}, \quad \text{where } N_k = \sum_{i=1}^N \gamma_{ik}.
+\end{equation}
+For the feature probabilities $\mu_{kd}$, differentiate $\mathcal{Q}$ with respect to $\mu_{kd}$:
+\begin{equation}
+\frac{\partial \mathcal{Q}}{\partial \mu_{kd}} = \sum_{i=1}^N \gamma_{ik} \left( \frac{x_{id}}{\mu_{kd}} - \frac{1 - x_{id}}{1 - \mu_{kd}} \right) = \sum_{i=1}^N \gamma_{ik} \frac{x_{id} - \mu_{kd}}{\mu_{kd}(1 - \mu_{kd})} = 0.
+\end{equation}
+Multiplying by $\mu_{kd}(1 - \mu_{kd})$:
+\begin{equation}
+\sum_{i=1}^N \gamma_{ik} x_{id} - \mu_{kd} \sum_{i=1}^N \gamma_{ik} = 0 \implies \mu_{kd}^{(t+1)} = \frac{\sum_{i=1}^N \gamma_{ik} x_{id}}{N_k}.
+\end{equation}
+In vector form: $\boldsymbol{\mu}_k^{(t+1)} = \frac{1}{N_k} \sum_{i=1}^N \gamma_{ik} \mathbf{x}_i$.
+This confirms that the updated feature vector is the responsibility-weighted average of the binary bit vectors.
+\end{proof}
+
+\begin{exercise}[EM for Bivariate Gaussian with Missing Features]
+Consider a bivariate Gaussian distribution $\mathbf{x} = (x_1, x_2)^\top \sim \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$.
+Suppose we observe $N$ independent samples.
+In the first $M$ samples ($i = 1, \dots, M$), both components $(x_{i1}, x_{i2})$ are observed.
+In the remaining $N - M$ samples ($i = M+1, \dots, N$), the second component $x_{i2}$ is missing.
+Formulate the EM algorithm to estimate the mean vector $\boldsymbol{\mu} = (\mu_1, \mu_2)^\top$ and covariance matrix $\boldsymbol{\Sigma} = \begin{pmatrix} \sigma_1^2 & \sigma_{12} \\ \sigma_{12} & \sigma_2^2 \end{pmatrix}$.
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Setup and Latent Variable Identification:}\quad
+For $i \in \{M+1, \dots, N\}$, the observed data is $x_{i1}$ and the latent variable is $z_i \triangleq x_{i2}$.
+The complete data for sample $i$ is $\mathbf{y}_i = (x_{i1}, x_{i2})^\top$.
+The complete-data log-likelihood is:
+\begin{equation}
+\ln p(\mathbf{Y} \mid \boldsymbol{\mu}, \boldsymbol{\Sigma}) = -\frac{N}{2} \ln(2\pi) - \frac{N}{2}\ln|\boldsymbol{\Sigma}| - \frac{1}{2}\sum_{i=1}^N (\mathbf{y}_i - \boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{y}_i - \boldsymbol{\mu}).
+\end{equation}
+Expanding the quadratic form using the sufficient statistics $\sum_{i=1}^N \mathbf{y}_i$ and $\sum_{i=1}^N \mathbf{y}_i \mathbf{y}_i^\top$, the complete-data MLEs are simply the empirical sample mean and sample covariance matrix:
+\begin{equation}
+\boldsymbol{\mu} = \frac{1}{N}\sum_{i=1}^N \mathbf{y}_i, \quad \boldsymbol{\Sigma} = \frac{1}{N}\sum_{i=1}^N \mathbf{y}_i \mathbf{y}_i^\top - \boldsymbol{\mu}\boldsymbol{\mu}^\top.
+\end{equation}
+
+\noindent\textbf{2. E-Step (Conditional Expectations of Missing Degrees):}\quad
+For the fully observed samples $i \le M$, $\mathbb{E}[x_{i2} \mid x_{i1}, \boldsymbol{\theta}^{(t)}] = x_{i2}$ and $\mathbb{E}[x_{i2}^2 \mid x_{i1}, \boldsymbol{\theta}^{(t)}] = x_{i2}^2$.
+For the incomplete samples $i > M$, we require the conditional distribution of $x_{i2}$ given $x_{i1}$ under the current parameter estimates $\boldsymbol{\theta}^{(t)} = (\boldsymbol{\mu}^{(t)}, \boldsymbol{\Sigma}^{(t)})$.
+By standard Gaussian conditioning:
+\begin{equation}
+x_{i2} \mid x_{i1}, \boldsymbol{\theta}^{(t)} \sim \mathcal{N}\left( \hat{x}_{i2}, v_2 \right),
+\end{equation}
+where
+\begin{align}
+\hat{x}_{i2} &\triangleq \mathbb{E}[x_{i2} \mid x_{i1}, \boldsymbol{\theta}^{(t)}] = \mu_2^{(t)} + \frac{\sigma_{12}^{(t)}}{(\sigma_1^{(t)})^2} (x_{i1} - \mu_1^{(t)}), \\
+v_2 &\triangleq \operatorname{Var}(x_{i2} \mid x_{i1}, \boldsymbol{\theta}^{(t)}) = (\sigma_2^{(t)})^2 - \frac{(\sigma_{12}^{(t)})^2}{(\sigma_1^{(t)})^2}.
+\end{align}
+Therefore, the expected sufficient statistics for each missing entry are:
+\begin{align}
+\mathbb{E}[x_{i2} \mid x_{i1}] &= \hat{x}_{i2}, \\
+\mathbb{E}[x_{i1} x_{i2} \mid x_{i1}] &= x_{i1} \hat{x}_{i2}, \\
+\mathbb{E}[x_{i2}^2 \mid x_{i1}] &= \hat{x}_{i2}^2 + v_2.
+\end{align}
+Notice the appearance of the conditional variance $v_2$ in $\mathbb{E}[x_{i2}^2]$; simple deterministic imputation ($\hat{x}_{i2}$) underestimates the variance, whereas EM accurately accounts for latent fluctuations!
+
+\noindent\textbf{3. M-Step:}\quad
+Substitute the expected sufficient statistics directly into the complete-data MLE formulas:
+\begin{align}
+\mu_1^{(t+1)} &= \frac{1}{N}\sum_{i=1}^N x_{i1}, \\
+\mu_2^{(t+1)} &= \frac{1}{N} \left[ \sum_{i=1}^M x_{i2} + \sum_{i=M+1}^N \hat{x}_{i2} \right], \\
+(\sigma_1^{(t+1)})^2 &= \frac{1}{N}\sum_{i=1}^N (x_{i1} - \mu_1^{(t+1)})^2, \\
+\sigma_{12}^{(t+1)} &= \frac{1}{N} \left[ \sum_{i=1}^M (x_{i1} - \mu_1^{(t+1)})(x_{i2} - \mu_2^{(t+1)}) + \sum_{i=M+1}^N (x_{i1} - \mu_1^{(t+1)})(\hat{x}_{i2} - \mu_2^{(t+1)}) \right], \\
+(\sigma_2^{(t+1)})^2 &= \frac{1}{N} \left[ \sum_{i=1}^M (x_{i2} - \mu_2^{(t+1)})^2 + \sum_{i=M+1}^N \left( (\hat{x}_{i2} - \mu_2^{(t+1)})^2 + v_2 \right) \right].
+\end{align}
+These equations define the exact, closed-form iterative EM updates.
+\end{proof}
+
+\section{Summary and Conceptual Trajectory}
+\label{sec:summary}
+
+In this lecture, we established the mathematical and physical foundations of the Expectation-Maximization algorithm:
+\begin{itemize}
+    \item \textbf{Thermodynamic Free Energy:} The marginal log-likelihood decomposes into the Evidence Lower Bound $\mathcal{F}(q, \boldsymbol{\theta})$ (the negative Helmholtz free energy at $T=1$) and the Kullback-Leibler divergence $\mathbb{D}_{\text{KL}}(q \parallel p(\cdot \mid \mathbf{X}, \boldsymbol{\theta}))$.
+    \item \textbf{Coordinate Ascent Mechanics:} The E-step equilibrates unobserved latent states to their posterior Boltzmann distribution ($q^* = p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta})$), driving the KL divergence to zero and making the bound tight. The M-step optimizes macroscopic parameters to minimize expected complete-data energy.
+    \item \textbf{Unconditional Monotonicity:} The Dempster-Laird-Rubin theorem guarantees $\ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{X} \mid \boldsymbol{\theta}^{(t)})$, with convergence rate governed by the missing information ratio $\mathbf{I}_{\text{comp}}^{-1}\mathbf{I}_{\text{miss}}$.
+    \item \textbf{Information Geometry:} EM is an alternating projection between the $m$-flat data-constrained manifold $\mathcal{D}$ (via $e$-projection) and the parameter model manifold $\mathcal{M}$ (via $m$-projection).
+\end{itemize}
+
+In the next lecture, \textbf{Lecture 5.2: Mean-Field Variational Inference \& Factorized Cavity Approximations}, we confront systems where the exact E-step posterior $p(\mathbf{Z} \mid \mathbf{X}, \boldsymbol{\theta})$ cannot be normalized due to high-dimensional coupling.
+We will import the Weiss molecular field theory of ferromagnetism, deriving the general Coordinate Ascent Variational Inference (CAVI) equations via cavity approximations and calculus of variations.
+
+\end{document}

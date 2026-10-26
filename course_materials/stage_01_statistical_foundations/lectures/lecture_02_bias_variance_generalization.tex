@@ -1,0 +1,796 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 1: Statistical Foundations \& Decision Geometry} \\ 
+\large \textbf{Lecture 1.2: Empirical Risk Minimization, the Bias-Variance Decomposition, and Generalization Dynamics}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture analyzes the fundamental transition from population decision theory to empirical risk minimization under finite data sampling. We construct the exact mathematical decomposition of expected mean squared error into three mutually orthogonal components: squared bias (approximation and specification error), estimator variance (finite-sample fluctuation error), and irreducible aleatoric noise. Drawing an exact physical bridge to equilibrium statistical mechanics and the Helmholtz free energy ($F = U - TS$), we demonstrate how model capacity and regularization penalties act as temperature and energetic confinement in configuration space. We derive the analytical in-sample and out-of-sample risk for linear smoothers, establish the exact training optimism theorem ($2\sigma^2 \operatorname{tr}(\mathbf{S})/N$), and derive Stein's Unbiased Risk Estimator (SURE) and the celebrated James-Stein shrinkage paradox. Finally, we resolve the apparent conflict between classical U-shaped risk curves and modern deep learning by analyzing the spectral geometry of the overparameterized regime ($p \gg N$), benign overfitting, and the double-descent phenomenon.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Thermal Fluctuations and Helmholtz Free Energy}
+
+In theoretical physics, the behavior of an open macroscopic system interacting with a thermal reservoir at temperature $T$ is governed by the competition between mechanical minimization and entropic dispersion. This balance is formalized by the \textbf{Helmholtz Free Energy}:
+\begin{equation}
+\label{eq:helmholtz_free_energy}
+F = U - T S,
+\end{equation}
+where:
+\begin{itemize}
+    \item $U = \langle H \rangle$ is the internal energy, which measures the average Hamiltonian penalty of the microstates. In mechanical equilibrium, physical forces drive the system toward states of minimal potential energy ($U \to U_{\min}$).
+    \item $S = -k_B \sum_i p_i \ln p_i$ is the thermodynamic entropy, which quantifies the volume of accessible microstates in phase space. Entropic pressure drives the system to explore phase space uniformly.
+    \item $T$ is the absolute temperature, which dictates the exchange rate between energy minimization and entropy maximization.
+\end{itemize}
+
+At low temperatures ($T \to 0$, high $\beta = 1/k_B T \to \infty$), energetic rigidity dominates: the system freezes into its crystalline ground state. At high temperatures ($T \to \infty$), entropy dominates: the system dissolves into disordered thermal fluctuations, completely washing out the underlying potential landscape.
+
+\subsection{The Statistical Machine Learning Analogy}
+
+In statistical machine learning, a learning algorithm does not possess the true underlying distribution $\mathcal{P}_{(\mathbf{X}, Y)}$ of the universe. Instead, it observes only a finite empirical realization of $N$ microstates:
+\begin{equation}
+\mathcal{D} = \{(\mathbf{x}_1, y_1), (\mathbf{x}_2, y_2), \dots, (\mathbf{x}_N, y_N)\} \stackrel{\text{i.i.d.}}{\sim} \mathcal{P}^N.
+\end{equation}
+When the algorithm selects a model $\hat{f}_\mathcal{D}$ by minimizing the empirical risk on $\mathcal{D}$, the generalization error of the trained predictor on fresh unseen data decomposes into an exact mathematical counterpart of Helmholtz free energy:
+\begin{enumerate}
+    \item \textbf{Systematic Bias (Analog of Internal Energy $U$):}
+    Bias represents the structural rigidity of the hypothesis class $\mathcal{H}$. If the model family is overly simplistic (e.g., fitting a rigid affine hyperplane to a highly curved relativistic dispersion relation), the model cannot capture the ground truth even if provided with an infinite number of training points ($N \to \infty$). This is energetic underfitting.
+    \item \textbf{Estimator Variance (Analog of Thermal Fluctuations $T S$):}
+    Variance represents the sensitivity of the learned hypothesis to the random, finite sample realization $\mathcal{D}$. If the hypothesis space has high capacity (e.g., high-degree polynomials or deep neural networks), the optimizer overfits the random noise fluctuations of $\mathcal{D}$. Drawing a different training set $\mathcal{D}'$ yields a vastly different predictor $\hat{f}_{\mathcal{D}'}$. The predictor exhibits high entropy across the ensemble of datasets.
+    \item \textbf{Regularization (Analog of Inverse Temperature $\beta$):}
+    Introducing a regularization penalty $\lambda \Omega(\mathbf{w})$ directly restricts the phase-space volume of the parameters. Tuning the hyperparameter $\lambda$ acts precisely as tuning the physical temperature: large $\lambda$ freezes the model into a low-variance, high-bias configuration, while $\lambda \to 0$ lets thermal sampling fluctuations run wild.
+\end{enumerate}
+
+To understand the mathematical mechanics governing this trade-off, we must formalize the sampling probability space.
+
+---
+
+\section{The Formal Sampling Framework}
+
+Let $(\Omega, \mathcal{F}, \mathbb{P})$ be the foundational probability space. We consider two random variables:
+\begin{itemize}
+    \item $\mathbf{X}: \Omega \to \mathcal{X} \subseteq \mathbb{R}^d$, representing the feature (input) vector.
+    \item $Y: \Omega \to \mathcal{Y} \subseteq \mathbb{R}$, representing the continuous scalar response.
+\end{itemize}
+The joint probability distribution is denoted by $\mathcal{P}_{\mathbf{X}, Y}$, which factors into the marginal distribution $\mathcal{P}_\mathbf{X}$ and the regular conditional probability $\mathcal{P}_{Y \mid \mathbf{X}}$.
+
+\begin{definition}[Additive Noise Regression Model]
+We assume the data-generating process obeys the standard regression formulation:
+\begin{equation}
+\label{eq:additive_noise_model}
+Y = f_0(\mathbf{X}) + \epsilon,
+\end{equation}
+where:
+\begin{enumerate}
+    \item $f_0: \mathcal{X} \to \mathbb{R}$ is the true regression function, given by the conditional expectation:
+    \begin{equation}
+    f_0(\mathbf{x}) \triangleq \mathbb{E}[Y \mid \mathbf{X} = \mathbf{x}].
+    \end{equation}
+    \item $\epsilon$ is the stochastic noise variable satisfying the conditional zero-mean and finite-variance assumptions:
+    \begin{equation}
+    \mathbb{E}[\epsilon \mid \mathbf{X} = \mathbf{x}] = 0, \qquad \operatorname{Var}(\epsilon \mid \mathbf{X} = \mathbf{x}) = \sigma^2(\mathbf{x}) < \infty.
+    \end{equation}
+    When $\sigma^2(\mathbf{x}) = \sigma^2$ is constant for all $\mathbf{x}$, the noise is \textbf{homoscedastic}; if $\sigma^2$ depends on $\mathbf{x}$, it is \textbf{heteroscedastic}. In this lecture, we treat homoscedastic noise unless otherwise stated.
+\end{enumerate}
+\end{definition}
+
+\begin{definition}[Training Sample Space and Empirical Predictor]
+A training dataset $\mathcal{D}$ consists of $N$ independent and identically distributed realizations drawn from $\mathcal{P}_{\mathbf{X}, Y}$:
+\begin{equation}
+\mathcal{D} = \{(\mathbf{x}_i, y_i)\}_{i=1}^N \sim \mathcal{P}^N.
+\end{equation}
+A deterministic learning algorithm $\mathcal{A}$ is a measurable mapping that ingests the random dataset $\mathcal{D}$ and outputs a predictive hypothesis $\hat{f}_\mathcal{D}$:
+\begin{equation}
+\hat{f}_\mathcal{D} = \mathcal{A}(\mathcal{D}) \in \mathcal{F}.
+\end{equation}
+Because $\mathcal{D}$ is a random vector in the product space $(\mathcal{X} \times \mathcal{Y})^N$, the value of the prediction at any query point $\mathbf{x} \in \mathcal{X}$, denoted $\hat{f}_\mathcal{D}(\mathbf{x})$, is itself a \textbf{real-valued random variable} whose randomness is inherited entirely from the sampling of $\mathcal{D}$.
+\end{definition}
+
+\begin{definition}[Ensemble-Averaged Hypothesis]
+The expectation of the predictor over the infinite ensemble of all possible training datasets $\mathcal{D}$ of size $N$ is denoted by $\bar{f}(\mathbf{x})$:
+\begin{equation}
+\label{eq:ensemble_averaged_f}
+\bar{f}(\mathbf{x}) \triangleq \mathbb{E}_\mathcal{D}\left[ \hat{f}_\mathcal{D}(\mathbf{x}) \right] = \int_{(\mathcal{X} \times \mathcal{Y})^N} \hat{f}_\mathcal{D}(\mathbf{x}) \, d\mathcal{P}^N(\mathcal{D}).
+\end{equation}
+The ensemble average $\bar{f}(\mathbf{x})$ is a deterministic function of $\mathbf{x}$. It represents what the learning algorithm would predict if we trained an infinite number of separate models on independent datasets of size $N$ and averaged their predictions.
+\end{definition}
+
+---
+
+\section{The Three-Term Bias-Variance-Noise Decomposition}
+
+We now derive the foundational decomposition of mean squared error. Consider a fixed, arbitrary query location $\mathbf{x}_0 \in \mathcal{X}$. Nature generates a fresh test observation at $\mathbf{x}_0$:
+\begin{equation}
+Y_0 = f_0(\mathbf{x}_0) + \epsilon_0,
+\end{equation}
+where $\epsilon_0$ is completely independent of the training dataset $\mathcal{D}$, with $\mathbb{E}[\epsilon_0] = 0$ and $\mathbb{E}[\epsilon_0^2] = \sigma^2$.
+
+\begin{theorem}[Bias-Variance-Noise Decomposition]
+\label{thm:bias_variance_decomposition}
+The expected squared prediction error at test point $\mathbf{x}_0$, evaluated across both the distribution of training sets $\mathcal{D}$ and the test noise $\epsilon_0$, decomposes into three strictly non-negative, mutually orthogonal components:
+\begin{equation}
+\label{eq:bvd_main}
+\mathbb{E}_{\mathcal{D}, \epsilon_0}\left[ \left( Y_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0) \right)^2 \right] = \operatorname{Bias}^2(\hat{f}(\mathbf{x}_0)) + \operatorname{Var}(\hat{f}(\mathbf{x}_0)) + \sigma^2,
+\end{equation}
+where:
+\begin{align}
+\operatorname{Bias}^2(\hat{f}(\mathbf{x}_0)) &\triangleq \left( f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0) \right)^2, \label{eq:bias_def} \\
+\operatorname{Var}(\hat{f}(\mathbf{x}_0)) &\triangleq \mathbb{E}_\mathcal{D}\left[ \left( \hat{f}_\mathcal{D}(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0) \right)^2 \right], \label{eq:var_def} \\
+\sigma^2 &\triangleq \mathbb{E}_{\epsilon_0}\left[ \epsilon_0^2 \right]. \label{eq:noise_def}
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Express the prediction error by substituting $Y_0 = f_0(\mathbf{x}_0) + \epsilon_0$:
+\begin{equation}
+Y_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0) = f_0(\mathbf{x}_0) + \epsilon_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0).
+\end{equation}
+Add and subtract the ensemble average $\bar{f}(\mathbf{x}_0)$ inside the expression:
+\begin{equation}
+Y_0 - \hat{f}_\mathcal{D}(\mathbf{x}_0) = \underbrace{\left( f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0) \right)}_{A} + \underbrace{\left( \bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0) \right)}_{B} + \underbrace{\epsilon_0}_{C}.
+\end{equation}
+Notice the mathematical nature of each term:
+\begin{itemize}
+    \item Term $A = f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)$ is a \textbf{deterministic constant} with respect to both $\mathcal{D}$ and $\epsilon_0$.
+    \item Term $B = \bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0)$ is a \textbf{random variable depending purely on $\mathcal{D}$}, with mean zero:
+    \begin{equation}
+    \mathbb{E}_\mathcal{D}[B] = \bar{f}(\mathbf{x}_0) - \mathbb{E}_\mathcal{D}[\hat{f}_\mathcal{D}(\mathbf{x}_0)] = \bar{f}(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0) = 0.
+    \end{equation}
+    \item Term $C = \epsilon_0$ is a \textbf{random variable depending purely on the test observation noise}, statistically independent of $\mathcal{D}$, with mean zero: $\mathbb{E}_{\epsilon_0}[C] = 0$.
+\end{itemize}
+
+Squaring the trinomial $(A + B + C)^2 = A^2 + B^2 + C^2 + 2AB + 2AC + 2BC$ and taking the joint expectation $\mathbb{E}_{\mathcal{D}, \epsilon_0}$:
+
+\paragraph{1. Direct Terms:}
+\begin{align}
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[A^2] &= (f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0))^2 = \operatorname{Bias}^2(\hat{f}(\mathbf{x}_0)), \\
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[B^2] &= \mathbb{E}_\mathcal{D}\left[ (\bar{f}(\mathbf{x}_0) - \hat{f}_\mathcal{D}(\mathbf{x}_0))^2 \right] = \operatorname{Var}(\hat{f}(\mathbf{x}_0)), \\
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[C^2] &= \mathbb{E}_{\epsilon_0}[\epsilon_0^2] = \sigma^2.
+\end{align}
+
+\paragraph{2. Cross-Terms:}
+By Fubini's theorem and the linearity of expectation:
+\begin{align}
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[2AB] &= 2 A \, \mathbb{E}_\mathcal{D}[B] = 2 (f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)) \cdot 0 = 0, \\
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[2AC] &= 2 A \, \mathbb{E}_{\epsilon_0}[C] = 2 (f_0(\mathbf{x}_0) - \bar{f}(\mathbf{x}_0)) \cdot 0 = 0.
+\end{align}
+For the cross-term between estimation variance and test noise:
+\begin{equation}
+\mathbb{E}_{\mathcal{D}, \epsilon_0}[2BC] = 2 \, \mathbb{E}_\mathcal{D}[B] \cdot \mathbb{E}_{\epsilon_0}[C] = 2 \cdot 0 \cdot 0 = 0,
+\end{equation}
+where the factorization follows strictly from the statistical independence of the training sample $\mathcal{D}$ and the test error $\epsilon_0$.
+
+Summing all six terms establishes Equation~\eqref{eq:bvd_main} identically.
+\end{proof}
+
+\subsection{Integrated Population Risk}
+
+In practice, a model is evaluated across the entire domain of feature space $\mathcal{X}$, weighted by the marginal data distribution $\mathcal{P}_\mathbf{X}$.
+
+\begin{corollary}[Integrated Generalization Error]
+Integrating the pointwise decomposition over $\mathbf{x} \sim \mathcal{P}_\mathbf{X}$:
+\begin{equation}
+\label{eq:integrated_risk}
+\mathbb{E}_\mathcal{D} \left[ R(\hat{f}_\mathcal{D}) \right] = \int_\mathcal{X} \operatorname{Bias}^2(\hat{f}(\mathbf{x})) \, d\mathcal{P}_\mathbf{X}(\mathbf{x}) + \int_\mathcal{X} \operatorname{Var}(\hat{f}(\mathbf{x})) \, d\mathcal{P}_\mathbf{X}(\mathbf{x}) + \int_\mathcal{X} \sigma^2(\mathbf{x}) \, d\mathcal{P}_\mathbf{X}(\mathbf{x}).
+\end{equation}
+\end{corollary}
+
+Equation~\eqref{eq:integrated_risk} shows that the generalization error of any estimator is fundamentally bounded from below by the \textbf{aleatoric noise floor}:
+\begin{equation}
+\mathbb{E}_\mathcal{D}\left[ R(\hat{f}_\mathcal{D}) \right] \ge \int_\mathcal{X} \sigma^2(\mathbf{x}) \, d\mathcal{P}_\mathbf{X}(\mathbf{x}) = \sigma_{\text{aleatoric}}^2.
+\end{equation}
+No amount of data, architecture engineering, or compute can ever push generalization error below $\sigma_{\text{aleatoric}}^2$.
+
+---
+
+\section{Approximation Error versus Estimation Error (Excess Risk)}
+
+In modern statistical learning theory (Vapnik, 1998; Boucheron, Lugosi, \& Bousquet, 2005), the bias-variance trade-off is formalized through the geometric decomposition of \textbf{excess risk} over hypothesis spaces.
+
+Let $\mathcal{F}_{\text{all}}$ denote the space of all measurable functions from $\mathcal{X}$ to $\mathcal{Y}$.
+Let $\mathcal{H} \subset \mathcal{F}_{\text{all}}$ denote a chosen restricted \textbf{hypothesis class} (e.g., linear models $\mathbf{x}^\top \mathbf{w}$, deep neural networks of depth $L$, or kernel RKHS $\mathcal{H}_K$).
+
+Define three key hypotheses in function space:
+\begin{enumerate}
+    \item \textbf{The Bayes Optimal Predictor $f^*$:}
+    The unconstrained global minimizer of the true population risk $R(f) = \mathbb{E}_{(\mathbf{X}, Y)}[L(Y, f(\mathbf{X}))]$:
+    \begin{equation}
+    f^* \triangleq \arg\min_{f \in \mathcal{F}_{\text{all}}} R(f) = \mathbb{E}[Y \mid \mathbf{X} = \cdot].
+    \end{equation}
+    \item \textbf{The Best-in-Class (Population Optimal) Predictor $f_\mathcal{H}^*$:}
+    The best possible function that exists inside our chosen model class $\mathcal{H}$, evaluated under infinite data:
+    \begin{equation}
+    f_\mathcal{H}^* \triangleq \arg\min_{h \in \mathcal{H}} R(h).
+    \end{equation}
+    \item \textbf{The Empirical Risk Minimizer $\hat{f}_\mathcal{D}$:}
+    The actual predictor learned by minimizing the empirical training error $R_N(h) = \frac{1}{N} \sum_{i=1}^N L(y_i, h(\mathbf{x}_i))$ over $\mathcal{H}$:
+    \begin{equation}
+    \hat{f}_\mathcal{D} \triangleq \arg\min_{h \in \mathcal{H}} R_N(h).
+    \end{equation}
+\end{enumerate}
+
+\begin{theorem}[Excess Risk Decomposition]
+The excess generalization risk of the empirical risk minimizer $\hat{f}_\mathcal{D}$ over the Bayes optimal risk decomposes exactly into:
+\begin{equation}
+\label{eq:excess_risk}
+\mathcal{E}(\hat{f}_\mathcal{D}) \triangleq R(\hat{f}_\mathcal{D}) - R(f^*) = \underbrace{\left( R(f_\mathcal{H}^*) - R(f^*) \right)}_{\mathcal{E}_{\mathrm{approx}}(\mathcal{H}) \text{ (Approximation Error)}} + \underbrace{\left( R(\hat{f}_\mathcal{D}) - R(f_\mathcal{H}^*) \right)}_{\mathcal{E}_{\mathrm{est}}(\hat{f}_\mathcal{D}) \text{ (Estimation Error)}}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Add and subtract $R(f_\mathcal{H}^*)$:
+\begin{equation}
+R(\hat{f}_\mathcal{D}) - R(f^*) = \left( R(\hat{f}_\mathcal{D}) - R(f_\mathcal{H}^*) \right) + \left( R(f_\mathcal{H}^*) - R(f^*) \right). \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.9\textwidth}
+\paragraph{Geometric Interpretation in Function Space:}
+In the Hilbert space $L^2(\mathcal{P}_\mathbf{X})$, $f^*$ is the unrestricted physical ground truth. The hypothesis class $\mathcal{H}$ is a manifold embedded within $L^2$.
+\begin{itemize}
+    \item The point $f_\mathcal{H}^*$ is the orthogonal projection of $f^*$ onto the manifold $\mathcal{H}$. The distance $\|f^* - f_\mathcal{H}^*\|_{L^2}^2$ is the \textbf{Approximation Error} (equivalent to $\operatorname{Bias}^2$). It depends purely on the capacity of $\mathcal{H}$. Expanding the class ($\mathcal{H}_1 \subset \mathcal{H}_2 \subset \dots$) strictly decreases $\mathcal{E}_{\mathrm{approx}}$.
+    \item The learned model $\hat{f}_\mathcal{D}$ wanders stochastically around $f_\mathcal{H}^*$ due to finite sample noise in $\mathcal{D}$. The distance $\|\hat{f}_\mathcal{D} - f_\mathcal{H}^*\|_{L^2}^2$ is the \textbf{Estimation Error} (equivalent to $\operatorname{Var}$). As the dimension or capacity of $\mathcal{H}$ grows, the volume of the manifold increases, giving the stochastic optimizer more directions to fluctuate away from $f_\mathcal{H}^*$.
+\end{itemize}
+\end{minipage}
+\end{figure}
+
+---
+
+\section{Exact Analysis of Linear Smoothers and Training Optimism}
+
+To understand how variance scales quantitatively with dimension and sample size, we now derive exact closed-form expressions for the class of \textbf{Linear Smoothers} under fixed design.
+
+Let the feature matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$ be fixed (non-random). The observed training targets are:
+\begin{equation}
+\label{eq:matrix_obs}
+\mathbf{y} = \mathbf{f} + \boldsymbol{\epsilon}, \quad \text{where } \mathbf{f} = \begin{pmatrix} f_0(\mathbf{x}_1) \\ \vdots \\ f_0(\mathbf{x}_N) \end{pmatrix} \in \mathbb{R}^N, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N).
+\end{equation}
+
+\begin{definition}[Linear Smoother / Linear Estimator]
+A predictive model is called a \textbf{linear smoother} if its fitted in-sample predictions $\hat{\mathbf{y}} = (\hat{f}(\mathbf{x}_1), \dots, \hat{f}(\mathbf{x}_N))^\top$ are obtained by a linear matrix transformation of the observed target vector $\mathbf{y}$:
+\begin{equation}
+\label{eq:linear_smoother}
+\hat{\mathbf{y}} = \mathbf{S} \mathbf{y},
+\end{equation}
+where $\mathbf{S} \in \mathbb{R}^{N \times N}$ is the \textbf{smoothing matrix} (or influence matrix), which depends on $\mathbf{X}$ but is strictly independent of $\mathbf{y}$.
+\end{definition}
+
+\begin{example}[Canonical Linear Smoothers]
+\begin{enumerate}
+    \item \textbf{Ordinary Least Squares (OLS):}
+    When $\mathbf{X}$ has full column rank ($p < N$):
+    \begin{equation}
+    \hat{\mathbf{w}} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y} \implies \hat{\mathbf{y}} = \mathbf{X} \hat{\mathbf{w}} = \underbrace{\mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top}_{\mathbf{H}} \mathbf{y}.
+    \end{equation}
+    Here $\mathbf{S} = \mathbf{H}$ is the famous orthogonal projection (``hat'') matrix.
+    \item \textbf{Ridge Regression (Tikhonov Regularization):}
+    For regularization parameter $\lambda > 0$:
+    \begin{equation}
+    \hat{\mathbf{w}}_\lambda = (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top \mathbf{y} \implies \mathbf{S}_\lambda = \mathbf{X} (\mathbf{X}^\top \mathbf{X} + \lambda \mathbf{I}_p)^{-1} \mathbf{X}^\top.
+    \end{equation}
+    \item \textbf{Kernel Ridge Regression / Spline Smoothing:}
+    For kernel Gram matrix $\mathbf{K} \in \mathbb{R}^{N \times N}$:
+    \begin{equation}
+    \mathbf{S}_K = \mathbf{K} (\mathbf{K} + \lambda \mathbf{I}_N)^{-1}.
+    \end{equation}
+\end{enumerate}
+\end{example}
+
+\begin{definition}[Effective Degrees of Freedom]
+The \textbf{effective degrees of freedom} $\operatorname{df}(\mathbf{S})$ of a linear smoother $\mathbf{S}$ is defined as the trace of the smoothing operator:
+\begin{equation}
+\label{eq:effective_df}
+\operatorname{df}(\mathbf{S}) \triangleq \operatorname{tr}(\mathbf{S}).
+\end{equation}
+For OLS with full-rank $\mathbf{X}$:
+\begin{equation}
+\operatorname{tr}(\mathbf{H}) = \operatorname{tr}\left( \mathbf{X} (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \right) = \operatorname{tr}\left( (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{X} \right) = \operatorname{tr}(\mathbf{I}_p) = p.
+\end{equation}
+Thus, $\operatorname{tr}(\mathbf{S})$ exactly recovers the classical parameter count $p$, providing a rigorous generalization of model dimension to regularized and non-parametric estimators.
+\end{definition}
+
+\subsection{In-Sample Error, Training Error, and the Optimism Theorem}
+
+We now derive the exact quantitative discrepancy between what a practitioner measures on the training set and what the model actually experiences on fresh test data.
+
+\begin{definition}[In-Sample Risk and Empirical Training Error]
+Let $\mathbf{y}_{\mathrm{new}} = \mathbf{f} + \boldsymbol{\epsilon}_{\mathrm{new}}$ be a fresh realization of target measurements at the exact same design points $\mathbf{X}$, where $\boldsymbol{\epsilon}_{\mathrm{new}} \sim \mathcal{N}(\mathbf{0}, \sigma^2 \mathbf{I}_N)$ is independent of $\mathbf{y}$.
+\begin{enumerate}
+    \item The \textbf{In-Sample Expected Prediction Error} is:
+    \begin{equation}
+    \label{eq:err_in}
+    \operatorname{Err}_{\mathrm{in}} \triangleq \frac{1}{N} \mathbb{E}_{\mathbf{y}, \mathbf{y}_{\mathrm{new}}}\left[ \|\mathbf{y}_{\mathrm{new}} - \hat{\mathbf{y}}\|_2^2 \right].
+    \end{equation}
+    \item The \textbf{Expected Empirical Training Error} is:
+    \begin{equation}
+    \label{eq:err_train}
+    \overline{\operatorname{err}} \triangleq \frac{1}{N} \mathbb{E}_{\mathbf{y}}\left[ \|\mathbf{y} - \hat{\mathbf{y}}\|_2^2 \right].
+    \end{equation}
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Covariance Optimism Theorem (Hastie, Tibshirani, \& Friedman, 2009)]
+\label{thm:optimism}
+For any model fitting procedure yielding predictions $\hat{\mathbf{y}}$:
+\begin{equation}
+\label{eq:optimism_covariance}
+\operatorname{Opt} \triangleq \operatorname{Err}_{\mathrm{in}} - \overline{\operatorname{err}} = \frac{2}{N} \sum_{i=1}^N \operatorname{Cov}(\hat{y}_i, y_i).
+\end{equation}
+Furthermore, if $\hat{\mathbf{y}} = \mathbf{S}\mathbf{y}$ is a linear smoother:
+\begin{equation}
+\label{eq:optimism_linear}
+\operatorname{Opt} = \frac{2 \sigma^2}{N} \operatorname{tr}(\mathbf{S}) = \frac{2 \sigma^2}{N} \operatorname{df}(\mathbf{S}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the in-sample test error:
+\begin{align}
+N \cdot \operatorname{Err}_{\mathrm{in}} &= \mathbb{E}_{\mathbf{y}, \mathbf{y}_{\mathrm{new}}}\left[ \sum_{i=1}^N (y_{\mathrm{new}, i} - \hat{y}_i)^2 \right] \nonumber \\
+&= \sum_{i=1}^N \left( \mathbb{E}[y_{\mathrm{new}, i}^2] - 2 \mathbb{E}[\hat{y}_i y_{\mathrm{new}, i}] + \mathbb{E}[\hat{y}_i^2] \right).
+\end{align}
+Because $\hat{y}_i$ is constructed purely from the training vector $\mathbf{y}$, it is statistically independent of the new test target $y_{\mathrm{new}, i}$. Therefore:
+\begin{equation}
+\mathbb{E}[\hat{y}_i y_{\mathrm{new}, i}] = \mathbb{E}[\hat{y}_i] \mathbb{E}[y_{\mathrm{new}, i}] = \mathbb{E}[\hat{y}_i] f_0(\mathbf{x}_i).
+\end{equation}
+Since $y_{\mathrm{new}, i}$ and $y_i$ share the identical marginal distribution, $\mathbb{E}[y_{\mathrm{new}, i}^2] = \mathbb{E}[y_i^2]$.
+Thus:
+\begin{equation}
+N \cdot \operatorname{Err}_{\mathrm{in}} = \sum_{i=1}^N \left( \mathbb{E}[y_i^2] - 2 \mathbb{E}[\hat{y}_i] \mathbb{E}[y_i] + \mathbb{E}[\hat{y}_i^2] \right).
+\end{equation}
+
+Now expand the expected training error:
+\begin{align}
+N \cdot \overline{\operatorname{err}} &= \mathbb{E}_\mathbf{y}\left[ \sum_{i=1}^N (y_i - \hat{y}_i)^2 \right] \nonumber \\
+&= \sum_{i=1}^N \left( \mathbb{E}[y_i^2] - 2 \mathbb{E}[\hat{y}_i y_i] + \mathbb{E}[\hat{y}_i^2] \right).
+\end{align}
+
+Subtracting the two equations:
+\begin{align}
+N \cdot \operatorname{Opt} &= N \left( \operatorname{Err}_{\mathrm{in}} - \overline{\operatorname{err}} \right) \nonumber \\
+&= \sum_{i=1}^N \left( -2 \mathbb{E}[\hat{y}_i] \mathbb{E}[y_i] - (-2 \mathbb{E}[\hat{y}_i y_i]) \right) \nonumber \\
+&= 2 \sum_{i=1}^N \left( \mathbb{E}[\hat{y}_i y_i] - \mathbb{E}[\hat{y}_i] \mathbb{E}[y_i] \right) \nonumber \\
+&= 2 \sum_{i=1}^N \operatorname{Cov}(\hat{y}_i, y_i).
+\end{align}
+Dividing by $N$ proves Equation~\eqref{eq:optimism_covariance}.
+
+For a linear smoother, $\hat{\mathbf{y}} = \mathbf{S}\mathbf{y}$. The covariance matrix between $\hat{\mathbf{y}}$ and $\mathbf{y}$ is:
+\begin{equation}
+\operatorname{Cov}(\hat{\mathbf{y}}, \mathbf{y}) = \operatorname{Cov}(\mathbf{S}\mathbf{y}, \mathbf{y}) = \mathbf{S} \operatorname{Cov}(\mathbf{y}) = \mathbf{S} (\sigma^2 \mathbf{I}_N) = \sigma^2 \mathbf{S}.
+\end{equation}
+The sum of diagonal terms is the trace:
+\begin{equation}
+\sum_{i=1}^N \operatorname{Cov}(\hat{y}_i, y_i) = \operatorname{tr}(\operatorname{Cov}(\hat{\mathbf{y}}, \mathbf{y})) = \sigma^2 \operatorname{tr}(\mathbf{S}).
+\end{equation}
+Substituting this into Equation~\eqref{eq:optimism_covariance} yields $\operatorname{Opt} = \frac{2\sigma^2}{N} \operatorname{tr}(\mathbf{S})$.
+\end{proof}
+
+\begin{corollary}[Classical OLS Risk Asymptotics]
+For full-rank Ordinary Least Squares where $\mathbf{S} = \mathbf{H}$ and $\operatorname{tr}(\mathbf{H}) = p$:
+\begin{align}
+\operatorname{Err}_{\mathrm{in}} &= \frac{1}{N} \|\mathbf{f} - \mathbf{H}\mathbf{f}\|_2^2 + \sigma^2 \left( 1 + \frac{p}{N} \right), \label{eq:err_in_ols} \\
+\overline{\operatorname{err}} &= \frac{1}{N} \|\mathbf{f} - \mathbf{H}\mathbf{f}\|_2^2 + \sigma^2 \left( 1 - \frac{p}{N} \right). \label{eq:err_train_ols}
+\end{align}
+\end{corollary}
+
+\begin{proof}
+By bias-variance decomposition:
+\begin{equation}
+\mathbb{E}[\|\mathbf{y}_{\mathrm{new}} - \mathbf{H}\mathbf{y}\|_2^2] = \|\mathbf{f} - \mathbf{H}\mathbf{f}\|_2^2 + \operatorname{tr}(\operatorname{Var}(\mathbf{H}\mathbf{y})) + \operatorname{tr}(\operatorname{Var}(\mathbf{y}_{\mathrm{new}})).
+\end{equation}
+Since $\operatorname{Var}(\mathbf{y}_{\mathrm{new}}) = \sigma^2 \mathbf{I}_N$, its trace is $N \sigma^2$.
+Since $\mathbf{H}$ is an idempotent projection matrix ($\mathbf{H}^2 = \mathbf{H}$):
+\begin{equation}
+\operatorname{Var}(\mathbf{H}\mathbf{y}) = \mathbf{H} (\sigma^2 \mathbf{I}_N) \mathbf{H}^\top = \sigma^2 \mathbf{H} \mathbf{H} = \sigma^2 \mathbf{H}.
+\end{equation}
+Taking the trace yields $\sigma^2 \operatorname{tr}(\mathbf{H}) = p \sigma^2$.
+Dividing by $N$ produces Equation~\eqref{eq:err_in_ols}.
+Subtracting the optimism $\operatorname{Opt} = \frac{2p}{N}\sigma^2$ yields Equation~\eqref{eq:err_train_ols}.
+\end{proof}
+
+\paragraph{Physical Insight into Mallows' $C_p$ and AIC.}
+Equations~\eqref{eq:err_in_ols} and \eqref{eq:err_train_ols} reveal the profound origin of model selection criteria. The empirical training error is always \textbf{systematically too optimistic} by exactly $\frac{2p}{N}\sigma^2$.
+To obtain an unbiased estimate of out-of-sample risk without a validation set, Colin Mallows (1973) introduced the $C_p$ statistic:
+\begin{equation}
+C_p \triangleq \frac{1}{N} \|\mathbf{y} - \hat{\mathbf{y}}\|_2^2 + \frac{2 p}{N} \sigma^2 \approx \operatorname{Err}_{\mathrm{in}}.
+\end{equation}
+Similarly, Akaike's Information Criterion (AIC) adds $2p/N$ to the negative log-likelihood. This correction is not an empirical heuristic; it is the exact covariance penalty required to cancel training optimism!
+
+---
+
+\section{Stein's Unbiased Risk Estimator (SURE) and the James-Stein Paradox}
+
+In physics, maximum likelihood estimation (MLE) is commonly assumed to be optimal. In linear regression, Gauss and Markov proved that OLS is the Best Linear Unbiased Estimator (BLUE).
+However, in 1961, Charles Stein and Willard James proved one of the most shocking and profound theorems in mathematical statistics: \textbf{In dimension $D \ge 3$, the Maximum Likelihood Estimator is inadmissible!} There exists a non-linear shrinkage estimator that strictly beats the MLE everywhere in phase space.
+
+\subsection{Stein's Lemma}
+
+\begin{lemma}[Stein's Lemma for Gaussian Variables (Stein, 1981)]
+\label{lem:stein_lemma}
+Let $Y \sim \mathcal{N}(\mu, \sigma^2)$, and let $g: \mathbb{R} \to \mathbb{R}$ be an almost everywhere differentiable function satisfying $\mathbb{E}[|g'(Y)|] < \infty$. Then:
+\begin{equation}
+\label{eq:stein_univariate}
+\mathbb{E}[(Y - \mu) g(Y)] = \sigma^2 \, \mathbb{E}[g'(Y)].
+\end{equation}
+More generally, if $\mathbf{Y} \sim \mathcal{N}(\boldsymbol{\mu}, \sigma^2 \mathbf{I}_D)$ and $\mathbf{g}: \mathbb{R}^D \to \mathbb{R}^D$ is weakly differentiable:
+\begin{equation}
+\label{eq:stein_multivariate}
+\mathbb{E}[(\mathbf{Y} - \boldsymbol{\mu})^\top \mathbf{g}(\mathbf{Y})] = \sigma^2 \, \mathbb{E}[\nabla \cdot \mathbf{g}(\mathbf{Y})],
+\end{equation}
+where $\nabla \cdot \mathbf{g}(\mathbf{Y}) = \sum_{j=1}^D \frac{\partial g_j}{\partial Y_j}$ is the divergence of $\mathbf{g}$.
+\end{lemma}
+
+\begin{proof}
+We prove the univariate case via integration by parts. Write the expectation with respect to the Gaussian density $\phi(y) = \frac{1}{\sqrt{2\pi}\sigma} \exp\left( -\frac{(y - \mu)^2}{2\sigma^2} \right)$:
+\begin{equation}
+\mathbb{E}[(Y - \mu) g(Y)] = \int_{-\infty}^\infty (y - \mu) g(y) \frac{1}{\sqrt{2\pi}\sigma} e^{-\frac{(y - \mu)^2}{2\sigma^2}} \, dy.
+\end{equation}
+Notice that the derivative of the Gaussian kernel is:
+\begin{equation}
+\frac{d}{dy} \left[ e^{-\frac{(y - \mu)^2}{2\sigma^2}} \right] = -\frac{y - \mu}{\sigma^2} e^{-\frac{(y - \mu)^2}{2\sigma^2}} \implies (y - \mu) e^{-\frac{(y - \mu)^2}{2\sigma^2}} = -\sigma^2 \frac{d}{dy} \left[ e^{-\frac{(y - \mu)^2}{2\sigma^2}} \right].
+\end{equation}
+Substitute this into the integral and integrate by parts:
+\begin{align}
+\mathbb{E}[(Y - \mu) g(Y)] &= -\sigma^2 \int_{-\infty}^\infty g(y) \frac{d}{dy} [\phi(y)] \, dy \nonumber \\
+&= -\sigma^2 \left( \left[ g(y) \phi(y) \right]_{-\infty}^\infty - \int_{-\infty}^\infty g'(y) \phi(y) \, dy \right).
+\end{align}
+Since $\phi(y)$ decays exponentially, the boundary term vanishes, leaving:
+\begin{equation}
+\mathbb{E}[(Y - \mu) g(Y)] = \sigma^2 \int_{-\infty}^\infty g'(y) \phi(y) \, dy = \sigma^2 \mathbb{E}[g'(Y)].
+\end{equation}
+Applying this coordinate-wise yields Equation~\eqref{eq:stein_multivariate}.
+\end{proof}
+
+\subsection{Derivation of SURE}
+
+Suppose we observe $\mathbf{Y} \sim \mathcal{N}(\boldsymbol{\mu}, \sigma^2 \mathbf{I}_D)$ and wish to estimate $\boldsymbol{\mu} \in \mathbb{R}^D$ under squared error loss $L(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}) = \|\hat{\boldsymbol{\mu}} - \boldsymbol{\mu}\|_2^2$.
+Consider any estimator parameterized as a perturbation of the identity:
+\begin{equation}
+\hat{\boldsymbol{\mu}}(\mathbf{Y}) = \mathbf{Y} + \mathbf{g}(\mathbf{Y}).
+\end{equation}
+
+\begin{theorem}[Stein's Unbiased Risk Estimator]
+\label{thm:sure}
+The expected squared error risk $R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}) = \mathbb{E}[\|\hat{\boldsymbol{\mu}}(\mathbf{Y}) - \boldsymbol{\mu}\|_2^2]$ is given exactly by the expectation of an observable quantity $\operatorname{SURE}(\mathbf{g})$ that contains \textbf{no knowledge of the true mean $\boldsymbol{\mu}$}:
+\begin{equation}
+\label{eq:sure_formula}
+\operatorname{SURE}(\mathbf{g}) \triangleq D \sigma^2 + \|\mathbf{g}(\mathbf{Y})\|_2^2 + 2 \sigma^2 \nabla \cdot \mathbf{g}(\mathbf{Y}),
+\end{equation}
+such that $\mathbb{E}[\operatorname{SURE}(\mathbf{g})] = R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}})$.
+\end{theorem}
+
+\begin{proof}
+Expand the loss:
+\begin{align}
+\|\hat{\boldsymbol{\mu}}(\mathbf{Y}) - \boldsymbol{\mu}\|_2^2 &= \|\mathbf{Y} + \mathbf{g}(\mathbf{Y}) - \boldsymbol{\mu}\|_2^2 \nonumber \\
+&= \|(\mathbf{Y} - \boldsymbol{\mu}) + \mathbf{g}(\mathbf{Y})\|_2^2 \nonumber \\
+&= \|\mathbf{Y} - \boldsymbol{\mu}\|_2^2 + \|\mathbf{g}(\mathbf{Y})\|_2^2 + 2 (\mathbf{Y} - \boldsymbol{\mu})^\top \mathbf{g}(\mathbf{Y}).
+\end{align}
+Take expectations on both sides:
+\begin{enumerate}
+    \item $\mathbb{E}[\|\mathbf{Y} - \boldsymbol{\mu}\|_2^2] = \sum_{j=1}^D \mathbb{E}[(Y_j - \mu_j)^2] = D \sigma^2$.
+    \item By Stein's Lemma (Equation~\eqref{eq:stein_multivariate}):
+    \begin{equation}
+    \mathbb{E}[2 (\mathbf{Y} - \boldsymbol{\mu})^\top \mathbf{g}(\mathbf{Y})] = 2 \sigma^2 \mathbb{E}[\nabla \cdot \mathbf{g}(\mathbf{Y})].
+    \end{equation}
+\end{enumerate}
+Thus:
+\begin{equation}
+\mathbb{E}[\|\hat{\boldsymbol{\mu}} - \boldsymbol{\mu}\|_2^2] = \mathbb{E}\left[ D \sigma^2 + \|\mathbf{g}(\mathbf{Y})\|_2^2 + 2 \sigma^2 \nabla \cdot \mathbf{g}(\mathbf{Y}) \right]. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{The James-Stein Shrinkage Estimator}
+
+For the Maximum Likelihood Estimator $\hat{\boldsymbol{\mu}}_{\mathrm{MLE}}(\mathbf{Y}) = \mathbf{Y}$, $\mathbf{g}(\mathbf{Y}) = \mathbf{0}$, giving constant risk:
+\begin{equation}
+R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}_{\mathrm{MLE}}) = D \sigma^2, \quad \forall \boldsymbol{\mu} \in \mathbb{R}^D.
+\end{equation}
+
+James and Stein (1961) considered shrinking $\mathbf{Y}$ toward the origin:
+\begin{equation}
+\label{eq:james_stein_def}
+\hat{\boldsymbol{\mu}}_{\mathrm{JS}}(\mathbf{Y}) = \left( 1 - \frac{(D - 2)\sigma^2}{\|\mathbf{Y}\|_2^2} \right) \mathbf{Y}.
+\end{equation}
+Here, the perturbation vector is:
+\begin{equation}
+\mathbf{g}(\mathbf{Y}) = - \frac{(D - 2)\sigma^2}{\|\mathbf{Y}\|_2^2} \mathbf{Y}.
+\end{equation}
+
+\begin{theorem}[James-Stein Dominance Theorem]
+\label{thm:james_stein_dominance}
+For any dimension $D \ge 3$ and any noise variance $\sigma^2 > 0$, the James-Stein estimator has strictly lower mean squared error than the MLE everywhere in $\mathbb{R}^D$:
+\begin{equation}
+\label{eq:js_dominance}
+R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}_{\mathrm{JS}}) < D \sigma^2 = R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}_{\mathrm{MLE}}), \quad \forall \boldsymbol{\mu} \in \mathbb{R}^D.
+\end{equation}
+Consequently, the standard Maximum Likelihood Estimator is \textbf{strictly inadmissible} in dimension $D \ge 3$.
+\end{theorem}
+
+\begin{proof}
+We evaluate SURE for $\mathbf{g}(\mathbf{Y}) = - \frac{c}{\|\mathbf{Y}\|_2^2} \mathbf{Y}$, where $c = (D - 2)\sigma^2$.
+First, compute the squared norm:
+\begin{equation}
+\|\mathbf{g}(\mathbf{Y})\|_2^2 = \frac{c^2}{\|\mathbf{Y}\|_2^4} \|\mathbf{Y}\|_2^2 = \frac{c^2}{\|\mathbf{Y}\|_2^2}.
+\end{equation}
+
+Next, compute the divergence $\nabla \cdot \mathbf{g}(\mathbf{Y})$. Let $r^2 = \|\mathbf{Y}\|_2^2 = \sum_{k=1}^D Y_k^2$.
+Then $\frac{\partial (r^2)}{\partial Y_j} = 2 Y_j$, so:
+\begin{equation}
+\frac{\partial}{\partial Y_j} \left( \frac{Y_j}{r^2} \right) = \frac{1 \cdot r^2 - Y_j (2 Y_j)}{r^4} = \frac{1}{r^2} - \frac{2 Y_j^2}{r^4}.
+\end{equation}
+Summing over all $j = 1, \dots, D$:
+\begin{equation}
+\nabla \cdot \left( \frac{\mathbf{Y}}{\|\mathbf{Y}\|_2^2} \right) = \sum_{j=1}^D \left( \frac{1}{r^2} - \frac{2 Y_j^2}{r^4} \right) = \frac{D}{r^2} - \frac{2 \sum_j Y_j^2}{r^4} = \frac{D}{r^2} - \frac{2 r^2}{r^4} = \frac{D - 2}{\|\mathbf{Y}\|_2^2}.
+\end{equation}
+Therefore:
+\begin{equation}
+\nabla \cdot \mathbf{g}(\mathbf{Y}) = - c \nabla \cdot \left( \frac{\mathbf{Y}}{\|\mathbf{Y}\|_2^2} \right) = - \frac{c (D - 2)}{\|\mathbf{Y}\|_2^2}.
+\end{equation}
+
+Substitute these two terms into the SURE equation (Theorem~\eqref{thm:sure}):
+\begin{align}
+\operatorname{SURE}(\mathbf{g}) &= D \sigma^2 + \|\mathbf{g}(\mathbf{Y})\|_2^2 + 2 \sigma^2 \nabla \cdot \mathbf{g}(\mathbf{Y}) \nonumber \\
+&= D \sigma^2 + \frac{c^2}{\|\mathbf{Y}\|_2^2} - 2 \sigma^2 \frac{c (D - 2)}{\|\mathbf{Y}\|_2^2} \nonumber \\
+&= D \sigma^2 + \frac{c \left( c - 2\sigma^2(D - 2) \right)}{\|\mathbf{Y}\|_2^2}.
+\end{align}
+We wish to choose $c$ to minimize this expression. Setting $c = (D - 2)\sigma^2$:
+\begin{equation}
+c \left( c - 2\sigma^2(D - 2) \right) = (D - 2)\sigma^2 \left( (D - 2)\sigma^2 - 2(D - 2)\sigma^2 \right) = -(D - 2)^2 \sigma^4.
+\end{equation}
+Thus, the unbiased risk estimator reduces to:
+\begin{equation}
+\label{eq:sure_js_final}
+\operatorname{SURE}(\mathbf{g}_{\mathrm{JS}}) = D \sigma^2 - \frac{(D - 2)^2 \sigma^4}{\|\mathbf{Y}\|_2^2}.
+\end{equation}
+Taking the expectation:
+\begin{equation}
+R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}_{\mathrm{JS}}) = D \sigma^2 - (D - 2)^2 \sigma^4 \, \mathbb{E}\left[ \frac{1}{\|\mathbf{Y}\|_2^2} \right].
+\end{equation}
+For $D \ge 3$, $\|\mathbf{Y}\|_2^2 > 0$ almost surely, and $\mathbb{E}[1/\|\mathbf{Y}\|_2^2] > 0$ for all $\boldsymbol{\mu} \in \mathbb{R}^D$.
+Therefore:
+\begin{equation}
+R(\boldsymbol{\mu}, \hat{\boldsymbol{\mu}}_{\mathrm{JS}}) < D \sigma^2, \quad \forall \boldsymbol{\mu} \in \mathbb{R}^D. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Physical Interpretation: Concentration of Measure on High-Dimensional Spheres.}
+Why does James-Stein shrinkage work, and why does it fail in $D = 1$ and $D = 2$?
+In statistical physics, as dimension $D \to \infty$, the volume of a sphere concentrates almost entirely in a thin spherical shell near its equator.
+When nature generates $\mathbf{Y} \sim \mathcal{N}(\boldsymbol{\mu}, \sigma^2 \mathbf{I}_D)$, the expected squared norm of the observation is:
+\begin{equation}
+\mathbb{E}[\|\mathbf{Y}\|_2^2] = \|\boldsymbol{\mu}\|_2^2 + D \sigma^2.
+\end{equation}
+Notice that the observation vector $\mathbf{Y}$ is systematically \textbf{further from the origin than the true mean $\boldsymbol{\mu}$} by an amount $D \sigma^2$! In $D \ge 3$, the radial outward push of thermal noise dominates.
+By shrinking $\mathbf{Y}$ inward by $\frac{(D-2)\sigma^2}{\|\mathbf{Y}\|^2}$, the estimator cancels the centrifugal expansion caused by noise geometry, reducing variance significantly more than the negligible bias introduced.
+
+---
+
+\section{Modern Generalization: Overparameterization and Double Descent}
+
+For seven decades, statistical learning theory was dominated by the \textbf{classical U-shaped risk curve}: as model complexity $p$ increases, training error monotonically decreases toward zero, while test error decreases to a sweet spot $p^* < N$ and then rapidly explodes due to variance inflation (overfitting).
+
+However, in 2017–2019, modern deep learning shattered this dogma (Zhang et al., 2017; Belkin et al., 2019). Modern state-of-the-art vision models and Large Language Models operate with parameter counts $p$ vastly exceeding sample size $N$ ($p / N \approx 10^3$ to $10^6$). They achieve \textbf{zero training error} (interpolating every single data point and label), yet their test error does not explode—it continues to improve!
+
+\subsection{The Double Descent Curve}
+
+Belkin et al. (2019) unified classical statistics and modern deep learning into a single overarching phenomenon: the \textbf{Double Descent} risk curve.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.9\textwidth}
+\begin{itemize}
+    \item \textbf{Classical Underparameterized Regime ($p < N$):}
+    As $p$ increases toward $N$, bias decreases while variance grows as $\frac{p}{N-p}$. This produces the familiar classical U-curve.
+    \item \textbf{The Interpolation Threshold ($p = N$):}
+    At the critical boundary $p = N$, the empirical design matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$ becomes square. The smallest singular value collapses ($\sigma_{\min}(\mathbf{X}) \to 0$). The model is forced to fit every noisy sample point without any residual degrees of freedom. Variance explodes to infinity:
+    \begin{equation}
+    \operatorname{Var} \propto \operatorname{tr}\left( (\mathbf{X}^\top \mathbf{X})^{-1} \right) \to \infty.
+    \end{equation}
+    \item \textbf{The Overparameterized / Modern Interpolation Regime ($p > N$):}
+    When $p > N$, the linear system $\mathbf{X} \mathbf{w} = \mathbf{y}$ is underdetermined: there exist infinitely many parameter vectors that achieve zero empirical training loss.
+    Among all possible interpolating solutions, gradient-based optimizers (such as SGD initialized at zero) implicitly select the \textbf{minimum Euclidean norm solution}:
+    \begin{equation}
+    \label{eq:min_norm_sol}
+    \hat{\mathbf{w}} \triangleq \arg\min_{\mathbf{w} \in \mathbb{R}^p} \|\mathbf{w}\|_2 \quad \text{subject to} \quad \mathbf{X} \mathbf{w} = \mathbf{y}.
+    \end{equation}
+    As $p \to \infty$ with fixed $N$, the test error undergoes a \textbf{second descent}, often achieving generalization error lower than the classical optimal model!
+\end{itemize}
+\end{minipage}
+\end{figure}
+
+\subsection{Exact Spectral Geometry of the Minimum-Norm Interpolator}
+
+We now derive the exact analytical form of the minimum-norm interpolator and explain the mechanism behind the second descent.
+
+\begin{theorem}[Analytical Form of Minimum-Norm Interpolator]
+Let $\mathbf{X} \in \mathbb{R}^{N \times p}$ with $p > N$ have full row rank $N$. Then the unique solution to the constrained optimization problem~\eqref{eq:min_norm_sol} is:
+\begin{equation}
+\label{eq:min_norm_closed}
+\hat{\mathbf{w}} = \mathbf{X}^\top (\mathbf{X} \mathbf{X}^\top)^{-1} \mathbf{y} = \mathbf{X}^+ \mathbf{y},
+\end{equation}
+where $\mathbf{X}^+$ is the Moore-Penrose pseudoinverse.
+\end{theorem}
+
+\begin{proof}
+Formulate the Lagrangian with Lagrange multiplier vector $\boldsymbol{\alpha} \in \mathbb{R}^N$:
+\begin{equation}
+\mathcal{L}(\mathbf{w}, \boldsymbol{\alpha}) = \frac{1}{2} \|\mathbf{w}\|_2^2 - \boldsymbol{\alpha}^\top (\mathbf{X} \mathbf{w} - \mathbf{y}).
+\end{equation}
+Set the gradient with respect to $\mathbf{w}$ to zero:
+\begin{equation}
+\nabla_\mathbf{w} \mathcal{L} = \mathbf{w} - \mathbf{X}^\top \boldsymbol{\alpha} = \mathbf{0} \implies \mathbf{w} = \mathbf{X}^\top \boldsymbol{\alpha}.
+\end{equation}
+This proves that the optimal weights $\mathbf{w}$ must lie strictly in the row space of $\mathbf{X}$ (the span of the training feature vectors).
+Now substitute $\mathbf{w} = \mathbf{X}^\top \boldsymbol{\alpha}$ into the interpolation constraint $\mathbf{X}\mathbf{w} = \mathbf{y}$:
+\begin{equation}
+\mathbf{X} (\mathbf{X}^\top \boldsymbol{\alpha}) = \mathbf{y} \implies (\mathbf{X} \mathbf{X}^\top) \boldsymbol{\alpha} = \mathbf{y}.
+\end{equation}
+Since $\mathbf{X}$ has full row rank, the Gram matrix $\mathbf{X}\mathbf{X}^\top \in \mathbb{R}^{N \times N}$ is strictly invertible:
+\begin{equation}
+\boldsymbol{\alpha} = (\mathbf{X} \mathbf{X}^\top)^{-1} \mathbf{y}.
+\end{equation}
+Substituting $\boldsymbol{\alpha}$ back into $\mathbf{w} = \mathbf{X}^\top \boldsymbol{\alpha}$ yields Equation~\eqref{eq:min_norm_closed}.
+\end{proof}
+
+\subsection{Why Variance Decreases When $p \gg N$: Energy Dispersion}
+
+Consider the singular value decomposition of the design matrix $\mathbf{X} \in \mathbb{R}^{N \times p}$ (with $p > N$):
+\begin{equation}
+\mathbf{X} = \mathbf{U} \boldsymbol{\Sigma} \mathbf{V}^\top = \sum_{k=1}^N \sigma_k \mathbf{u}_k \mathbf{v}_k^\top,
+\end{equation}
+where $\mathbf{U} \in \mathbb{R}^{N \times N}$ is orthogonal, $\boldsymbol{\Sigma} = \operatorname{diag}(\sigma_1, \dots, \sigma_N)$ contains the $N$ non-zero singular values, and $\mathbf{V} = [\mathbf{v}_1, \dots, \mathbf{v}_N] \in \mathbb{R}^{p \times N}$ contains the first $N$ right singular vectors.
+
+The Moore-Penrose pseudoinverse is:
+\begin{equation}
+\mathbf{X}^+ = \mathbf{V} \boldsymbol{\Sigma}^{-1} \mathbf{U}^\top.
+\end{equation}
+Now, substitute the noisy observation vector $\mathbf{y} = \mathbf{f} + \boldsymbol{\epsilon}$:
+\begin{equation}
+\hat{\mathbf{w}} = \mathbf{X}^+ \mathbf{f} + \mathbf{X}^+ \boldsymbol{\epsilon}.
+\end{equation}
+The variance of the predictor at a fresh isotropic test point $\mathbf{x}_{\mathrm{new}} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_p)$ is:
+\begin{align}
+\operatorname{Var}(\hat{f}(\mathbf{x}_{\mathrm{new}})) &= \mathbb{E}_{\boldsymbol{\epsilon}, \mathbf{x}_{\mathrm{new}}}\left[ (\mathbf{x}_{\mathrm{new}}^\top \mathbf{X}^+ \boldsymbol{\epsilon})^2 \right] \nonumber \\
+&= \mathbb{E}_{\boldsymbol{\epsilon}}\left[ \|\mathbf{X}^+ \boldsymbol{\epsilon}\|_2^2 \right] \nonumber \\
+&= \sigma^2 \operatorname{tr}\left( (\mathbf{X}^+)^\top \mathbf{X}^+ \right) \nonumber \\
+&= \sigma^2 \operatorname{tr}\left( \mathbf{U} \boldsymbol{\Sigma}^{-2} \mathbf{U}^\top \right) = \sigma^2 \sum_{k=1}^N \frac{1}{\sigma_k^2}.
+\end{align}
+
+\begin{theorem}[Marchenko-Pastur Spectral Law and Variance Scaling]
+Let the entries of $\mathbf{X}$ be i.i.d. zero-mean random variables with variance $1$, and let $p, N \to \infty$ with aspect ratio $\gamma = p/N$.
+\begin{enumerate}
+    \item In the underparameterized regime ($\gamma < 1$):
+    \begin{equation}
+    \operatorname{Var} \approx \sigma^2 \frac{\gamma}{1 - \gamma}.
+    \end{equation}
+    As $\gamma \to 1^-$, $\operatorname{Var} \to \infty$.
+    \item In the overparameterized regime ($\gamma > 1$):
+    \begin{equation}
+    \operatorname{Var} \approx \sigma^2 \frac{1}{\gamma - 1} = \sigma^2 \frac{N}{p - N}.
+    \end{equation}
+    As $\gamma \to \infty$ ($p \gg N$), $\operatorname{Var} \to 0$!
+\end{enumerate}
+\end{theorem}
+
+\paragraph{Physical Mechanism: Dispersion over Orthogonal Degrees of Freedom.}
+Why does variance vanish as $p \to \infty$?
+When $p > N$, the model must absorb $N$ noisy target values into $p$ available parameters.
+The minimum-norm condition $\|\mathbf{w}\|_2^2 = \sum_{j=1}^p w_j^2$ acts as an isotropic elastic potential.
+When $p$ is enormous, the noise energy $\boldsymbol{\epsilon}$ is distributed evenly across thousands of orthogonal coordinate directions. The projection of this dispersed weight vector along any single test vector $\mathbf{x}_{\mathrm{new}}$ has variance scaling as $\mathcal{O}(N/p) \to 0$.
+The model \textbf{interpolates the noise harmlessly}: the noise oscillates at ultra-high spatial frequencies in the null space of the data manifold, leaving predictions on the data manifold smooth and uncorrupted! This is the rigorous foundation of \textbf{Benign Overfitting} (Bartlett, Long, Lugosi, \& Tsigler, 2020).
+
+---
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[Exact Leave-One-Out Cross-Validation (LOOCV) Shortcut]
+Computing cross-validation naively requires retraining a model $N$ times, which is computationally prohibitive for large datasets.
+Let $\hat{\mathbf{y}} = \mathbf{S} \mathbf{y}$ be a linear smoother, where $S_{ii}$ is the $i$-th diagonal element of $\mathbf{S}$.
+Let $\hat{f}^{(-i)}(\mathbf{x}_i)$ denote the prediction at $\mathbf{x}_i$ obtained by fitting the linear model on the dataset $\mathcal{D} \setminus \{(\mathbf{x}_i, y_i)\}$ (with the $i$-th point completely removed).
+\begin{enumerate}
+    \item Using the Sherman-Morrison rank-1 matrix inversion lemma:
+    \begin{equation}
+    (\mathbf{A} - \mathbf{u}\mathbf{v}^\top)^{-1} = \mathbf{A}^{-1} + \frac{\mathbf{A}^{-1}\mathbf{u}\mathbf{v}^\top \mathbf{A}^{-1}}{1 - \mathbf{v}^\top \mathbf{A}^{-1}\mathbf{u}},
+    \end{equation}
+    prove the exact algebraic identity:
+    \begin{equation}
+    \label{eq:loocv_shortcut}
+    y_i - \hat{f}^{(-i)}(\mathbf{x}_i) = \frac{y_i - \hat{y}_i}{1 - S_{ii}}.
+    \end{equation}
+    \item Conclude that the exact Leave-One-Out Cross-Validation score can be computed from a \textbf{single model fit}:
+    \begin{equation}
+    \operatorname{LOOCV} = \frac{1}{N} \sum_{i=1}^N \left( \frac{y_i - \hat{y}_i}{1 - S_{ii}} \right)^2.
+    \end{equation}
+    \item Derive Generalized Cross-Validation (GCV) by replacing each individual leverage $S_{ii}$ with its average value $\frac{1}{N}\operatorname{tr}(\mathbf{S})$:
+    \begin{equation}
+    \operatorname{GCV} = \frac{\frac{1}{N} \sum_{i=1}^N (y_i - \hat{y}_i)^2}{\left( 1 - \frac{\operatorname{tr}(\mathbf{S})}{N} \right)^2}.
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Guided Steps / Proof Sketch:}
+\begin{itemize}
+    \item In OLS, $\mathbf{X}_{(-i)}^\top \mathbf{X}_{(-i)} = \mathbf{X}^\top \mathbf{X} - \mathbf{x}_i \mathbf{x}_i^\top$, which is a rank-1 downdate.
+    \item Apply Sherman-Morrison with $\mathbf{A} = \mathbf{X}^\top \mathbf{X}$ and $\mathbf{u} = \mathbf{v} = \mathbf{x}_i$.
+    \item Express $\hat{\mathbf{w}}_{(-i)} = (\mathbf{X}^\top \mathbf{X} - \mathbf{x}_i \mathbf{x}_i^\top)^{-1} (\mathbf{X}^\top \mathbf{y} - \mathbf{x}_i y_i)$ and simplify $\mathbf{x}_i^\top \hat{\mathbf{w}}_{(-i)}$.
+\end{itemize}
+\end{exercise}
+
+\begin{exercise}[SURE for Soft-Thresholding: The Lasso Connection]
+Consider observing $Y_j \sim \mathcal{N}(\mu_j, \sigma^2)$ for $j = 1, \dots, D$.
+The \textbf{soft-thresholding estimator} with threshold $\lambda > 0$ (the coordinate-wise proximal operator of the $\ell_1$ norm) is defined by:
+\begin{equation}
+\hat{\mu}_j^\lambda(Y_j) = \operatorname{sign}(Y_j) \max(0, |Y_j| - \lambda) = \begin{cases} Y_j - \lambda & \text{if } Y_j > \lambda, \\ 0 & \text{if } |Y_j| \le \lambda, \\ Y_j + \lambda & \text{if } Y_j < -\lambda. \end{cases}
+\end{equation}
+\begin{enumerate}
+    \item Write the estimator in perturbation form: $\hat{\mu}_j^\lambda(Y_j) = Y_j + g_j(Y_j)$. What is $g_j(Y_j)$?
+    \item Compute the weak derivative $g_j'(Y_j)$. Show that:
+    \begin{equation}
+    g_j'(Y_j) = - \mathbf{1}_{\{|Y_j| \le \lambda\}}.
+    \end{equation}
+    \item Apply Theorem~\eqref{thm:sure} to derive the explicit SURE objective for soft-thresholding:
+    \begin{equation}
+    \operatorname{SURE}(\lambda) = D \sigma^2 + \sum_{j=1}^D \min(Y_j^2, \lambda^2) - 2 \sigma^2 \sum_{j=1}^D \mathbf{1}_{\{|Y_j| \le \lambda\}}.
+    \end{equation}
+    \item Explain why this formula allows automatic, data-driven tuning of the $\ell_1$ regularization parameter $\lambda$ without requiring cross-validation.
+\end{enumerate}
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 3.2 (\textit{The Bias-Variance Decomposition}), pp. 147–152 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0147}). Complete derivations of expected squared loss and regularized variance reduction.
+    \end{itemize}
+    \item \textbf{Hastie, Trevor; Tibshirani, Robert; Friedman, Jerome} (\textit{The Elements of Statistical Learning}), 2nd ed., Springer 2009:
+    \begin{itemize}
+        \item Chapter 7.2–7.3 (\textit{Assessment and Model Selection: Bias, Variance, and Model Complexity}), pp. 219–223 (\texttt{trevor\_hastie\_robert\_tibshirani\_jerome\_friedman\_th\_p0219}).
+        \item Chapter 7.4–7.7 (\textit{Optimism of the Training Error Rate, In-Sample Error, and Stein's Method}), pp. 228–244.
+    \end{itemize}
+    \item \textbf{Stein, Charles} (\textit{Estimation of the Mean of a Multivariate Normal Distribution}), The Annals of Statistics, 1981:
+    \begin{itemize}
+        \item Seminal derivation of SURE and Gaussian integration by parts.
+    \end{itemize}
+    \item \textbf{Belkin, Mikhail; Hsu, Daniel; Ma, Siyuan; Mandal, Soumik} (\textit{Reconciling Modern Machine-Learning Practice and the Classical Bias-Variance Trade-Off}), PNAS 2019:
+    \begin{itemize}
+        \item The definitive foundation of double descent and minimum-norm interpolation.
+    \end{itemize}
+    \item \textbf{Bartlett, Peter L.; Long, Philip M.; Lugosi, G\'abor; Tsigler, Alexander} (\textit{Benign Overfitting in Linear Regression}), PNAS 2020:
+    \begin{itemize}
+        \item Spectral conditions on covariance eigenvalues for vanishing interpolation variance.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

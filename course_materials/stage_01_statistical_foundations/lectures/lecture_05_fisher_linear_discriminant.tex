@@ -1,0 +1,733 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 1: Statistical Foundations \& Decision Geometry} \\ 
+\large \textbf{Lecture 1.5: Linear Classification, Fisher's Linear Discriminant, and Rayleigh Quotients}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture derives linear discriminant analysis from variational and geometric first principles. Rooted in Lagrangian mechanics and the theory of coupled linear oscillators, we view classification as optimal dimensionality reduction onto a low-dimensional projection subspace maximizing a generalized Rayleigh quotient. We define between-class and within-class scatter tensors and prove that the optimal projection direction rotates the difference of sample centroids by the inverse pooled covariance matrix, eliminating internal correlation. We generalize to multi-class Fisher Linear Discriminant Analysis ($K > 2$), establishing the rank bound $\operatorname{rank}(\mathbf{S}_B) \le K - 1$. Next, we provide a complete proof of the exact algebraic equivalence between Fisher's discriminant and Ordinary Least Squares under 1-of-$K$ target coding, and analyze why least squares suffers from class masking. Finally, under Gaussian generative models, we prove that homoscedasticity produces linear decision boundaries (LDA) while heteroscedasticity produces quadratic hypersurfaces (QDA), unifying geometric discriminants with Bayesian posterior decision theory.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Coupled Oscillators and Generalized Rayleigh Quotients}
+
+In classical mechanics, the small-amplitude oscillations of a conservative system with $D$ degrees of freedom around a stable potential minimum are described by the Lagrangian:
+\begin{equation}
+\label{eq:coupled_oscillator_lagrangian}
+L(\mathbf{q}, \dot{\mathbf{q}}) = T - V = \frac{1}{2} \dot{\mathbf{q}}^\top \mathbf{M} \dot{\mathbf{q}} - \frac{1}{2} \mathbf{q}^\top \mathbf{K} \mathbf{q},
+\end{equation}
+where $\mathbf{M} \in \mathbb{S}_{++}^D$ is the symmetric positive definite mass (inertia) matrix, and $\mathbf{K} \in \mathbb{S}_{++}^D$ is the symmetric positive definite potential stiffness matrix.
+
+The Euler-Lagrange equations of motion are:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial L}{\partial \dot{\mathbf{q}}} \right) - \frac{\partial L}{\partial \mathbf{q}} = \mathbf{0} \implies \mathbf{M} \ddot{\mathbf{q}} + \mathbf{K} \mathbf{q} = \mathbf{0}.
+\end{equation}
+Assuming normal mode harmonic motion $\mathbf{q}(t) = \mathbf{v} e^{i \omega t}$, the acceleration is $\ddot{\mathbf{q}}(t) = -\omega^2 \mathbf{v} e^{i \omega t}$.
+Substituting this ansatz yields the fundamental \textbf{Generalized Eigenvalue Problem}:
+\begin{equation}
+\label{eq:generalized_eigenvalue_problem_physics}
+\mathbf{K} \mathbf{v} = \omega^2 \mathbf{M} \mathbf{v}.
+\end{equation}
+
+\subsection{The Rayleigh Quotient}
+
+The eigenfrequencies $\omega^2$ of the physical system are the stationary values of the \textbf{Rayleigh Quotient}:
+\begin{equation}
+\label{eq:rayleigh_quotient_physics}
+R(\mathbf{v}) \triangleq \frac{\mathbf{v}^\top \mathbf{K} \mathbf{v}}{\mathbf{v}^\top \mathbf{M} \mathbf{v}} = \frac{\text{Potential Energy}}{\text{Kinetic Energy Amplitude}}.
+\end{equation}
+
+\begin{theorem}[Courant-Fischer Minimax Principle]
+\label{thm:courant_fischer}
+Let $\mathbf{K}, \mathbf{M} \in \mathbb{S}_{++}^D$. The fundamental frequency (lowest normal mode) is the global minimum of the Rayleigh quotient:
+\begin{equation}
+\omega_1^2 = \min_{\mathbf{v} \neq \mathbf{0}} \frac{\mathbf{v}^\top \mathbf{K} \mathbf{v}}{\mathbf{v}^\top \mathbf{M} \mathbf{v}}.
+\end{equation}
+Subsequent eigenfrequencies $\omega_2^2 \le \dots \le \omega_D^2$ are obtained by successive constrained optimizations over subspaces $\mathbf{M}$-orthogonal to prior normal modes:
+\begin{equation}
+\omega_k^2 = \min_{\substack{\mathbf{v} \neq \mathbf{0} \\ \mathbf{v}^\top \mathbf{M} \mathbf{v}_j = 0, \; \forall j < k}} \frac{\mathbf{v}^\top \mathbf{K} \mathbf{v}}{\mathbf{v}^\top \mathbf{M} \mathbf{v}}.
+\end{equation}
+\end{theorem}
+
+\subsection{The Statistical Analogy: Separating Particle Clouds}
+
+Now, consider a physical ensemble of charged particles belonging to two distinct species (e.g., electrons and positrons, or two isotopes in a mass spectrometer). The particles form two spatial clouds in $D$-dimensional configuration space.
+Suppose we wish to project these points onto a 1-dimensional viewing axis $\mathbf{w} \in \mathbb{R}^D$.
+How should the measurement axis $\mathbf{w}$ be oriented?
+\begin{itemize}
+    \item We want the projected centers of mass of the two clouds to be as far apart as possible: this corresponds to maximizing the \textbf{between-class potential energy} $\mathbf{w}^\top \mathbf{S}_B \mathbf{w}$.
+    \item Simultaneously, we want the internal thermal dispersion of each cloud along the projection line to be as small as possible: this corresponds to minimizing the \textbf{within-class kinetic dispersion} $\mathbf{w}^\top \mathbf{S}_W \mathbf{w}$.
+\end{itemize}
+In 1936, Sir Ronald A. Fisher formalized this optimal trade-off as the maximization of a statistical Rayleigh quotient:
+\begin{equation}
+J(\mathbf{w}) \triangleq \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}.
+\end{equation}
+
+---
+
+\section{Dimensionality Reduction and Scatter Tensors (Binary Case)}
+
+Let $\mathcal{D} = \{(\mathbf{x}_n, y_n)\}_{n=1}^N$ be a dataset where $\mathbf{x}_n \in \mathbb{R}^D$ and $y_n \in \{\mathcal{C}_1, \mathcal{C}_2\}$.
+Let $N_1$ denote the number of points in class $\mathcal{C}_1$, and $N_2$ the number of points in $\mathcal{C}_2$, with $N = N_1 + N_2$.
+
+\subsection{Sample Centroids and Projected Means}
+
+The sample mean (center of mass) of each class in the original $D$-dimensional space is:
+\begin{equation}
+\label{eq:class_means}
+\mathbf{m}_1 \triangleq \frac{1}{N_1} \sum_{n \in \mathcal{C}_1} \mathbf{x}_n, \qquad \mathbf{m}_2 \triangleq \frac{1}{N_2} \sum_{n \in \mathcal{C}_2} \mathbf{x}_n.
+\end{equation}
+The global sample mean of the combined dataset is:
+\begin{equation}
+\mathbf{m} \triangleq \frac{1}{N} \sum_{n=1}^N \mathbf{x}_n = \frac{N_1}{N} \mathbf{m}_1 + \frac{N_2}{N} \mathbf{m}_2.
+\end{equation}
+
+Consider projecting each data point $\mathbf{x}_n \in \mathbb{R}^D$ onto a 1-dimensional line parameterized by a non-zero projection vector $\mathbf{w} \in \mathbb{R}^D$:
+\begin{equation}
+z_n \triangleq \mathbf{w}^\top \mathbf{x}_n.
+\end{equation}
+The projected sample means of the two classes are:
+\begin{equation}
+\mu_1 \triangleq \frac{1}{N_1} \sum_{n \in \mathcal{C}_1} z_n = \mathbf{w}^\top \mathbf{m}_1, \qquad \mu_2 \triangleq \frac{1}{N_2} \sum_{n \in \mathcal{C}_2} z_n = \mathbf{w}^\top \mathbf{m}_2.
+\end{equation}
+The distance between the projected centers of mass is:
+\begin{equation}
+\mu_2 - \mu_1 = \mathbf{w}^\top (\mathbf{m}_2 - \mathbf{m}_1).
+\end{equation}
+Squaring this separation:
+\begin{equation}
+\label{eq:projected_between_var}
+(\mu_2 - \mu_1)^2 = \left( \mathbf{w}^\top (\mathbf{m}_2 - \mathbf{m}_1) \right)^2 = \mathbf{w}^\top (\mathbf{m}_2 - \mathbf{m}_1)(\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{w}.
+\end{equation}
+
+\begin{definition}[Between-Class Scatter Matrix $\mathbf{S}_B$]
+The \textbf{between-class scatter matrix} for two classes is the rank-1 outer product:
+\begin{equation}
+\label{eq:sb_def_binary}
+\mathbf{S}_B \triangleq (\mathbf{m}_2 - \mathbf{m}_1)(\mathbf{m}_2 - \mathbf{m}_1)^\top \in \mathbb{R}^{D \times D}.
+\end{equation}
+The projected separation is precisely the quadratic form $(\mu_2 - \mu_1)^2 = \mathbf{w}^\top \mathbf{S}_B \mathbf{w}$.
+\end{definition}
+
+\subsection{Within-Class Scatter and Internal Variance}
+
+Maximizing $(\mu_2 - \mu_1)^2$ alone is not sufficient: if the projection axis $\mathbf{w}$ also aligns with the direction of maximum internal variance of each cloud, the projected clouds will widen and overlap heavily.
+We must quantify the internal dispersion of the projected points:
+\begin{equation}
+s_k^2 \triangleq \sum_{n \in \mathcal{C}_k} (z_n - \mu_k)^2 = \sum_{n \in \mathcal{C}_k} \left( \mathbf{w}^\top (\mathbf{x}_n - \mathbf{m}_k) \right)^2.
+\end{equation}
+Expanding the square:
+\begin{equation}
+s_k^2 = \mathbf{w}^\top \left[ \sum_{n \in \mathcal{C}_k} (\mathbf{x}_n - \mathbf{m}_k)(\mathbf{x}_n - \mathbf{m}_k)^\top \right] \mathbf{w} \triangleq \mathbf{w}^\top \mathbf{S}_k \mathbf{w},
+\end{equation}
+where $\mathbf{S}_k \in \mathbb{R}^{D \times D}$ is the scatter matrix of class $\mathcal{C}_k$.
+
+\begin{definition}[Within-Class Scatter Matrix $\mathbf{S}_W$]
+The total \textbf{within-class scatter matrix} $\mathbf{S}_W \in \mathbb{R}^{D \times D}$ is the sum of the individual class scatter matrices:
+\begin{equation}
+\label{eq:sw_def_binary}
+\mathbf{S}_W \triangleq \mathbf{S}_1 + \mathbf{S}_2 = \sum_{n \in \mathcal{C}_1} (\mathbf{x}_n - \mathbf{m}_1)(\mathbf{x}_n - \mathbf{m}_1)^\top + \sum_{n \in \mathcal{C}_2} (\mathbf{x}_n - \mathbf{m}_2)(\mathbf{x}_n - \mathbf{m}_2)^\top.
+\end{equation}
+The total internal variance of the projected data is:
+\begin{equation}
+\label{eq:projected_within_var}
+s_1^2 + s_2^2 = \mathbf{w}^\top \mathbf{S}_1 \mathbf{w} + \mathbf{w}^\top \mathbf{S}_2 \mathbf{w} = \mathbf{w}^\top \mathbf{S}_W \mathbf{w}.
+\end{equation}
+Note that $\mathbf{S}_W$ is related to the pooled sample covariance matrix $\boldsymbol{\Sigma}_{\mathrm{pool}}$ by:
+\begin{equation}
+\boldsymbol{\Sigma}_{\mathrm{pool}} = \frac{1}{N - 2} \mathbf{S}_W.
+\end{equation}
+\end{definition}
+
+---
+
+\section{The Fisher Criterion and Exact Analytical Solution}
+
+\begin{definition}[Fisher's Linear Discriminant Criterion]
+Fisher defined the objective function $J: \mathbb{R}^D \setminus \{\mathbf{0}\} \to [0, \infty)$ as the ratio of projected between-class scatter to projected within-class scatter:
+\begin{equation}
+\label{eq:fisher_criterion}
+J(\mathbf{w}) \triangleq \frac{(\mu_2 - \mu_1)^2}{s_1^2 + s_2^2} = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}.
+\end{equation}
+\end{definition}
+
+Notice that $J(\mathbf{w})$ is homogeneous of degree zero:
+\begin{equation}
+J(\alpha \mathbf{w}) = \frac{(\alpha \mathbf{w})^\top \mathbf{S}_B (\alpha \mathbf{w})}{(\alpha \mathbf{w})^\top \mathbf{S}_W (\alpha \mathbf{w})} = \frac{\alpha^2 \mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\alpha^2 \mathbf{w}^\top \mathbf{S}_W \mathbf{w}} = J(\mathbf{w}), \quad \forall \alpha \neq 0.
+\end{equation}
+The criterion depends strictly on the direction of $\mathbf{w}$, not its magnitude.
+
+\subsection{Variational Derivation of the Optimal Axis}
+
+\begin{theorem}[Fisher's Optimal Projection Vector]
+\label{thm:fisher_solution}
+Assume that the within-class scatter matrix $\mathbf{S}_W$ is non-singular.
+Then the projection vector $\mathbf{w}^*$ that maximizes the Fisher criterion $J(\mathbf{w})$ is given in closed form up to an arbitrary positive scalar multiple by:
+\begin{equation}
+\label{eq:fisher_optimal_w}
+\mathbf{w}^* \propto \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We differentiate $J(\mathbf{w})$ with respect to $\mathbf{w}$ using the vector quotient rule:
+\begin{equation}
+\nabla_\mathbf{w} J(\mathbf{w}) = \frac{\nabla_\mathbf{w}(\mathbf{w}^\top \mathbf{S}_B \mathbf{w}) \cdot (\mathbf{w}^\top \mathbf{S}_W \mathbf{w}) - (\mathbf{w}^\top \mathbf{S}_B \mathbf{w}) \cdot \nabla_\mathbf{w}(\mathbf{w}^\top \mathbf{S}_W \mathbf{w})}{(\mathbf{w}^\top \mathbf{S}_W \mathbf{w})^2}.
+\end{equation}
+Since $\mathbf{S}_B$ and $\mathbf{S}_W$ are symmetric matrices, $\nabla_\mathbf{w}(\mathbf{w}^\top \mathbf{S}\mathbf{w}) = 2 \mathbf{S}\mathbf{w}$.
+Substituting this into the gradient:
+\begin{equation}
+\nabla_\mathbf{w} J(\mathbf{w}) = \frac{2 \mathbf{S}_B \mathbf{w} (\mathbf{w}^\top \mathbf{S}_W \mathbf{w}) - 2 \mathbf{S}_W \mathbf{w} (\mathbf{w}^\top \mathbf{S}_B \mathbf{w})}{(\mathbf{w}^\top \mathbf{S}_W \mathbf{w})^2}.
+\end{equation}
+Setting the gradient to zero:
+\begin{equation}
+2 \mathbf{S}_B \mathbf{w} (\mathbf{w}^\top \mathbf{S}_W \mathbf{w}) - 2 \mathbf{S}_W \mathbf{w} (\mathbf{w}^\top \mathbf{S}_B \mathbf{w}) = \mathbf{0}.
+\end{equation}
+Divide the entire equation by $2 (\mathbf{w}^\top \mathbf{S}_W \mathbf{w})$:
+\begin{equation}
+\mathbf{S}_B \mathbf{w} - \left( \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}} \right) \mathbf{S}_W \mathbf{w} = \mathbf{0}.
+\end{equation}
+Recognizing the Fisher scalar $\lambda \triangleq J(\mathbf{w}) = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}$:
+\begin{equation}
+\label{eq:generalized_eigen_fisher}
+\mathbf{S}_B \mathbf{w} = \lambda \mathbf{S}_W \mathbf{w}.
+\end{equation}
+This is a \textbf{generalized eigenvalue problem}, identical to Equation~\eqref{eq:generalized_eigenvalue_problem_physics} in coupled oscillator mechanics.
+
+Now, exploit the rank-1 algebraic structure of $\mathbf{S}_B$:
+\begin{equation}
+\mathbf{S}_B \mathbf{w} = (\mathbf{m}_2 - \mathbf{m}_1)(\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{w} = \underbrace{\left[ (\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{w} \right]}_{\text{scalar } \kappa} (\mathbf{m}_2 - \mathbf{m}_1).
+\end{equation}
+Notice that for \textbf{any} vector $\mathbf{w}$, the vector $\mathbf{S}_B \mathbf{w}$ points strictly along the direction of the centroid difference $(\mathbf{m}_2 - \mathbf{m}_1)$!
+Substitute this back into the stationarity equation:
+\begin{equation}
+\kappa (\mathbf{m}_2 - \mathbf{m}_1) = \lambda \mathbf{S}_W \mathbf{w}.
+\end{equation}
+Since $\mathbf{S}_W$ is invertible:
+\begin{equation}
+\mathbf{w} = \left( \frac{\kappa}{\lambda} \right) \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1).
+\end{equation}
+Since any scalar scaling of $\mathbf{w}$ preserves the discriminant line, we discard the scalar factor $\kappa/\lambda$, yielding:
+\begin{equation}
+\mathbf{w}^* \propto \mathbf{S}_W^{-1} (\mathbf{m}_2 - \mathbf{m}_1). \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{Geometric Anatomy: The Whitening Transformation}
+
+Why is Fisher's optimal vector $\mathbf{S}_W^{-1}(\mathbf{m}_2 - \mathbf{m}_1)$ vastly superior to the naive Euclidean difference of means $\mathbf{w}_{\mathrm{naive}} = \mathbf{m}_2 - \mathbf{m}_1$?
+
+Consider the symmetric square-root decomposition of the within-class scatter matrix: $\mathbf{S}_W = \mathbf{S}_W^{1/2} \mathbf{S}_W^{1/2}$.
+Define the \textbf{whitening coordinate transformation}:
+\begin{equation}
+\label{eq:whitening_map}
+\mathbf{x}' \triangleq \mathbf{S}_W^{-1/2} \mathbf{x}.
+\end{equation}
+In the whitened coordinate system $\mathbf{x}'$:
+\begin{enumerate}
+    \item The transformed within-class scatter matrix becomes the identity matrix:
+    \begin{equation}
+    \mathbf{S}_W' = \mathbf{S}_W^{-1/2} \mathbf{S}_W \mathbf{S}_W^{-1/2} = \mathbf{I}_D.
+    \end{equation}
+    The internal variance is now perfectly isotropic (spherical).
+    \item The transformed class centroids are $\mathbf{m}_1' = \mathbf{S}_W^{-1/2} \mathbf{m}_1$ and $\mathbf{m}_2' = \mathbf{S}_W^{-1/2} \mathbf{m}_2$.
+    \item In spherical space, the optimal separating direction is trivially the straight Euclidean vector connecting the transformed means:
+    \begin{equation}
+    \mathbf{w}' = \mathbf{m}_2' - \mathbf{m}_1' = \mathbf{S}_W^{-1/2} (\mathbf{m}_2 - \mathbf{m}_1).
+    \end{equation}
+\end{enumerate}
+
+Now, project a point $\mathbf{x}'$ onto $\mathbf{w}'$:
+\begin{equation}
+z = \mathbf{w}'^\top \mathbf{x}' = \left( \mathbf{S}_W^{-1/2} (\mathbf{m}_2 - \mathbf{m}_1) \right)^\top \left( \mathbf{S}_W^{-1/2} \mathbf{x} \right) = (\mathbf{m}_2 - \mathbf{m}_1)^\top \mathbf{S}_W^{-1} \mathbf{x} = \mathbf{w}^{*\top} \mathbf{x}.
+\end{equation}
+Thus, Fisher's discriminant is the \textbf{pullback of the Euclidean centroid separator under the inverse within-class metric tensor}!
+The operator $\mathbf{S}_W^{-1}$ rotates the projection axis \textbf{away} from directions of high internal correlation, ensuring that elongated probability ellipsoids do not overlap along the projection line.
+
+---
+
+\section{Multi-Class Fisher Linear Discriminant Analysis ($K > 2$)}
+
+Now consider classification with $K > 2$ classes $\mathcal{C}_1, \mathcal{C}_2, \dots, \mathcal{C}_K$.
+Suppose we wish to reduce dimensionality from $D$ dimensions to $d$ dimensions, where $1 \le d \le D - 1$.
+The projection is defined by a matrix $\mathbf{W} \in \mathbb{R}^{D \times d}$ whose columns are $d$ projection vectors:
+\begin{equation}
+\mathbf{z} \triangleq \mathbf{W}^\top \mathbf{x} \in \mathbb{R}^d.
+\end{equation}
+
+\subsection{Multi-Class Scatter Tensors}
+
+Let $N_k$ be the number of samples in class $\mathcal{C}_k$, with $N = \sum_{k=1}^K N_k$.
+The sample mean of class $k$ is $\mathbf{m}_k = \frac{1}{N_k} \sum_{n \in \mathcal{C}_k} \mathbf{x}_n$, and the overall mean is $\mathbf{m} = \frac{1}{N} \sum_{k=1}^K N_k \mathbf{m}_k$.
+
+\begin{definition}[Multi-Class Within-Class Scatter Matrix]
+The multi-class within-class scatter matrix $\mathbf{S}_W \in \mathbb{R}^{D \times D}$ is:
+\begin{equation}
+\label{eq:sw_multiclass}
+\mathbf{S}_W \triangleq \sum_{k=1}^K \mathbf{S}_k = \sum_{k=1}^K \sum_{n \in \mathcal{C}_k} (\mathbf{x}_n - \mathbf{m}_k)(\mathbf{x}_n - \mathbf{m}_k)^\top.
+\end{equation}
+\end{definition}
+
+\begin{definition}[Multi-Class Between-Class Scatter Matrix]
+The multi-class between-class scatter matrix $\mathbf{S}_B \in \mathbb{R}^{D \times D}$ is:
+\begin{equation}
+\label{eq:sb_multiclass}
+\mathbf{S}_B \triangleq \sum_{k=1}^K N_k (\mathbf{m}_k - \mathbf{m})(\mathbf{m}_k - \mathbf{m})^\top.
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Fundamental Rank Limitation of $\mathbf{S}_B$]
+\label{prop:rank_sb}
+The between-class scatter matrix $\mathbf{S}_B$ has rank at most $K - 1$:
+\begin{equation}
+\label{eq:rank_sb_bound}
+\operatorname{rank}(\mathbf{S}_B) \le \min(D, \; K - 1).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+$\mathbf{S}_B$ is the sum of $K$ rank-1 outer products of vectors $(\mathbf{m}_k - \mathbf{m})$.
+However, these $K$ vectors are linearly dependent, because their weighted sum vanishes identically:
+\begin{equation}
+\sum_{k=1}^K N_k (\mathbf{m}_k - \mathbf{m}) = \sum_{k=1}^K N_k \mathbf{m}_k - \mathbf{m} \sum_{k=1}^K N_k = N \mathbf{m} - N \mathbf{m} = \mathbf{0}.
+\end{equation}
+Therefore, at most $K - 1$ of the displacement vectors $(\mathbf{m}_k - \mathbf{m})$ can be linearly independent.
+The rank of a sum of rank-1 matrices cannot exceed the dimension of the subspace spanned by their generating vectors:
+\begin{equation}
+\operatorname{rank}(\mathbf{S}_B) \le K - 1. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\paragraph{Profound Consequence for Dimensionality Reduction.}
+Because $\operatorname{rank}(\mathbf{S}_B) \le K - 1$, there exist at most $K - 1$ non-zero generalized eigenvalues.
+Consequently, multi-class Fisher LDA can project the data onto at most a \textbf{$(K - 1)$-dimensional subspace}!
+For example, for $K = 3$ classes, regardless of whether the original feature space has $D = 10$ or $D = 10{,}000$ dimensions, Fisher LDA can extract at most $d = 2$ discriminative axes.
+
+\subsection{The Multi-Class Matrix Criterion}
+
+Under the projection $\mathbf{z} = \mathbf{W}^\top \mathbf{x}$, the projected scatter matrices $\tilde{\mathbf{S}}_B, \tilde{\mathbf{S}}_W \in \mathbb{R}^{d \times d}$ are:
+\begin{equation}
+\tilde{\mathbf{S}}_B = \mathbf{W}^\top \mathbf{S}_B \mathbf{W}, \qquad \tilde{\mathbf{S}}_W = \mathbf{W}^\top \mathbf{S}_W \mathbf{W}.
+\end{equation}
+To scalarize this matrix ratio, we evaluate the ratio of determinants (measuring the hypervolume ratio of between-class to within-class ellipsoids):
+\begin{equation}
+\label{eq:multiclass_fisher_det}
+J(\mathbf{W}) \triangleq \frac{\det(\tilde{\mathbf{S}}_B)}{\det(\tilde{\mathbf{S}}_W)} = \frac{\det(\mathbf{W}^\top \mathbf{S}_B \mathbf{W})}{\det(\mathbf{W}^\top \mathbf{S}_W \mathbf{W})}.
+\end{equation}
+
+\begin{theorem}[Spectral Solution to Multi-Class Fisher LDA]
+\label{thm:multiclass_lda_solution}
+The optimal projection matrix $\mathbf{W}^* \in \mathbb{R}^{D \times d}$ maximizing $J(\mathbf{W})$ is constructed by taking as its columns the $d$ leading generalized eigenvectors of the system:
+\begin{equation}
+\label{eq:multiclass_eigenproblem}
+\mathbf{S}_B \mathbf{w}_j = \lambda_j \mathbf{S}_W \mathbf{w}_j \iff \mathbf{S}_W^{-1} \mathbf{S}_B \mathbf{w}_j = \lambda_j \mathbf{w}_j, \quad j = 1, \dots, d,
+\end{equation}
+corresponding to the $d$ largest eigenvalues $\lambda_1 \ge \lambda_2 \ge \dots \ge \lambda_d > 0$.
+\end{theorem}
+
+---
+
+\section{Exact Mathematical Equivalence between Least Squares and Fisher LDA}
+
+One of the most elegant classical discoveries in machine learning (Fisher, 1936; Bishop, 2006) is that Fisher's linear discriminant can be derived as the exact solution to an Ordinary Least Squares (OLS) regression problem under a specific target encoding.
+
+\subsection{Binary Target Encoding}
+
+Let $\mathcal{D} = \{(\mathbf{x}_n, y_n)\}_{n=1}^N$. We define scalar regression targets $t_n \in \mathbb{R}$ by:
+\begin{equation}
+\label{eq:fisher_target_coding}
+t_n \triangleq \begin{cases} \displaystyle +\frac{N}{N_1} & \text{if } \mathbf{x}_n \in \mathcal{C}_1, \\ \displaystyle -\frac{N}{N_2} & \text{if } \mathbf{x}_n \in \mathcal{C}_2. \end{cases}
+\end{equation}
+
+\begin{lemma}[Zero-Mean Target Property]
+The empirical sample mean of the targets $t_n$ vanishes identically:
+\begin{equation}
+\bar{t} \triangleq \frac{1}{N} \sum_{n=1}^N t_n = \frac{1}{N} \left[ \sum_{n \in \mathcal{C}_1} \left( \frac{N}{N_1} \right) + \sum_{n \in \mathcal{C}_2} \left( -\frac{N}{N_2} \right) \right] = \frac{1}{N} \left[ N_1 \frac{N}{N_1} - N_2 \frac{N}{N_2} \right] = 0.
+\end{equation}
+\end{lemma}
+
+\subsection{Least Squares Minimization}
+
+We fit a linear model $f(\mathbf{x}) = \mathbf{w}^\top \mathbf{x} + w_0$ by minimizing the sum of squared errors:
+\begin{equation}
+\label{eq:ols_classification_loss}
+E(\mathbf{w}, w_0) = \frac{1}{2} \sum_{n=1}^N \left( \mathbf{w}^\top \mathbf{x}_n + w_0 - t_n \right)^2.
+\end{equation}
+
+\begin{theorem}[Least Squares Equivalence Theorem]
+\label{thm:least_squares_equivalence}
+The parameter vector $\hat{\mathbf{w}}$ minimizing the squared error objective~\eqref{eq:ols_classification_loss} is strictly proportional to Fisher's linear discriminant:
+\begin{equation}
+\hat{\mathbf{w}} \propto \mathbf{S}_W^{-1} (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiate $E(\mathbf{w}, w_0)$ with respect to the scalar bias $w_0$:
+\begin{equation}
+\frac{\partial E}{\partial w_0} = \sum_{n=1}^N \left( \mathbf{w}^\top \mathbf{x}_n + w_0 - t_n \right) = 0.
+\end{equation}
+Using $\sum_{n=1}^N t_n = 0$:
+\begin{equation}
+N w_0 + \mathbf{w}^\top \sum_{n=1}^N \mathbf{x}_n = 0 \implies w_0 = -\mathbf{w}^\top \mathbf{m},
+\end{equation}
+where $\mathbf{m} = \frac{1}{N} \sum_{n=1}^N \mathbf{x}_n$ is the global centroid.
+Substitute $w_0 = -\mathbf{w}^\top \mathbf{m}$ into the objective:
+\begin{equation}
+E(\mathbf{w}) = \frac{1}{2} \sum_{n=1}^N \left( \mathbf{w}^\top (\mathbf{x}_n - \mathbf{m}) - t_n \right)^2.
+\end{equation}
+Differentiate $E(\mathbf{w})$ with respect to the weight vector $\mathbf{w}$ and set to zero:
+\begin{equation}
+\label{eq:ols_fisher_normal}
+\sum_{n=1}^N (\mathbf{x}_n - \mathbf{m}) (\mathbf{x}_n - \mathbf{m})^\top \mathbf{w} = \sum_{n=1}^N (\mathbf{x}_n - \mathbf{m}) t_n.
+\end{equation}
+
+\paragraph{Evaluation of the Right-Hand Side:}
+Using the definition of $t_n$:
+\begin{align}
+\sum_{n=1}^N (\mathbf{x}_n - \mathbf{m}) t_n &= \sum_{n \in \mathcal{C}_1} (\mathbf{x}_n - \mathbf{m}) \left( \frac{N}{N_1} \right) - \sum_{n \in \mathcal{C}_2} (\mathbf{x}_n - \mathbf{m}) \left( \frac{N}{N_2} \right) \nonumber \\
+&= \frac{N}{N_1} \left( \sum_{n \in \mathcal{C}_1} \mathbf{x}_n - N_1 \mathbf{m} \right) - \frac{N}{N_2} \left( \sum_{n \in \mathcal{C}_2} \mathbf{x}_n - N_2 \mathbf{m} \right) \nonumber \\
+&= \frac{N}{N_1} (N_1 \mathbf{m}_1 - N_1 \mathbf{m}) - \frac{N}{N_2} (N_2 \mathbf{m}_2 - N_2 \mathbf{m}) \nonumber \\
+&= N (\mathbf{m}_1 - \mathbf{m}) - N (\mathbf{m}_2 - \mathbf{m}) \nonumber \\
+&= N (\mathbf{m}_1 - \mathbf{m}_2).
+\end{align}
+
+\paragraph{Evaluation of the Left-Hand Side Matrix:}
+The matrix $\mathbf{S}_T \triangleq \sum_{n=1}^N (\mathbf{x}_n - \mathbf{m})(\mathbf{x}_n - \mathbf{m})^\top$ is the \textbf{Total Scatter Matrix}.
+We decompose $\mathbf{S}_T$ by splitting the sum over classes:
+\begin{align}
+\mathbf{S}_T &= \sum_{k=1}^2 \sum_{n \in \mathcal{C}_k} (\mathbf{x}_n - \mathbf{m}_k + \mathbf{m}_k - \mathbf{m})(\mathbf{x}_n - \mathbf{m}_k + \mathbf{m}_k - \mathbf{m})^\top \nonumber \\
+&= \sum_{k=1}^2 \sum_{n \in \mathcal{C}_k} (\mathbf{x}_n - \mathbf{m}_k)(\mathbf{x}_n - \mathbf{m}_k)^\top + \sum_{k=1}^2 N_k (\mathbf{m}_k - \mathbf{m})(\mathbf{m}_k - \mathbf{m})^\top \nonumber \\
+&= \mathbf{S}_W + \sum_{k=1}^2 N_k (\mathbf{m}_k - \mathbf{m})(\mathbf{m}_k - \mathbf{m})^\top.
+\end{align}
+Substitute the identity $\mathbf{m} = \frac{N_1 \mathbf{m}_1 + N_2 \mathbf{m}_2}{N}$:
+\begin{equation}
+\mathbf{m}_1 - \mathbf{m} = \mathbf{m}_1 - \frac{N_1 \mathbf{m}_1 + N_2 \mathbf{m}_2}{N} = \frac{N_2}{N}(\mathbf{m}_1 - \mathbf{m}_2),
+\end{equation}
+and similarly $\mathbf{m}_2 - \mathbf{m} = -\frac{N_1}{N}(\mathbf{m}_1 - \mathbf{m}_2)$.
+Therefore:
+\begin{align}
+\sum_{k=1}^2 N_k (\mathbf{m}_k - \mathbf{m})(\mathbf{m}_k - \mathbf{m})^\top &= N_1 \left( \frac{N_2}{N} \right)^2 (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top + N_2 \left( \frac{N_1}{N} \right)^2 (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top \nonumber \\
+&= \frac{N_1 N_2 (N_2 + N_1)}{N^2} (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top \nonumber \\
+&= \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top.
+\end{align}
+Thus, the total scatter matrix is:
+\begin{equation}
+\mathbf{S}_T = \mathbf{S}_W + \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top.
+\end{equation}
+
+\paragraph{Solving the Normal Equations:}
+Substitute $\mathbf{S}_T$ and the right-hand side back into Equation~\eqref{eq:ols_fisher_normal}:
+\begin{equation}
+\left( \mathbf{S}_W + \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)(\mathbf{m}_1 - \mathbf{m}_2)^\top \right) \mathbf{w} = N (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+Expand the second term on the left:
+\begin{equation}
+\mathbf{S}_W \mathbf{w} + \left[ \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)^\top \mathbf{w} \right] (\mathbf{m}_1 - \mathbf{m}_2) = N (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+Group the scalar multiples of $(\mathbf{m}_1 - \mathbf{m}_2)$ on the right-hand side:
+\begin{equation}
+\mathbf{S}_W \mathbf{w} = \underbrace{\left( N - \frac{N_1 N_2}{N} (\mathbf{m}_1 - \mathbf{m}_2)^\top \mathbf{w} \right)}_{\text{scalar } c} (\mathbf{m}_1 - \mathbf{m}_2).
+\end{equation}
+Multiplying by $\mathbf{S}_W^{-1}$:
+\begin{equation}
+\hat{\mathbf{w}} = c \, \mathbf{S}_W^{-1} (\mathbf{m}_1 - \mathbf{m}_2). \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{The Multi-Class Least Squares Masking Problem}
+
+While binary classification via Least Squares is mathematically equivalent to Fisher's discriminant, \textbf{multi-class classification ($K \ge 3$) via 1-of-$K$ Least Squares fails catastrophically}.
+This breakdown is called the \textbf{Masking Problem} (Hastie, Tibshirani, \& Friedman, 2009).
+
+\paragraph{Physical Mechanism of Class Masking.}
+Consider three classes $\mathcal{C}_1, \mathcal{C}_2, \mathcal{C}_3$ arranged linearly along a line in $\mathbb{R}^D$, with class 2 positioned geometrically between class 1 and class 3.
+In 1-of-$K$ coding, target vectors are orthogonal unit vectors $\mathbf{t}_1 = (1, 0, 0)^\top$, $\mathbf{t}_2 = (0, 1, 0)^\top$, $\mathbf{t}_3 = (0, 0, 1)^\top$.
+Because Ordinary Least Squares fits linear hyperplanes to minimize Euclidean distance, the linear model for class 2 must balance between the two distant classes 1 and 3.
+Because class 2 lies in the middle, the fitted linear function $\hat{f}_2(\mathbf{x}) = \mathbf{w}_2^\top \mathbf{x} + w_{0, 2}$ remains below $\max(\hat{f}_1(\mathbf{x}), \hat{f}_3(\mathbf{x}))$ for \textbf{every single point $\mathbf{x} \in \mathbb{R}^D$}.
+Consequently, class 2 is \textbf{completely masked}: the classifier never predicts class 2, resulting in massive misclassification error!
+Multi-class Fisher LDA avoids this fatal defect because it projects onto the $(K-1)$-dimensional subspace via the generalized eigenproblem rather than fitting rigid Euclidean hyperplanes directly to discrete targets.
+
+---
+
+\section{Gaussian Generative Models: LDA versus QDA}
+
+We now connect Fisher's geometric linear discriminant with probabilistic generative models and Bayes decision theory.
+
+\subsection{Multivariate Gaussian Class-Conditionals}
+
+Suppose nature generates data according to a generative mixture of $K$ multivariate Gaussian distributions:
+\begin{equation}
+\mathbf{x} \mid \mathcal{C}_k \sim \mathcal{N}(\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k), \quad \text{with prior class probabilities } P(\mathcal{C}_k) = \pi_k,
+\end{equation}
+where $\sum_{k=1}^K \pi_k = 1$ and $\pi_k > 0$.
+The class-conditional probability density is:
+\begin{equation}
+\label{eq:gaussian_class_conditional}
+p(\mathbf{x} \mid \mathcal{C}_k) = \frac{1}{(2\pi)^{D/2} |\boldsymbol{\Sigma}_k|^{1/2}} \exp\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}_k^{-1} (\mathbf{x} - \boldsymbol{\mu}_k) \right).
+\end{equation}
+
+By Bayes' theorem, the posterior probability of class $\mathcal{C}_k$ given observation $\mathbf{x}$ is:
+\begin{equation}
+P(\mathcal{C}_k \mid \mathbf{x}) = \frac{p(\mathbf{x} \mid \mathcal{C}_k) \pi_k}{\sum_{l=1}^K p(\mathbf{x} \mid \mathcal{C}_l) \pi_l}.
+\end{equation}
+Under $0$-$1$ loss, the Bayes optimal decision rule assigns $\mathbf{x}$ to the class with maximal posterior probability:
+\begin{equation}
+\delta^*(\mathbf{x}) = \arg\max_{k \in \{1, \dots, K\}} \ln \left[ p(\mathbf{x} \mid \mathcal{C}_k) \pi_k \right].
+\end{equation}
+
+\subsection{Linear Discriminant Analysis (LDA): The Homoscedastic Case}
+
+\begin{theorem}[Bayes Optimality of LDA under Homoscedasticity]
+\label{thm:lda_bayes}
+Assume all $K$ classes share an \textbf{identical covariance matrix}:
+\begin{equation}
+\boldsymbol{\Sigma}_1 = \boldsymbol{\Sigma}_2 = \dots = \boldsymbol{\Sigma}_K = \boldsymbol{\Sigma}.
+\end{equation}
+Then the Bayes optimal decision boundary between any pair of classes $k$ and $l$ is an \textbf{affine hyperplane} in $\mathbb{R}^D$, and the Bayes decision rule is equivalent to maximizing the \textbf{Linear Discriminant Function}:
+\begin{equation}
+\label{eq:lda_discriminant_function}
+\delta_k(\mathbf{x}) = \mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k - \frac{1}{2} \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k + \ln \pi_k.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the log-posterior numerator:
+\begin{align}
+\ln \left[ p(\mathbf{x} \mid \mathcal{C}_k) \pi_k \right] &= -\frac{D}{2} \ln(2\pi) - \frac{1}{2} \ln |\boldsymbol{\Sigma}| - \frac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}_k) + \ln \pi_k \nonumber \\
+&= -\frac{D}{2}\ln(2\pi) - \frac{1}{2}\ln|\boldsymbol{\Sigma}| - \frac{1}{2} \left[ \mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x} - 2 \mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k + \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k \right] + \ln \pi_k.
+\end{align}
+Notice that the terms $-\frac{D}{2}\ln(2\pi)$, $-\frac{1}{2}\ln|\boldsymbol{\Sigma}|$, and $-\frac{1}{2}\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}$ are \textbf{completely independent of the class index $k$}!
+Dropping these universal terms leaves:
+\begin{equation}
+\delta_k(\mathbf{x}) \triangleq \mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k - \frac{1}{2} \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k + \ln \pi_k.
+\end{equation}
+The decision boundary separating class $k$ and class $l$ is the set of points where $\delta_k(\mathbf{x}) = \delta_l(\mathbf{x})$:
+\begin{equation}
+\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_k - \boldsymbol{\mu}_l) - \frac{1}{2} \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k + \frac{1}{2} \boldsymbol{\mu}_l^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_l + \ln \frac{\pi_k}{\pi_l} = 0.
+\end{equation}
+This is an affine equation $\mathbf{w}^\top \mathbf{x} + w_0 = 0$ with normal vector:
+\begin{equation}
+\mathbf{w}_{kl} = \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_k - \boldsymbol{\mu}_l),
+\end{equation}
+which is identically Fisher's optimal linear discriminant direction!
+\end{proof}
+
+\subsection{Quadratic Discriminant Analysis (QDA): The Heteroscedastic Case}
+
+\begin{theorem}[Quadratic Decision Boundaries under Heteroscedasticity]
+\label{thm:qda_bayes}
+If the covariance matrices are unequal ($\boldsymbol{\Sigma}_k \neq \boldsymbol{\Sigma}_l$), the quadratic term $\mathbf{x}^\top \boldsymbol{\Sigma}_k^{-1} \mathbf{x}$ does not cancel.
+The Bayes optimal decision rule maximizes the \textbf{Quadratic Discriminant Function}:
+\begin{equation}
+\label{eq:qda_discriminant_function}
+\delta_k^{\mathrm{QDA}}(\mathbf{x}) = -\frac{1}{2} \ln |\boldsymbol{\Sigma}_k| - \frac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}_k^{-1} (\mathbf{x} - \boldsymbol{\mu}_k) + \ln \pi_k.
+\end{equation}
+The decision boundaries $\delta_k^{\mathrm{QDA}}(\mathbf{x}) = \delta_l^{\mathrm{QDA}}(\mathbf{x})$ are \textbf{quadratic hypersurfaces} (ellipsoids, hyperboloids, paraboloids) in $\mathbb{R}^D$.
+\end{theorem}
+
+\subsection{Regularized Discriminant Analysis (RDA)}
+
+In high dimensions ($D \gg 1$), estimating an unconstrained covariance matrix $\boldsymbol{\Sigma}_k$ requires estimating $\mathcal{O}(D^2)$ parameters per class, which quickly leads to overfitting and singular matrices.
+Jerome Friedman (1989) introduced \textbf{Regularized Discriminant Analysis (RDA)}, bridging the bias-variance tradeoff through a two-parameter convex shrinkage:
+\begin{align}
+\hat{\boldsymbol{\Sigma}}_k(\alpha) &\triangleq \alpha \hat{\boldsymbol{\Sigma}}_k + (1 - \alpha) \hat{\boldsymbol{\Sigma}}_{\mathrm{pool}}, \quad \alpha \in [0, 1], \label{eq:rda_shrinkage_alpha} \\
+\hat{\boldsymbol{\Sigma}}_k(\alpha, \gamma) &\triangleq (1 - \gamma) \hat{\boldsymbol{\Sigma}}_k(\alpha) + \frac{\gamma}{D} \operatorname{tr}(\hat{\boldsymbol{\Sigma}}_k(\alpha)) \mathbf{I}_D, \quad \gamma \in [0, 1]. \label{eq:rda_shrinkage_gamma}
+\end{align}
+\begin{itemize}
+    \item When $\alpha = 1, \gamma = 0$: QDA (flexible, high variance, low bias).
+    \item When $\alpha = 0, \gamma = 0$: LDA (moderate capacity, pooled covariance).
+    \item When $\alpha = 0, \gamma = 1$: Naive Bayes / Nearest Centroid (spherical, rigid, zero variance, high bias).
+\end{itemize}
+
+---
+
+\section{Nonlinear Discriminants: Kernel Fisher Discriminant Analysis (KFDA)}
+
+In many physical phenomena, distinct thermodynamic phases or quantum states are not linearly separable in the laboratory coordinate system $\mathbf{x} \in \mathbb{R}^D$.
+For example, two concentric spherical shells in phase space (e.g., states with energy $E_1 < \|\mathbf{x}\|^2 < E_2$ vs. states with $E_3 < \|\mathbf{x}\|^2 < E_4$) share identical centroids ($\mathbf{m}_1 \approx \mathbf{m}_2 \approx \mathbf{0}$) and identical isotropic within-class scatter ($\mathbf{S}_W \approx \sigma^2 \mathbf{I}$).
+Standard linear Fisher discriminant projects these concentric clouds onto overlapping intervals around zero, achieving \textbf{zero classification power}!
+
+To resolve this limitation, Mika et al. (1999) and Baudat and Anouar (2000) combined Fisher's variational principle with the theory of Reproducing Kernel Hilbert Spaces (RKHS) developed in Lecture 0.2.
+
+\subsection{Fisher's Criterion in a Hilbert Feature Space}
+
+Let $\Phi: \mathcal{X} \to \mathcal{H}_K$ be a non-linear mapping into a high- or infinite-dimensional Hilbert space $\mathcal{H}_K$ endowed with inner product $\langle \cdot, \cdot \rangle_{\mathcal{H}_K}$ and reproducing kernel:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}') = \langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K}.
+\end{equation}
+
+In $\mathcal{H}_K$, the class centroids are:
+\begin{equation}
+\mathbf{m}_1^\Phi \triangleq \frac{1}{N_1} \sum_{n \in \mathcal{C}_1} \Phi(\mathbf{x}_n), \qquad \mathbf{m}_2^\Phi \triangleq \frac{1}{N_2} \sum_{n \in \mathcal{C}_2} \Phi(\mathbf{x}_n).
+\end{equation}
+The Fisher criterion for a linear functional $\mathbf{w} \in \mathcal{H}_K$ is:
+\begin{equation}
+\label{eq:kernel_fisher_criterion}
+J(\mathbf{w}) = \frac{\langle \mathbf{w}, \mathbf{S}_B^\Phi \mathbf{w} \rangle_{\mathcal{H}_K}}{\langle \mathbf{w}, \mathbf{S}_W^\Phi \mathbf{w} \rangle_{\mathcal{H}_K}} = \frac{\left( \langle \mathbf{w}, \mathbf{m}_2^\Phi - \mathbf{m}_1^\Phi \rangle_{\mathcal{H}_K} \right)^2}{\sum_{k=1}^2 \sum_{n \in \mathcal{C}_k} \left( \langle \mathbf{w}, \Phi(\mathbf{x}_n) - \mathbf{m}_k^\Phi \rangle_{\mathcal{H}_K} \right)^2}.
+\end{equation}
+
+\subsection{The Kernel Trick and Dual Generalized Eigenproblem}
+
+By the \textbf{Representer Theorem} (Kimeldorf \& Wahba, 1971; Sch\"olkopf et al., 2001), any minimizer or maximizer of a regularized empirical risk functional over an RKHS must lie strictly in the linear span of the mapped data points:
+\begin{equation}
+\label{eq:kfda_representer}
+\mathbf{w} = \sum_{n=1}^N \alpha_n \Phi(\mathbf{x}_n), \quad \text{where } \boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_N)^\top \in \mathbb{R}^N.
+\end{equation}
+
+Now, project the centroid difference onto $\mathbf{w}$:
+\begin{align}
+\langle \mathbf{w}, \mathbf{m}_k^\Phi \rangle_{\mathcal{H}_K} &= \left\langle \sum_{i=1}^N \alpha_i \Phi(\mathbf{x}_i), \; \frac{1}{N_k} \sum_{j \in \mathcal{C}_k} \Phi(\mathbf{x}_j) \right\rangle_{\mathcal{H}_K} \nonumber \\
+&= \sum_{i=1}^N \alpha_i \left( \frac{1}{N_k} \sum_{j \in \mathcal{C}_k} k(\mathbf{x}_i, \mathbf{x}_j) \right) \triangleq \boldsymbol{\alpha}^\top \mathbf{M}_k,
+\end{align}
+where $\mathbf{M}_k \in \mathbb{R}^N$ is the vector of class-averaged kernel evaluations:
+\begin{equation}
+(\mathbf{M}_k)_i \triangleq \frac{1}{N_k} \sum_{j \in \mathcal{C}_k} k(\mathbf{x}_i, \mathbf{x}_j), \quad i = 1, \dots, N.
+\end{equation}
+The numerator of the Fisher criterion becomes:
+\begin{equation}
+\label{eq:kfda_numerator}
+\left( \langle \mathbf{w}, \mathbf{m}_2^\Phi - \mathbf{m}_1^\Phi \rangle_{\mathcal{H}_K} \right)^2 = \left( \boldsymbol{\alpha}^\top (\mathbf{M}_2 - \mathbf{M}_1) \right)^2 = \boldsymbol{\alpha}^\top \mathbf{M} \boldsymbol{\alpha},
+\end{equation}
+where $\mathbf{M} \triangleq (\mathbf{M}_2 - \mathbf{M}_1)(\mathbf{M}_2 - \mathbf{M}_1)^\top \in \mathbb{R}^{N \times N}$ is a rank-1 matrix.
+
+Now evaluate the denominator (the within-class scatter in $\mathcal{H}_K$):
+\begin{align}
+\sum_{n \in \mathcal{C}_k} \left( \langle \mathbf{w}, \Phi(\mathbf{x}_n) - \mathbf{m}_k^\Phi \rangle_{\mathcal{H}_K} \right)^2 &= \sum_{n \in \mathcal{C}_k} \left( \sum_{i=1}^N \alpha_i \left[ k(\mathbf{x}_i, \mathbf{x}_n) - (\mathbf{M}_k)_i \right] \right)^2 \nonumber \\
+&= \boldsymbol{\alpha}^\top \mathbf{K}_k \left( \mathbf{I}_{N_k} - \frac{1}{N_k} \mathbf{1}_{N_k} \mathbf{1}_{N_k}^\top \right) \mathbf{K}_k^\top \boldsymbol{\alpha},
+\end{align}
+where $\mathbf{K}_k \in \mathbb{R}^{N \times N_k}$ is the submatrix of the Gram matrix $\mathbf{K}$ with columns corresponding to class $\mathcal{C}_k$.
+Summing over both classes:
+\begin{equation}
+\label{eq:kfda_denominator}
+\langle \mathbf{w}, \mathbf{S}_W^\Phi \mathbf{w} \rangle_{\mathcal{H}_K} = \boldsymbol{\alpha}^\top \mathbf{N} \boldsymbol{\alpha},
+\end{equation}
+where:
+\begin{equation}
+\label{eq:n_matrix_kfda}
+\mathbf{N} \triangleq \sum_{k=1}^2 \mathbf{K}_k \left( \mathbf{I}_{N_k} - \frac{1}{N_k} \mathbf{1}_{N_k} \mathbf{1}_{N_k}^\top \right) \mathbf{K}_k^\top \in \mathbb{R}^{N \times N}.
+\end{equation}
+
+\subsection{Regularization and Closed-Form Solution}
+
+Substituting Equations~\eqref{eq:kfda_numerator} and \eqref{eq:kfda_denominator} into the Fisher criterion:
+\begin{equation}
+J(\boldsymbol{\alpha}) = \frac{\boldsymbol{\alpha}^\top \mathbf{M} \boldsymbol{\alpha}}{\boldsymbol{\alpha}^\top \mathbf{N} \boldsymbol{\alpha}}.
+\end{equation}
+Because the feature space $\mathcal{H}_K$ may be infinite-dimensional while we have only $N$ sample points, the matrix $\mathbf{N}$ is typically ill-conditioned or singular.
+To regularize the inversion, we add a Tikhonov penalty $\epsilon \mathbf{K}$ or $\epsilon \mathbf{I}_N$:
+\begin{equation}
+\mathbf{N}_\epsilon \triangleq \mathbf{N} + \epsilon \mathbf{K}, \quad \epsilon > 0.
+\end{equation}
+
+\begin{theorem}[Kernel Fisher Discriminant Solution]
+The optimal coefficient vector $\boldsymbol{\alpha}^*$ maximizing the regularized kernel Fisher criterion is given in closed form by:
+\begin{equation}
+\label{eq:kfda_optimal_alpha}
+\boldsymbol{\alpha}^* = \mathbf{N}_\epsilon^{-1} (\mathbf{M}_2 - \mathbf{M}_1).
+\end{equation}
+The predicted score for any fresh query observation $\mathbf{x} \in \mathbb{R}^D$ is:
+\begin{equation}
+y(\mathbf{x}) = \langle \mathbf{w}^*, \Phi(\mathbf{x}) \rangle_{\mathcal{H}_K} = \sum_{n=1}^N \alpha_n^* k(\mathbf{x}_n, \mathbf{x}).
+\end{equation}
+\end{theorem}
+
+By selecting a nonlinear kernel such as the Gaussian RBF kernel $k(\mathbf{x}, \mathbf{x}') = \exp(-\gamma \|\mathbf{x} - \mathbf{x}'\|_2^2)$, Kernel Fisher Discriminant Analysis constructs \textbf{arbitrarily complex nonlinear decision boundaries} in input space (including separating concentric spherical shells or disconnected clusters) using purely linear algebraic operations on the $N \times N$ Gram matrix!
+
+---
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[Courant-Fischer Proof for Generalized Eigenvalues]
+Let $\mathbf{A}, \mathbf{B} \in \mathbb{S}_{++}^D$. Consider the Rayleigh quotient $R(\mathbf{x}) = \frac{\mathbf{x}^\top \mathbf{A} \mathbf{x}}{\mathbf{x}^\top \mathbf{B} \mathbf{x}}$.
+\begin{enumerate}
+    \item Use the substitution $\mathbf{y} = \mathbf{B}^{1/2} \mathbf{x}$ to transform the generalized Rayleigh quotient into a standard Rayleigh quotient:
+    \begin{equation}
+    R(\mathbf{x}) = \frac{\mathbf{y}^\top \mathbf{C} \mathbf{y}}{\mathbf{y}^\top \mathbf{y}}, \quad \text{where } \mathbf{C} \triangleq \mathbf{B}^{-1/2} \mathbf{A} \mathbf{B}^{-1/2}.
+    \end{equation}
+    \item Prove that $\mathbf{C}$ is symmetric, and show that its eigenvalues $\lambda_1 \ge \dots \ge \lambda_D$ are identically the eigenvalues of the non-symmetric matrix $\mathbf{B}^{-1}\mathbf{A}$.
+    \item Conclude that the maximum of $R(\mathbf{x})$ is $\lambda_{\max}(\mathbf{B}^{-1}\mathbf{A})$, attained at $\mathbf{x}^* = \mathbf{B}^{-1/2} \mathbf{u}_1$, where $\mathbf{u}_1$ is the principal eigenvector of $\mathbf{C}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Analytical Demonstration of the Least Squares Masking Effect]
+Consider a 1-dimensional three-class problem with classes located at $x \in \{-1, 0, +1\}$.
+Suppose each class has $N$ observations located symmetrically around its mean:
+$\mathcal{C}_1: \{-1 - \epsilon, -1 + \epsilon\}$, $\mathcal{C}_2: \{-\epsilon, +\epsilon\}$, $\mathcal{C}_3: \{1 - \epsilon, 1 + \epsilon\}$.
+\begin{enumerate}
+    \item Set up the design matrix $\mathbf{X} \in \mathbb{R}^{6 \times 2}$ (with an intercept column) and 1-of-3 target matrix $\mathbf{T} \in \mathbb{R}^{6 \times 3}$.
+    \item Explicitly compute the OLS coefficient matrix $\hat{\mathbf{W}} = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{T}$.
+    \item Show that the predicted response for class 2 is a horizontal line $\hat{f}_2(x) = 1/3$, while $\hat{f}_1(x) = \frac{1}{3} - \frac{1}{2} x$ and $\hat{f}_3(x) = \frac{1}{3} + \frac{1}{2} x$.
+    \item Prove that $\max(\hat{f}_1(x), \hat{f}_3(x)) > \hat{f}_2(x)$ for all $x \in \mathbb{R} \setminus \{0\}$, proving that class 2 is completely masked!
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Bhattacharyya Distance and the Chernoff Bound]
+Let $p_1 = \mathcal{N}(\boldsymbol{\mu}_1, \boldsymbol{\Sigma})$ and $p_2 = \mathcal{N}(\boldsymbol{\mu}_2, \boldsymbol{\Sigma})$ be two Gaussian distributions with equal priors $\pi_1 = \pi_2 = 1/2$.
+\begin{enumerate}
+    \item Evaluate the Bhattacharyya coefficient $\rho \triangleq \int_{\mathbb{R}^D} \sqrt{p_1(\mathbf{x}) p_2(\mathbf{x})} \, d\mathbf{x}$ by completing the square in the Gaussian exponent.
+    \item Show that $\rho = \exp\left( -\frac{1}{8} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2)^\top \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2) \right)$.
+    \item Show that the Bayes misclassification error is upper-bounded by:
+    \begin{equation}
+    P_e^* \le \frac{1}{2} \exp\left( -\frac{1}{8} d_{\mathrm{Maha}}^2(\boldsymbol{\mu}_1, \boldsymbol{\mu}_2) \right),
+    \end{equation}
+    where $d_{\mathrm{Maha}}(\boldsymbol{\mu}_1, \boldsymbol{\mu}_2) \triangleq \sqrt{(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2)^\top \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2)}$ is the Mahalanobis distance.
+\end{enumerate}
+\end{exercise}
+
+---
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Bishop, Christopher M.} (\textit{Pattern Recognition and Machine Learning}), Springer 2006:
+    \begin{itemize}
+        \item Chapter 4.1.4–4.1.6 (\textit{Fisher's Linear Discriminant and Least Squares Relation}), pp. 186–196 (\texttt{bishop\_pattern\_recognition\_and\_machine\_learning\_sp\_p0186}). Full derivations of binary and multi-class Fisher criteria.
+        \item Chapter 4.2.1–4.2.2 (\textit{Probabilistic Generative Models: Continuous Inputs and Gaussian Class Conditionals}), pp. 196–205.
+    \end{itemize}
+    \item \textbf{Hastie, Trevor; Tibshirani, Robert; Friedman, Jerome} (\textit{The Elements of Statistical Learning}), 2nd ed., Springer 2009:
+    \begin{itemize}
+        \item Chapter 4.3 (\textit{Linear Discriminant Analysis and Regularized Discriminants}), pp. 106–119 (\texttt{trevor\_hastie\_robert\_tibshirani\_jerome\_friedman\_th\_p0106}). Geometric derivations of LDA, QDA, and the multi-class masking problem.
+    \end{itemize}
+    \item \textbf{Fisher, Ronald A.} (\textit{The Use of Multiple Measurements in Taxonomic Problems}), Annals of Eugenics 7(2), 1936:
+    \begin{itemize}
+        \item Foundational paper proposing the discriminant criterion on the Iris dataset.
+    \end{itemize}
+    \item \textbf{Rao, C. Radhakrishna} (\textit{The Utilization of Multiple Measurements in Problems of Biological Classification}), J. Royal Stat. Soc. B, 1948:
+    \begin{itemize}
+        \item Extension of Fisher LDA to multi-class classification and Mahalanobis metric geometries.
+    \end{itemize}
+    \item \textbf{Friedman, Jerome H.} (\textit{Regularized Discriminant Analysis}), JASA 1989:
+    \begin{itemize}
+        \item Formulation of the RDA two-parameter shrinkage covariance estimator.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

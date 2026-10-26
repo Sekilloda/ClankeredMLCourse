@@ -1,0 +1,750 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Lecture 5.3: The Evidence Lower Bound, Variational Duality, \& Non-Equilibrium Dissipation}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture establishes a deep theoretical synthesis connecting the Evidence Lower Bound (ELBO) to non-equilibrium thermodynamics, convex analysis, and information geometry. We prove that the variational approximation gap is identical to microscopic dissipated work and thermodynamic entropy production, grounding the ELBO in the Jarzynski equality and the second law of thermodynamics. We derive the Gibbs-Bogoliubov-Feynman variational inequality from quantum statistical mechanics, demonstrating how it unifies field theory and Bayesian inference. We formulate the log-partition function through Fenchel-Legendre duality as a supremum over the marginal polytope, revealing mean-field inference as a non-convex inner approximation and contrasting it with tree-reweighted convex upper bounds. Finally, we analyze multi-sample variational bounds (Importance Weighted Autoencoders, IWAE), proving monotonic tightening $\mathcal{L}_1 \le \mathcal{L}_2 \le \dots \le \ln p(\mathbf{x})$ via combinatorial permutation conditioning, and provide complete analytical solutions for anharmonic quantum oscillators and non-equilibrium work distributions.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Non-Equilibrium Thermodynamics and the Jarzynski Equality}
+\label{sec:physical_scaffolding}
+
+In classical macroscopic thermodynamics, the Second Law of Thermodynamics dictates that when a physical system is driven from an initial equilibrium state $A$ to a final state $B$ by performing macroscopic work $W$ in thermal contact with a single heat bath at temperature $T$, the average work done on the system can never be less than the equilibrium Helmholtz free energy difference $\Delta F \triangleq F_B - F_A$:
+\begin{equation}
+\label{eq:clausius_second_law}
+\langle W \rangle \ge \Delta F.
+\end{equation}
+If the process is conducted quasi-statically (infinitely slowly through a continuous sequence of equilibrium states), the transformation is reversible, and the work achieves the minimum possible bound: $\langle W \rangle_{\text{rev}} = \Delta F$.
+However, if the protocol is executed in finite time, the process is fundamentally irreversible.
+Thermal fluctuations, frictional damping, and non-equilibrium drag dissipate energy into the heat reservoir.
+We define the \textbf{dissipated work} $W_{\text{diss}}$:
+\begin{equation}
+\label{eq:dissipated_work_def}
+W_{\text{diss}} \triangleq \langle W \rangle - \Delta F \ge 0.
+\end{equation}
+By the Clausius-Planck relation, this dissipated work is directly proportional to the total entropy produced during the process:
+\begin{equation}
+\label{eq:entropy_production_dissipation}
+S_{\text{prod}} = \frac{W_{\text{diss}}}{T} \ge 0.
+\end{equation}
+
+\subsection{Microscopic Fluctuation Theorems: The Jarzynski Equality}
+
+For macroscopic systems consisting of $10^{23}$ particles, fluctuations in the work $W$ are vanishingly small ($\sigma_W / \langle W \rangle \sim 10^{-11}$), and the inequality \eqref{eq:clausius_second_law} is observed as a strict deterministic law.
+However, in nanoscale physical systems (such as a single DNA molecule stretched by optical tweezers, or a molecular motor) and in computational algorithms, the work $W$ performed along a microscopic trajectory is a fluctuating random variable governed by a non-equilibrium probability distribution $P(W)$.
+Remarkably, in 1997, Christopher Jarzynski discovered an exact mathematical identity that holds for \emph{arbitrarily rapid, far-from-equilibrium driving protocols}:
+\begin{theorem}[The Jarzynski Equality (1997)]
+\label{thm:jarzynski_equality}
+Let a system in initial thermal equilibrium with a heat reservoir at inverse temperature $\beta = \frac{1}{k_B T}$ be driven to a new parameter configuration along any external protocol $\lambda(t)$ for $t \in [0, \tau]$.
+Then:
+\begin{equation}
+\label{eq:jarzynski_master}
+\left\langle e^{-\beta W} \right\rangle = e^{-\beta \Delta F},
+\end{equation}
+where the bracket $\langle \cdot \rangle$ denotes an expectation over all microscopic phase-space trajectories.
+\end{theorem}
+
+\subsection{The Thermodynamic Origin of Jensen's Inequality and the ELBO}
+
+The second law inequality $\langle W \rangle \ge \Delta F$ is not an independent postulate; it is an immediate mathematical consequence of the convexity of the exponential function applied to the Jarzynski equality!
+Because $f(u) = e^{-u}$ is strictly convex, Jensen's inequality states that $\langle e^{-\beta W} \rangle \ge e^{-\beta \langle W \rangle}$.
+Applying this to \eqref{eq:jarzynski_master}:
+\begin{align}
+e^{-\beta \Delta F} = \left\langle e^{-\beta W} \right\rangle &\ge e^{-\beta \langle W \rangle}.
+\end{align}
+Taking the natural logarithm of both sides (a strictly monotonic increasing function):
+\begin{align}
+-\beta \Delta F &\ge -\beta \langle W \rangle.
+\end{align}
+Dividing by $-\beta < 0$ reverses the inequality:
+\begin{equation}
+\label{eq:second_law_derived}
+\langle W \rangle \ge \Delta F \iff \Delta F \le \langle W \rangle.
+\end{equation}
+
+Now observe the astounding mathematical isomorphism with Bayesian inference:
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Thermodynamics} & \textbf{Statistical Mechanics Object} & \textbf{Machine Learning / Inference Object} \\
+\midrule
+Equilibrium Free Energy & $-\beta \Delta F = \ln \left( \frac{Z_B}{Z_A} \right)$ & Marginal Log-Likelihood: $\ln p(\mathbf{x})$ \\
+Microscopic Trajectory & Phase space path $\Gamma = (\mathbf{q}(t), \mathbf{p}(t))$ & Latent configuration sample $\mathbf{z} \sim q(\mathbf{z})$ \\
+Fluctuating Work & $e^{-\beta W(\Gamma)}$ & Unnormalized Importance Weight: $w(\mathbf{z}) = \frac{p(\mathbf{x}, \mathbf{z})}{q(\mathbf{z})}$ \\
+Jarzynski Equality & $\langle e^{-\beta W} \rangle = e^{-\beta \Delta F}$ & Exact Normalization: $\mathbb{E}_{q}\left[ \frac{p(\mathbf{x}, \mathbf{z})}{q(\mathbf{z})} \right] = p(\mathbf{x})$ \\
+Second Law Inequality & $-\beta \Delta F \ge -\beta \langle W \rangle$ & Evidence Lower Bound: $\ln p(\mathbf{x}) \ge \mathcal{L}_{\text{ELBO}}(q)$ \\
+Dissipated Work & $\beta W_{\text{diss}} = \beta(\langle W \rangle - \Delta F) \ge 0$ & KL Divergence Gap: $\mathbb{D}_{\text{KL}}(q \parallel p(\cdot \mid \mathbf{x})) \ge 0$ \\
+\bottomrule
+\end{tabular}
+\caption{Exact physical isomorphism between non-equilibrium work fluctuations and variational Bayesian inference.}
+\label{tab:thermo_ml_isomorphism}
+\end{table}
+
+\begin{proposition}[The ELBO Gap is Dissipated Thermodynamic Work]
+The gap between the true marginal log-likelihood $\ln p(\mathbf{x})$ and the Evidence Lower Bound $\mathcal{L}(q)$ is identically the dimensionless dissipated work $W_{\text{diss}} / k_B T$ produced when forcing the prior into the variational distribution:
+\begin{equation}
+\label{eq:elbo_gap_is_dissipation}
+\ln p(\mathbf{x}) - \mathcal{L}(q) = \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}) \right) = \beta W_{\text{diss}} \ge 0.
+\end{equation}
+Variational inference is the optimization of a driving protocol to minimize thermodynamic irreversibility and entropy production.
+\end{proposition}
+
+\section{The Gibbs-Bogoliubov-Feynman Variational Inequality}
+\label{sec:gibbs_bogoliubov}
+
+Long before modern computer science, quantum physicists faced the identical challenge of calculating partition functions for interacting quantum field theories.
+In 1955, Richard Feynman formulated his variational path integral theory of the polaron (an electron interacting with the phonon field of a crystal lattice), utilizing what is known in physics as the \textbf{Gibbs-Bogoliubov-Feynman (GBF) Inequality}.
+
+\subsection{Derivation of the GBF Inequality}
+
+Let $\mathcal{H}$ be the true, intractable Hamiltonian of a physical system, and let $\mathcal{H}_0$ be a tractable, simplified reference Hamiltonian parameterized by variational parameters.
+The true canonical partition function and true Helmholtz free energy are:
+\begin{equation}
+\label{eq:true_quantum_partition}
+Z = \int e^{-\beta \mathcal{H}(\mathbf{z})} d\mathbf{z}, \quad F = -\frac{1}{\beta} \ln Z.
+\end{equation}
+The reference system has partition function, free energy, and equilibrium distribution:
+\begin{equation}
+\label{eq:ref_quantum_partition}
+Z_0 = \int e^{-\beta \mathcal{H}_0(\mathbf{z})} d\mathbf{z}, \quad F_0 = -\frac{1}{\beta} \ln Z_0, \quad q_0(\mathbf{z}) = \frac{1}{Z_0} e^{-\beta \mathcal{H}_0(\mathbf{z})}.
+\end{equation}
+We rewrite the true partition function $Z$ by inserting the reference measure $q_0(\mathbf{z})$:
+\begin{align}
+Z &= \int e^{-\beta \mathcal{H}(\mathbf{z})} d\mathbf{z} = \int e^{-\beta \mathcal{H}_0(\mathbf{z})} e^{-\beta (\mathcal{H}(\mathbf{z}) - \mathcal{H}_0(\mathbf{z}))} d\mathbf{z} \nonumber \\
+&= Z_0 \int q_0(\mathbf{z}) \exp\left( -\beta \left[ \mathcal{H}(\mathbf{z}) - \mathcal{H}_0(\mathbf{z}) \right] \right) d\mathbf{z} \nonumber \\
+&= Z_0 \left\langle \exp\left( -\beta \left[ \mathcal{H} - \mathcal{H}_0 \right] \right) \right\rangle_0,
+\label{eq:z_ratio_gbf}
+\end{align}
+where $\langle \cdot \rangle_0$ denotes the expectation taken with respect to the reference distribution $q_0$.
+Taking the natural logarithm of both sides and multiplying by $-1/\beta$:
+\begin{equation}
+\label{eq:free_energy_ratio}
+F = F_0 - \frac{1}{\beta} \ln \left\langle \exp\left( -\beta \left[ \mathcal{H} - \mathcal{H}_0 \right] \right) \right\rangle_0.
+\end{equation}
+Applying Jensen's inequality to the strictly concave function $\ln(u)$:
+\begin{equation}
+\ln \left\langle \exp\left( -\beta \left[ \mathcal{H} - \mathcal{H}_0 \right] \right) \right\rangle_0 \ge \left\langle \ln \exp\left( -\beta \left[ \mathcal{H} - \mathcal{H}_0 \right] \right) \right\rangle_0 = -\beta \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0.
+\end{equation}
+Multiplying by $-1/\beta < 0$ reverses the inequality:
+\begin{equation}
+\label{eq:gbf_inequality_final}
+F \le F_0 + \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0 \triangleq F_{\text{var}}.
+\end{equation}
+\begin{theorem}[Gibbs-Bogoliubov-Feynman Variational Principle]
+The true Helmholtz free energy $F$ of any physical system is bounded from above by the variational free energy $F_{\text{var}} = F_0 + \langle \mathcal{H} - \mathcal{H}_0 \rangle_0$, evaluated under any reference Hamiltonian $\mathcal{H}_0$.
+The optimal variational parameters minimize $F_{\text{var}}$, providing the tightest upper bound on $F$.
+\end{theorem}
+Recalling that the machine learning Evidence Lower Bound satisfies $\mathcal{L}(q) = -F_{\text{var}}$ at $\beta = 1$, we see that \eqref{eq:gbf_inequality_final} is identically:
+\begin{equation}
+-\ln p(\mathbf{x}) \le -\mathcal{L}(q) \iff \ln p(\mathbf{x}) \ge \mathcal{L}(q).
+\end{equation}
+The ELBO is precisely the negative Gibbs-Bogoliubov variational bound!
+
+\section{Convex Analysis and Fenchel-Legendre Duality in Inference}
+\label{sec:convex_duality}
+
+We now elevate the discussion to modern convex analysis and the geometric theory of exponential families (Wainwright \& Jordan, 2008).
+
+\subsection{The Log-Partition Function as a Convex Generating Functional}
+
+Recall from Stage 4 that a minimal exponential family has density:
+\begin{equation}
+\label{eq:exp_family_canonical}
+p_{\boldsymbol{\theta}}(\mathbf{x}) = \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right),
+\end{equation}
+where $\boldsymbol{\theta} \in \Omega \subseteq \mathbb{R}^D$ is the natural parameter vector, $\mathbf{u}(\mathbf{x}) \in \mathbb{R}^D$ is the vector of sufficient statistics, and $A(\boldsymbol{\theta})$ is the \textbf{log-partition function}:
+\begin{equation}
+\label{eq:log_partition_integral}
+A(\boldsymbol{\theta}) \triangleq \ln \int_{\mathcal{X}} \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) \right) d\mathbf{x}.
+\end{equation}
+In Theorem~4.1 of Stage 4, we proved that $A(\boldsymbol{\theta})$ is strictly convex on $\Omega$, with gradient yielding the expectation parameters:
+\begin{equation}
+\label{eq:gradient_is_mean}
+\nabla A(\boldsymbol{\theta}) = \mathbb{E}_{\boldsymbol{\theta}}[\mathbf{u}(\mathbf{x})] \equiv \boldsymbol{\mu} \in \mathcal{M},
+\end{equation}
+where $\mathcal{M}$ is the \textbf{marginal polytope} (or mean parameter space):
+\begin{equation}
+\label{eq:marginal_polytope_def}
+\mathcal{M} \triangleq \left\{ \boldsymbol{\mu} \in \mathbb{R}^D : \exists p \text{ s.t. } \mathbb{E}_p[\mathbf{u}(\mathbf{x})] = \boldsymbol{\mu} \right\}.
+\end{equation}
+
+\subsection{The Fenchel-Legendre Conjugate}
+
+For any convex function $f: \mathbb{R}^D \to (-\infty, +\infty]$, its \textbf{Fenchel-Legendre dual} (or convex conjugate) $f^*: \mathbb{R}^D \to (-\infty, +\infty]$ is defined by:
+\begin{equation}
+\label{eq:fenchel_conjugate_def}
+f^*(\boldsymbol{\mu}) \triangleq \sup_{\boldsymbol{\theta} \in \Omega} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} - f(\boldsymbol{\theta}) \right\}.
+\end{equation}
+Let us evaluate the Fenchel dual of the log-partition function $A(\boldsymbol{\theta})$:
+\begin{equation}
+\label{eq:a_star_def}
+A^*(\boldsymbol{\mu}) \triangleq \sup_{\boldsymbol{\theta} \in \Omega} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}) \right\}.
+\end{equation}
+The supremum is attained at the parameter vector $\boldsymbol{\theta}(\boldsymbol{\mu})$ satisfying the first-order stationarity condition:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \left( \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}) \right) = \boldsymbol{\mu} - \nabla A(\boldsymbol{\theta}) = \mathbf{0} \implies \nabla A(\boldsymbol{\theta}(\boldsymbol{\mu})) = \boldsymbol{\mu}.
+\end{equation}
+Substituting this maximizing value $\boldsymbol{\theta}(\boldsymbol{\mu})$ back into \eqref{eq:a_star_def}:
+\begin{align}
+A^*(\boldsymbol{\mu}) &= \boldsymbol{\theta}(\boldsymbol{\mu})^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}(\boldsymbol{\mu})) \nonumber \\
+&= \boldsymbol{\theta}(\boldsymbol{\mu})^\top \mathbb{E}_{\boldsymbol{\theta}(\boldsymbol{\mu})}[\mathbf{u}(\mathbf{x})] - A(\boldsymbol{\theta}(\boldsymbol{\mu})) \nonumber \\
+&= \mathbb{E}_{\boldsymbol{\theta}(\boldsymbol{\mu})} \left[ \boldsymbol{\theta}(\boldsymbol{\mu})^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}(\boldsymbol{\mu})) \right] \nonumber \\
+&= \mathbb{E}_{\boldsymbol{\theta}(\boldsymbol{\mu})} \left[ \ln p_{\boldsymbol{\theta}(\boldsymbol{\mu})}(\mathbf{x}) \right] = -\mathcal{H}[p_{\boldsymbol{\theta}(\boldsymbol{\mu})}].
+\label{eq:a_star_is_negative_entropy}
+\end{align}
+\begin{theorem}[Information Duality of Exponential Families]
+\label{thm:information_duality}
+The Fenchel-Legendre conjugate of the log-partition function $A(\boldsymbol{\theta})$ is identically the negative Gibbs-Shannon entropy $-S(\boldsymbol{\mu})$ of the member of the exponential family with mean parameter $\boldsymbol{\mu}$:
+\begin{equation}
+\label{eq:a_star_entropy_identity}
+A^*(\boldsymbol{\mu}) = -S(\boldsymbol{\mu}) = \int_{\mathcal{X}} p_{\boldsymbol{\theta}(\boldsymbol{\mu})}(\mathbf{x}) \ln p_{\boldsymbol{\theta}(\boldsymbol{\mu})}(\mathbf{x}) d\mathbf{x}, \quad \text{for } \boldsymbol{\mu} \in \mathcal{M}.
+\end{equation}
+If $\boldsymbol{\mu} \notin \mathcal{M}$, $A^*(\boldsymbol{\mu}) = +\infty$.
+\end{theorem}
+
+\subsection{The Variational Master Representation of Partition Functions}
+
+By the \textbf{Fenchel-Moreau Biconjugation Theorem}, since $A(\boldsymbol{\theta})$ is a closed, proper, lower-semicontinuous convex function, it is equal to its second conjugate: $A^{**}(\boldsymbol{\theta}) = A(\boldsymbol{\theta})$.
+Therefore, we invert the Legendre transform:
+\begin{theorem}[Wainwright-Jordan Variational Representation]
+\label{thm:wainwright_jordan_rep}
+For any natural parameter vector $\boldsymbol{\theta}$, the exact log-partition function admits the variational representation:
+\begin{equation}
+\label{eq:variational_partition_master}
+A(\boldsymbol{\theta}) = \sup_{\boldsymbol{\mu} \in \mathcal{M}} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} - A^*(\boldsymbol{\mu}) \right\} = \sup_{\boldsymbol{\mu} \in \mathcal{M}} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} + S(\boldsymbol{\mu}) \right\},
+\end{equation}
+where $\mathcal{M}$ is the marginal polytope and $S(\boldsymbol{\mu})$ is the entropy.
+\end{theorem}
+Equation \eqref{eq:variational_partition_master} is an exact, non-approximated variational optimization problem!
+It states that computing the normalizer of any graphical model is identical to maximizing a linear energy term plus entropy over the marginal polytope.
+Why, then, is inference intractable?
+Inference is intractable for two distinct, fundamental geometric reasons:
+\begin{enumerate}
+    \item \textbf{Intractable Constraint Set:} The marginal polytope $\mathcal{M}$ is defined by an exponential number of facet inequalities (facet enumeration is NP-hard).
+    \item \textbf{Intractable Objective Function:} The entropy function $S(\boldsymbol{\mu})$ does not possess a closed-form analytical expression in terms of $\boldsymbol{\mu}$ for general graphs with loops.
+\end{enumerate}
+
+\subsection{Mean-Field as Inner Approximation vs. TRW as Outer Approximation}
+
+This geometric perspective immediately clarifies the entire landscape of approximate inference algorithms:
+\begin{itemize}
+    \item \textbf{Mean-Field (Inner Approximation):}\quad
+    Restrict optimization from the true polytope $\mathcal{M}$ to the non-convex subset of factorized mean parameters:
+    \begin{equation}
+    \mathcal{M}_{\text{MF}} \triangleq \left\{ \boldsymbol{\mu} : \boldsymbol{\mu} = \mathbb{E}_q[\mathbf{u}] \text{ with } q(\mathbf{x}) = \prod_i q_i(x_i) \right\} \subset \mathcal{M}.
+    \end{equation}
+    On $\mathcal{M}_{\text{MF}}$, the entropy factorizes exactly: $S_{\text{MF}}(\boldsymbol{\mu}) = \sum_i S_i(\mu_i)$.
+    Because we optimize over a restricted subset $\mathcal{M}_{\text{MF}} \subset \mathcal{M}$, the result is a \textbf{rigorous lower bound}:
+    \begin{equation}
+    \label{eq:mean_field_inner_bound}
+    A_{\text{MF}}(\boldsymbol{\theta}) \triangleq \sup_{\boldsymbol{\mu} \in \mathcal{M}_{\text{MF}}} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} + S_{\text{MF}}(\boldsymbol{\mu}) \right\} \le A(\boldsymbol{\theta}).
+    \end{equation}
+    \item \textbf{Tree-Reweighted Free Energy (Outer Convex Approximation):}\quad
+    Wainwright, Jaakkola, and Willsky (2005) introduced \textbf{Tree-Reweighted (TRW)} belief propagation.
+    Instead of shrinking the polytope, relax the constraint set to the \textbf{local marginal polytope} $\mathcal{L} \supset \mathcal{M}$ (enforcing only local consistency on edges: $\sum_{x_j} \mu_{ij}(x_i, x_j) = \mu_i(x_i)$).
+    By expressing the target graph as a convex combination of spanning trees with edge appearance probabilities $\rho_{ij}$, TRW defines a convex upper-bound entropy $\tilde{S}(\boldsymbol{\mu}) \ge S(\boldsymbol{\mu})$.
+    Maximizing over $\mathcal{L} \supset \mathcal{M}$ yields a \textbf{rigorous upper bound}:
+    \begin{equation}
+    \label{eq:trw_upper_bound}
+    A(\boldsymbol{\theta}) \le A_{\text{TRW}}(\boldsymbol{\theta}) \triangleq \max_{\boldsymbol{\mu} \in \mathcal{L}} \left\{ \boldsymbol{\theta}^\top \boldsymbol{\mu} + \sum_{T} \rho_T S_T(\boldsymbol{\mu}) \right\}.
+    \end{equation}
+\end{itemize}
+\begin{corollary}[Sandwich Bounds on the Partition Function]
+The true log-partition function is rigorously sandwiched between the mean-field lower bound and the tree-reweighted upper bound:
+\begin{equation}
+\label{eq:sandwich_bounds}
+A_{\text{MF}}(\boldsymbol{\theta}) \le A(\boldsymbol{\theta}) \le A_{\text{TRW}}(\boldsymbol{\theta}).
+\end{equation}
+\end{corollary}
+
+\section{Multi-Sample Variational Bounds: Importance Weighted Autoencoders}
+\label{sec:iwae_bounds}
+
+In classical variational inference, the ELBO uses a single latent sample to approximate the expectation.
+Can we construct a strictly tighter thermodynamic lower bound by drawing multiple configurations from the variational heat bath?
+The answer was provided by Burda, Grosse, and Salakhutdinov (2015) in their foundational theory of \textbf{Importance Weighted Autoencoders (IWAE)}.
+
+\subsection{Definition of the Multi-Sample Bound}
+
+Let $q(\mathbf{z} \mid \mathbf{x})$ be an arbitrary proposal distribution over latent variables $\mathbf{z}$.
+Draw $K$ independent and identically distributed (i.i.d.) samples:
+\begin{equation}
+\label{eq:k_samples_drawn}
+\mathbf{z}_1, \dots, \mathbf{z}_K \overset{\text{i.i.d.}}{\sim} q(\mathbf{z} \mid \mathbf{x}).
+\end{equation}
+For each sample $k \in \{1, \dots, K\}$, compute its unnormalized importance weight:
+\begin{equation}
+\label{eq:importance_weight_k}
+w_k \triangleq \frac{p(\mathbf{x}, \mathbf{z}_k)}{q(\mathbf{z}_k \mid \mathbf{x})}.
+\end{equation}
+\begin{definition}[$K$-Sample Importance Weighted Bound]
+The $K$-sample variational objective $\mathcal{L}_K$ is defined as:
+\begin{equation}
+\label{eq:iwae_objective_def}
+\mathcal{L}_K \triangleq \mathbb{E}_{\mathbf{z}_1, \dots, \mathbf{z}_K \sim q} \left[ \ln \left( \frac{1}{K}\sum_{k=1}^K w_k \right) \right] = \mathbb{E}_{\mathbf{z}_{1:K}} \left[ \ln \left( \frac{1}{K}\sum_{k=1}^K \frac{p(\mathbf{x}, \mathbf{z}_k)}{q(\mathbf{z}_k \mid \mathbf{x})} \right) \right].
+\end{equation}
+\end{definition}
+Notice that for $K = 1$:
+\begin{equation}
+\label{eq:iwae_k1_is_elbo}
+\mathcal{L}_1 = \mathbb{E}_{\mathbf{z}_1 \sim q} \left[ \ln \frac{p(\mathbf{x}, \mathbf{z}_1)}{q(\mathbf{z}_1 \mid \mathbf{x})} \right] \equiv \mathcal{L}_{\text{ELBO}}.
+\end{equation}
+
+\subsection{The IWAE Monotonicity Hierarchy}
+
+We now provide an unabridged mathematical proof that increasing $K$ strictly tightens the lower bound.
+\begin{theorem}[IWAE Monotonic Tightening Theorem]
+\label{thm:iwae_monotonicity}
+For any proposal distribution $q(\mathbf{z} \mid \mathbf{x})$ with support covering $p(\mathbf{x}, \mathbf{z})$, the sequence of multi-sample bounds $\{\mathcal{L}_K\}_{K=1}^\infty$ satisfies the strict hierarchy:
+\begin{equation}
+\label{eq:iwae_hierarchy}
+\mathcal{L}_1 \le \mathcal{L}_2 \le \dots \le \mathcal{L}_{K-1} \le \mathcal{L}_K \le \dots \le \ln p(\mathbf{x}).
+\end{equation}
+Furthermore, if the variance of the importance weights $\operatorname{Var}_q(w_1) < \infty$, then:
+\begin{equation}
+\label{eq:iwae_asymptotic_limit}
+\lim_{K \to \infty} \mathcal{L}_K = \ln p(\mathbf{x}),
+\end{equation}
+and the gap contracts at a rate:
+\begin{equation}
+\label{eq:iwae_rate}
+\ln p(\mathbf{x}) - \mathcal{L}_K = \frac{\operatorname{Var}_q(w_1)}{2 K \left(p(\mathbf{x})\right)^2} + \mathcal{O}\left( \frac{1}{K^2} \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We first prove that $\mathcal{L}_K \le \ln p(\mathbf{x})$ for any $K \ge 1$.
+Apply Jensen's inequality to the concave function $\ln(\cdot)$:
+\begin{align}
+\mathcal{L}_K = \mathbb{E}_{\mathbf{z}_{1:K}} \left[ \ln \left( \frac{1}{K}\sum_{k=1}^K w_k \right) \right] &\le \ln \left( \mathbb{E}_{\mathbf{z}_{1:K}} \left[ \frac{1}{K}\sum_{k=1}^K w_k \right] \right) \nonumber \\
+&= \ln \left( \frac{1}{K}\sum_{k=1}^K \mathbb{E}_{\mathbf{z}_k \sim q}[w_k] \right).
+\end{align}
+For each individual sample:
+\begin{equation}
+\mathbb{E}_{\mathbf{z}_k \sim q}[w_k] = \int_{\mathcal{Z}} q(\mathbf{z}_k \mid \mathbf{x}) \frac{p(\mathbf{x}, \mathbf{z}_k)}{q(\mathbf{z}_k \mid \mathbf{x})} d\mathbf{z}_k = \int_{\mathcal{Z}} p(\mathbf{x}, \mathbf{z}_k) d\mathbf{z}_k = p(\mathbf{x}).
+\end{equation}
+Therefore:
+\begin{equation}
+\ln \left( \frac{1}{K}\sum_{k=1}^K p(\mathbf{x}) \right) = \ln p(\mathbf{x}) \implies \mathcal{L}_K \le \ln p(\mathbf{x}).
+\end{equation}
+
+Now we prove the harder claim: $\mathcal{L}_{K-1} \le \mathcal{L}_K$.
+Consider a set of $K$ i.i.d. random variables $\mathbf{z}_1, \dots, \mathbf{z}_K \sim q$.
+Choose a random index $J \in \{1, \dots, K\}$ uniformly at random, independent of $\mathbf{z}_{1:K}$, such that $\mathbb{P}(J = j) = \frac{1}{K}$.
+Consider the average of the $K-1$ weights omitting index $J$:
+\begin{equation}
+\bar{w}_{-J} \triangleq \frac{1}{K-1} \sum_{k \neq J} w_k.
+\end{equation}
+Notice that conditioned on $J = j$, $\bar{w}_{-j}$ is the average of $K-1$ i.i.d. weights, so:
+\begin{equation}
+\mathbb{E}_{\mathbf{z}_{1:K}} \left[ \ln \bar{w}_{-j} \right] = \mathcal{L}_{K-1}, \quad \forall j \in \{1, \dots, K\}.
+\end{equation}
+Taking the expectation over $J$:
+\begin{equation}
+\label{eq:cond_exp_l_k_minus_1}
+\mathbb{E}_J \left[ \mathbb{E}_{\mathbf{z}_{1:K}} \left[ \ln \bar{w}_{-J} \right] \right] = \frac{1}{K}\sum_{j=1}^K \mathcal{L}_{K-1} = \mathcal{L}_{K-1}.
+\end{equation}
+Now evaluate the expectation of $\bar{w}_{-J}$ with respect to the random index $J$, holding $\mathbf{z}_{1:K}$ fixed:
+\begin{align}
+\mathbb{E}_J \left[ \bar{w}_{-J} \right] &= \sum_{j=1}^K \mathbb{P}(J = j) \bar{w}_{-j} = \frac{1}{K} \sum_{j=1}^K \left( \frac{1}{K-1} \sum_{k \neq j} w_k \right) \nonumber \\
+&= \frac{1}{K(K-1)} \sum_{j=1}^K \sum_{k \neq j} w_k.
+\end{align}
+In the double summation $\sum_{j=1}^K \sum_{k \neq j} w_k$, each specific weight $w_l$ appears in every term except when $j = l$.
+Thus, each $w_l$ appears exactly $K-1$ times:
+\begin{equation}
+\sum_{j=1}^K \sum_{k \neq j} w_k = (K-1) \sum_{l=1}^K w_l.
+\end{equation}
+Substituting this combinatorial identity:
+\begin{equation}
+\label{eq:combinatorial_identity_solved}
+\mathbb{E}_J \left[ \bar{w}_{-J} \right] = \frac{1}{K(K-1)} (K-1) \sum_{l=1}^K w_l = \frac{1}{K}\sum_{l=1}^K w_l \equiv \bar{w}_K.
+\end{equation}
+By Jensen's inequality applied to the conditional expectation $\mathbb{E}_J[\cdot]$ with concave function $\ln(\cdot)$:
+\begin{equation}
+\ln \left( \mathbb{E}_J \left[ \bar{w}_{-J} \right] \right) \ge \mathbb{E}_J \left[ \ln \bar{w}_{-J} \right].
+\end{equation}
+Using \eqref{eq:combinatorial_identity_solved}, the left-hand side is $\ln \bar{w}_K = \ln \left( \frac{1}{K}\sum_{k=1}^K w_k \right)$.
+Now take the expectation of both sides with respect to the sample configurations $\mathbf{z}_{1:K} \sim q$:
+\begin{equation}
+\mathbb{E}_{\mathbf{z}_{1:K}} \left[ \ln \left( \frac{1}{K}\sum_{k=1}^K w_k \right) \right] \ge \mathbb{E}_{\mathbf{z}_{1:K}} \left[ \mathbb{E}_J \left[ \ln \bar{w}_{-J} \right] \right].
+\end{equation}
+The left-hand side is identically $\mathcal{L}_K$.
+By Fubini's theorem and \eqref{eq:cond_exp_l_k_minus_1}, the right-hand side is $\mathcal{L}_{K-1}$.
+Therefore:
+\begin{equation}
+\mathcal{L}_K \ge \mathcal{L}_{K-1}.
+\end{equation}
+
+Finally, for the asymptotic limit: by the Strong Law of Large Numbers, as $K \to \infty$, the sample mean $\bar{w}_K \xrightarrow{\text{a.s.}} \mathbb{E}_q[w_1] = p(\mathbf{x})$.
+By the continuous mapping theorem, $\ln \bar{w}_K \xrightarrow{\text{a.s.}} \ln p(\mathbf{x})$.
+Under finite variance, Taylor expanding $\ln \bar{w}_K$ around $p(\mathbf{x})$:
+\begin{equation}
+\ln \bar{w}_K = \ln p(\mathbf{x}) + \frac{\bar{w}_K - p(\mathbf{x})}{p(\mathbf{x})} - \frac{(\bar{w}_K - p(\mathbf{x}))^2}{2 (p(\mathbf{x}))^2} + \dots
+\end{equation}
+Taking the expectation: $\mathbb{E}[\bar{w}_K - p(\mathbf{x})] = 0$, and $\mathbb{E}[(\bar{w}_K - p(\mathbf{x}))^2] = \operatorname{Var}(\bar{w}_K) = \frac{\operatorname{Var}_q(w_1)}{K}$, yielding \eqref{eq:iwae_rate}.
+\end{proof}
+
+\noindent\textbf{Physical Meaning of Theorem~\ref{thm:iwae_monotonicity}:}\quad
+Drawing $K$ independent configurations is the computational analogue of running $K$ parallel non-equilibrium work trajectories in the Jarzynski equality!
+As $K \to \infty$, the ensemble average over independent paths eliminates dissipative drag, recovering the exact equilibrium partition function without bias.
+
+\section{Analytical Exercises with Full Solutions}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Feynman Polaron Variational Method for Anharmonic Oscillator]
+Consider a one-dimensional quantum mechanical anharmonic oscillator with Hamiltonian:
+\begin{equation}
+\mathcal{H}(x, p) = \frac{p^2}{2m} + \frac{1}{2}m \omega_0^2 x^2 + \lambda x^4, \quad (\lambda > 0).
+\end{equation}
+We choose as our reference system a harmonic oscillator with adjustable trial frequency $\Omega$:
+\begin{equation}
+\mathcal{H}_0(x, p) = \frac{p^2}{2m} + \frac{1}{2}m \Omega^2 x^2.
+\end{equation}
+\begin{enumerate}
+    \item Evaluate the reference thermal expectations $\langle x^2 \rangle_0$ and $\langle x^4 \rangle_0$ in the classical limit $\beta = \frac{1}{k_B T}$.
+    \item Formulate the variational free energy $F_{\text{var}}(\Omega) = F_0(\Omega) + \langle \mathcal{H} - \mathcal{H}_0 \rangle_0$.
+    \item Derive the optimal frequency equation $\frac{\partial F_{\text{var}}}{\partial \Omega} = 0$, and prove that the effective physical frequency $\Omega^*$ increases with temperature and coupling $\lambda$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Reference Expectations:}\quad
+Under reference Hamiltonian $\mathcal{H}_0$, the momentum and position decouple: $q_0(x, p) \propto \exp\left(-\beta \frac{p^2}{2m}\right) \exp\left(-\frac{\beta m \Omega^2}{2} x^2\right)$.
+The position distribution is Gaussian: $x \sim \mathcal{N}\left(0, \sigma^2\right)$ with variance:
+\begin{equation}
+\sigma^2 = \langle x^2 \rangle_0 = \frac{1}{\beta m \Omega^2} = \frac{k_B T}{m \Omega^2}.
+\end{equation}
+By Isserlis' / Wick's theorem for a zero-mean Gaussian variable:
+\begin{equation}
+\langle x^4 \rangle_0 = 3 \langle x^2 \rangle_0^2 = 3 \left( \frac{k_B T}{m \Omega^2} \right)^2.
+\end{equation}
+
+\noindent\textbf{2. Reference Free Energy and Difference:}\quad
+The classical reference partition function is:
+\begin{align}
+Z_0(\Omega) &= \int_{-\infty}^\infty dp \int_{-\infty}^\infty dx \exp\left( -\frac{\beta p^2}{2m} - \frac{\beta m \Omega^2 x^2}{2} \right) \nonumber \\
+&= \left( \sqrt{\frac{2\pi m}{\beta}} \right) \left( \sqrt{\frac{2\pi}{\beta m \Omega^2}} \right) = \frac{2\pi}{\beta \Omega}.
+\end{align}
+The reference free energy is:
+\begin{equation}
+F_0(\Omega) = -k_B T \ln Z_0(\Omega) = k_B T \ln\left( \frac{\hbar \beta \Omega}{2\pi} \right) = k_B T \ln \Omega + \text{const}.
+\end{equation}
+Now evaluate the expectation of the difference $\mathcal{H} - \mathcal{H}_0$:
+\begin{align}
+\mathcal{H} - \mathcal{H}_0 &= \frac{1}{2}m(\omega_0^2 - \Omega^2) x^2 + \lambda x^4 \nonumber \\
+\implies \langle \mathcal{H} - \mathcal{H}_0 \rangle_0 &= \frac{1}{2}m(\omega_0^2 - \Omega^2) \langle x^2 \rangle_0 + \lambda \langle x^4 \rangle_0 \nonumber \\
+&= \frac{1}{2}m(\omega_0^2 - \Omega^2) \frac{k_B T}{m \Omega^2} + 3\lambda \left( \frac{k_B T}{m \Omega^2} \right)^2 \nonumber \\
+&= \frac{k_B T}{2} \left( \frac{\omega_0^2}{\Omega^2} - 1 \right) + \frac{3 \lambda (k_B T)^2}{m^2 \Omega^4}.
+\end{align}
+Combining terms, the variational free energy $F_{\text{var}}(\Omega)$ is:
+\begin{equation}
+F_{\text{var}}(\Omega) = k_B T \ln \Omega + \frac{k_B T \omega_0^2}{2 \Omega^2} + \frac{3 \lambda (k_B T)^2}{m^2 \Omega^4} + \text{const}.
+\end{equation}
+
+\noindent\textbf{3. Optimization with respect to $\Omega$:}\quad
+Differentiating $F_{\text{var}}(\Omega)$ with respect to $\Omega$:
+\begin{equation}
+\frac{\partial F_{\text{var}}}{\partial \Omega} = \frac{k_B T}{\Omega} - \frac{k_B T \omega_0^2}{\Omega^3} - \frac{12 \lambda (k_B T)^2}{m^2 \Omega^5} = 0.
+\end{equation}
+Multiplying through by $\frac{\Omega^5}{k_B T}$:
+\begin{equation}
+\label{eq:optimal_frequency_quartic}
+\Omega^4 - \omega_0^2 \Omega^2 - \frac{12 \lambda k_B T}{m^2} = 0.
+\end{equation}
+This is a quadratic equation in $u \triangleq \Omega^2$:
+\begin{equation}
+u^2 - \omega_0^2 u - \frac{12 \lambda k_B T}{m^2} = 0.
+\end{equation}
+Because $\Omega^2 > 0$, we select the positive root:
+\begin{equation}
+(\Omega^*)^2 = \frac{\omega_0^2 + \sqrt{\omega_0^4 + \frac{48 \lambda k_B T}{m^2}}}{2}.
+\end{equation}
+Notice that for $\lambda = 0$, $\Omega^* = \omega_0$, recovering the exact harmonic oscillator.
+For $\lambda > 0$, the effective frequency $\Omega^* > \omega_0$ increases monotonically with both $\lambda$ (quartic stiffness) and $T$ (thermal energy explores the steeper regions of the $x^4$ potential), accurately capturing the anharmonic stiffening of the physical oscillator.
+\end{proof}
+
+\begin{exercise}[Work Distribution and Entropy Production in Fast vs. Slow Driving]
+Consider a single particle undergoing one-dimensional Brownian motion in a harmonic potential $\mathcal{U}(x, t) = \frac{k}{2}(x - \lambda(t))^2$, where the trap center $\lambda(t)$ is shifted from $\lambda(0) = 0$ to $\lambda(\tau) = L$ at constant velocity $v = L / \tau$.
+The system is governed by the overdamped Langevin equation $\gamma \dot{x} = -k(x - \lambda(t)) + \sqrt{2 \gamma k_B T} \xi(t)$.
+\begin{enumerate}
+    \item By spatial translational invariance, prove that the equilibrium free energy difference is identically zero: $\Delta F = 0$.
+    \item The total microscopic work performed along a trajectory is $W = \int_0^\tau \frac{\partial \mathcal{U}}{\partial \lambda} \dot{\lambda} dt = -k v \int_0^\tau (x(t) - v t) dt$.
+    Given that $W$ is Gaussian with mean $\langle W \rangle = \gamma v L$ and variance $\sigma_W^2 = 2 k_B T \gamma v L$:
+    \begin{enumerate}
+        \item Verify that the Jarzynski equality $\langle e^{-\beta W} \rangle = 1$ holds identically.
+        \item Compute the dissipated work $W_{\text{diss}}$ and show that it vanishes in the reversible limit $\tau \to \infty$ ($v \to 0$).
+    \end{enumerate}
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Equilibrium Free Energy:}\quad
+At any fixed trap location $\lambda$, the partition function is:
+\begin{equation}
+Z(\lambda) = \int_{-\infty}^\infty \exp\left( -\frac{\beta k}{2}(x - \lambda)^2 \right) dx = \sqrt{\frac{2\pi}{\beta k}}.
+\end{equation}
+Because $Z(\lambda)$ is completely independent of $\lambda$, $F(\lambda) = -\frac{1}{\beta}\ln Z(\lambda)$ is constant.
+Therefore, $\Delta F = F(L) - F(0) = 0$.
+
+\noindent\textbf{2. Verification of Jarzynski Equality:}\quad
+Let $W \sim \mathcal{N}\left( \langle W \rangle, \sigma_W^2 \right)$ with:
+\begin{equation}
+\langle W \rangle = \gamma v L, \quad \sigma_W^2 = 2 k_B T \gamma v L = \frac{2}{\beta} \langle W \rangle.
+\end{equation}
+Recall the moment-generating function of a Gaussian variable $X \sim \mathcal{N}(\mu, \sigma^2)$:
+\begin{equation}
+\mathbb{E}\left[ e^{t X} \right] = \exp\left( \mu t + \frac{1}{2} \sigma^2 t^2 \right).
+\end{equation}
+Setting $t = -\beta$:
+\begin{align}
+\left\langle e^{-\beta W} \right\rangle &= \exp\left( -\beta \langle W \rangle + \frac{1}{2} \beta^2 \sigma_W^2 \right) \nonumber \\
+&= \exp\left( -\beta (\gamma v L) + \frac{1}{2} \beta^2 \left( \frac{2}{\beta} \gamma v L \right) \right) \nonumber \\
+&= \exp\left( -\beta \gamma v L + \beta \gamma v L \right) = e^0 = 1.
+\end{align}
+Since $\Delta F = 0$, $e^{-\beta \Delta F} = e^0 = 1$.
+The Jarzynski equality $\langle e^{-\beta W} \rangle = e^{-\beta \Delta F}$ is satisfied exactly!
+
+\noindent\textbf{3. Dissipated Work and Entropy Production:}\quad
+Since $\Delta F = 0$, the dissipated work is:
+\begin{equation}
+W_{\text{diss}} = \langle W \rangle - \Delta F = \gamma v L = \frac{\gamma L^2}{\tau}.
+\end{equation}
+In the quasi-static limit where the driving duration $\tau \to \infty$ (velocity $v \to 0$):
+\begin{equation}
+\lim_{\tau \to \infty} W_{\text{diss}} = \lim_{\tau \to \infty} \frac{\gamma L^2}{\tau} = 0.
+\end{equation}
+In this reversible limit, dissipated work vanishes, the KL divergence vanishes, and the variational bound touches the true marginal log-likelihood with zero entropy production.
+\end{proof}
+
+\section{Crooks Fluctuation Theorem and Bidirectional Variational Bounds}
+\label{sec:crooks_fluctuation}
+
+While the Jarzynski equality \eqref{eq:jarzynski_master} relates the non-equilibrium work exponential to the free energy difference, an even deeper microscopic relation was discovered by Gavin Crooks in 1999:
+\begin{theorem}[Crooks Fluctuation Theorem (1999)]
+\label{thm:crooks_theorem}
+Let a physical system be driven forward from equilibrium state $A$ along a protocol $\lambda(t)$ ($t \in [0, \tau]$), performing microscopic work $W$ with probability distribution $P_F(W)$.
+Let the time-reversed protocol $\tilde{\lambda}(t) \triangleq \lambda(\tau - t)$ drive the system backward from equilibrium state $B$, performing microscopic work $-W$ with probability distribution $P_R(-W)$.
+Under microscopic time-reversal invariance of the underlying Hamiltonian dynamics, the ratio of forward and reverse work distributions satisfies the exact relation:
+\begin{equation}
+\label{eq:crooks_relation}
+\frac{P_F(W)}{P_R(-W)} = \exp\left( \beta (W - \Delta F) \right).
+\end{equation}
+\end{theorem}
+
+\subsection{Derivation of the Jarzynski Equality from Crooks Relation}
+
+The Jarzynski equality is an immediate mathematical corollary of Crooks' theorem:
+\begin{align}
+\left\langle e^{-\beta W} \right\rangle_F &= \int_{-\infty}^\infty P_F(W) e^{-\beta W} dW \nonumber \\
+&= \int_{-\infty}^\infty \left[ P_R(-W) \exp\left( \beta (W - \Delta F) \right) \right] e^{-\beta W} dW \nonumber \\
+&= e^{-\beta \Delta F} \int_{-\infty}^\infty P_R(-W) dW \nonumber \\
+&= e^{-\beta \Delta F} \cdot 1 = e^{-\beta \Delta F}.
+\end{align}
+Notice the beautiful symmetry: at the exact crossing point where the work equals the free energy difference ($W = \Delta F$), the forward and reverse probabilities are strictly identical: $P_F(\Delta F) = P_R(-\Delta F)$.
+
+\subsection{Bennett Acceptance Ratio (BAR) and Bidirectional Inference}
+
+Charles Bennett (1976) discovered that when estimating $\Delta F$ from both forward and backward non-equilibrium simulations, the minimum-variance unbiased estimator is given by the \textbf{Bennett Acceptance Ratio (BAR)}:
+\begin{equation}
+\label{eq:bar_estimator}
+\sum_{i=1}^{N_F} \frac{1}{1 + \frac{N_F}{N_R} \exp\left( \beta (W_i^{(F)} - \Delta F) \right)} = \sum_{j=1}^{N_R} \frac{1}{1 + \frac{N_R}{N_F} \exp\left( -\beta (W_j^{(R)} + \Delta F) \right)}.
+\end{equation}
+In machine learning, this corresponds directly to \textbf{Bidirectional Helmholtz Machines} and \textbf{Adversarial Variational Bayes}, where inference networks ($q_\phi(\mathbf{z} \mid \mathbf{x})$) and generative networks ($p_\theta(\mathbf{x} \mid \mathbf{z})$) are optimized simultaneously by matching forward and backward joint path measures.
+
+\section{Information Geometry of Bregman Divergences and Dually Flat Manifolds}
+\label{sec:bregman_geometry}
+
+We now explore the differential and information geometry underlying the Legendre duality between natural parameters $\boldsymbol{\theta}$ and expectation parameters $\boldsymbol{\mu}$.
+
+\subsection{Bregman Divergences Induced by the Log-Partition Function}
+
+Let $\psi: \Omega \to \mathbb{R}$ be a continuously differentiable, strictly convex function on an open convex set $\Omega \subseteq \mathbb{R}^D$.
+\begin{definition}[Bregman Divergence]
+The \textbf{Bregman divergence} $B_\psi(\mathbf{u}, \mathbf{v})$ between points $\mathbf{u}, \mathbf{v} \in \Omega$ induced by $\psi$ is the difference between $\psi(\mathbf{u})$ and its first-order Taylor expansion evaluated at $\mathbf{v}$:
+\begin{equation}
+\label{eq:bregman_def}
+B_\psi(\mathbf{u}, \mathbf{v}) \triangleq \psi(\mathbf{u}) - \psi(\mathbf{v}) - \langle \nabla \psi(\mathbf{v}), \mathbf{u} - \mathbf{v} \rangle.
+\end{equation}
+\end{definition}
+Because $\psi$ is strictly convex, its graph lies strictly above its supporting hyperplanes, guaranteeing that $B_\psi(\mathbf{u}, \mathbf{v}) \ge 0$, with equality if and only if $\mathbf{u} = \mathbf{v}$.
+
+\begin{theorem}[KL Divergence as a Bregman Divergence]
+\label{thm:kl_is_bregman}
+Let $p_{\boldsymbol{\theta}_1}$ and $p_{\boldsymbol{\theta}_2}$ be two members of a minimal exponential family with log-partition function $A(\boldsymbol{\theta})$.
+Then the Kullback-Leibler divergence is identically the Bregman divergence on natural parameters induced by $A(\boldsymbol{\theta})$, with arguments swapped:
+\begin{equation}
+\label{eq:kl_bregman_identity}
+\mathbb{D}_{\text{KL}}\left( p_{\boldsymbol{\theta}_1} \,\parallel\, p_{\boldsymbol{\theta}_2} \right) = B_A\left( \boldsymbol{\theta}_2, \boldsymbol{\theta}_1 \right).
+\end{equation}
+Furthermore, by Fenchel-Legendre duality, it is identically the Bregman divergence on expectation parameters induced by the negative entropy $A^*(\boldsymbol{\mu}) = -S(\boldsymbol{\mu})$:
+\begin{equation}
+\label{eq:bregman_dual_identity}
+\mathbb{D}_{\text{KL}}\left( p_{\boldsymbol{\theta}_1} \,\parallel\, p_{\boldsymbol{\theta}_2} \right) = B_{A^*}\left( \boldsymbol{\mu}_1, \boldsymbol{\mu}_2 \right) = S(\boldsymbol{\mu}_2) - S(\boldsymbol{\mu}_1) - \langle \boldsymbol{\theta}_2, \boldsymbol{\mu}_1 - \boldsymbol{\mu}_2 \rangle.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the KL divergence between two exponential family members:
+\begin{align}
+\mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}_1} \parallel p_{\boldsymbol{\theta}_2}) &= \int p_{\boldsymbol{\theta}_1}(\mathbf{x}) \ln\left( \frac{\exp(\boldsymbol{\theta}_1^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}_1))}{\exp(\boldsymbol{\theta}_2^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}_2))} \right) d\mathbf{x} \nonumber \\
+&= \int p_{\boldsymbol{\theta}_1}(\mathbf{x}) \left[ (\boldsymbol{\theta}_1 - \boldsymbol{\theta}_2)^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}_1) + A(\boldsymbol{\theta}_2) \right] d\mathbf{x} \nonumber \\
+&= A(\boldsymbol{\theta}_2) - A(\boldsymbol{\theta}_1) - (\boldsymbol{\theta}_2 - \boldsymbol{\theta}_1)^\top \mathbb{E}_{\boldsymbol{\theta}_1}[\mathbf{u}(\mathbf{x})].
+\end{align}
+Recall from \eqref{eq:gradient_is_mean} that $\nabla A(\boldsymbol{\theta}_1) = \mathbb{E}_{\boldsymbol{\theta}_1}[\mathbf{u}(\mathbf{x})]$.
+Substituting this gradient:
+\begin{equation}
+\mathbb{D}_{\text{KL}}(p_{\boldsymbol{\theta}_1} \parallel p_{\boldsymbol{\theta}_2}) = A(\boldsymbol{\theta}_2) - A(\boldsymbol{\theta}_1) - \langle \nabla A(\boldsymbol{\theta}_1), \boldsymbol{\theta}_2 - \boldsymbol{\theta}_1 \rangle = B_A(\boldsymbol{\theta}_2, \boldsymbol{\theta}_1).
+\end{equation}
+Now apply the Legendre transformation identities $A(\boldsymbol{\theta}_1) = \boldsymbol{\theta}_1^\top \boldsymbol{\mu}_1 - A^*(\boldsymbol{\mu}_1)$ and $A(\boldsymbol{\theta}_2) = \boldsymbol{\theta}_2^\top \boldsymbol{\mu}_2 - A^*(\boldsymbol{\mu}_2)$, along with $\nabla A^*(\boldsymbol{\mu}_2) = \boldsymbol{\theta}_2$:
+\begin{align}
+B_A(\boldsymbol{\theta}_2, \boldsymbol{\theta}_1) &= \left( \boldsymbol{\theta}_2^\top \boldsymbol{\mu}_2 - A^*(\boldsymbol{\mu}_2) \right) - \left( \boldsymbol{\theta}_1^\top \boldsymbol{\mu}_1 - A^*(\boldsymbol{\mu}_1) \right) - \boldsymbol{\mu}_1^\top (\boldsymbol{\theta}_2 - \boldsymbol{\theta}_1) \nonumber \\
+&= A^*(\boldsymbol{\mu}_1) - A^*(\boldsymbol{\mu}_2) - \boldsymbol{\theta}_2^\top (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_2) \nonumber \\
+&= A^*(\boldsymbol{\mu}_1) - A^*(\boldsymbol{\mu}_2) - \langle \nabla A^*(\boldsymbol{\mu}_2), \boldsymbol{\mu}_1 - \boldsymbol{\mu}_2 \rangle = B_{A^*}(\boldsymbol{\mu}_1, \boldsymbol{\mu}_2).
+\end{align}
+\end{proof}
+
+\subsection{The Generalized Pythagorean Theorem of Information Geometry}
+
+In Euclidean geometry, the Pythagorean theorem states that if vectors $\mathbf{a} - \mathbf{b}$ and $\mathbf{b} - \mathbf{c}$ are orthogonal, then $\|\mathbf{a} - \mathbf{c}\|^2 = \|\mathbf{a} - \mathbf{b}\|^2 + \|\mathbf{b} - \mathbf{c}\|^2$.
+On statistical manifolds equipped with dual affine connections, this generalizes to an exact identity for Bregman divergences:
+\begin{theorem}[Generalized Pythagorean Theorem (Amari, 1985)]
+\label{thm:pythagorean_info}
+Let $p, q, r$ be three probability distributions in an exponential family with natural coordinates $\boldsymbol{\theta}_p, \boldsymbol{\theta}_q, \boldsymbol{\theta}_r$ and expectation coordinates $\boldsymbol{\mu}_p, \boldsymbol{\mu}_q, \boldsymbol{\mu}_r$.
+If the $e$-geodesic connecting $q$ to $p$ is orthogonal to the $m$-geodesic connecting $r$ to $q$ in the Fisher metric:
+\begin{equation}
+\label{eq:orthogonality_condition_info}
+\langle \boldsymbol{\theta}_p - \boldsymbol{\theta}_q, \boldsymbol{\mu}_r - \boldsymbol{\mu}_q \rangle = 0,
+\end{equation}
+then the KL divergence satisfies the exact Pythagorean decomposition:
+\begin{equation}
+\label{eq:pythagorean_identity_kl}
+\mathbb{D}_{\text{KL}}(p \parallel r) = \mathbb{D}_{\text{KL}}(p \parallel q) + \mathbb{D}_{\text{KL}}(q \parallel r).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the right-hand side using Theorem~\ref{thm:kl_is_bregman}:
+\begin{align}
+\mathbb{D}_{\text{KL}}(p \parallel q) + \mathbb{D}_{\text{KL}}(q \parallel r) &= B_A(\boldsymbol{\theta}_q, \boldsymbol{\theta}_p) + B_A(\boldsymbol{\theta}_r, \boldsymbol{\theta}_q) \nonumber \\
+&= \left[ A(\boldsymbol{\theta}_q) - A(\boldsymbol{\theta}_p) - \langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_q - \boldsymbol{\theta}_p \rangle \right] \nonumber \\
+&\quad + \left[ A(\boldsymbol{\theta}_r) - A(\boldsymbol{\theta}_q) - \langle \boldsymbol{\mu}_q, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle \right] \nonumber \\
+&= A(\boldsymbol{\theta}_r) - A(\boldsymbol{\theta}_p) - \langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_q - \boldsymbol{\theta}_p \rangle - \langle \boldsymbol{\mu}_q, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle.
+\end{align}
+Add and subtract $\langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_r - \boldsymbol{\theta}_p \rangle$:
+\begin{align}
+\mathbb{D}_{\text{KL}}(p \parallel r) &= A(\boldsymbol{\theta}_r) - A(\boldsymbol{\theta}_p) - \langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_r - \boldsymbol{\theta}_p \rangle.
+\end{align}
+The discrepancy between $\mathbb{D}_{\text{KL}}(p \parallel r)$ and the sum is:
+\begin{align}
+\Delta &= \mathbb{D}_{\text{KL}}(p \parallel r) - \left[ \mathbb{D}_{\text{KL}}(p \parallel q) + \mathbb{D}_{\text{KL}}(q \parallel r) \right] \nonumber \\
+&= -\langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_r - \boldsymbol{\theta}_p \rangle + \langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_q - \boldsymbol{\theta}_p \rangle + \langle \boldsymbol{\mu}_q, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle \nonumber \\
+&= -\langle \boldsymbol{\mu}_p, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle + \langle \boldsymbol{\mu}_q, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle \nonumber \\
+&= -\langle \boldsymbol{\mu}_p - \boldsymbol{\mu}_q, \boldsymbol{\theta}_r - \boldsymbol{\theta}_q \rangle = 0.
+\end{align}
+This proves \eqref{eq:pythagorean_identity_kl}.
+\end{proof}
+
+\section{Annealed Importance Sampling and Thermodynamic Integration}
+\label{sec:annealed_importance_sampling}
+
+In complex multimodal landscapes, single-distribution variational proposals fail to span multiple energy basins.
+To overcome this barrier, statistical physics and Bayesian statistics deploy \textbf{Annealed Importance Sampling (AIS)} (Neal, 2001) and \textbf{Thermodynamic Integration (TI)} (Kirkwood, 1935).
+
+\subsection{Thermodynamic Integration}
+
+Let $\mathcal{H}_0(\mathbf{z})$ be an initial tractable Hamiltonian with known partition function $Z_0$, and let $\mathcal{H}_1(\mathbf{z})$ be the target Hamiltonian with partition function $Z_1$.
+Define a continuous interpolation parameterized by inverse temperature $\beta \in [0, 1]$:
+\begin{equation}
+\label{eq:ti_interpolating_hamiltonian}
+\mathcal{H}_\beta(\mathbf{z}) \triangleq (1 - \beta) \mathcal{H}_0(\mathbf{z}) + \beta \mathcal{H}_1(\mathbf{z}), \quad Z(\beta) = \int e^{-\mathcal{H}_\beta(\mathbf{z})} d\mathbf{z}.
+\end{equation}
+Differentiating the free energy $F(\beta) \triangleq -\ln Z(\beta)$ with respect to $\beta$:
+\begin{align}
+\frac{d F(\beta)}{d\beta} &= -\frac{1}{Z(\beta)} \frac{d Z(\beta)}{d\beta} = -\frac{1}{Z(\beta)} \int \left( -\frac{\partial \mathcal{H}_\beta}{\partial \beta} \right) e^{-\mathcal{H}_\beta(\mathbf{z})} d\mathbf{z} \nonumber \\
+&= \int \left( \frac{\partial \mathcal{H}_\beta}{\partial \beta} \right) \frac{e^{-\mathcal{H}_\beta(\mathbf{z})}}{Z(\beta)} d\mathbf{z} = \left\langle \frac{\partial \mathcal{H}_\beta}{\partial \beta} \right\rangle_\beta.
+\label{eq:ti_derivative_identity}
+\end{align}
+Since $\frac{\partial \mathcal{H}_\beta}{\partial \beta} = \mathcal{H}_1(\mathbf{z}) - \mathcal{H}_0(\mathbf{z})$, integrating from $\beta = 0$ to $\beta = 1$ gives:
+\begin{theorem}[Kirkwood Thermodynamic Integration Identity]
+\label{thm:thermodynamic_integration}
+The exact free energy difference (or marginal log-likelihood ratio) is given by the integral of the expected Hamiltonian difference along the thermal path:
+\begin{equation}
+\label{eq:kirkwood_ti_formula}
+\Delta F = F(1) - F(0) = \int_0^1 \left\langle \mathcal{H}_1(\mathbf{z}) - \mathcal{H}_0(\mathbf{z}) \right\rangle_\beta d\beta.
+\end{equation}
+\end{theorem}
+
+\subsection{Annealed Importance Sampling (AIS)}
+
+AIS discretizes the continuous thermodynamic path into $S$ intermediate equilibrium distributions:
+\begin{equation}
+\label{eq:ais_schedule}
+0 = \beta_0 < \beta_1 < \dots < \beta_S = 1, \quad p_s(\mathbf{z}) \propto \tilde{p}_s(\mathbf{z}) \triangleq p_0(\mathbf{z})^{1 - \beta_s} p(\mathbf{x}, \mathbf{z})^{\beta_s}.
+\end{equation}
+At each step $s \in \{1, \dots, S-1\}$, a Markov transition kernel $\mathcal{T}_s(\mathbf{z} \to \mathbf{z}')$ invariant to $p_s$ (e.g., Metropolis-Hastings or HMC) is applied.
+The cumulative importance weight along the entire trajectory is:
+\begin{equation}
+\label{eq:ais_weight_product}
+w_{\text{AIS}} = \frac{\tilde{p}_1(\mathbf{z}_0)}{\tilde{p}_0(\mathbf{z}_0)} \frac{\tilde{p}_2(\mathbf{z}_1)}{\tilde{p}_1(\mathbf{z}_1)} \cdots \frac{\tilde{p}_S(\mathbf{z}_{S-1})}{\tilde{p}_{S-1}(\mathbf{z}_{S-1})}.
+\end{equation}
+Because the intermediate transition kernels leave the canonical distributions invariant, Neal (2001) proved that the expected weight satisfies:
+\begin{equation}
+\label{eq:ais_unbiased_proof}
+\mathbb{E}[w_{\text{AIS}}] = \frac{Z_S}{Z_0} = \frac{p(\mathbf{x})}{1} = p(\mathbf{x}).
+\end{equation}
+This is the discrete algorithmic realization of the Jarzynski equality!
+By Jensen's inequality:
+\begin{equation}
+\label{eq:ais_lower_bound}
+\mathbb{E}[\ln w_{\text{AIS}}] \le \ln \mathbb{E}[w_{\text{AIS}}] = \ln p(\mathbf{x}).
+\end{equation}
+As $S \to \infty$ (quasi-static thermodynamic limit), the variance of $\ln w_{\text{AIS}}$ collapses to zero, and the dissipated work vanishes, recovering the exact marginal log-likelihood.
+
+\section{Summary and Conceptual Trajectory}
+\label{sec:summary}
+
+In this lecture, we unified the Evidence Lower Bound with non-equilibrium statistical mechanics and information geometry:
+\begin{itemize}
+    \item \textbf{Non-Equilibrium Dissipation:} The gap $\ln p(\mathbf{x}) - \mathcal{L}(q) = \mathbb{D}_{\text{KL}}(q \parallel p(\cdot \mid \mathbf{x}))$ is identically the dissipated thermodynamic work $\beta W_{\text{diss}}$ generated by irreversible driving.
+    \item \textbf{Gibbs-Bogoliubov Principle:} The variational upper bound on free energy $F \le F_0 + \langle \mathcal{H} - \mathcal{H}_0 \rangle_0$ is the exact physical twin of the ELBO.
+    \item \textbf{Fenchel-Legendre Duality:} The log-partition function is the convex conjugate of negative entropy, $A(\boldsymbol{\theta}) = \sup_{\boldsymbol{\mu} \in \mathcal{M}} \{ \boldsymbol{\theta}^\top \boldsymbol{\mu} + S(\boldsymbol{\mu}) \}$. Mean-field is an inner non-convex approximation, whereas tree-reweighting provides convex upper bounds.
+    \item \textbf{Multi-Sample IWAE Bounds:} Multi-sample importance weighting constructs a monotonic hierarchy $\mathcal{L}_1 \le \mathcal{L}_2 \le \dots \le \ln p(\mathbf{x})$, converging to the exact marginal log-likelihood as $K \to \infty$.
+\end{itemize}
+
+In the next lecture, \textbf{Lecture 5.4: Coordinate Ascent Variational Inference in Conjugate Exponential Families}, we leverage these geometric dualities to derive the closed-form natural parameter update rules for general conditionally conjugate models, focusing on Variational Bayesian Gaussian Mixture Models and Latent Dirichlet Allocation (LDA).
+
+\end{document}

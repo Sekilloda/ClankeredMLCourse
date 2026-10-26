@@ -1,0 +1,868 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Lecture 7.2: Loss Landscapes, High-Dimensional Saddles, and Random Matrix Spectra}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exploration of the non-convex geometry of high-dimensional loss landscapes in machine learning, integrating spin-glass physics, differential topology, and Random Matrix Theory (RMT). We debunk the low-dimensional intuition of local minima traps, proving the Bray-Moore and Dauphin et al. theorems on the exponential proliferation of saddle points over local minima in $D \gg 1$ dimensions ($N_{\text{saddle}} \sim \exp(D)$). We formalize the topology of critical points through Morse theory, defining the Morse index and proving that loss values at stationary points correlate monotonically with their index. We derive the spectral density of random Hessians via the Wigner Semicircle Law and analyze sample covariance structures through the Marchenko-Pastur distribution, characterizing the Baik-Ben Arous-P\'ech\'e (BBP) phase transition that separates continuous bulk spectra from isolated task-relevant outlier spikes. We formalize the strict saddle property, proving how perturbed gradient descent (Jin et al.) escapes strict saddles in polynomial time along unstable negative-curvature manifolds. Finally, we dissect the breakdown of classical Newton-Raphson optimization near saddles and derive Nesterov-Polyak Cubic Regularization, establishing global second-order stationarity guarantees and concluding with comprehensive analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Spin Glasses and Energy Landscapes}
+\label{sec:physical_scaffolding}
+
+In classical condensed matter physics, understanding the low-temperature thermodynamic behavior of disordered magnetic systems led to the formulation of \textbf{spin-glass models}, such as the infinite-range Sherrington-Kirkpatrick (SK) model and the continuous spherical $p$-spin glass.
+The microscopic configuration of a spherical $p$-spin glass is characterized by a high-dimensional spin vector $\boldsymbol{\sigma} = (\sigma_1, \dots, \sigma_N)^\top \in \mathbb{R}^N$ constrained to the continuous hypersphere $\mathcal{S}^{N-1}(\sqrt{N}) = \{\boldsymbol{\sigma} \in \mathbb{R}^N \mid \|\boldsymbol{\sigma}\|^2 = N\}$.
+The Hamiltonian (energy function) is a disordered random polynomial:
+\begin{equation}
+\label{eq:spin_glass_hamiltonian}
+\mathcal{H}_N(\boldsymbol{\sigma}) \triangleq -\sum_{1 \le i_1 < i_2 < \dots < i_p \le N} J_{i_1 i_2 \dots i_p} \sigma_{i_1} \sigma_{i_2} \dots \sigma_{i_p},
+\end{equation}
+where the coupling coefficients $J_{i_1 \dots i_p}$ are independent and identically distributed Gaussian random variables with zero mean and variance $\mathbb{E}[J_{i_1 \dots i_p}^2] = \frac{p!}{2 N^{p-1}}$.
+
+The potential energy surface defined by Equation~\eqref{eq:spin_glass_hamiltonian} is an archetype of high-dimensional non-convexity.
+In low-dimensional physics ($N = 1$ or $N = 2$), our visual intuition suggests that non-convex optimization is primarily obstructed by a labyrinth of sub-optimal \textbf{isolated local minima} separated by high energy barriers.
+In high-dimensional parameter spaces ($N \sim 10^5$ to $10^{11}$ in deep artificial neural networks), this intuition is fundamentally false.
+
+As first demonstrated by Alan Bray and Michael Moore (1980) in the context of spin glasses, and extended to deep learning by Yann LeCun, Yoshua Bengio, and Yann Dauphin et al. (2014), the landscape geometry undergoes a topological phase transition as $N \to \infty$:
+\begin{enumerate}
+    \item High-energy critical points are almost exclusively \textbf{saddle points} possessing a high density of unstable negative-curvature descent directions.
+    \item True local minima exist almost exclusively near the bottom of the energy landscape, having energy values exceptionally close to the absolute global ground state.
+    \item The primary geometric obstacle to high-dimensional optimization is not being trapped in high-loss local minima, but the sluggish traversal of ubiquitous high-dimensional saddles, plateaus, and degenerate ravines.
+\end{enumerate}
+
+---
+
+\section{Morse Theory and the Classification of Critical Points}
+\label{sec:morse_theory}
+
+To formulate these phenomena with mathematical rigor, we deploy the machinery of \textbf{Morse Theory} on Riemannian manifolds $(\mathcal{M}, g)$.
+Throughout this section, let $\mathcal{M} = \mathbb{R}^D$ equipped with the standard Euclidean metric $g_{ij} = \delta_{ij}$, and let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be a smooth $C^2$ loss function.
+
+\begin{definition}[Critical Point and Hessian]
+A point $\mathbf{w}_c \in \mathbb{R}^D$ is said to be a \textbf{critical (stationary) point} of $\mathcal{L}$ if the gradient vanishes identically:
+\begin{equation}
+\label{eq:critical_point_def}
+\nabla \mathcal{L}(\mathbf{w}_c) = \mathbf{0} \iff \frac{\partial \mathcal{L}}{\partial w_i}(\mathbf{w}_c) = 0, \quad \forall i \in \{1, \dots, D\}.
+\end{equation}
+The local second-order variation is governed by the symmetric Hessian matrix:
+\begin{equation}
+\label{eq:hessian_def}
+\mathbf{H}(\mathbf{w}_c) \triangleq \nabla^2 \mathcal{L}(\mathbf{w}_c) \in \mathbb{R}^{D \times D}, \quad H_{ij}(\mathbf{w}_c) = \frac{\partial^2 \mathcal{L}}{\partial w_i \partial w_j}(\mathbf{w}_c).
+\end{equation}
+\end{definition}
+
+\begin{definition}[Non-Degenerate Critical Point and Morse Index]
+A critical point $\mathbf{w}_c$ is called \textbf{non-degenerate} if the Hessian matrix $\mathbf{H}(\mathbf{w}_c)$ is invertible, i.e., $\det(\mathbf{H}(\mathbf{w}_c)) \neq 0$ (all eigenvalues are non-zero: $\lambda_i \neq 0$ for all $i$).
+The \textbf{Morse index} of $\mathbf{w}_c$, denoted $\operatorname{ind}(\mathbf{w}_c)$, is the number of strictly negative eigenvalues of $\mathbf{H}(\mathbf{w}_c)$:
+\begin{equation}
+\label{eq:morse_index_def}
+\operatorname{ind}(\mathbf{w}_c) \triangleq \# \left\{ i \in \{1, \dots, D\} \mid \lambda_i(\mathbf{H}(\mathbf{w}_c)) < 0 \right\}.
+\end{equation}
+The \textbf{nullity} of $\mathbf{w}_c$ is the multiplicity of the zero eigenvalue: $\operatorname{null}(\mathbf{w}_c) \triangleq \dim(\ker(\mathbf{H}(\mathbf{w}_c)))$.
+\end{definition}
+
+\begin{theorem}[Morse Lemma]
+\label{thm:morse_lemma}
+Let $\mathbf{w}_c$ be a non-degenerate critical point of $\mathcal{L} \in C^3(\mathbb{R}^D)$ with Morse index $k = \operatorname{ind}(\mathbf{w}_c)$.
+Then there exists an open neighborhood $\mathcal{U} \subset \mathbb{R}^D$ containing $\mathbf{w}_c$ and a local smooth chart (diffeomorphism) $\boldsymbol{\phi}: \mathcal{U} \to \mathbb{R}^D$ with $\boldsymbol{\phi}(\mathbf{w}_c) = \mathbf{0}$ such that for all $\mathbf{w} \in \mathcal{U}$, the loss function expresses as a pure quadratic form:
+\begin{equation}
+\label{eq:morse_canonical_form}
+\mathcal{L}(\mathbf{w}) = \mathcal{L}(\mathbf{w}_c) - \sum_{i=1}^k y_i^2 + \sum_{j=k+1}^D y_j^2,
+\end{equation}
+where $\mathbf{y} = (y_1, \dots, y_D)^\top = \boldsymbol{\phi}(\mathbf{w})$.
+\end{theorem}
+
+\begin{proof}
+By Taylor's theorem with integral remainder around $\mathbf{w}_c$, noting that $\nabla \mathcal{L}(\mathbf{w}_c) = \mathbf{0}$:
+\begin{equation}
+\mathcal{L}(\mathbf{w}) - \mathcal{L}(\mathbf{w}_c) = \sum_{i,j=1}^D (w_i - w_{c,i})(w_j - w_{c,j}) \int_0^1 (1 - t) \frac{\partial^2 \mathcal{L}}{\partial w_i \partial w_j}(\mathbf{w}_c + t(\mathbf{w} - \mathbf{w}_c)) \, dt.
+\end{equation}
+Define the smooth matrix-valued function $\mathbf{M}(\mathbf{w})$ whose entries are $M_{ij}(\mathbf{w}) \triangleq \int_0^1 (1 - t) \frac{\partial^2 \mathcal{L}}{\partial w_i \partial w_j}(\mathbf{w}_c + t(\mathbf{w} - \mathbf{w}_c)) dt$.
+At $\mathbf{w} = \mathbf{w}_c$, $\mathbf{M}(\mathbf{w}_c) = \frac{1}{2}\mathbf{H}(\mathbf{w}_c)$.
+Because $\mathbf{H}(\mathbf{w}_c)$ is non-degenerate, by Gram-Schmidt orthogonalization (or induction on coordinates through completing the square), there exists a smoothly varying coordinate transformation $\mathbf{y} = \boldsymbol{\psi}(\mathbf{w})(\mathbf{w} - \mathbf{w}_c)$ such that $\mathbf{y}^\top \operatorname{diag}(-\mathbf{I}_k, \mathbf{I}_{D-k}) \mathbf{y} = (\mathbf{w} - \mathbf{w}_c)^\top \mathbf{M}(\mathbf{w})(\mathbf{w} - \mathbf{w}_c)$.
+The Jacobian of this transformation at $\mathbf{w}_c$ is invertible, guaranteeing by the Inverse Function Theorem that $\boldsymbol{\phi}$ is a local diffeomorphism.
+\end{proof}
+
+\subsection{Classification by Index}
+The Morse index $k \in \{0, 1, \dots, D\}$ partitions all non-degenerate critical points into precise geometric classes:
+\begin{itemize}
+    \item $k = 0$: \textbf{Local Minimum.} All $D$ eigenvalues are strictly positive ($\lambda_i > 0$). The function curves upward in all directions.
+    \item $k = D$: \textbf{Local Maximum.} All $D$ eigenvalues are strictly negative ($\lambda_i < 0$). The function curves downward in all directions.
+    \item $1 \le k \le D-1$: \textbf{Saddle Point of Index $k$.} The Hessian possesses $k$ unstable negative eigenvalues (spanned by the negative eigenspace $E_-$) and $D - k$ stable positive eigenvalues (spanned by the positive eigenspace $E_+$).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+      title={\textbf{Loss Landscape Saddle Geometry ($D = 2$)}},
+      xlabel={$w_1$ (Unstable Direction, $\lambda_1 < 0$)},
+      ylabel={$w_2$ (Stable Direction, $\lambda_2 > 0$)},
+      zlabel={$\mathcal{L}$},
+      domain=-2:2,
+      domain y=-2:2,
+      view={55}{30},
+      colormap/cool
+    ]
+    % Hyperbolic paraboloid: z = -x^2 + y^2 (Morse Index k = 1)
+    \addplot3[surf, samples=25] {-0.5*x^2 + 0.5*y^2};
+    \node[circle, fill=red, inner sep=2pt] at (axis cs:0,0,0) {};
+    \node[above, red] at (axis cs:0,0,0.4) {\textbf{Index-1 Saddle}};
+  \end{axis}
+\end{tikzpicture}
+\caption{Hyperbolic paraboloid $\mathcal{L}(w_1, w_2) = -\frac{1}{2}w_1^2 + \frac{1}{2}w_2^2$, illustrating an index-1 saddle point at the origin. The local negative curvature along $w_1$ provides an escape descent pathway, while the positive curvature along $w_2$ confines trajectories.}
+\label{fig:saddle_geometry}
+\end{figure}
+
+---
+
+\section{The Combinatorics of High Dimensions: Bray-Moore and Dauphin Theorems}
+\label{sec:combinatorics_high_dim}
+
+Why are local minima rare in deep learning, while saddle points dominate?
+We provide an unabridged probabilistic derivation based on the Bray-Moore theorem and high-dimensional geometry.
+
+\subsection{The Naive Sign-Independence Model}
+Consider a critical point $\mathbf{w}_c$ in a $D$-dimensional space.
+Suppose as a crude heuristic that the signs of the $D$ Hessian eigenvalues $\operatorname{sgn}(\lambda_1), \dots, \operatorname{sgn}(\lambda_D)$ are independent, unbiased Bernoulli trials:
+\begin{equation}
+\mathbb{P}(\lambda_i > 0) = \frac{1}{2}, \quad \mathbb{P}(\lambda_i < 0) = \frac{1}{2}.
+\end{equation}
+Under this independent sign model, the probability that a random critical point is a local minimum (requiring all $D$ eigenvalues to be strictly positive) is:
+\begin{equation}
+\label{eq:bernoulli_min_prob}
+\mathbb{P}(\text{Local Minimum}) = \mathbb{P}(\lambda_1 > 0, \dots, \lambda_D > 0) = \prod_{i=1}^D \mathbb{P}(\lambda_i > 0) = \left( \frac{1}{2} \right)^D = 2^{-D}.
+\end{equation}
+Similarly, the probability of being a local maximum is $2^{-D}$.
+The probability that $\mathbf{w}_c$ is a saddle point of any index $k \in \{1, \dots, D-1\}$ is:
+\begin{equation}
+\label{eq:saddle_probability}
+\mathbb{P}(\text{Saddle Point}) = 1 - 2\left( \frac{1}{2} \right)^D = 1 - 2^{-(D-1)}.
+\end{equation}
+
+In modern deep neural networks where the parameter dimension is $D \sim 10^7$ or $10^{11}$:
+\begin{equation}
+\mathbb{P}(\text{Local Minimum}) \sim 2^{-10^7} \approx 10^{-3\,010\,300} \equiv 0.
+\end{equation}
+The probability of encountering a true local minimum at an arbitrary critical point is astronomically, vanishingly negligible!
+The overwhelming majority of critical points have Morse index near $D/2$, following the binomial distribution:
+\begin{equation}
+\mathbb{P}(\operatorname{ind}(\mathbf{w}_c) = k) = \binom{D}{k} 2^{-D} \xrightarrow{D \to \infty} \mathcal{N}\left( \frac{D}{2}, \frac{D}{4} \right).
+\end{equation}
+
+\subsection{The Bray-Moore Theorem for Random Gaussian Landscapes}
+The naive Bernoulli model assumes independence of eigenvalues, which violates the eigenvalue repulsion of random matrices.
+To formalize the rigorous physics, Alan Bray and Michael Moore (1980), and later Antonio Auffinger, Gérard Ben Arous, and Ji\v{r}\'i \v{C}ern\'y (2013), computed the exact asymptotic density of critical points using the \textbf{Kac-Rice Formula}.
+
+\begin{theorem}[Kac-Rice Formula for Critical Points]
+\label{thm:kac_rice_formula}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be a smooth Gaussian random field.
+The expected total number of critical points of index $k$ residing within a compact domain $\mathcal{D} \subset \mathbb{R}^D$ with loss value in an energy interval $[E_1, E_2]$ is given by:
+\begin{equation}
+\label{eq:kac_rice_integral}
+\mathbb{E}\left[ \mathcal{N}_k([E_1, E_2], \mathcal{D}) \right] = \int_{\mathcal{D}} d\mathbf{w} \int_{E_1}^{E_2} dE \, p_{\nabla \mathcal{L}, \mathcal{L}}(\mathbf{0}, E) \, \mathbb{E}\left[ |\det(\nabla^2 \mathcal{L}(\mathbf{w}))| \cdot \mathbf{1}_{\{\operatorname{ind}(\nabla^2 \mathcal{L}) = k\}} \;\middle|\; \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}, \, \mathcal{L}(\mathbf{w}) = E \right],
+\end{equation}
+where $p_{\nabla \mathcal{L}, \mathcal{L}}(\mathbf{g}, E)$ is the joint probability density of the gradient and loss.
+\end{theorem}
+
+Evaluating the Kac-Rice expectation via the replica method and Random Matrix Theory yields the celebrated Bray-Moore scaling law:
+
+\begin{theorem}[Bray-Moore and Dauphin et al. Theorem]
+\label{thm:bray_moore_dauphin}
+Let $\mathcal{L}(\mathbf{w})$ be a generic $D$-dimensional non-convex Gaussian loss landscape.
+Then:
+\begin{enumerate}
+    \item The total number of critical points grows exponentially with dimension:
+    \begin{equation}
+    \label{eq:exponential_critical_points}
+    \mathcal{N}_{\text{crit}} \sim \exp(\alpha D), \quad \alpha > 0.
+    \end{equation}
+    \item The expected Morse index $\operatorname{ind}(\mathbf{w}_c)$ of a critical point is a strictly increasing, monotonic function of its loss value $\mathcal{L}(\mathbf{w}_c) = E$:
+    \begin{equation}
+    \label{eq:loss_index_correlation}
+    \frac{\mathbb{E}[\operatorname{ind}(\mathbf{w}_c) \mid \mathcal{L}(\mathbf{w}_c) = E]}{D} \approx \frac{E - E_{\min}}{E_{\max} - E_{\min}}.
+    \end{equation}
+    \item At high loss levels $E \gg E_{\min}$, the fraction of negative eigenvalues approaches $1/2$ (Morse index $\approx D/2$).
+    \item As the loss approaches the global minimum $E \to E_{\min}$, the Morse index drops to zero ($\operatorname{ind}(\mathbf{w}_c) \to 0$), meaning that \textbf{all local minima are concentrated exclusively in a narrow energy band near the absolute global minimum}.
+\end{enumerate}
+\end{theorem}
+
+\subsection{The Auffinger-Ben Arous-Černý Complexity Curve}
+For the continuous spherical $p$-spin glass Hamiltonian $\mathcal{H}_N(\boldsymbol{\sigma})$ defined in Equation~\eqref{eq:spin_glass_hamiltonian}, Antonio Auffinger, Gérard Ben Arous, and Jiří Černý (2013) rigorously evaluated the Kac-Rice integral in the thermodynamic limit $N \to \infty$.
+They established the existence of the macroscopic \textbf{configurational complexity} (or landscape entropy) $\Sigma_k(u)$, defined as the logarithmic growth rate of critical points of Morse index $k$ at normalized energy density $u \triangleq \mathcal{H}_N(\boldsymbol{\sigma}) / N$:
+\begin{equation}
+\label{eq:complexity_def}
+\Sigma_k(u) \triangleq \lim_{N \to \infty} \frac{1}{N} \ln \mathbb{E}\left[ \mathcal{N}_k(u, \mathcal{S}^{N-1}) \right].
+\end{equation}
+
+Their landmark theorem reveals a rigid geometric stratification:
+\begin{theorem}[Stratification of Critical Energy Levels]
+\label{thm:stratification_energy}
+Let $p \ge 3$. There exists a sequence of deterministic threshold energies:
+\begin{equation}
+-\infty < E_{\infty} < E_{k+1} < E_k < \dots < E_1 < E_0 = -E_{\text{th}} < 0,
+\end{equation}
+such that:
+\begin{enumerate}
+    \item \textbf{Absence of High Minima:} Critical points with index $k = 0$ (local minima) exist almost surely only in the low-energy band $u \in [E_{\infty}, -E_{\text{th}}]$. Above the threshold energy $-E_{\text{th}}$, there are strictly \textbf{zero local minima}: $\Sigma_0(u) = -\infty$ for all $u > -E_{\text{th}}$.
+    \item \textbf{Layering of Saddles:} For each integer $k \ge 1$, critical points of index $k$ dominate within an energy window $[E_k, E_{k-1}]$.
+    \item \textbf{Equator Domination:} Above energy $u = 0$, the complexity reaches its absolute maximum $\Sigma_{\max} = \frac{1}{2}\ln(p - 1)$, and virtually all stationary points are saddles of index $k \approx N/2$.
+\end{enumerate}
+\end{theorem}
+This establishes rigorously that in high dimensions, the loss landscape is topologically layered: the higher the loss, the more unstable directions exist, creating an abundance of escape pathways.
+
+\begin{remark}[The Dauphin Paradigm Shift]
+This theorem completely transforms the conceptual understanding of deep learning optimization:
+Practitioners often worry that gradient descent will become trapped in a ``bad local minimum'' with high training error.
+Theorem~\ref{thm:bray_moore_dauphin} and Theorem~\ref{thm:stratification_energy} prove that \textbf{high-error local minima virtually do not exist}.
+Any critical point encountered high on the landscape has dozens, thousands, or millions of negative eigenvalues.
+If an optimization algorithm is equipped with a mechanism to follow negative-curvature directions, it can escape these saddle points and continue descending.
+\end{remark}
+
+---
+
+\section{Random Matrix Theory: Wigner Semicircle and Marchenko-Pastur}
+\label{sec:random_matrix_theory}
+
+To understand the spectrum of the Hessian matrix $\mathbf{H} = \nabla^2 \mathcal{L}$ in high dimensions, we introduce the two cornerstones of \textbf{Random Matrix Theory (RMT)}.
+
+\subsection{The Gaussian Orthogonal Ensemble (GOE) and Wigner's Law}
+At a generic point on a random potential surface, the Hessian entries $H_{ij} = \frac{\partial^2 \mathcal{L}}{\partial w_i \partial w_j}$ exhibit symmetric random fluctuations.
+The simplest statistical model for such a symmetric matrix is the Gaussian Orthogonal Ensemble.
+
+\begin{definition}[Gaussian Orthogonal Ensemble (GOE)]
+A random symmetric matrix $\mathbf{X} \in \mathbb{R}^{D \times D}$ belongs to the $\operatorname{GOE}(D)$ with variance parameter $\sigma^2$ if:
+\begin{enumerate}
+    \item The diagonal entries $X_{ii} \sim \mathcal{N}(0, 2\sigma^2 / D)$ are independent Gaussian variables.
+    \item The off-diagonal entries $X_{ij} = X_{ji} \sim \mathcal{N}(0, \sigma^2 / D)$ for $i < j$ are independent Gaussian variables.
+    \item The probability measure is invariant under orthogonal similarity transformations: $\mathbf{X} \mapsto \mathbf{O}^\top \mathbf{X} \mathbf{O}$ for all $\mathbf{O} \in O(D)$.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Wigner Semicircle Law]
+\label{thm:wigner_semicircle}
+Let $\mathbf{X}_D \sim \operatorname{GOE}(D)$ with variance scale $\sigma^2$.
+Let $\rho_D(\lambda) \triangleq \frac{1}{D} \sum_{i=1}^D \delta(\lambda - \lambda_i(\mathbf{X}_D))$ denote the empirical spectral distribution (ESD) of the eigenvalues of $\mathbf{X}_D$.
+Then, as $D \to \infty$, the ESD converges weakly almost surely to the deterministic \textbf{Wigner Semicircle Distribution}:
+\begin{equation}
+\label{eq:wigner_semicircle_density}
+\rho_{\text{sc}}(\lambda) = \begin{cases} \frac{1}{2\pi \sigma^2} \sqrt{4\sigma^2 - \lambda^2} & \text{if } |\lambda| \le 2\sigma, \\ 0 & \text{if } |\lambda| > 2\sigma. \end{cases}
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Proof Sketch via the Stieltjes Transform]
+For any probability measure $\mu$ on $\mathbb{R}$, its \textbf{Stieltjes transform} is defined for $z \in \mathbb{C}^+$ by:
+\begin{equation}
+s(z) \triangleq \int_\mathbb{R} \frac{\mu(d\lambda)}{\lambda - z} = \lim_{D \to \infty} \frac{1}{D} \operatorname{tr}\left( (\mathbf{X}_D - z \mathbf{I})^{-1} \right).
+\end{equation}
+Using Schur's complement formula on the resolvent $(\mathbf{X}_D - z \mathbf{I})^{-1}$, the $i$-th diagonal entry of the resolvent satisfies:
+\begin{equation}
+G_{ii}(z) = \frac{1}{X_{ii} - z - \mathbf{a}_i^\top (\mathbf{X}^{(i)} - z \mathbf{I})^{-1} \mathbf{a}_i},
+\end{equation}
+where $\mathbf{X}^{(i)}$ is the $(D-1) \times (D-1)$ minor and $\mathbf{a}_i$ is the $i$-th column without $X_{ii}$.
+By concentration of quadratic forms (trace lemma), $\mathbf{a}_i^\top (\mathbf{X}^{(i)} - z \mathbf{I})^{-1} \mathbf{a}_i \xrightarrow{D \to \infty} \sigma^2 s(z)$, and $X_{ii} \to 0$.
+Averaging over $i \in \{1, \dots, D\}$ gives the self-consistent algebraic equation:
+\begin{equation}
+s(z) = \frac{1}{-z - \sigma^2 s(z)} \implies \sigma^2 s(z)^2 + z s(z) + 1 = 0.
+\end{equation}
+Solving this quadratic equation for $s(z)$ with the physical boundary condition $\lim_{z \to \infty} s(z) = 0$:
+\begin{equation}
+s(z) = \frac{-z + \sqrt{z^2 - 4\sigma^2}}{2\sigma^2}.
+\end{equation}
+The density is recovered via the Stieltjes-Perron inversion formula:
+\begin{align}
+\rho(\lambda) &= \frac{1}{\pi} \lim_{\epsilon \to 0^+} \operatorname{Im}(s(\lambda + i\epsilon)) \notag \\
+&= \frac{1}{2\pi \sigma^2} \operatorname{Im}\left( -\lambda + i\sqrt{4\sigma^2 - \lambda^2} \right) = \frac{1}{2\pi \sigma^2} \sqrt{4\sigma^2 - \lambda^2}, \quad \text{for } |\lambda| \le 2\sigma.
+\end{align}
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+      title={\textbf{Wigner Semicircle Law vs. Marchenko-Pastur Distribution}},
+      xlabel={Eigenvalue $\lambda$},
+      ylabel={Spectral Density $\rho(\lambda)$},
+      xmin=-2.5, xmax=4.5,
+      ymin=0, ymax=0.55,
+      grid=both,
+      legend pos=north east,
+      width=12cm, height=6.5cm
+    ]
+    % Wigner Semicircle (sigma = 1.0, support [-2, 2])
+    \addplot[domain=-2:2, samples=150, blue, thick] {(1.0 / (2.0 * 3.14159)) * sqrt(max(0, 4.0 - x^2))};
+    \addlegendentry{Wigner Semicircle ($\sigma=1$)}
+
+    % Marchenko-Pastur (gamma = 0.5, sigma^2 = 1.0, lambda_- = (1 - sqrt(0.5))^2 = 0.0858, lambda_+ = (1 + sqrt(0.5))^2 = 2.914)
+    \addplot[domain=0.086:2.914, samples=150, red!80!black, ultra thick] {(1.0 / (2.0 * 3.14159 * 0.5 * x)) * sqrt(max(0, (2.914 - x)*(x - 0.086)))};
+    \addlegendentry{Marchenko-Pastur ($\gamma=0.5$)}
+  \end{axis}
+\end{tikzpicture}
+\caption{Comparison of the Wigner Semicircle distribution (symmetric around zero, characteristic of GOE Hessians at high-loss saddles) and the Marchenko-Pastur distribution (supported strictly on $\mathbb{R}^+$, characteristic of sample covariance and Fisher Information matrices).}
+\label{fig:rmt_distributions}
+\end{figure}
+
+Notice that the Wigner semicircle is \textbf{strictly symmetric around $\lambda = 0$}.
+If the local Hessian behaves like a GOE matrix, exactly $50\%$ of its eigenvalues are positive, and $50\%$ are negative!
+This provides another rigorous confirmation of the Morse index $k \approx D/2$ at high-energy saddles.
+
+\subsection{The Marchenko-Pastur Distribution for Feature Covariances}
+In supervised learning with $N$ samples and $P$ features, the empirical Fisher Information Matrix and the Gauss-Newton Hessian take the form of a sample covariance matrix:
+\begin{equation}
+\label{eq:sample_covariance_matrix}
+\mathbf{S}_N \triangleq \frac{1}{N} \mathbf{X} \mathbf{X}^\top \in \mathbb{R}^{P \times P},
+\end{equation}
+where $\mathbf{X} \in \mathbb{R}^{P \times N}$ has i.i.d. entries with mean zero and variance $\sigma^2$.
+
+\begin{theorem}[Marchenko-Pastur Law (1967)]
+\label{thm:marchenko_pastur}
+Let $P, N \to \infty$ such that the aspect ratio converges to a finite constant $\gamma \triangleq \frac{P}{N} \in (0, \infty)$.
+The empirical spectral distribution of $\mathbf{S}_N$ converges weakly almost surely to:
+\begin{equation}
+\label{eq:mp_density}
+\rho_{\text{MP}}(\lambda) = (1 - \gamma^{-1})^+ \delta(\lambda) + \frac{1}{2\pi \gamma \sigma^2 \lambda} \sqrt{(\lambda_+ - \lambda)(\lambda - \lambda_-)} \, \mathbf{1}_{[\lambda_-, \lambda_+]}(\lambda),
+\end{equation}
+where $(x)^+ \triangleq \max(0, x)$, and the spectral edges are given by:
+\begin{equation}
+\label{eq:mp_edges}
+\lambda_\pm \triangleq \sigma^2 (1 \pm \sqrt{\gamma})^2.
+\end{equation}
+\end{theorem}
+
+\subsection{The BBP Phase Transition and Outlier Spikes}
+Real neural network Hessians are neither pure GOE nor pure Marchenko-Pastur.
+Instead, experimental measurements by Levent Sagun et al. (2017) and Vardan Papyan (2020) revealed a universal two-component structure:
+\begin{equation}
+\label{eq:two_component_hessian}
+\mathbf{H} = \mathbf{H}_{\text{bulk}} + \sum_{k=1}^K d_k \mathbf{v}_k \mathbf{v}_k^\top.
+\end{equation}
+\begin{enumerate}
+    \item \textbf{The Bulk:} A continuous, dense distribution of thousands of near-zero eigenvalues modeled accurately by Marchenko-Pastur or shifted semicircle distributions, representing unstructured data noise and parameter overparameterization.
+    \item \textbf{Isolated Outlier Spikes:} A small, discrete set of $K \ll D$ massive positive eigenvalues ($d_k \gg \lambda_+$), representing the dominant semantic task directions (e.g., class separation boundaries in classification).
+\end{enumerate}
+
+The emergence of these outlier spikes from the random bulk is governed by the \textbf{Baik-Ben Arous-P\'ech\'e (BBP) Phase Transition} (2005):
+An isolated feature eigenvalue $\theta$ produces an outlier spike in the empirical spectrum if and only if it exceeds a critical noise threshold:
+\begin{equation}
+\label{eq:bbp_threshold}
+\theta > \theta_c \triangleq \sigma^2 \sqrt{\gamma}.
+\end{equation}
+When $\theta > \theta_c$, the empirical spike detaches from the Marchenko-Pastur bulk and lands at:
+\begin{equation}
+\lambda_{\text{spike}}(\theta) = (\theta + \sigma^2)\left( 1 + \frac{\gamma \sigma^2}{\theta} \right) > \lambda_+.
+\end{equation}
+If $\theta \le \theta_c$, the spike is swallowed entirely by the random matrix noise bulk.
+
+\subsection{Free Probability and the Voiculescu R-Transform in Deep Networks}
+In multi-layer neural networks, the total empirical Hessian is not an isolated random matrix, but the sum and product of random weight and feature matrices across $L$ layers:
+\begin{equation}
+\label{eq:deep_hessian_sum}
+\mathbf{H} = \sum_{\ell=1}^L \mathbf{H}_\ell + \mathbf{R}_{\text{res}},
+\end{equation}
+where $\mathbf{H}_\ell$ represents the Gauss-Newton contribution from the $\ell$-th layer, and $\mathbf{R}_{\text{res}}$ collects residual second-order backpropagation derivatives.
+Classical probability theory cannot compute the eigenvalue spectrum of a sum of matrices $\mathbf{A} + \mathbf{B}$ because eigenvalues do not add ($\operatorname{spec}(\mathbf{A} + \mathbf{B}) \neq \operatorname{spec}(\mathbf{A}) + \operatorname{spec}(\mathbf{B})$ unless $\mathbf{A}$ and $\mathbf{B}$ commute).
+
+To solve this problem in the $D \to \infty$ limit, Dan Voiculescu (1991) developed \textbf{Free Probability Theory}.
+In non-commutative probability spaces, random matrices with independent random eigenspaces (uniformly distributed Haar orthogonal eigenvectors) exhibit \textbf{asymptotic freeness} (free independence).
+
+\begin{definition}[Voiculescu R-Transform]
+Let $\mu$ be a compactly supported probability measure with Cauchy-Stieltjes transform:
+\begin{equation}
+G(z) \triangleq \int_\mathbb{R} \frac{\mu(d\lambda)}{z - \lambda} = -s(z).
+\end{equation}
+Let $K(z) \triangleq G^{-1}(z)$ denote the functional inverse of $G(z)$ with respect to composition ($G(K(z)) = z$).
+The \textbf{Voiculescu $R$-transform} is defined by:
+\begin{equation}
+\label{eq:r_transform_def}
+R(z) \triangleq K(z) - \frac{1}{z}.
+\end{equation}
+\end{definition}
+
+The fundamental theorem of free additive convolution states that the $R$-transform linearizes free addition, playing the exact same role that the logarithm of the characteristic function (cumulant-generating function) plays in classical probability:
+\begin{theorem}[Free Additive Convolution]
+\label{thm:free_addition}
+If two random matrices $\mathbf{A}$ and $\mathbf{B}$ are asymptotically free as $D \to \infty$, the $R$-transform of their sum is the algebraic sum of their individual $R$-transforms:
+\begin{equation}
+\label{eq:r_transform_addition}
+R_{\mathbf{A} + \mathbf{B}}(z) = R_{\mathbf{A}}(z) + R_{\mathbf{B}}(z).
+\end{equation}
+\end{theorem}
+
+For a Wigner semicircle distribution of variance $\sigma^2$, its $R$-transform is simply a linear monomial:
+\begin{equation}
+R_{\text{sc}}(z) = \sigma^2 z.
+\end{equation}
+When adding $L$ independent layer contributions, the free addition law explains why the spectrum of deep network Hessians develops fat power-law spectral tails:
+\begin{equation}
+\label{eq:power_law_tails}
+\rho(\lambda) \sim \lambda^{-\alpha}, \quad 1 < \alpha < 3,
+\end{equation}
+a phenomenon extensively documented by Charles Martin and Michael W. Mahoney (2019) via heavy-tailed universality classes in random matrix theory.
+
+---
+
+\section{Escaping Strict Saddles: The Jin et al. Perturbation Theorem}
+\label{sec:escaping_saddles}
+
+Having established that high-dimensional landscapes are dominated by saddle points, how do optimization algorithms navigate around them?
+
+\begin{definition}[Strict Saddle Property]
+A $C^2$ function $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ satisfies the \textbf{strict saddle property} (or $(\epsilon, \gamma, \zeta)$-strict saddle) if every critical point $\mathbf{w}_c$ with $\nabla \mathcal{L}(\mathbf{w}_c) = \mathbf{0}$ satisfies at least one of the following:
+\begin{enumerate}
+    \item $\mathbf{w}_c$ is a local minimum: $\lambda_{\min}(\nabla^2 \mathcal{L}(\mathbf{w}_c)) \ge \gamma > 0$.
+    \item $\mathbf{w}_c$ is a strict saddle: $\lambda_{\min}(\nabla^2 \mathcal{L}(\mathbf{w}_c)) \le -\gamma < 0$.
+\end{enumerate}
+In words: there are no degenerate plateaus where the minimum eigenvalue is identically zero ($\lambda_{\min} = 0$).
+\end{definition}
+
+\subsection{Why Standard Gradient Descent Gets Stuck}
+Consider an exact saddle point $\mathbf{w}_c = \mathbf{0}$ where $\nabla \mathcal{L}(\mathbf{0}) = \mathbf{0}$.
+If deterministic gradient descent $\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k)$ is initialized exactly at $\mathbf{w}_0 = \mathbf{0}$, the gradient is $\mathbf{0}$, and the algorithm remains frozen forever: $\mathbf{w}_k = \mathbf{0}$ for all $k$.
+
+Even if initialized slightly off-center at $\mathbf{w}_0 \neq \mathbf{0}$, what if $\mathbf{w}_0$ lies entirely within the \textbf{stable manifold} $W^s(\mathbf{w}_c)$ spanned by the positive eigenvectors of the Hessian?
+By the Stable Manifold Theorem of dynamical systems, the gradient flow trajectory $\mathbf{w}(t)$ remains trapped in $W^s(\mathbf{w}_c)$ and converges asymptotically to the saddle point $\mathbf{w}_c$!
+Although the Lebesgue measure of the stable manifold $W^s(\mathbf{w}_c)$ is zero (since $\dim(W^s) = D - k < D$), in finite-precision arithmetic or adversarial initializations, trajectories can crawl along saddles for exponentially many iterations.
+
+\subsection{Perturbed Gradient Descent (PGD)}
+To escape the stable manifold efficiently, Chi Jin, Rong Ge, Praneeth Netrapalli, Sham Kakade, and Michael I. Jordan (2017) analyzed \textbf{Perturbed Gradient Descent (PGD)}:
+\begin{equation}
+\label{eq:perturbed_gd_update}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \eta (\nabla \mathcal{L}(\mathbf{w}_k) + \boldsymbol{\xi}_k), \quad \boldsymbol{\xi}_k \sim \operatorname{Uniform}(\mathcal{B}_D(\mathbf{0}, r)),
+\end{equation}
+where $\mathcal{B}_D(\mathbf{0}, r)$ is a $D$-dimensional Euclidean ball of radius $r > 0$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \draw[->, thick] (-4, 0) -- (4, 0) node[right] {$v_1$ (Unstable Direction, $\lambda_1 = -\gamma$)};
+  \draw[->, thick] (0, -3) -- (0, 3) node[above] {$v_2$ (Stable Direction, $\lambda_2 > 0$)};
+
+  % Stable Manifold
+  \draw[blue, ultra thick] (0, -2.5) -- (0, 2.5);
+  \node[blue, right] at (0, 2.2) {Stable Manifold $W^s$ ($\dim = 1$)};
+
+  % Perturbation Ball
+  \draw[red, dashed, thick, fill=red!10] (0, 0) circle (1.2cm);
+  \node[red, above right] at (0.8, 0.8) {Perturbation Ball $\mathcal{B}(r)$};
+
+  % Trajectory escaping
+  \draw[purple, ultra thick, ->] (0.3, 0.2) .. controls (0.8, 0.3) and (1.8, 0.8) .. (3.2, 2.0);
+  \node[purple, below] at (2.5, 1.2) {Exponential Escape $\sim e^{\gamma t}$};
+
+  \node[circle, fill=black, inner sep=1.5pt] at (0,0) {};
+  \node[below left] at (0,0) {$\mathbf{w}_c$};
+\end{tikzpicture}
+\caption{Geometric mechanism of Perturbed Gradient Descent escaping a strict saddle. The perturbation kicks the state off the measure-zero stable manifold $W^s$ into the open basin of the unstable eigenspace $v_1$, where negative curvature amplifies displacement exponentially.}
+\label{fig:perturbed_escape}
+\end{figure}
+
+\begin{theorem}[Jin et al. Escape Theorem]
+\label{thm:jin_escape_theorem}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be $L$-smooth, $\rho$-Hessian Lipschitz ($\|\nabla^2 \mathcal{L}(\mathbf{u}) - \nabla^2 \mathcal{L}(\mathbf{v})\| \le \rho \|\mathbf{u} - \mathbf{v}\|$), and satisfy the strict saddle property with minimum negative curvature $-\gamma < 0$.
+Then Perturbed Gradient Descent with perturbation radius $r = \mathcal{O}(\gamma^2 / \rho)$ and step size $\eta = \mathcal{O}(1/L)$ escapes the saddle point with probability at least $1 - \delta$ in at most:
+\begin{equation}
+\label{eq:pgd_escape_time}
+\mathcal{T}_{\text{escape}} = \mathcal{O}\left( \frac{L}{\gamma} \ln\left( \frac{D}{\delta} \right) \right) \text{ iterations}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Analytical Mechanism: Exponential Amplification along Unstable Eigenspace]
+Let $\mathbf{w}_c = \mathbf{0}$ be a saddle point with $\nabla \mathcal{L}(\mathbf{0}) = \mathbf{0}$.
+Let $\mathbf{u}_1$ be the unit eigenvector corresponding to the most negative eigenvalue $\lambda_{\min} = -\gamma < 0$:
+\begin{equation}
+\nabla^2 \mathcal{L}(\mathbf{0}) \mathbf{u}_1 = -\gamma \mathbf{u}_1.
+\end{equation}
+Project the parameter vector onto this unstable direction: $x_k \triangleq \langle \mathbf{w}_k, \mathbf{u}_1 \rangle$.
+Linearizing the gradient update along $\mathbf{u}_1$:
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{w}_k) \approx \nabla^2 \mathcal{L}(\mathbf{0}) \mathbf{w}_k \implies \langle \nabla \mathcal{L}(\mathbf{w}_k), \mathbf{u}_1 \rangle \approx -\gamma x_k.
+\end{equation}
+The discrete scalar recurrence for the coordinate along the unstable direction is:
+\begin{equation}
+\label{eq:unstable_recurrence}
+x_{k+1} = x_k - \eta (-\gamma x_k) = (1 + \eta \gamma) x_k.
+\end{equation}
+Notice that the amplification factor is strictly greater than one:
+\begin{equation}
+\label{eq:amplification_factor}
+A \triangleq 1 + \eta \gamma > 1.
+\end{equation}
+After $T$ steps, the initial projection $x_0 = \langle \boldsymbol{\xi}_0, \mathbf{u}_1 \rangle$ grows exponentially:
+\begin{equation}
+x_T = (1 + \eta \gamma)^T x_0 \approx e^{\eta \gamma T} x_0.
+\end{equation}
+When the noise $\boldsymbol{\xi}_0$ is sampled uniformly from $\mathcal{B}_D(\mathbf{0}, r)$, the projection $x_0$ onto any fixed 1D direction satisfies the anti-concentration bound:
+\begin{equation}
+\mathbb{P}\left( |x_0| \ge \frac{r}{\sqrt{D}} \right) \ge 1 - \frac{\delta}{2}.
+\end{equation}
+To escape the local saddle region (defined by reaching a macroscopic distance $R \sim \gamma / \rho$ where negative curvature drops the loss significantly), we require:
+\begin{equation}
+|x_T| \ge R \iff e^{\eta \gamma T} \frac{r}{\sqrt{D}} \ge R \implies \eta \gamma T \ge \ln\left( \frac{R \sqrt{D}}{r} \right).
+\end{equation}
+Solving for $T$:
+\begin{equation}
+T \ge \frac{1}{\eta \gamma} \ln\left( \frac{R \sqrt{D}}{r} \right) = \mathcal{O}\left( \frac{L}{\gamma} \ln\left( \frac{D}{\delta} \right) \right).
+\end{equation}
+The escape time scales only \textbf{logarithmically} with dimension $D$, completely shattering the curse of dimensionality!
+\end{proof}
+
+---
+
+\section{Second-Order Methods and Cubic Regularization}
+\label{sec:cubic_regularization}
+
+While first-order methods with noise escape saddles in polynomial time, what happens if we use second-order Newton methods?
+
+\subsection{The Catastrophic Failure of Classical Newton-Raphson}
+The classical multivariate Newton-Raphson method approximates $\mathcal{L}(\mathbf{w})$ by its second-order Taylor expansion:
+\begin{equation}
+\label{eq:second_order_taylor}
+m_{\text{Newton}}(\mathbf{s}) \triangleq \mathcal{L}(\mathbf{w}) + \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{s} \rangle + \frac{1}{2} \mathbf{s}^\top \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s}.
+\end{equation}
+Setting the gradient with respect to the step $\mathbf{s}$ to zero:
+\begin{equation}
+\nabla_{\mathbf{s}} m_{\text{Newton}}(\mathbf{s}) = \nabla \mathcal{L}(\mathbf{w}) + \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s} = \mathbf{0} \implies \mathbf{s}_{\text{Newton}} = -[\nabla^2 \mathcal{L}(\mathbf{w})]^{-1} \nabla \mathcal{L}(\mathbf{w}).
+\end{equation}
+The parameter update is:
+\begin{equation}
+\label{eq:newton_update}
+\mathbf{w}_{k+1} = \mathbf{w}_k - [\nabla^2 \mathcal{L}(\mathbf{w}_k)]^{-1} \nabla \mathcal{L}(\mathbf{w}_k).
+\end{equation}
+
+\begin{proposition}[Newton's Attraction to Saddle Points]
+\label{prop:newton_saddle_attraction}
+If $\mathbf{w}_c$ is a critical point with non-zero Hessian eigenvalues, Newton's method converges quadratically to $\mathbf{w}_c$ \textbf{regardless of whether $\mathbf{w}_c$ is a local minimum, a local maximum, or a saddle point!}
+\end{proposition}
+
+\begin{proof}
+Let $\mathbf{e}_k \triangleq \mathbf{w}_k - \mathbf{w}_c$.
+By Taylor expansion around $\mathbf{w}_c$, noting that $\nabla \mathcal{L}(\mathbf{w}_c) = \mathbf{0}$:
+\begin{equation}
+\nabla \mathcal{L}(\mathbf{w}_k) = \nabla^2 \mathcal{L}(\mathbf{w}_c) \mathbf{e}_k + \mathcal{O}(\|\mathbf{e}_k\|^2), \quad \nabla^2 \mathcal{L}(\mathbf{w}_k) = \nabla^2 \mathcal{L}(\mathbf{w}_c) + \mathcal{O}(\|\mathbf{e}_k\|).
+\end{equation}
+Substituting into Equation~\eqref{eq:newton_update}:
+\begin{align}
+\mathbf{e}_{k+1} &= \mathbf{e}_k - [\nabla^2 \mathcal{L}(\mathbf{w}_k)]^{-1} \nabla \mathcal{L}(\mathbf{w}_k) \notag \\
+&= \mathbf{e}_k - [\nabla^2 \mathcal{L}(\mathbf{w}_c) + \mathcal{O}(\|\mathbf{e}_k\|)]^{-1} [\nabla^2 \mathcal{L}(\mathbf{w}_c) \mathbf{e}_k + \mathcal{O}(\|\mathbf{e}_k\|^2)] \notag \\
+&= \mathbf{e}_k - \left( \mathbf{e}_k + \mathcal{O}(\|\mathbf{e}_k\|^2) \right) = \mathcal{O}(\|\mathbf{e}_k\|^2).
+\end{align}
+The error contraction $\|\mathbf{e}_{k+1}\| \le C \|\mathbf{e}_k\|^2$ depends only on the invertibility of $\nabla^2 \mathcal{L}(\mathbf{w}_c)$, completely independent of the signs of its eigenvalues!
+Along negative curvature directions ($\lambda_i < 0$), the quadratic model $m(\mathbf{s})$ is concave downward.
+Newton's method searches for the stationary point of the quadratic model, which is a local \textbf{maximum} along the negative eigenspace, thereby pulling the iterate directly into the saddle point!
+\end{proof}
+
+\subsection{Nesterov-Polyak Cubic Regularization}
+To overcome Newton's catastrophic attraction to saddles, Yurii Nesterov and Boris Polyak (2006) introduced \textbf{Cubic Regularized Newton's Method}.
+
+Assume the Hessian is globally $\rho$-Lipschitz continuous:
+\begin{equation}
+\label{eq:hessian_lipschitz}
+\|\nabla^2 \mathcal{L}(\mathbf{u}) - \nabla^2 \mathcal{L}(\mathbf{v})\| \le \rho \|\mathbf{u} - \mathbf{v}\|, \quad \forall \mathbf{u}, \mathbf{v} \in \mathbb{R}^D.
+\end{equation}
+By the standard cubic descent lemma:
+\begin{equation}
+\label{eq:cubic_upper_bound}
+\mathcal{L}(\mathbf{w} + \mathbf{s}) \le \mathcal{L}(\mathbf{w}) + \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{s} \rangle + \frac{1}{2} \mathbf{s}^\top \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s} + \frac{\rho}{6} \|\mathbf{s}\|^3.
+\end{equation}
+Instead of minimizing an unregularized quadratic model, Nesterov and Polyak minimize the \textbf{cubic upper bounding surrogate}:
+\begin{equation}
+\label{eq:cubic_model}
+m_M(\mathbf{s}) \triangleq \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{s} \rangle + \frac{1}{2} \mathbf{s}^\top \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s} + \frac{M}{6} \|\mathbf{s}\|^3,
+\end{equation}
+where $M \ge \rho$ is a regularization parameter.
+
+\begin{theorem}[Global Solvability of the Cubic Subproblem]
+\label{thm:cubic_subproblem_solution}
+A step $\mathbf{s}^*$ is a global minimizer of the non-convex cubic surrogate $m_M(\mathbf{s})$ if and only if it satisfies the first-order optimality condition:
+\begin{equation}
+\label{eq:cubic_first_order}
+\nabla \mathcal{L}(\mathbf{w}) + \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s}^* + \frac{M}{2} \|\mathbf{s}^*\| \mathbf{s}^* = \mathbf{0},
+\end{equation}
+and the shifted Hessian matrix is positive semidefinite:
+\begin{equation}
+\label{eq:cubic_psd_condition}
+\nabla^2 \mathcal{L}(\mathbf{w}) + \frac{M}{2} \|\mathbf{s}^*\| \mathbf{I} \succeq \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating $m_M(\mathbf{s})$ with respect to $\mathbf{s}$:
+\begin{equation}
+\nabla_{\mathbf{s}} m_M(\mathbf{s}) = \nabla \mathcal{L}(\mathbf{w}) + \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s} + \frac{M}{6} \nabla_{\mathbf{s}}(\|\mathbf{s}\|^3).
+\end{equation}
+Since $\nabla_{\mathbf{s}}(\|\mathbf{s}\|^3) = 3 \|\mathbf{s}\| \mathbf{s}$, we obtain Equation~\eqref{eq:cubic_first_order}.
+For the second-order condition, evaluate the Hessian of $m_M$:
+\begin{align}
+\nabla_{\mathbf{s}}^2 m_M(\mathbf{s}) &= \nabla^2 \mathcal{L}(\mathbf{w}) + \frac{M}{2} \nabla_{\mathbf{s}}(\|\mathbf{s}\| \mathbf{s}) \notag \\
+&= \nabla^2 \mathcal{L}(\mathbf{w}) + \frac{M}{2} \left( \|\mathbf{s}\| \mathbf{I} + \frac{\mathbf{s} \mathbf{s}^\top}{\|\mathbf{s}\|} \right).
+\end{align}
+At the global minimizer, the second-order variation along any direction $\mathbf{v}$ orthogonal to $\mathbf{s}^*$ ($\langle \mathbf{v}, \mathbf{s}^* \rangle = 0$) must be non-negative:
+\begin{equation}
+\mathbf{v}^\top \nabla_{\mathbf{s}}^2 m_M(\mathbf{s}^*) \mathbf{v} = \mathbf{v}^\top \left( \nabla^2 \mathcal{L}(\mathbf{w}) + \frac{M}{2} \|\mathbf{s}^*\| \mathbf{I} \right) \mathbf{v} \ge 0.
+\end{equation}
+Hence, the shifted matrix must be positive semidefinite.
+\end{proof}
+
+\begin{corollary}[Automatic Negative-Curvature Exploitation]
+\label{cor:automatic_escape}
+If the current iterate $\mathbf{w}$ is at a saddle point with $\nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$ and minimum negative eigenvalue $\lambda_{\min} = -\gamma < 0$, the cubic regularized step is non-zero and points strictly along the negative-curvature eigenspace $\mathbf{u}_1$:
+\begin{equation}
+\label{eq:cubic_escape_step}
+\mathbf{s}^* = \pm \frac{2\gamma}{M} \mathbf{u}_1, \quad \|\mathbf{s}^*\| = \frac{2\gamma}{M}.
+\end{equation}
+The loss decrease achieved in a single cubic step is:
+\begin{equation}
+\label{eq:cubic_loss_drop}
+\mathcal{L}(\mathbf{w} + \mathbf{s}^*) - \mathcal{L}(\mathbf{w}) \le -\frac{2\gamma^3}{3 M^2} < 0.
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+Substitute $\nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$ into Equation~\eqref{eq:cubic_first_order}:
+\begin{equation}
+\left( \nabla^2 \mathcal{L}(\mathbf{w}) + \frac{M}{2} \|\mathbf{s}^*\| \mathbf{I} \right) \mathbf{s}^* = \mathbf{0}.
+\end{equation}
+By the positive semidefiniteness condition~\eqref{eq:cubic_psd_condition}, the smallest eigenvalue of the shifted matrix must be non-negative:
+\begin{equation}
+\lambda_{\min}(\nabla^2 \mathcal{L}(\mathbf{w})) + \frac{M}{2} \|\mathbf{s}^*\| \ge 0 \implies -\gamma + \frac{M}{2} \|\mathbf{s}^*\| \ge 0 \implies \|\mathbf{s}^*\| \ge \frac{2\gamma}{M}.
+\end{equation}
+For $\mathbf{s}^* \neq \mathbf{0}$ to lie in the null space of the shifted matrix, the shifted eigenvalue must be zero:
+\begin{equation}
+-\gamma + \frac{M}{2} \|\mathbf{s}^*\| = 0 \implies \|\mathbf{s}^*\| = \frac{2\gamma}{M}.
+\end{equation}
+Thus, $\mathbf{s}^*$ must be an eigenvector corresponding to $\lambda_{\min} = -\gamma$, so $\mathbf{s}^* = \pm \frac{2\gamma}{M} \mathbf{u}_1$.
+Now evaluate the loss reduction in the surrogate:
+\begin{align}
+m_M(\mathbf{s}^*) &= \frac{1}{2} (\mathbf{s}^*)^\top \nabla^2 \mathcal{L}(\mathbf{w}) \mathbf{s}^* + \frac{M}{6} \|\mathbf{s}^*\|^3 \notag \\
+&= \frac{1}{2} (-\gamma) \|\mathbf{s}^*\|^2 + \frac{M}{6} \|\mathbf{s}^*\|^3 \notag \\
+&= -\frac{\gamma}{2} \left( \frac{2\gamma}{M} \right)^2 + \frac{M}{6} \left( \frac{2\gamma}{M} \right)^3 \notag \\
+&= -\frac{2\gamma^3}{M^2} + \frac{8\gamma^3}{6 M^2} = -\frac{2\gamma^3}{M^2} + \frac{4\gamma^3}{3 M^2} = -\frac{2\gamma^3}{3 M^2}.
+\end{align}
+Because $m_M(\mathbf{s})$ is an upper bound on $\mathcal{L}(\mathbf{w} + \mathbf{s}) - \mathcal{L}(\mathbf{w})$, the true loss decreases by at least this amount!
+\end{proof}
+
+\begin{theorem}[Global Convergence Rate of Cubic Regularization]
+\label{thm:cubic_global_convergence}
+Let $\mathcal{L}$ be bounded below, $L$-smooth, and have $\rho$-Lipschitz Hessian.
+To find a second-order stationary point satisfying:
+\begin{equation}
+\|\nabla \mathcal{L}(\mathbf{w})\| \le \epsilon_g, \quad \text{and} \quad \lambda_{\min}(\nabla^2 \mathcal{L}(\mathbf{w})) \ge -\epsilon_H,
+\end{equation}
+Cubic Regularized Newton's Method requires at most:
+\begin{equation}
+\label{eq:cubic_complexity}
+K \le \mathcal{O}\left( \max\left\{ \frac{\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*}{\epsilon_g^{3/2}}, \, \frac{\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*}{\epsilon_H^3} \right\} \right) \text{ iterations}.
+\end{equation}
+\end{theorem}
+
+\begin{table}[htbp]
+\centering
+\caption{Algorithmic Behavior in the Presence of Non-Convex Saddle Points.}
+\label{tab:saddle_escape_comparison}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Optimization Algorithm} & \textbf{Saddle Behavior} & \textbf{Escape Complexity} & \textbf{Stationarity Guarantee} \\ \midrule
+Deterministic Gradient Descent & Trapped on $W^s$ indefinitely & $\infty$ (adversarial) & First-Order ($\|\nabla \mathcal{L}\| \le \epsilon$) \\
+Perturbed Gradient Descent (PGD) & Escapes along $\mathbf{u}_1$ via noise & $\tilde{\mathcal{O}}\left(\frac{L}{\gamma}\ln D\right)$ & Second-Order ($\lambda_{\min} \ge -\epsilon$) \\
+Classical Newton-Raphson & Quadratically attracted to saddles & Fails (attractor) & Critical Point ($\nabla \mathcal{L} = \mathbf{0}$) \\
+Trust-Region (Steihaug-CG) & Negative curvature ray extraction & $\mathcal{O}(\epsilon^{-3})$ & Second-Order \\
+Cubic Regularized Newton & Automatic optimal spectral shift & $\mathcal{O}(\max\{\epsilon_g^{-3/2}, \epsilon_H^{-3}\})$ & Global Second-Order \\ \bottomrule
+\end{tabular}
+\end{table}
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[The Monkey Saddle and Degenerate Higher-Order Bifurcations]
+\label{ex:monkey_saddle}
+Consider the two-dimensional scalar loss landscape:
+\begin{equation}
+\mathcal{L}(w_1, w_2) = w_1^3 - 3 w_1 w_2^2.
+\end{equation}
+\begin{enumerate}
+    \item Compute the gradient vector $\nabla \mathcal{L}(w_1, w_2)$ and the Hessian matrix $\nabla^2 \mathcal{L}(w_1, w_2)$.
+    \item Show that the origin $(0, 0)$ is a critical point. Compute its Morse index and nullity.
+    \item Express $\mathcal{L}$ in polar coordinates $(r, \theta)$ where $w_1 = r\cos\theta, w_2 = r\sin\theta$.
+    Explain physically why this landscape is called a ``monkey saddle'' (accommodating two legs and a tail).
+    \item Does this critical point satisfy the strict saddle property? Can perturbed gradient descent with small noise escape this saddle efficiently?
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The gradient components are:
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial w_1} = 3 w_1^2 - 3 w_2^2 = 3(w_1^2 - w_2^2), \quad \frac{\partial \mathcal{L}}{\partial w_2} = -6 w_1 w_2.
+\end{equation}
+The Hessian components are:
+\begin{equation}
+\nabla^2 \mathcal{L}(w_1, w_2) = \begin{pmatrix} 6w_1 & -6w_2 \\ -6w_2 & -6w_1 \end{pmatrix}.
+\end{equation}
+\textbf{(b)} At the origin $(0, 0)$, $\nabla \mathcal{L}(0, 0) = \begin{pmatrix} 0 \\ 0 \end{pmatrix}$.
+The Hessian is identically the zero matrix:
+\begin{equation}
+\nabla^2 \mathcal{L}(0, 0) = \begin{pmatrix} 0 & 0 \\ 0 & 0 \end{pmatrix}.
+\end{equation}
+The eigenvalues are $\lambda_1 = \lambda_2 = 0$.
+The Morse index is $\operatorname{ind}(\mathbf{0}) = 0$, and the nullity is $\operatorname{null}(\mathbf{0}) = 2$.
+The critical point is completely \textbf{degenerate}. \\
+\textbf{(c)} In polar coordinates:
+\begin{equation}
+\mathcal{L}(r\cos\theta, r\sin\theta) = r^3 \cos^3\theta - 3 r^3 \cos\theta \sin^2\theta = r^3 \cos(3\theta).
+\end{equation}
+The landscape has threefold rotational symmetry.
+Along the three angles $\theta \in \{\pi/3, \pi, 5\pi/3\}$, $\cos(3\theta) = -1$, yielding three downward descent valleys $\mathcal{L}(r, \theta) = -r^3$.
+Along the three angles $\theta \in \{0, 2\pi/3, 4\pi/3\}$, $\cos(3\theta) = +1$, yielding three upward ridges $\mathcal{L}(r, \theta) = +r^3$.
+A classical saddle has two depressions (for two human legs); the monkey saddle has three depressions (for two legs and a tail). \\
+\textbf{(d)} Because $\nabla^2 \mathcal{L}(0, 0) = \mathbf{0}$, $\lambda_{\min} = 0 \not\le -\gamma < 0$.
+The strict saddle property fails completely!
+Perturbed gradient descent relies on linear amplification $e^{\eta \gamma t}$ driven by strictly negative Hessian eigenvalues.
+Here, $\gamma = 0$. The local force is purely cubic ($r^2$), leading to slow sub-polynomial crawl rather than fast exponential escape.
+\end{proof}
+
+\begin{exercise}[Stieltjes Transform of the Marchenko-Pastur Resolvent]
+\label{ex:stieltjes_mp}
+Let $s(z)$ denote the Stieltjes transform of the Marchenko-Pastur distribution with aspect ratio $\gamma \in (0, 1)$ and $\sigma^2 = 1$.
+The Marchenko-Pastur equation for $s(z)$ is given by the algebraic relation:
+\begin{equation}
+z \gamma s(z)^2 - (1 - \gamma - z) s(z) + 1 = 0.
+\end{equation}
+\begin{enumerate}
+    \item Solve the quadratic equation for $s(z)$, choosing the branch satisfying the physical asymptotic behavior $\lim_{z \to -\infty} s(z) = 0$.
+    \item Compute the branch points where the discriminant vanishes, and verify that they coincide identically with the spectral edges $\lambda_\pm = (1 \pm \sqrt{\gamma})^2$.
+    \item Apply the Stieltjes-Perron inversion formula to recover the Marchenko-Pastur density $\rho_{\text{MP}}(\lambda)$ on $[\lambda_-, \lambda_+]$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} Applying the quadratic formula to $A s^2 + B s + C = 0$ with $A = z\gamma$, $B = -(1 - \gamma - z)$, $C = 1$:
+\begin{equation}
+s(z) = \frac{(1 - \gamma - z) \pm \sqrt{(1 - \gamma - z)^2 - 4 z \gamma}}{2 z \gamma}.
+\end{equation}
+As $z \to -\infty$, $1 - \gamma - z \approx -z > 0$.
+To satisfy $s(z) \to 0$ as $z \to -\infty$, the numerator must cancel to leading order, requiring the minus sign:
+\begin{equation}
+s(z) = \frac{1 - \gamma - z - \sqrt{(z - (1+\sqrt{\gamma})^2)(z - (1-\sqrt{\gamma})^2)}}{2 z \gamma}.
+\end{equation}
+\textbf{(b)} The discriminant is:
+\begin{align}
+\Delta(z) &= (1 - \gamma - z)^2 - 4 z \gamma = z^2 - 2(1 - \gamma)z + (1 - \gamma)^2 - 4\gamma z \notag \\
+&= z^2 - 2(1 + \gamma)z + (1 - \gamma)^2.
+\end{align}
+The roots of $\Delta(z) = 0$ are:
+\begin{equation}
+z_\pm = (1 + \gamma) \pm \sqrt{(1 + \gamma)^2 - (1 - \gamma)^2} = (1 + \gamma) \pm \sqrt{4\gamma} = (1 \pm \sqrt{\gamma})^2 \equiv \lambda_\pm.
+\end{equation}
+The branch points coincide identically with the spectral edges $\lambda_-$ and $\lambda_+$. \\
+\textbf{(c)} For $\lambda \in (\lambda_-, \lambda_+)$, evaluate on the branch cut $z = \lambda + i 0^+$:
+\begin{equation}
+\Delta(\lambda) = (\lambda - \lambda_+)(\lambda - \lambda_-) < 0 \implies \sqrt{\Delta(\lambda + i 0^+)} = i \sqrt{(\lambda_+ - \lambda)(\lambda - \lambda_-)}.
+\end{equation}
+By the Stieltjes-Perron inversion formula:
+\begin{equation}
+\rho(\lambda) = \frac{1}{\pi} \lim_{\epsilon \to 0^+} \operatorname{Im}(s(\lambda + i\epsilon)) = \frac{\sqrt{(\lambda_+ - \lambda)(\lambda - \lambda_-)}}{2\pi \gamma \lambda}.
+\end{equation}
+This matches the continuous component of the Marchenko-Pastur law identically!
+\end{proof}
+
+\begin{exercise}[Cubic Regularization on a 2D Ill-Conditioned Saddle]
+\label{ex:cubic_ill_conditioned}
+Consider the non-convex objective:
+\begin{equation}
+\mathcal{L}(w_1, w_2) = -\frac{1}{2}\gamma w_1^2 + \frac{1}{2}L w_2^2, \quad \text{with } \gamma > 0, \, L > 0.
+\end{equation}
+\begin{enumerate}
+    \item Show that $\mathbf{w}^* = (0, 0)$ is an index-1 saddle point.
+    \item Formulate the Nesterov-Polyak cubic surrogate $m_M(\mathbf{s})$ at the origin with cubic parameter $M > 0$.
+    \item Solve the first-order and second-order conditions in Theorem~\ref{thm:cubic_subproblem_solution} explicitly to find the global minimizer $\mathbf{s}^* = (s_1^*, s_2^*)^\top$.
+    \item Verify that $s_2^* = 0$ (no motion along the stable positive curvature axis) and compute the exact analytical descent step $s_1^*$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The gradient is $\nabla \mathcal{L}(w_1, w_2) = (-\gamma w_1, L w_2)^\top$. At $(0, 0)$, $\nabla \mathcal{L} = (0, 0)^\top$.
+The Hessian is $\nabla^2 \mathcal{L}(0, 0) = \begin{pmatrix} -\gamma & 0 \\ 0 & L \end{pmatrix}$.
+The eigenvalues are $\lambda_1 = -\gamma < 0$ and $\lambda_2 = L > 0$.
+The Morse index is $k = 1$. The origin is an index-1 saddle. \\
+\textbf{(b)} At $\mathbf{w} = \mathbf{0}$, $\nabla \mathcal{L}(\mathbf{0}) = \mathbf{0}$. The cubic surrogate is:
+\begin{equation}
+m_M(s_1, s_2) = -\frac{1}{2}\gamma s_1^2 + \frac{1}{2}L s_2^2 + \frac{M}{6}(s_1^2 + s_2^2)^{3/2}.
+\end{equation}
+\textbf{(c)} The first-order optimality condition~\eqref{eq:cubic_first_order} is:
+\begin{align}
+-\gamma s_1 + \frac{M}{2} \|\mathbf{s}\| s_1 &= 0 \implies s_1 \left( \frac{M}{2}\|\mathbf{s}\| - \gamma \right) = 0, \\
+L s_2 + \frac{M}{2} \|\mathbf{s}\| s_2 &= 0 \implies s_2 \left( \frac{M}{2}\|\mathbf{s}\| + L \right) = 0.
+\end{align}
+Since $L > 0, M > 0, \|\mathbf{s}\| \ge 0$, the factor $\frac{M}{2}\|\mathbf{s}\| + L \ge L > 0$ is strictly positive.
+Therefore, we must have $s_2 = 0$ identically! \\
+\textbf{(d)} With $s_2 = 0$, $\|\mathbf{s}\| = |s_1|$.
+The condition for $s_1 \neq 0$ becomes:
+\begin{equation}
+\frac{M}{2}|s_1| - \gamma = 0 \implies |s_1| = \frac{2\gamma}{M} \implies s_1^* = \pm \frac{2\gamma}{M}.
+\end{equation}
+Check the PSD condition~\eqref{eq:cubic_psd_condition}:
+\begin{equation}
+\nabla^2 \mathcal{L} + \frac{M}{2}\|\mathbf{s}^*\|\mathbf{I} = \begin{pmatrix} -\gamma + \frac{M}{2}\frac{2\gamma}{M} & 0 \\ 0 & L + \frac{M}{2}\frac{2\gamma}{M} \end{pmatrix} = \begin{pmatrix} 0 & 0 \\ 0 & L + \gamma \end{pmatrix} \succeq \mathbf{0}.
+\end{equation}
+The matrix is positive semidefinite!
+The cubic step completely ignores the stable positive curvature axis ($s_2^* = 0$) and executes a maximal descent jump of magnitude $\frac{2\gamma}{M}$ along the unstable negative curvature axis $s_1$.
+\end{proof}
+
+---
+
+\section{Summary and Conceptual Synthesis}
+\label{sec:summary_synthesis}
+
+In this lecture, we debunked low-dimensional optimization myths and established the geometric realities of high-dimensional non-convex landscapes:
+
+\begin{enumerate}
+    \item \textbf{Proliferation of Saddles over Local Minima:}
+    In $D \gg 1$ dimensions, the probability that all Hessian eigenvalues are positive scales as $2^{-D} \approx 0$.
+    By the Bray-Moore and Dauphin et al. theorems, the landscape is populated by $\sim \exp(D)$ critical points whose Morse indices scale monotonically with loss height: high-loss stationary points are almost exclusively saddles, while local minima are concentrated exclusively near the global infimum.
+    
+    \item \textbf{Random Matrix Topography:}
+    At typical saddle points, the Hessian spectrum mirrors the Wigner Semicircle Law with 50\% positive and 50\% negative eigenvalues.
+    In real neural networks, the Hessian splits via the BBP phase transition into a continuous Marchenko-Pastur bulk of near-zero noise modes and a handful of isolated outlier spikes capturing principal semantic task directions.
+    
+    \item \textbf{Escaping Saddles Efficiently:}
+    Under the strict saddle property ($\lambda_{\min} \le -\gamma < 0$), Perturbed Gradient Descent kicks the state off the measure-zero stable manifold. Negative curvature amplifies the unstable component exponentially ($x_t \sim (1+\eta\gamma)^t x_0$), escaping the saddle in $\mathcal{O}\left( \frac{L}{\gamma} \ln\left( \frac{D}{\delta} \right) \right)$ iterations with only logarithmic dependence on dimension.
+    
+    \item \textbf{Cubic Regularization and Second-Order Guarantees:}
+    While classical Newton-Raphson attracts indiscriminately to saddles, Nesterov-Polyak Cubic Regularization upper-bounds the loss with a cubic surrogate $m_M(\mathbf{s}) = \langle \mathbf{g}, \mathbf{s} \rangle + \frac{1}{2}\mathbf{s}^\top \mathbf{H} \mathbf{s} + \frac{M}{6}\|\mathbf{s}\|^3$.
+    Its global solution automatically extracts negative curvature eigenvectors ($\mathbf{s}^* = \pm \frac{2\gamma}{M}\mathbf{u}_1$), guaranteeing global convergence to second-order stationary points.
+\end{enumerate}
+
+\end{document}

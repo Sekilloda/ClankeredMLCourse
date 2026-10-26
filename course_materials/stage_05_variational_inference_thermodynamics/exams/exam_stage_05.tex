@@ -1,0 +1,136 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{examproblem}{Problem}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Qualifying Examination 5: 3-Hour Comprehensive Exam}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\textbf{Time Allowed: 3 Hours} \quad | \quad \textbf{Total Marks: 100 Points} \\
+\textit{Instructions: This is a closed-book, rigorous qualifying examination. Answer all five problems. Show all intermediate mathematical steps, derivations, and physical justifications. Full credit requires complete algebraic precision.}
+\end{center}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{examproblem}[The Expectation-Maximization Algorithm on Dually Flat Manifolds (20 Points)]
+Let $\mathbf{x} \in \mathcal{X}$ be observed data and $\mathbf{z} \in \mathcal{Z}$ be latent variables with joint distribution $p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})$ parameterized by macroscopic parameters $\boldsymbol{\theta} \in \Theta$.
+Let $q(\mathbf{z})$ be an arbitrary probability density on $\mathcal{Z}$.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Prove the Master Free Energy Decomposition from first principles:
+    \begin{equation}
+    \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \mathcal{F}(q, \boldsymbol{\theta}) + \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}, \boldsymbol{\theta}) \right),
+    \end{equation}
+    where $\mathcal{F}(q, \boldsymbol{\theta}) \triangleq \mathbb{E}_{q}[\ln p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta})] + \mathcal{H}[q]$.
+    Prove that $\mathcal{F}(q, \boldsymbol{\theta})$ is identically the negative thermodynamic Helmholtz free energy at $T=1$.
+    \item \textbf{[5 pts]} Using the free energy functional $\mathcal{F}(q, \boldsymbol{\theta})$, prove the Dempster-Laird-Rubin Monotonicity Theorem:
+    \begin{equation}
+    \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t+1)}) \ge \ln p(\mathbf{x} \mid \boldsymbol{\theta}^{(t)}),
+    \end{equation}
+    showing explicitly how the E-step and M-step correspond to coordinate ascent on $\mathcal{F}$.
+    \item \textbf{[5 pts]} Let $\mathcal{M} = \{ p(\mathbf{x}, \mathbf{z} \mid \boldsymbol{\theta}) \}$ be an exponential family model manifold and $\mathcal{D} = \{ q(\mathbf{x}, \mathbf{z}) : q(\mathbf{x}) = \tilde{p}(\mathbf{x}) \}$ be the data-constrained manifold.
+    Prove that the E-step is an $e$-projection $\Pi_e^{(\mathcal{D})}$ and the M-step is an $m$-projection $\Pi_m^{(\mathcal{M})}$.
+    \item \textbf{[5 pts]} Apply the Generalized Pythagorean Theorem of Information Geometry to prove that the Kullback-Leibler divergence monotonically contracts across each alternating projection step.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[The Curie-Weiss Ferromagnet and Spontaneous Symmetry Breaking (20 Points)]
+Consider the Curie-Weiss model of $N$ interacting spins $\mathbf{s} = (s_1, \dots, s_N)^\top \in \{-1, +1\}^N$ governed by the Hamiltonian:
+\begin{equation}
+\mathcal{H}(\mathbf{s}) = -\frac{J}{2N} \sum_{i=1}^N \sum_{j=1}^N s_i s_j - h \sum_{i=1}^N s_i, \quad (J > 0),
+\end{equation}
+at inverse temperature $\beta = \frac{1}{k_B T}$.
+We approximate the Boltzmann distribution $p(\mathbf{s}) = \frac{1}{Z} e^{-\beta \mathcal{H}(\mathbf{s})}$ using the factorized mean-field trial family $q(\mathbf{s}) = \prod_{i=1}^N q_i(s_i)$ with independent magnetization parameters $m_i \triangleq \langle s_i \rangle_{q_i} \in [-1, 1]$.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} In the homogeneous ansatz $m_i = m$ for all $i$, derive the variational free energy per spin $f(m) \triangleq -\frac{1}{N \beta} \mathcal{L}(q)$ in closed form.
+    \item \textbf{[5 pts]} By minimizing $f(m)$ with respect to $m$, derive the transcendental Weiss self-consistency equation:
+    \begin{equation}
+    m = \tanh\left( \beta (h + J m) \right).
+    \end{equation}
+    \item \textbf{[5 pts]} In the absence of an external field ($h = 0$), perform a Taylor expansion of $f(m)$ around $m = 0$ up to order $m^4$.
+    Determine the critical temperature $T_c$ in terms of $J$ and $k_B$.
+    \item \textbf{[5 pts]} Prove that at $T < T_c$, the state $m = 0$ becomes unstable, and two symmetric non-zero minima $m^* = \pm \sqrt{3(1 - T/T_c)}$ emerge via a pitchfork bifurcation.
+    Explain how this physical symmetry breaking illustrates the zero-forcing mode-collapse pathology of reverse KL divergence.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Gibbs-Bogoliubov-Feynman Variational Bound for Quartic Oscillators (20 Points)]
+Consider a one-dimensional quantum particle in an anharmonic potential with classical Hamiltonian:
+\begin{equation}
+\mathcal{H}(x, p) = \frac{p^2}{2m} + \frac{1}{2}m \omega_0^2 x^2 + \lambda x^4, \quad (\lambda > 0).
+\end{equation}
+We introduce a harmonic reference Hamiltonian with adjustable trial frequency $\Omega > 0$:
+\begin{equation}
+\mathcal{H}_0(x, p) = \frac{p^2}{2m} + \frac{1}{2}m \Omega^2 x^2.
+\end{equation}
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Prove the Gibbs-Bogoliubov-Feynman (GBF) inequality from first principles:
+    \begin{equation}
+    F \le F_0(\Omega) + \left\langle \mathcal{H} - \mathcal{H}_0 \right\rangle_0 \triangleq F_{\text{var}}(\Omega),
+    \end{equation}
+    showing explicitly where Jensen's inequality is invoked.
+    \item \textbf{[5 pts]} Evaluate the reference free energy $F_0(\Omega)$ and the thermal expectation $\langle \mathcal{H} - \mathcal{H}_0 \rangle_0$ in the classical thermodynamic limit $\beta = \frac{1}{k_B T}$.
+    \item \textbf{[5 pts]} Formulate $F_{\text{var}}(\Omega)$ and derive the stationary condition $\frac{\partial F_{\text{var}}}{\partial \Omega} = 0$.
+    Show that the optimal frequency $\Omega^*$ satisfies the quartic algebraic equation:
+    \begin{equation}
+    \Omega^4 - \omega_0^2 \Omega^2 - \frac{12 \lambda k_B T}{m^2} = 0.
+    \end{equation}
+    \item \textbf{[5 pts]} Solve for $\Omega^*$ in closed form, and analyze its asymptotic scaling as $T \to \infty$.
+    Show that $\Omega^* \propto T^{1/4}$, and explain the physical origin of this non-trivial scaling.
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Conditionally Conjugate Variational Bayes and Automatic Relevance Determination (20 Points)]
+Consider a Variational Bayesian Gaussian Mixture Model with $K$ components for observations $\mathbf{x}_1, \dots, \mathbf{x}_N \in \mathbb{R}^D$:
+\begin{align}
+\boldsymbol{\pi} &\sim \text{Dirichlet}(\boldsymbol{\alpha}_0), \quad \alpha_{0k} = \alpha_0, \\
+\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k &\sim \mathcal{NW}\left( \mathbf{m}_0, \beta_0, \mathbf{W}_0, \nu_0 \right), \quad k \in \{1, \dots, K\}, \\
+\mathbf{z}_n &\sim \text{Categorical}(\boldsymbol{\pi}), \quad \mathbf{x}_n \mid z_{nk} = 1 \sim \mathcal{N}\left( \boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k^{-1} \right).
+\end{align}
+We deploy the mean-field factorization $q(\mathbf{Z}, \boldsymbol{\pi}, \boldsymbol{\mu}, \boldsymbol{\Lambda}) = q(\mathbf{Z}) q(\boldsymbol{\pi}) \prod_{k=1}^K q(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Using the Ghahramani-Beal theorem, derive the optimal coordinate distribution $q^*(\mathbf{Z}) = \prod_{n=1}^N \prod_{k=1}^K r_{nk}^{z_{nk}}$, and express the responsibilities $r_{nk}$ in terms of the variational expectations $\ln \tilde{\pi}_k \triangleq \mathbb{E}[\ln \pi_k]$ and $\ln \tilde{\Lambda}_k \triangleq \mathbb{E}[\ln|\boldsymbol{\Lambda}_k|]$.
+    \item \textbf{[5 pts]} Derive the updated parameters $(\mathbf{m}_k, \beta_k, \mathbf{W}_k, \nu_k)$ of the Normal-Wishart factor $q^*(\boldsymbol{\mu}_k, \boldsymbol{\Lambda}_k)$.
+    \item \textbf{[5 pts]} Derive the updated parameter $\boldsymbol{\alpha}$ of the Dirichlet factor $q^*(\boldsymbol{\pi})$, and evaluate the closed-form expression for $\ln \tilde{\pi}_k$ in terms of the digamma function $\psi(\cdot)$.
+    \item \textbf{[5 pts]} Prove mathematically that if $\alpha_0 < 1/K$ and an unneeded component $k$ receives negligible responsibility ($N_k \approx 0$), then $\ln \tilde{\pi}_k \to -\infty$, permanently extinguishing the cluster (Automatic Relevance Determination).
+\end{enumerate}
+\end{examproblem}
+
+\vspace{1.5em}
+
+\begin{examproblem}[Stochastic Gradient Variational Bayes vs. Score Function Estimators (20 Points)]
+Let $q_{\boldsymbol{\phi}}(z)$ be a parameter-dependent probability density over a continuous random variable $z \in \mathbb{R}$, and let $f(z)$ be an objective function.
+\begin{enumerate}[(a)]
+    \item \textbf{[5 pts]} Derive the Score Function (REINFORCE) gradient estimator $\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(z)] = \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(z) \nabla_{\boldsymbol{\phi}} \ln q_{\boldsymbol{\phi}}(z)]$.
+    Prove that the expectation of the score is identically zero: $\mathbb{E}_{q}[\nabla_{\boldsymbol{\phi}} \ln q] = \mathbf{0}$.
+    \item \textbf{[5 pts]} Let $z = g_{\boldsymbol{\phi}}(\epsilon)$ where $\epsilon \sim p(\epsilon)$ has no parameter dependence.
+    Derive the Pathwise Reparameterization gradient estimator $\nabla_{\boldsymbol{\phi}} \mathbb{E}_{q_{\boldsymbol{\phi}}}[f(z)] = \mathbb{E}_{p(\epsilon)}[f'(g_{\boldsymbol{\phi}}(\epsilon)) \nabla_{\boldsymbol{\phi}} g_{\boldsymbol{\phi}}(\epsilon)]$.
+    \item \textbf{[5 pts]} Let $f(z) = \frac{1}{2} z^2$ and $q_{\boldsymbol{\phi}}(z) = \mathcal{N}(\mu, \sigma^2)$ with $\boldsymbol{\phi} = (\mu, \sigma)^\top$.
+    Compute the exact theoretical variance of the score function estimator $\hat{g}_{\text{score}}$ for $\nabla_\mu$ and the pathwise estimator $\hat{g}_{\text{path}}$ for $\nabla_\mu$.
+    Prove that $\operatorname{Var}(\hat{g}_{\text{score}}) - \operatorname{Var}(\hat{g}_{\text{path}}) = \frac{\mu^4}{4\sigma^2} + \frac{7}{2}\mu^2 + \frac{11}{4}\sigma^2$.
+    \item \textbf{[5 pts]} For a Variational Autoencoder with Gaussian encoder $q_{\boldsymbol{\psi}}(\mathbf{z} \mid \mathbf{x}) = \mathcal{N}(\boldsymbol{\mu}_{\boldsymbol{\psi}}(\mathbf{x}), \operatorname{diag}(\boldsymbol{\sigma}_{\boldsymbol{\psi}}^2(\mathbf{x})))$ and standard normal prior $p(\mathbf{z}) = \mathcal{N}(\mathbf{0}, \mathbf{I})$, write down the complete closed-form single-sample SGVB loss function ready for backpropagation.
+\end{enumerate}
+\end{examproblem}
+
+\end{document}

@@ -1,0 +1,507 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Solution Set 3: Mercer Spectra, RKHS Constructions, Convex Duality, Resolvent Operators, and Gaussian Processes}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged analytical solutions and proofs for Problem Set 3. Every derivation is developed step-by-step from first principles, incorporating full Sturm-Liouville boundary value ODE solutions, complex contour integrations via Cauchy's Residue Theorem, convex duality with KKT complementary slackness proofs, Sherman-Morrison rank-one resolvent perturbations, and Gaussian process acquisition function gradients.
+\end{abstract}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 1: Sturm-Liouville Boundary Value Problems and the Mercer Spectrum of the Brownian Bridge}
+
+\subsection*{Part 1.1: Green's Function Derivation}
+
+We seek the Green's function $G(x, y)$ on $[0, 1] \times [0, 1]$ satisfying:
+\begin{equation}
+\label{eq:sol_green_ode}
+-\frac{\partial^2 G(x, y)}{\partial x^2} = \delta(x - y), \quad \text{subject to } G(0, y) = 0 \text{ and } G(1, y) = 0.
+\end{equation}
+For $x \neq y$, the Dirac delta distribution vanishes identically: $-\frac{\partial^2 G}{\partial x^2} = 0$.
+Integrating twice with respect to $x$, $G(x, y)$ must be piecewise linear in $x$:
+\begin{equation}
+G(x, y) = \begin{cases}
+A_1(y) x + B_1(y), & 0 \le x < y, \\
+A_2(y) x + B_2(y), & y < x \le 1.
+\end{cases}
+\end{equation}
+Applying the Dirichlet boundary conditions:
+\begin{align}
+G(0, y) = 0 &\implies B_1(y) = 0 \implies G(x, y) = A_1(y) x \quad \text{for } x < y, \\
+G(1, y) = 0 &\implies A_2(y) (1) + B_2(y) = 0 \implies B_2(y) = -A_2(y) \implies G(x, y) = A_2(y)(x - 1) \quad \text{for } x > y.
+\end{align}
+To determine $A_1(y)$ and $A_2(y)$, we impose two physical interface conditions across the source point $x = y$:
+\begin{enumerate}
+    \item \textbf{Continuity of $G$ at $x = y$}:
+    \begin{equation}
+    \lim_{x \to y^-} G(x, y) = \lim_{x \to y^+} G(x, y) \implies A_1(y) y = A_2(y)(y - 1).
+    \end{equation}
+    \item \textbf{Derivative Jump Discontinuity}:
+    Integrating Equation~\eqref{eq:sol_green_ode} across $[y - \epsilon, y + \epsilon]$ as $\epsilon \to 0$:
+    \begin{equation}
+    -\int_{y-\epsilon}^{y+\epsilon} \frac{\partial^2 G}{\partial x^2} dx = -\left[ \left.\frac{\partial G}{\partial x}\right|_{x=y^+} - \left.\frac{\partial G}{\partial x}\right|_{x=y^-} \right] = \int_{y-\epsilon}^{y+\epsilon} \delta(x - y) dx = 1.
+    \end{equation}
+    Evaluating the spatial derivatives:
+    \begin{equation}
+    \left.\frac{\partial G}{\partial x}\right|_{x=y^+} = A_2(y), \qquad \left.\frac{\partial G}{\partial x}\right|_{x=y^-} = A_1(y).
+    \end{equation}
+    Therefore:
+    \begin{equation}
+    -(A_2(y) - A_1(y)) = 1 \implies A_1(y) - A_2(y) = 1 \implies A_1(y) = A_2(y) + 1.
+    \end{equation}
+\end{enumerate}
+Substituting $A_1(y) = A_2(y) + 1$ into the continuity condition:
+\begin{align}
+(A_2(y) + 1) y &= A_2(y)(y - 1) \nonumber \\
+A_2(y) y + y &= A_2(y) y - A_2(y) \implies A_2(y) = -y.
+\end{align}
+Then $A_1(y) = -y + 1 = 1 - y$.
+Substituting these coefficients back into the piecewise representation:
+\begin{equation}
+G(x, y) = \begin{cases}
+(1 - y) x = x - x y, & x \le y, \\
+-y (x - 1) = y - x y, & x \ge y.
+\end{cases}
+\end{equation}
+Noting that $\min(x, y) = x$ when $x \le y$ and $\min(x, y) = y$ when $x \ge y$, this unifies into:
+\begin{equation}
+G(x, y) = \min(x, y) - x y \equiv k(x, y).
+\end{equation}
+This completes the proof.
+
+\subsection*{Part 1.2: Mercer Integral Eigenvalue Problem}
+
+We consider the integral equation:
+\begin{equation}
+\label{eq:sol_mercer_integral_eq}
+\int_0^1 k(x, y) \psi(y) \, dy = \lambda \psi(x).
+\end{equation}
+Splitting the integral at $y = x$ using the piecewise form of $k(x, y)$:
+\begin{align}
+\lambda \psi(x) &= \int_0^x (y - x y) \psi(y) \, dy + \int_x^1 (x - x y) \psi(y) \, dy \nonumber \\
+&= (1 - x) \int_0^x y \psi(y) \, dy + x \int_x^1 (1 - y) \psi(y) \, dy.
+\end{align}
+
+\paragraph{(a) Differential Equation for $\psi(x)$:}
+Differentiating once with respect to $x$ using Leibniz's rule:
+\begin{align}
+\lambda \psi'(x) &= -\int_0^x y \psi(y) \, dy + (1 - x)(x \psi(x)) + \int_x^1 (1 - y) \psi(y) \, dy - x (1 - x) \psi(x) \nonumber \\
+&= -\int_0^x y \psi(y) \, dy + \int_x^1 (1 - y) \psi(y) \, dy.
+\end{align}
+Differentiating a second time with respect to $x$:
+\begin{equation}
+\lambda \psi''(x) = -x \psi(x) - (1 - x) \psi(x) = -[x + 1 - x] \psi(x) = -\psi(x).
+\end{equation}
+Dividing by $\lambda > 0$, we obtain the classical harmonic oscillator differential equation:
+\begin{equation}
+\label{eq:sol_helmholtz_psi}
+\psi''(x) + \frac{1}{\lambda} \psi(x) = 0.
+\end{equation}
+
+\paragraph{(b) Boundary Conditions:}
+Evaluating the integral equation at $x = 0$ and $x = 1$:
+\begin{align}
+\lambda \psi(0) &= (1 - 0) \int_0^0 y \psi(y) \, dy + 0 \cdot \int_0^1 (1 - y) \psi(y) \, dy = 0 \implies \psi(0) = 0, \\
+\lambda \psi(1) &= (1 - 1) \int_0^1 y \psi(y) \, dy + 1 \cdot \int_1^1 (1 - y) \psi(y) \, dy = 0 \implies \psi(1) = 0.
+\end{align}
+
+\paragraph{(c) Solution for Eigenfunctions and Eigenvalues:}
+Let $\omega^2 \triangleq \frac{1}{\lambda} > 0$. The general solution to $\psi''(x) + \omega^2 \psi(x) = 0$ is:
+\begin{equation}
+\psi(x) = C_1 \cos(\omega x) + C_2 \sin(\omega x).
+\end{equation}
+Applying $\psi(0) = 0$:
+\begin{equation}
+\psi(0) = C_1 (1) + C_2 (0) = C_1 = 0.
+\end{equation}
+Thus $\psi(x) = C_2 \sin(\omega x)$.
+Applying $\psi(1) = 0$:
+\begin{equation}
+\psi(1) = C_2 \sin(\omega) = 0.
+\end{equation}
+For non-trivial solutions ($C_2 \neq 0$), $\sin(\omega) = 0$, which requires:
+\begin{equation}
+\omega_n = n \pi, \quad n \in \{1, 2, 3, \dots\}.
+\end{equation}
+Since $\lambda_n = \frac{1}{\omega_n^2}$:
+\begin{equation}
+\label{eq:sol_brownian_bridge_eigenvalues}
+\lambda_n = \frac{1}{n^2 \pi^2}, \quad n \in \mathbb{N}.
+\end{equation}
+Normalizing the eigenfunctions in $L^2[0, 1]$:
+\begin{equation}
+\int_0^1 \psi_n(x)^2 \, dx = C_2^2 \int_0^1 \sin^2(n \pi x) \, dx = C_2^2 \left( \frac{1}{2} \right) = 1 \implies C_2 = \sqrt{2}.
+\end{equation}
+Thus, the orthonormal eigenfunctions are:
+\begin{equation}
+\label{eq:sol_brownian_bridge_eigenfunctions}
+\psi_n(x) = \sqrt{2} \sin(n \pi x), \quad n \in \mathbb{N}.
+\end{equation}
+
+\subsection*{Part 1.3: Mercer Series and Nuclear Trace Verification}
+
+\paragraph{(a) Explicit Mercer Series:}
+By Mercer's Theorem, the kernel decomposes into the uniformly convergent Fourier series:
+\begin{equation}
+\label{eq:sol_mercer_expansion_bb}
+k(x, y) = \min(x, y) - x y = \sum_{n=1}^\infty \lambda_n \psi_n(x) \psi_n(y) = \sum_{n=1}^\infty \frac{2}{n^2 \pi^2} \sin(n \pi x) \sin(n \pi y).
+\end{equation}
+
+\paragraph{(b) Trace Verification:}
+Summing the eigenvalues:
+\begin{equation}
+\operatorname{Tr}(T_k) = \sum_{n=1}^\infty \lambda_n = \sum_{n=1}^\infty \frac{1}{n^2 \pi^2} = \frac{1}{\pi^2} \sum_{n=1}^\infty \frac{1}{n^2}.
+\end{equation}
+Using Euler's Basel sum $\sum_{n=1}^\infty \frac{1}{n^2} = \frac{\pi^2}{6}$:
+\begin{equation}
+\operatorname{Tr}(T_k) = \frac{1}{\pi^2} \left( \frac{\pi^2}{6} \right) = \frac{1}{6}.
+\end{equation}
+On the other hand, integrating the diagonal of the kernel:
+\begin{equation}
+\int_0^1 k(x, x) \, dx = \int_0^1 (x - x^2) \, dx = \left[ \frac{x^2}{2} - \frac{x^3}{3} \right]_0^1 = \frac{1}{2} - \frac{1}{3} = \frac{1}{6}.
+\end{equation}
+Both expressions match identically: $\operatorname{Tr}(T_k) = \int_0^1 k(x, x) dx = 1/6$.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 2: Sobolev Spaces as RKHSs, Differential Operators, and the Matérn-3/2 Kernel}
+
+\subsection*{Part 2.1: Underlying Differential Operator}
+
+Consider the inner product on $H^2(\mathbb{R})$:
+\begin{equation}
+\langle f, g \rangle_{H^2} = \int_{-\infty}^\infty \left( f g + 2 \ell^2 f' g' + \ell^4 f'' g'' \right) dx.
+\end{equation}
+Integrating the second term by parts:
+\begin{equation}
+\int_{-\infty}^\infty 2 \ell^2 f' g' \, dx = \left[ 2 \ell^2 f g' \right]_{-\infty}^\infty - \int_{-\infty}^\infty 2 \ell^2 f g'' \, dx = \int_{-\infty}^\infty f \left( -2 \ell^2 \frac{d^2 g}{dx^2} \right) dx.
+\end{equation}
+Integrating the third term by parts twice:
+\begin{align}
+\int_{-\infty}^\infty \ell^4 f'' g'' \, dx &= \left[ \ell^4 f' g'' \right]_{-\infty}^\infty - \int_{-\infty}^\infty \ell^4 f' g''' \, dx \nonumber \\
+&= -\left[ \ell^4 f g''' \right]_{-\infty}^\infty + \int_{-\infty}^\infty \ell^4 f g^{(4)} \, dx = \int_{-\infty}^\infty f \left( \ell^4 \frac{d^4 g}{dx^4} \right) dx.
+\end{align}
+Summing all terms:
+\begin{equation}
+\langle f, g \rangle_{H^2} = \int_{-\infty}^\infty f(x) \left( 1 - 2 \ell^2 \frac{d^2}{dx^2} + \ell^4 \frac{d^4}{dx^4} \right) g(x) \, dx = \int_{-\infty}^\infty f(x) \left( 1 - \ell^2 \frac{d^2}{dx^2} \right)^2 g(x) \, dx.
+\end{equation}
+Thus, the linear self-adjoint differential operator is $\mathcal{L} = \left( 1 - \ell^2 \frac{d^2}{dx^2} \right)^2$.
+
+\subsection*{Part 2.2: Green's Function via Fourier Transformation}
+
+\paragraph{(a) Fourier Transform of the Green's Function ODE:}
+We solve $\left( 1 - \ell^2 \frac{d^2}{dx^2} \right)^2 k(x) = \delta(x)$.
+Taking the Fourier transform on both sides using $\mathcal{F}\left\{ \frac{d^2 k}{dx^2} \right\} = -\omega^2 \hat{k}(\omega)$:
+\begin{equation}
+\left( 1 + \ell^2 \omega^2 \right)^2 \hat{k}(\omega) = 1 \implies \hat{k}(\omega) = \frac{1}{\left( 1 + \ell^2 \omega^2 \right)^2} = \frac{1}{\ell^4 \left( \omega^2 + \frac{1}{\ell^2} \right)^2}.
+\end{equation}
+
+\paragraph{(b) Contour Integration via Cauchy's Residue Theorem:}
+By the Fourier inversion formula:
+\begin{equation}
+k(x) = \frac{1}{2\pi} \int_{-\infty}^\infty \hat{k}(\omega) e^{i \omega x} \, d\omega = \frac{1}{2\pi \ell^4} \int_{-\infty}^\infty \frac{e^{i \omega x}}{(\omega - i/\ell)^2 (\omega + i/\ell)^2} \, d\omega.
+\end{equation}
+For $x > 0$, by Jordan's Lemma, we close the contour in the upper half-plane $\mathbb{C}_+$, enclosing the double pole at $\omega = +i/\ell$.
+The residue of a second-order pole at $z_0 = i/\ell$ is:
+\begin{equation}
+\operatorname{Res}\left( \frac{e^{i \omega x}}{(\omega - i/\ell)^2 (\omega + i/\ell)^2}, \; \frac{i}{\ell} \right) = \lim_{\omega \to i/\ell} \frac{d}{d\omega} \left[ \frac{e^{i \omega x}}{(\omega + i/\ell)^2} \right].
+\end{equation}
+Differentiating using the quotient rule:
+\begin{align}
+\frac{d}{d\omega} \left[ e^{i \omega x} (\omega + i/\ell)^{-2} \right] &= i x e^{i \omega x} (\omega + i/\ell)^{-2} - 2 e^{i \omega x} (\omega + i/\ell)^{-3} \nonumber \\
+&= \frac{e^{i \omega x}}{(\omega + i/\ell)^3} \left[ i x (\omega + i/\ell) - 2 \right].
+\end{align}
+Evaluating at $\omega = i/\ell$:
+\begin{align}
+\operatorname{Res} &= \frac{e^{i (i/\ell) x}}{(2i/\ell)^3} \left[ i x \left( \frac{2i}{\ell} \right) - 2 \right] = \frac{e^{-x/\ell}}{-8 i / \ell^3} \left[ -\frac{2x}{\ell} - 2 \right] \nonumber \\
+&= \frac{e^{-x/\ell}}{-8 i / \ell^3} (-2) \left( 1 + \frac{x}{\ell} \right) = \frac{\ell^3}{4 i} \left( 1 + \frac{x}{\ell} \right) e^{-x/\ell}.
+\end{align}
+Applying the Residue Theorem:
+\begin{equation}
+k(x) = \frac{1}{2\pi \ell^4} \cdot 2\pi i \cdot \operatorname{Res} = \frac{i}{\ell^4} \cdot \frac{\ell^3}{4 i} \left( 1 + \frac{x}{\ell} \right) e^{-x/\ell} = \frac{1}{4\ell} \left( 1 + \frac{x}{\ell} \right) e^{-x/\ell}.
+\end{equation}
+Since $k(x)$ is symmetric ($k(-x) = k(x)$), extending to all $x \in \mathbb{R}$ gives:
+\begin{equation}
+\label{eq:sol_matern_32_formula}
+k(x, y) = \frac{1}{4\ell} \left( 1 + \frac{|x - y|}{\ell} \right) \exp\left( -\frac{|x - y|}{\ell} \right).
+\end{equation}
+This is precisely the 1D Matérn-3/2 kernel!
+
+\subsection*{Part 2.3: Infimal Convolution for Kernel Sums}
+
+By Aronszajn's Sum Theorem (Aronszajn, 1950; Lecture 3.2), the sum kernel $k = k_1 + k_2$ has RKHS $\mathcal{H} = \mathcal{H}_1 + \mathcal{H}_2 = \{ f = f_1 + f_2 : f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2 \}$ with norm:
+\begin{equation}
+\|f\|_{\mathcal{H}}^2 = \min_{f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2, f = f_1 + f_2} \left( \|f_1\|_{\mathcal{H}_1}^2 + \|f_2\|_{\mathcal{H}_2}^2 \right).
+\end{equation}
+Let $(f_1^*, f_2^*)$ be the optimal decomposition.
+Any other valid decomposition can be written as $f_1 = f_1^* + h$ and $f_2 = f_2^* - h$ for some $h \in \mathcal{H}_1 \cap \mathcal{H}_2$.
+The quadratic cost as a function of perturbation $h$ is:
+\begin{align}
+J(h) &= \|f_1^* + h\|_{\mathcal{H}_1}^2 + \|f_2^* - h\|_{\mathcal{H}_2}^2 \nonumber \\
+&= \|f_1^*\|_{\mathcal{H}_1}^2 + \|f_2^*\|_{\mathcal{H}_2}^2 + 2 \langle f_1^*, h \rangle_{\mathcal{H}_1} - 2 \langle f_2^*, h \rangle_{\mathcal{H}_2} + \|h\|_{\mathcal{H}_1}^2 + \|h\|_{\mathcal{H}_2}^2.
+\end{align}
+Since $(f_1^*, f_2^*)$ is the global unconstrained minimizer, the first variation $\left.\frac{d}{d\epsilon} J(\epsilon h)\right|_{\epsilon=0}$ must vanish for every test function $h \in \mathcal{H}_1 \cap \mathcal{H}_2$:
+\begin{equation}
+2 \langle f_1^*, h \rangle_{\mathcal{H}_1} - 2 \langle f_2^*, h \rangle_{\mathcal{H}_2} = 0 \implies \langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2} \quad \forall h \in \mathcal{H}_1 \cap \mathcal{H}_2.
+\end{equation}
+This proves the variational Euler-Lagrange condition.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 3: Convex Duality and KKT Geometry of Support Vector Regression with Elastic Regularization}
+
+\subsection*{Part 3.1: Lagrangian Formulation}
+
+We associate multipliers $\alpha_i \ge 0$ with the upper tube constraints, $\alpha_i^* \ge 0$ with the lower tube constraints, and $\mu_i, \mu_i^* \ge 0$ with the non-negativity of slacks.
+The Lagrangian is:
+\begin{align}
+\mathcal{L} &= \frac{1}{2}\|\mathbf{w}\|_2^2 + \frac{\gamma}{2}\sum_{i=1}^m (\xi_i^2 + (\xi_i^*)^2) + C \sum_{i=1}^m (\xi_i + \xi_i^*) \nonumber \\
+&\quad - \sum_{i=1}^m \alpha_i \left[ \epsilon + \xi_i - y_i + \mathbf{w}^\top \mathbf{x}_i + b \right] - \sum_{i=1}^m \alpha_i^* \left[ \epsilon + \xi_i^* + y_i - \mathbf{w}^\top \mathbf{x}_i - b \right] \nonumber \\
+&\quad - \sum_{i=1}^m \mu_i \xi_i - \sum_{i=1}^m \mu_i^* \xi_i^*.
+\end{align}
+
+\subsection*{Part 3.2: First-Order Stationarity Conditions}
+
+Differentiating with respect to the primal variables:
+\begin{align}
+\nabla_{\mathbf{w}} \mathcal{L} &= \mathbf{w} - \sum_{i=1}^m (\alpha_i^* - \alpha_i) \mathbf{x}_i = \mathbf{0} \implies \mathbf{w} = \sum_{i=1}^m (\alpha_i^* - \alpha_i) \mathbf{x}_i, \\
+\frac{\partial \mathcal{L}}{\partial b} &= \sum_{i=1}^m (\alpha_i - \alpha_i^*) = 0 \implies \sum_{i=1}^m (\alpha_i^* - \alpha_i) = 0, \\
+\frac{\partial \mathcal{L}}{\partial \xi_i} &= \gamma \xi_i + C - \alpha_i - \mu_i = 0 \implies \xi_i = \frac{\alpha_i + \mu_i - C}{\gamma}, \\
+\frac{\partial \mathcal{L}}{\partial \xi_i^*} &= \gamma \xi_i^* + C - \alpha_i^* - \mu_i^* = 0 \implies \xi_i^* = \frac{\alpha_i^* + \mu_i^* - C}{\gamma}.
+\end{align}
+By complementary slackness for $\xi_i \ge 0$, $\mu_i \xi_i = 0$.
+If $\xi_i > 0$, then $\mu_i = 0$, giving $\xi_i = \frac{\alpha_i - C}{\gamma}$.
+This requires $\alpha_i > C$.
+If $\alpha_i \le C$, then $\xi_i = 0$ and $\mu_i = C - \alpha_i \ge 0$.
+Hence $\xi_i = \frac{\max(0, \alpha_i - C)}{\gamma}$.
+In the standard quadratic slack formulation where $C = 0$ (pure $L_2$ slack penalty): $\xi_i = \alpha_i / \gamma$.
+
+\subsection*{Part 3.3: Wolfe Dual Program}
+
+Setting $C = 0$ for pure quadratic regularization to obtain the regularized dual Hessian:
+$\xi_i = \frac{\alpha_i}{\gamma}$ and $\xi_i^* = \frac{\alpha_i^*}{\gamma}$.
+Substituting $\mathbf{w}$ and slacks back into the Lagrangian:
+\begin{equation}
+\frac{1}{2}\|\mathbf{w}\|_2^2 - \mathbf{w}^\top \sum_{i=1}^m (\alpha_i^* - \alpha_i)\mathbf{x}_i = -\frac{1}{2} \sum_{i,j=1}^m (\alpha_i^* - \alpha_i)(\alpha_j^* - \alpha_j) \mathbf{x}_i^\top \mathbf{x}_j.
+\end{equation}
+The slack terms evaluate to:
+\begin{equation}
+\frac{\gamma}{2}\xi_i^2 - \alpha_i \xi_i = \frac{\gamma}{2} \left(\frac{\alpha_i}{\gamma}\right)^2 - \alpha_i \left(\frac{\alpha_i}{\gamma}\right) = -\frac{1}{2\gamma} \alpha_i^2.
+\end{equation}
+Let $\beta_i \triangleq \alpha_i^* - \alpha_i \in \mathbb{R}$.
+The dual problem becomes:
+\begin{equation}
+\label{eq:sol_elastic_svr_dual}
+\begin{aligned}
+\min_{\boldsymbol{\alpha}, \boldsymbol{\alpha}^*} \quad & \frac{1}{2} \sum_{i=1}^m \sum_{j=1}^m (\alpha_i^* - \alpha_i)(\alpha_j^* - \alpha_j) \left[ k(\mathbf{x}_i, \mathbf{x}_j) + \frac{1}{\gamma} \delta_{ij} \right] \\
+& + \epsilon \sum_{i=1}^m (\alpha_i + \alpha_i^*) - \sum_{i=1}^m y_i (\alpha_i^* - \alpha_i) \\
+\text{subject to} \quad & \alpha_i \ge 0, \; \alpha_i^* \ge 0, \quad \sum_{i=1}^m (\alpha_i^* - \alpha_i) = 0.
+\end{aligned}
+\end{equation}
+Notice that the dual Gram matrix is explicitly regularized by $\frac{1}{\gamma} \mathbf{I}$, ensuring strict positive definiteness!
+
+\subsection*{Part 3.4: Strict Disjointness}
+
+Complementary slackness conditions require:
+\begin{align}
+\alpha_i \left[ \epsilon + \xi_i - y_i + f(\mathbf{x}_i) \right] &= 0, \\
+\alpha_i^* \left[ \epsilon + \xi_i^* + y_i - f(\mathbf{x}_i) \right] &= 0.
+\end{align}
+Suppose towards contradiction that for some point $i$, both $\alpha_i > 0$ and $\alpha_i^* > 0$.
+Then both bracketed terms must vanish simultaneously:
+\begin{align}
+f(\mathbf{x}_i) - y_i &= -(\epsilon + \xi_i), \\
+y_i - f(\mathbf{x}_i) &= -(\epsilon + \xi_i^*).
+\end{align}
+Adding the two equations:
+\begin{equation}
+0 = -2\epsilon - (\xi_i + \xi_i^*) \implies 2\epsilon + \xi_i + \xi_i^* = 0.
+\end{equation}
+Since $\epsilon > 0$ strictly and $\xi_i, \xi_i^* \ge 0$, the right-hand side is strictly positive: $2\epsilon + \xi_i + \xi_i^* \ge 2\epsilon > 0$.
+This yields the contradiction $0 > 0$.
+Therefore, $\alpha_i$ and $\alpha_i^*$ cannot both be positive, proving $\alpha_i \cdot \alpha_i^* = 0$.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 4: Sherman-Morrison Leave-One-Out Shortcut in Kernel Ridge Regression}
+
+\subsection*{Part 4.1: Rank-One Target Modification}
+
+Let $\hat{y}_i \triangleq \hat{f}_{S^{\setminus i}}(\mathbf{x}_i)$ be the leave-one-out prediction at $\mathbf{x}_i$.
+In the full dataset $S$, if we replace the true target $y_i$ with $\hat{y}_i$, the residual error on the $i$-th point is $\hat{y}_i - \hat{y}_i = 0$.
+Consequently, point $i$ incurs zero empirical loss and zero gradient contribution to the KRR objective.
+Therefore, the model trained on all $m$ points with targets $\tilde{\mathbf{y}} = \mathbf{y} + (\hat{y}_i - y_i) \mathbf{e}_i$ has coefficients $\tilde{\boldsymbol{\alpha}}$ that satisfy:
+\begin{equation}
+\mathbf{A} \tilde{\boldsymbol{\alpha}} = \mathbf{y} + (\hat{y}_i - y_i) \mathbf{e}_i, \quad \text{where } \mathbf{A} = \mathbf{K} + \lambda \mathbf{I}_m.
+\end{equation}
+Multiplying by $\mathbf{A}^{-1}$:
+\begin{equation}
+\label{eq:sol_tilde_alpha}
+\tilde{\boldsymbol{\alpha}} = \mathbf{A}^{-1} \mathbf{y} + (\hat{y}_i - y_i) \mathbf{A}^{-1} \mathbf{e}_i = \boldsymbol{\alpha}^* + (\hat{y}_i - y_i) \mathbf{A}^{-1} \mathbf{e}_i.
+\end{equation}
+
+\subsection*{Part 4.2: Closed-Form LOO Error Formula}
+
+The prediction at $\mathbf{x}_i$ produced by $\tilde{\boldsymbol{\alpha}}$ is:
+\begin{equation}
+\tilde{f}(\mathbf{x}_i) = \mathbf{k}_i^\top \tilde{\boldsymbol{\alpha}} = (\mathbf{K} \tilde{\boldsymbol{\alpha}})_i.
+\end{equation}
+Since $\tilde{\boldsymbol{\alpha}}$ is trained on $\tilde{\mathbf{y}}$ with target $\hat{y}_i$ at point $i$, by definition $\tilde{f}(\mathbf{x}_i) = \hat{y}_i$.
+Now use the identity $\mathbf{K} = \mathbf{A} - \lambda \mathbf{I}$:
+\begin{equation}
+\tilde{f}(\mathbf{x}_i) = (\mathbf{K} \tilde{\boldsymbol{\alpha}})_i = ((\mathbf{A} - \lambda \mathbf{I})\tilde{\boldsymbol{\alpha}})_i = (\mathbf{A}\tilde{\boldsymbol{\alpha}})_i - \lambda \tilde{\alpha}_i.
+\end{equation}
+Since $\mathbf{A} \tilde{\boldsymbol{\alpha}} = \mathbf{y} + (\hat{y}_i - y_i) \mathbf{e}_i$, the $i$-th component is:
+\begin{equation}
+(\mathbf{A}\tilde{\boldsymbol{\alpha}})_i = y_i + (\hat{y}_i - y_i) = \hat{y}_i.
+\end{equation}
+Therefore:
+\begin{equation}
+\hat{y}_i = \hat{y}_i - \lambda \tilde{\alpha}_i \implies \lambda \tilde{\alpha}_i = 0 \implies \tilde{\alpha}_i = 0.
+\end{equation}
+Now evaluate the $i$-th component of Equation~\eqref{eq:sol_tilde_alpha}:
+\begin{equation}
+\tilde{\alpha}_i = \mathbf{e}_i^\top \tilde{\boldsymbol{\alpha}} = \mathbf{e}_i^\top \boldsymbol{\alpha}^* + (\hat{y}_i - y_i) \mathbf{e}_i^\top \mathbf{A}^{-1} \mathbf{e}_i = \alpha_i^* + (\hat{y}_i - y_i) (\mathbf{A}^{-1})_{ii}.
+\end{equation}
+Setting $\tilde{\alpha}_i = 0$:
+\begin{equation}
+0 = \alpha_i^* + (\hat{y}_i - y_i) (\mathbf{A}^{-1})_{ii} \implies y_i - \hat{y}_i = \frac{\alpha_i^*}{(\mathbf{A}^{-1})_{ii}}.
+\end{equation}
+Furthermore, recall that $\hat{\mathbf{y}} = \mathbf{K} \boldsymbol{\alpha}^* = \mathbf{S}_\lambda \mathbf{y}$ where $\mathbf{S}_\lambda = \mathbf{K} \mathbf{A}^{-1} = (\mathbf{A} - \lambda \mathbf{I})\mathbf{A}^{-1} = \mathbf{I} - \lambda \mathbf{A}^{-1}$.
+Thus:
+\begin{equation}
+(\mathbf{S}_\lambda)_{ii} = 1 - \lambda (\mathbf{A}^{-1})_{ii} \implies \lambda (\mathbf{A}^{-1})_{ii} = 1 - (\mathbf{S}_\lambda)_{ii}.
+\end{equation}
+Also, the in-sample residual is:
+\begin{equation}
+y_i - \hat{f}(\mathbf{x}_i) = y_i - (\mathbf{K}\boldsymbol{\alpha}^*)_i = ((\mathbf{A} - \mathbf{K})\boldsymbol{\alpha}^*)_i = \lambda \alpha_i^*.
+\end{equation}
+Therefore:
+\begin{equation}
+y_i - \hat{f}_{S^{\setminus i}}(\mathbf{x}_i) = \frac{\alpha_i^*}{(\mathbf{A}^{-1})_{ii}} = \frac{\lambda \alpha_i^*}{\lambda (\mathbf{A}^{-1})_{ii}} = \frac{y_i - \hat{f}(\mathbf{x}_i)}{1 - (\mathbf{S}_\lambda)_{ii}}.
+\end{equation}
+This completes the derivation.
+
+\subsection*{Part 4.3: Computational Complexity Advantage}
+
+A naive implementation of leave-one-out cross-validation removes each of the $m$ points in turn and solves the $(m-1) \times (m-1)$ linear system from scratch:
+\begin{equation}
+\text{Naive Complexity} = m \times O((m-1)^3) = O(m^4).
+\end{equation}
+Using the closed-form shortcut, we perform:
+\begin{enumerate}
+    \item A single Cholesky factorization of $\mathbf{A} = \mathbf{K} + \lambda \mathbf{I}$ in $\frac{1}{3} m^3$ operations.
+    \item Solve for $\boldsymbol{\alpha}^* = \mathbf{A}^{-1} \mathbf{y}$ in $O(m^2)$ operations.
+    \item Compute the diagonal entries $(\mathbf{A}^{-1})_{ii}$ using the Cholesky factor $\mathbf{L}$ ($\mathbf{A} = \mathbf{L} \mathbf{L}^\top$) via back-substitution of the columns of $\mathbf{I}$ in $O(m^3)$ operations.
+    \item Evaluate the $m$ scalar divisions $e_i = \alpha_i^* / (\mathbf{A}^{-1})_{ii}$ in $O(m)$ operations.
+\end{enumerate}
+Total complexity is strictly $O(m^3)$—a speedup factor of $O(m)$!
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Solution to Problem 5: Gaussian Process Marginal Likelihood Gradients and Expected Improvement}
+
+\subsection*{Part 5.1: Log-Transformed ARD Gradients}
+
+Let $k(\mathbf{x}, \mathbf{x}') = \sigma_f^2 \exp\left( -\frac{1}{2} \sum_{k=1}^D \frac{(x_k - x_k')^2}{\ell_k^2} \right)$.
+Let $\theta_d \triangleq \ln \ell_d$, so $\ell_d = e^{\theta_d}$.
+By the chain rule:
+\begin{equation}
+\frac{\partial k(\mathbf{x}_i, \mathbf{x}_j)}{\partial \theta_d} = \frac{\partial k(\mathbf{x}_i, \mathbf{x}_j)}{\partial \ell_d} \frac{d\ell_d}{d\theta_d} = \frac{\partial k(\mathbf{x}_i, \mathbf{x}_j)}{\partial \ell_d} \ell_d.
+\end{equation}
+Differentiating $k(\mathbf{x}_i, \mathbf{x}_j)$ with respect to $\ell_d$:
+\begin{equation}
+\frac{\partial k(\mathbf{x}_i, \mathbf{x}_j)}{\partial \ell_d} = k(\mathbf{x}_i, \mathbf{x}_j) \left( \frac{(x_{id} - x_{jd})^2}{\ell_d^3} \right).
+\end{equation}
+Multiplying by $\ell_d$:
+\begin{equation}
+\frac{\partial k(\mathbf{x}_i, \mathbf{x}_j)}{\partial \ln \ell_d} = k(\mathbf{x}_i, \mathbf{x}_j) \left( \frac{(x_{id} - x_{jd})^2}{\ell_d^2} \right).
+\end{equation}
+In matrix notation, defining the distance matrix $\mathbf{D}^{(d)}$ with entries $D_{ij}^{(d)} = \frac{(x_{id} - x_{jd})^2}{\ell_d^2}$:
+\begin{equation}
+\frac{\partial \mathbf{K}_y}{\partial \ln \ell_d} = \mathbf{K} \odot \mathbf{D}^{(d)},
+\end{equation}
+where $\odot$ denotes the Hadamard (element-wise) matrix product.
+By Theorem~\ref{thm:lml_gradient}, with $\boldsymbol{\alpha} = \mathbf{K}_y^{-1} \mathbf{y}$:
+\begin{equation}
+\frac{\partial \ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})}{\partial \ln \ell_d} = \frac{1}{2} \operatorname{Tr}\left( \left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top - \mathbf{K}_y^{-1} \right) \left( \mathbf{K} \odot \mathbf{D}^{(d)} \right) \right).
+\end{equation}
+
+\subsection*{Part 5.2: Expected Improvement Acquisition Gradient}
+
+\paragraph{(a) Spatial Gradients of Mean and Variance:}
+The posterior mean and variance at $\mathbf{x}$ are:
+\begin{align}
+\bar{f}(\mathbf{x}) &= \mathbf{k}_{\mathbf{x}}^\top \boldsymbol{\alpha}, \\
+\sigma_*^2(\mathbf{x}) &= k(\mathbf{x}, \mathbf{x}) - \mathbf{k}_{\mathbf{x}}^\top \mathbf{K}_y^{-1} \mathbf{k}_{\mathbf{x}}.
+\end{align}
+Taking spatial gradients with respect to $\mathbf{x}$:
+\begin{align}
+\nabla_{\mathbf{x}} \bar{f}(\mathbf{x}) &= (\nabla_{\mathbf{x}} \mathbf{k}_{\mathbf{x}})^\top \boldsymbol{\alpha}, \\
+\nabla_{\mathbf{x}} \sigma_*^2(\mathbf{x}) &= \nabla_{\mathbf{x}} k(\mathbf{x}, \mathbf{x}) - 2 (\nabla_{\mathbf{x}} \mathbf{k}_{\mathbf{x}})^\top \mathbf{K}_y^{-1} \mathbf{k}_{\mathbf{x}}.
+\end{align}
+For stationary kernels $k(\mathbf{x}, \mathbf{x}) = \sigma_f^2 = \text{const}$, so $\nabla_{\mathbf{x}} k(\mathbf{x}, \mathbf{x}) = \mathbf{0}$.
+Since $\sigma_*(\mathbf{x}) = \sqrt{\sigma_*^2(\mathbf{x})}$:
+\begin{equation}
+\nabla_{\mathbf{x}} \sigma_*(\mathbf{x}) = \frac{\nabla_{\mathbf{x}} \sigma_*^2(\mathbf{x})}{2 \sigma_*(\mathbf{x})} = -\frac{1}{\sigma_*(\mathbf{x})} (\nabla_{\mathbf{x}} \mathbf{k}_{\mathbf{x}})^\top \mathbf{K}_y^{-1} \mathbf{k}_{\mathbf{x}}.
+\end{equation}
+
+\paragraph{(b) Differentiating $\alpha_{\text{EI}}(\mathbf{x})$ and Exact Term Cancellation:}
+Recall the Expected Improvement formula:
+\begin{equation}
+\alpha_{\text{EI}}(\mathbf{x}) = (\bar{f} - f^+) \Phi\left( \frac{\bar{f} - f^+}{\sigma_*} \right) + \sigma_* \phi\left( \frac{\bar{f} - f^+}{\sigma_*} \right).
+\end{equation}
+Let $u \triangleq \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})}$. Then:
+\begin{equation}
+\alpha_{\text{EI}} = (\bar{f} - f^+) \Phi(u) + \sigma_* \phi(u).
+\end{equation}
+Differentiating with respect to $\mathbf{x}$ using the product and chain rules:
+\begin{align}
+\nabla \alpha_{\text{EI}} &= \nabla (\bar{f} - f^+) \Phi(u) + (\bar{f} - f^+) \nabla \Phi(u) + \nabla \sigma_* \phi(u) + \sigma_* \nabla \phi(u) \nonumber \\
+&= \nabla \bar{f} \cdot \Phi(u) + (\bar{f} - f^+) \left( \phi(u) \nabla u \right) + \nabla \sigma_* \cdot \phi(u) + \sigma_* \left( \phi'(u) \nabla u \right).
+\end{align}
+Now evaluate the standard normal density derivative: $\phi'(u) = -u \phi(u)$.
+Substituting $\phi'(u)$:
+\begin{align}
+\sigma_* \phi'(u) \nabla u &= \sigma_* (-u \phi(u)) \nabla u \nonumber \\
+&= -\sigma_* \left( \frac{\bar{f} - f^+}{\sigma_*} \right) \phi(u) \nabla u \nonumber \\
+&= -(\bar{f} - f^+) \phi(u) \nabla u.
+\end{align}
+Comparing this term with $(\bar{f} - f^+) \phi(u) \nabla u$ in the expansion:
+\begin{equation}
+(\bar{f} - f^+) \phi(u) \nabla u + \sigma_* \phi'(u) \nabla u = (\bar{f} - f^+) \phi(u) \nabla u - (\bar{f} - f^+) \phi(u) \nabla u = \mathbf{0}!
+\end{equation}
+The two terms involving the gradient $\nabla u$ cancel identically!
+We are left with the clean, elegant closed-form spatial gradient:
+\begin{equation}
+\label{eq:sol_ei_gradient_exact}
+\nabla_{\mathbf{x}} \alpha_{\text{EI}}(\mathbf{x}) = \nabla \bar{f}(\mathbf{x}) \cdot \Phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right) + \nabla \sigma_*(\mathbf{x}) \cdot \phi\left( \frac{\bar{f}(\mathbf{x}) - f^+}{\sigma_*(\mathbf{x})} \right).
+\end{equation}
+This completes the unabridged proof.
+
+\end{document}

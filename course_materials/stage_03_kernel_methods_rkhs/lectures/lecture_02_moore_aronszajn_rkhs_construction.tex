@@ -1,0 +1,1167 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Lecture 3.2: The Moore-Aronszajn Construction, Riesz Representation, and the Geometry of RKHS}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous geometric and functional-analytic theory of Reproducing Kernel Hilbert Spaces (RKHS). Anchored in the physical dichotomy between singular Dirac delta distributions in $L^2$ and smooth Green's function potentials, we analyze the continuity of point-evaluation functionals and prove the fundamental Riesz-RKHS equivalence theorem. We provide an exhaustive, seven-step constructive proof of the Moore-Aronszajn Theorem, building the unique RKHS associated with an arbitrary positive definite kernel from Cauchy completions of quotiented feature spans. We derive the canonical feature map $\Phi(\mathbf{x}) = k(\cdot, \mathbf{x})$, analyze the spectral RKHS norm $\|f\|_{\mathcal{H}_K}^2 = \sum \lambda_n^{-1} \langle f, \psi_n \rangle_{L^2}^2$ as a high-frequency Sobolev kinetic energy penalty, and establish the metric geometry of kernel embeddings. Finally, we introduce kernel mean embeddings of probability distributions and the Maximum Mean Discrepancy (MMD), proving that characteristic kernels metrize the space of probability measures without density estimation.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Motivation: Dirac Delta Distributions vs. Smooth Physical Potentials}
+
+\subsection{The Pathology of Point Evaluation in $L^2$}
+
+In theoretical physics, continuous physical fields—such as wavefunctions $\psi(x) \in L^2(\mathbb{R})$, electromagnetic vector potentials $\mathbf{A}(\mathbf{r})$, or hydrodynamic velocity fields $\mathbf{v}(\mathbf{r})$—are commonly analyzed within the Hilbert space of square-integrable functions $L^2$.
+However, the Hilbert space $L^2$ possesses a notorious mathematical pathology when probing localized physical measurements:
+\textbf{point evaluation is not a continuous operation!}
+
+To see this clearly, let $f \in L^2(\mathbb{R})$ and consider the Dirac delta distribution $\delta_x(t) \triangleq \delta(t - x)$.
+Formally, the evaluation of the field at point $x$ can be expressed as an inner product:
+\begin{equation}
+f(x) = \int_{-\infty}^\infty f(t) \delta(t - x) \, dt = \langle f, \delta_x \rangle_{L^2}.
+\end{equation}
+However, the Dirac delta distribution is \textbf{not an element of $L^2$}:
+\begin{equation}
+\|\delta_x\|_{L^2}^2 = \int_{-\infty}^\infty (\delta(t - x))^2 \, dt = +\infty!
+\end{equation}
+Consequently, the Cauchy-Schwarz inequality cannot be applied:
+\begin{equation}
+|f(x)| \le \|f\|_{L^2} \|\delta_x\|_{L^2} = \|f\|_{L^2} \times \infty.
+\end{equation}
+In $L^2$, two functions that differ only on a set of measure zero (such as a single point, or even a countably infinite set of points) represent the identical equivalence class.
+An element $f \in L^2$ does not have well-defined values at individual points $\mathbf{x} \in \mathcal{X}$!
+One can construct a sequence of functions $f_n \in L^2$ such that $\|f_n\|_{L^2} \to 0$ (energy vanishes), yet $f_n(0) \to +\infty$ (pointwise divergence).
+
+\subsection{The RKHS Solution: Physical Regularization and Smooth Potentials}
+
+In macroscopic experimental physics, no measurement apparatus evaluates a field at an infinitesimal mathematical point of zero volume.
+A physical detector (such as a photodiode, antenna, or charge probe) has a finite spatial response aperture $K(\cdot, \mathbf{x})$, yielding an integrated measurement:
+\begin{equation}
+\label{eq:physical_measurement}
+\text{Measurement}(\mathbf{x}) = \int_{\mathbb{R}^D} f(\mathbf{x}') K(\mathbf{x}', \mathbf{x}) \, d\mathbf{x}'.
+\end{equation}
+If the detector response function $K(\cdot, \mathbf{x})$ is smooth and square-integrable ($\|K(\cdot, \mathbf{x})\| < \infty$), then the measurement is stable against thermal perturbations:
+\begin{equation}
+|\text{Measurement}(\mathbf{x})| \le C_\mathbf{x} \|f\|.
+\end{equation}
+
+A \textbf{Reproducing Kernel Hilbert Space (RKHS)} is a mathematically rigorous Hilbert space of functions in which this physical stability holds universally:
+point evaluation is a continuous, bounded linear functional for every point in the domain.
+In an RKHS, convergence in the Hilbert norm $\|f_n - f\|_{\mathcal{H}} \to 0$ \textbf{guarantees uniform pointwise convergence}:
+\begin{equation}
+|f_n(\mathbf{x}) - f(\mathbf{x})| \le C_\mathbf{x} \|f_n - f\|_{\mathcal{H}} \longrightarrow 0.
+\end{equation}
+By the Riesz Representation Theorem, the evaluation functional is represented by taking an inner product with a genuine, smooth function $K(\cdot, \mathbf{x}) \in \mathcal{H}$—the \textbf{reproducing kernel}.
+The kernel acts as a smoothed, non-singular physical Green's function potential.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=3cm, auto, >=stealth, thick]
+    % L2 side
+    \node[draw, rectangle, rounded corners, fill=red!10, text width=6cm, text centered, minimum height=3.5cm] (l2) {
+        \textbf{Classical $L^2$ Space} \\
+        \vspace{0.5em}
+        Elements are equivalence classes \\
+        Point evaluation is singular: \\
+        $f(\mathbf{x}) = \langle f, \delta_\mathbf{x} \rangle_{L^2}$ \\
+        \vspace{0.5em}
+        \textbf{Singular}: $\|\delta_\mathbf{x}\|_{L^2} = \infty$ \\
+        $\|f_n - f\|_{L^2} \to 0 \not\implies f_n(\mathbf{x}) \to f(\mathbf{x})$
+    };
+    
+    % RKHS side
+    \node[draw, rectangle, rounded corners, fill=green!10, text width=6cm, text centered, minimum height=3.5cm, right of=l2, xshift=5cm] (rkhs) {
+        \textbf{Reproducing Kernel Hilbert Space $\mathcal{H}_K$} \\
+        \vspace{0.5em}
+        Elements are genuine continuous functions \\
+        Point evaluation is bounded: \\
+        $f(\mathbf{x}) = \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K}$ \\
+        \vspace{0.5em}
+        \textbf{Smooth}: $\|k(\cdot, \mathbf{x})\|_{\mathcal{H}_K} = \sqrt{k(\mathbf{x}, \mathbf{x})} < \infty$ \\
+        $\|f_n - f\|_{\mathcal{H}_K} \to 0 \implies f_n(\mathbf{x}) \rightrightarrows f(\mathbf{x})$
+    };
+
+    \draw[->, ultra thick, blue!80!black] (l2) -- node[above] {Regularization by $k(\mathbf{x}, \mathbf{x}')$} (rkhs);
+\end{tikzpicture}
+\caption{The functional-analytic contrast between $L^2$ and an RKHS. In an RKHS, the singular Dirac delta distribution is replaced by the smooth reproducing kernel function $k(\cdot, \mathbf{x}) \in \mathcal{H}_K$, rendering pointwise evaluation continuous.}
+\label{fig:rkhs_concept}
+\end{figure}
+
+\section{Formal Definition of RKHS and the Riesz Equivalence Theorem}
+
+\subsection{Evaluation Functionals and RKHS}
+
+Let $\mathcal{X}$ be a non-empty set, and let $\mathcal{H}$ be a real Hilbert space of functions mapping $\mathcal{X}$ to $\mathbb{R}$, equipped with inner product $\langle \cdot, \cdot \rangle_{\mathcal{H}}$ and norm $\|f\|_{\mathcal{H}} = \sqrt{\langle f, f \rangle_{\mathcal{H}}}$.
+
+\begin{definition}[Point Evaluation Functional]
+\label{def:eval_functional}
+For any fixed point $\mathbf{x} \in \mathcal{X}$, the \textbf{point evaluation functional} (or Dirac evaluation functional) $L_\mathbf{x}: \mathcal{H} \to \mathbb{R}$ is the linear operator defined by:
+\begin{equation}
+\label{eq:eval_functional_def}
+L_\mathbf{x}(f) \triangleq f(\mathbf{x}), \quad \forall f \in \mathcal{H}.
+\end{equation}
+\end{definition}
+
+\begin{definition}[Reproducing Kernel Hilbert Space]
+\label{def:rkhs}
+A Hilbert space $\mathcal{H}$ of functions on $\mathcal{X}$ is called a \textbf{Reproducing Kernel Hilbert Space (RKHS)} if for every point $\mathbf{x} \in \mathcal{X}$, the evaluation functional $L_\mathbf{x}$ is bounded (continuous) on $\mathcal{H}$. That is, there exists a constant $C_\mathbf{x} < \infty$ (which may depend on $\mathbf{x}$, but is independent of $f$) such that:
+\begin{equation}
+\label{eq:rkhs_bounded_eval}
+|L_\mathbf{x}(f)| = |f(\mathbf{x})| \le C_\mathbf{x} \|f\|_{\mathcal{H}}, \quad \forall f \in \mathcal{H}.
+\end{equation}
+The operator norm of the evaluation functional is:
+\begin{equation}
+\|L_\mathbf{x}\|_{\mathrm{op}} \triangleq \sup_{f \in \mathcal{H}, \|f\|_{\mathcal{H}} \le 1} |f(\mathbf{x})| \le C_\mathbf{x} < \infty.
+\end{equation}
+\end{definition}
+
+\subsection{The Reproducing Property via Riesz Representation}
+
+Recall the Riesz Representation Theorem (proved from first principles in Stage 0 Lecture 2):
+every continuous linear functional on a Hilbert space is uniquely represented by taking the inner product with a fixed element of the space.
+
+\begin{theorem}[Riesz Representation of Evaluation Functionals]
+\label{thm:riesz_rkhs}
+Let $\mathcal{H}$ be an RKHS on $\mathcal{X}$.
+Then for every $\mathbf{x} \in \mathcal{X}$, there exists a unique function $K_\mathbf{x} \in \mathcal{H}$ such that:
+\begin{equation}
+\label{eq:reproducing_property_riesz}
+f(\mathbf{x}) = \langle f, K_\mathbf{x} \rangle_{\mathcal{H}}, \quad \forall f \in \mathcal{H}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Definition~\ref{def:rkhs}, $L_\mathbf{x}$ is a linear functional on $\mathcal{H}$, and inequality~\eqref{eq:rkhs_bounded_eval} proves that $L_\mathbf{x}$ is bounded in the Hilbert norm: $\|L_\mathbf{x}\|_{\mathrm{op}} \le C_\mathbf{x} < \infty$.
+By the Riesz Representation Theorem in Hilbert spaces (Stage 0 Theorem~2.1), the dual space $\mathcal{H}^*$ is isometrically isomorphic to $\mathcal{H}$.
+Therefore, there exists a unique element $K_\mathbf{x} \in \mathcal{H}$ such that $L_\mathbf{x}(f) = \langle f, K_\mathbf{x} \rangle_{\mathcal{H}}$ for all $f \in \mathcal{H}$.
+Since $L_\mathbf{x}(f) = f(\mathbf{x})$, Equation~\eqref{eq:reproducing_property_riesz} holds identically.
+\end{proof}
+
+\subsection{The Reproducing Kernel}
+
+\begin{definition}[Reproducing Kernel]
+\label{def:reproducing_kernel}
+The \textbf{reproducing kernel} of an RKHS $\mathcal{H}$ is the bivariate function $k: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$ defined by:
+\begin{equation}
+\label{eq:reproducing_kernel_def}
+k(\mathbf{x}, \mathbf{x}') \triangleq K_{\mathbf{x}'}(\mathbf{x}) = \langle K_{\mathbf{x}'}, K_\mathbf{x} \rangle_{\mathcal{H}} = \langle K_\mathbf{x}, K_{\mathbf{x}'} \rangle_{\mathcal{H}}.
+\end{equation}
+We denote $k(\cdot, \mathbf{x}) \equiv K_\mathbf{x} \in \mathcal{H}$.
+\end{definition}
+
+Equation~\eqref{eq:reproducing_kernel_def} yields the celebrated \textbf{Reproducing Property}:
+\begin{equation}
+\label{eq:the_reproducing_property}
+f(\mathbf{x}) = \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}}, \quad \forall f \in \mathcal{H}, \; \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+Specializing this formula by taking $f(\cdot) = k(\cdot, \mathbf{x}')$:
+\begin{equation}
+\label{eq:kernel_inner_product}
+k(\mathbf{x}, \mathbf{x}') = \langle k(\cdot, \mathbf{x}'), k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} = \langle k(\cdot, \mathbf{x}), k(\cdot, \mathbf{x}') \rangle_{\mathcal{H}}.
+\end{equation}
+
+\begin{proposition}[Properties of the Reproducing Kernel]
+\label{prop:reproducing_properties}
+Let $k$ be the reproducing kernel of an RKHS $\mathcal{H}$. Then:
+\begin{enumerate}
+    \item \textbf{Symmetry:} $k(\mathbf{x}, \mathbf{x}') = k(\mathbf{x}', \mathbf{x})$ for all $\mathbf{x}, \mathbf{x}' \in \mathcal{X}$.
+    \item \textbf{Positive Semi-Definiteness:} $k$ is unconditionally positive semi-definite (Definition~\ref{def:psd_kernel}).
+    \item \textbf{Norm of Kernel Slice:} The Hilbert norm of the kernel function centered at $\mathbf{x}$ is:
+    \begin{equation}
+    \label{eq:kernel_norm_eval}
+    \|k(\cdot, \mathbf{x})\|_{\mathcal{H}} = \sqrt{\langle k(\cdot, \mathbf{x}), k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}}} = \sqrt{k(\mathbf{x}, \mathbf{x})}.
+    \end{equation}
+    \item \textbf{Exact Operator Norm of Evaluation Functional:}
+    \begin{equation}
+    \|L_\mathbf{x}\|_{\mathrm{op}} = \sqrt{k(\mathbf{x}, \mathbf{x})}.
+    \end{equation}
+    \item \textbf{Uniqueness:} An RKHS has exactly \textbf{one} reproducing kernel.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+\textbf{1.} $k(\mathbf{x}, \mathbf{x}') = \langle k(\cdot, \mathbf{x}), k(\cdot, \mathbf{x}') \rangle_{\mathcal{H}} = \langle k(\cdot, \mathbf{x}'), k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} = k(\mathbf{x}', \mathbf{x})$ by symmetry of the Hilbert inner product.
+
+\textbf{2.} For any $m \in \mathbb{N}$, points $\mathbf{x}_1, \dots, \mathbf{x}_m$, and coefficients $c_1, \dots, c_m \in \mathbb{R}$:
+\begin{align}
+\sum_{i=1}^m \sum_{j=1}^m c_i c_j k(\mathbf{x}_i, \mathbf{x}_j) &= \sum_{i=1}^m \sum_{j=1}^m c_i c_j \langle k(\cdot, \mathbf{x}_i), k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}} \nonumber \\
+&= \left\langle \sum_{i=1}^m c_i k(\cdot, \mathbf{x}_i), \sum_{j=1}^m c_j k(\cdot, \mathbf{x}_j) \right\rangle_{\mathcal{H}} \nonumber \\
+&= \left\| \sum_{i=1}^m c_i k(\cdot, \mathbf{x}_i) \right\|_{\mathcal{H}}^2 \ge 0.
+\end{align}
+Because the squared norm is non-negative, $k$ is positive semi-definite.
+
+\textbf{3.} Setting $\mathbf{x}' = \mathbf{x}$ in Equation~\eqref{eq:kernel_inner_product} yields $\|k(\cdot, \mathbf{x})\|_{\mathcal{H}}^2 = \langle k(\cdot, \mathbf{x}), k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} = k(\mathbf{x}, \mathbf{x})$.
+
+\textbf{4.} By the Cauchy-Schwarz inequality in $\mathcal{H}$:
+\begin{equation}
+|f(\mathbf{x})| = |\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}}| \le \|f\|_{\mathcal{H}} \|k(\cdot, \mathbf{x})\|_{\mathcal{H}} = \sqrt{k(\mathbf{x}, \mathbf{x})} \|f\|_{\mathcal{H}}.
+\end{equation}
+Choosing $f_0(\cdot) = k(\cdot, \mathbf{x})$, we have $f_0(\mathbf{x}) = k(\mathbf{x}, \mathbf{x}) = \sqrt{k(\mathbf{x}, \mathbf{x})} \|f_0\|_{\mathcal{H}}$.
+Thus the bound is achieved, proving $\|L_\mathbf{x}\|_{\mathrm{op}} = \sqrt{k(\mathbf{x}, \mathbf{x})}$.
+
+\textbf{5.} Suppose $\tilde{k}$ is another reproducing kernel for $\mathcal{H}$.
+Then for all $f \in \mathcal{H}$: $\langle f, k(\cdot, \mathbf{x}) - \tilde{k}(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} = f(\mathbf{x}) - f(\mathbf{x}) = 0$.
+Choosing $f = k(\cdot, \mathbf{x}) - \tilde{k}(\cdot, \mathbf{x})$:
+\begin{equation}
+\|k(\cdot, \mathbf{x}) - \tilde{k}(\cdot, \mathbf{x})\|_{\mathcal{H}}^2 = 0 \implies k(\cdot, \mathbf{x}) = \tilde{k}(\cdot, \mathbf{x}) \quad \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+Hence $k(\mathbf{x}, \mathbf{x}') = \tilde{k}(\mathbf{x}, \mathbf{x}')$ everywhere.
+\end{proof}
+
+\section{The Moore-Aronszajn Theorem: Constructive Proof from First Principles}
+
+Theorem~\ref{thm:riesz_rkhs} and Proposition~\ref{prop:reproducing_properties} establish that every RKHS uniquely determines a positive definite kernel.
+The foundational converse was proved by Nachman Aronszajn in 1950:
+\textbf{Does every positive definite kernel uniquely determine a Reproducing Kernel Hilbert Space?}
+
+\begin{theorem}[Moore-Aronszajn Theorem (1950)]
+\label{thm:moore_aronszajn}
+Let $\mathcal{X}$ be a non-empty set and let $k: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$ be a symmetric, positive semi-definite kernel.
+Then there exists a \textbf{unique} Hilbert space $\mathcal{H}_K$ of functions on $\mathcal{X}$ for which $k$ is the reproducing kernel.
+\end{theorem}
+
+\subsection{The Seven-Step Constructive Proof}
+
+We present the full mathematical construction step-by-step.
+
+\subsubsection{Step 1: Construction of the Vector Space of Finite Linear Combinations}
+
+Define the vector space $\mathcal{H}_0$ consisting of all finite linear combinations of kernel slices centered at arbitrary points of $\mathcal{X}$:
+\begin{equation}
+\label{eq:h0_def}
+\mathcal{H}_0 \triangleq \left\{ f: \mathcal{X} \to \mathbb{R} \;\middle|\; f(\mathbf{x}) = \sum_{i=1}^m \alpha_i k(\mathbf{x}, \mathbf{x}_i), \; m \in \mathbb{N}, \; \alpha_i \in \mathbb{R}, \; \mathbf{x}_i \in \mathcal{X} \right\}.
+\end{equation}
+$\mathcal{H}_0$ is clearly a real vector space under standard pointwise addition and scalar multiplication.
+
+\subsubsection{Step 2: Definition of the Candidate Inner Product}
+
+For any two functions $f, g \in \mathcal{H}_0$, let their finite representations be:
+\begin{equation}
+f(\mathbf{x}) = \sum_{i=1}^m \alpha_i k(\mathbf{x}, \mathbf{x}_i), \quad g(\mathbf{x}) = \sum_{j=1}^n \beta_j k(\mathbf{x}, \mathbf{z}_j).
+\end{equation}
+We define the candidate bilinear form $\langle \cdot, \cdot \rangle_{\mathcal{H}_0}: \mathcal{H}_0 \times \mathcal{H}_0 \to \mathbb{R}$ by:
+\begin{equation}
+\label{eq:candidate_inner_product}
+\langle f, g \rangle_{\mathcal{H}_0} \triangleq \sum_{i=1}^m \sum_{j=1}^n \alpha_i \beta_j k(\mathbf{x}_i, \mathbf{z}_j) = \sum_{i=1}^m \alpha_i g(\mathbf{x}_i) = \sum_{j=1}^n \beta_j f(\mathbf{z}_j).
+\end{equation}
+
+\begin{lemma}[Well-Definedness of Candidate Inner Product]
+The value of $\langle f, g \rangle_{\mathcal{H}_0}$ is independent of the specific finite linear representations chosen for $f$ and $g$.
+\end{lemma}
+
+\begin{proof}
+Suppose $f$ admits two alternative representations:
+\begin{equation}
+f(\mathbf{x}) = \sum_{i=1}^m \alpha_i k(\mathbf{x}, \mathbf{x}_i) = \sum_{r=1}^p \tilde{\alpha}_r k(\mathbf{x}, \tilde{\mathbf{x}}_r), \quad \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+Then for any $g \in \mathcal{H}_0$ represented by $g(\mathbf{x}) = \sum_{j=1}^n \beta_j k(\mathbf{x}, \mathbf{z}_j)$:
+\begin{equation}
+\sum_{i=1}^m \sum_{j=1}^n \alpha_i \beta_j k(\mathbf{x}_i, \mathbf{z}_j) = \sum_{j=1}^n \beta_j \left( \sum_{i=1}^m \alpha_i k(\mathbf{z}_j, \mathbf{x}_i) \right) = \sum_{j=1}^n \beta_j f(\mathbf{z}_j).
+\end{equation}
+Using the second representation of $f$:
+\begin{equation}
+\sum_{j=1}^n \beta_j f(\mathbf{z}_j) = \sum_{j=1}^n \beta_j \left( \sum_{r=1}^p \tilde{\alpha}_r k(\mathbf{z}_j, \tilde{\mathbf{x}}_r) \right) = \sum_{r=1}^p \sum_{j=1}^n \tilde{\alpha}_r \beta_j k(\tilde{\mathbf{x}}_r, \mathbf{z}_j).
+\end{equation}
+The two values are identically equal.
+Symmetry under swapping $f$ and $g$ guarantees that the form is also independent of the representation of $g$.
+Thus $\langle f, g \rangle_{\mathcal{H}_0}$ is strictly well-defined.
+\end{proof}
+
+\subsubsection{Step 3: Verification of the Reproducing Property and Non-Degeneracy on $\mathcal{H}_0$}
+
+\begin{enumerate}
+    \item \textbf{Reproducing Property on $\mathcal{H}_0$:}
+    Take $g(\cdot) = k(\cdot, \mathbf{x})$ (which corresponds to $n=1$, $\beta_1 = 1$, $\mathbf{z}_1 = \mathbf{x}$).
+    By Equation~\eqref{eq:candidate_inner_product}:
+    \begin{equation}
+    \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0} = \sum_{i=1}^m \alpha_i k(\mathbf{x}, \mathbf{x}_i) = f(\mathbf{x}), \quad \forall \mathbf{x} \in \mathcal{X}.
+    \end{equation}
+    
+    \item \textbf{Bilinearity and Symmetry:}
+    Bilinearity follows from the linearity of sums, and symmetry follows from the symmetry of the kernel $k(\mathbf{x}_i, \mathbf{z}_j) = k(\mathbf{z}_j, \mathbf{x}_i)$.
+
+    \item \textbf{Positive Semi-Definiteness:}
+    By Definition~\ref{def:psd_kernel}:
+    \begin{equation}
+    \langle f, f \rangle_{\mathcal{H}_0} = \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j k(\mathbf{x}_i, \mathbf{x}_j) \ge 0.
+    \end{equation}
+
+    \item \textbf{Strict Positive Definiteness (Non-Degeneracy):}
+    We must prove that $\langle f, f \rangle_{\mathcal{H}_0} = 0 \implies f \equiv 0$.
+    Suppose $\|f\|_{\mathcal{H}_0}^2 = \langle f, f \rangle_{\mathcal{H}_0} = 0$.
+    By the Cauchy-Schwarz inequality for positive semi-definite forms:
+    for any $\mathbf{x} \in \mathcal{X}$:
+    \begin{equation}
+    |f(\mathbf{x})| = |\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0}| \le \|f\|_{\mathcal{H}_0} \|k(\cdot, \mathbf{x})\|_{\mathcal{H}_0} = 0 \cdot \sqrt{k(\mathbf{x}, \mathbf{x})} = 0.
+    \end{equation}
+    Therefore, $f(\mathbf{x}) = 0$ for every $\mathbf{x} \in \mathcal{X}$, which means $f$ is the zero function identically ($f \equiv 0$).
+\end{enumerate}
+Thus, $(\mathcal{H}_0, \langle \cdot, \cdot \rangle_{\mathcal{H}_0})$ is a genuine \textbf{pre-Hilbert space} (an inner product space).
+
+\subsubsection{Step 4: Metric Completion}
+
+The pre-Hilbert space $\mathcal{H}_0$ may not be complete: Cauchy sequences in $\mathcal{H}_0$ might not converge to elements within $\mathcal{H}_0$.
+By abstract functional analysis, every inner product space can be completed to a Hilbert space $\mathcal{H}_K$.
+However, we must prove that the abstract completion $\mathcal{H}_K$ can be realized as a \textbf{space of genuine functions on $\mathcal{X}$}, rather than abstract equivalence classes of Cauchy sequences!
+
+\subsubsection{Step 5: Pointwise Convergence of Cauchy Sequences}
+
+Let $(f_n)_{n=1}^\infty$ be a Cauchy sequence in $\mathcal{H}_0$:
+\begin{equation}
+\lim_{n, m \to \infty} \|f_n - f_m\|_{\mathcal{H}_0} = 0.
+\end{equation}
+For any fixed point $\mathbf{x} \in \mathcal{X}$:
+\begin{equation}
+|f_n(\mathbf{x}) - f_m(\mathbf{x})| = |\langle f_n - f_m, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0}| \le \|f_n - f_m\|_{\mathcal{H}_0} \sqrt{k(\mathbf{x}, \mathbf{x})}.
+\end{equation}
+Because $k(\mathbf{x}, \mathbf{x})$ is finite and $\|f_n - f_m\|_{\mathcal{H}_0} \to 0$, the scalar sequence $(f_n(\mathbf{x}))_{n=1}^\infty$ is a \textbf{Cauchy sequence of real numbers in $\mathbb{R}$}!
+Because $\mathbb{R}$ is complete, the pointwise limit exists:
+\begin{equation}
+\label{eq:pointwise_limit_f}
+f(\mathbf{x}) \triangleq \lim_{n \to \infty} f_n(\mathbf{x}), \quad \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+This assigns a unique function $f: \mathcal{X} \to \mathbb{R}$ to every Cauchy sequence in $\mathcal{H}_0$.
+
+\subsubsection{Step 6: Identification and Embedding in $\mathcal{H}_K$}
+
+Suppose two Cauchy sequences $(f_n)$ and $(g_n)$ in $\mathcal{H}_0$ represent the same element in the abstract completion:
+\begin{equation}
+\lim_{n \to \infty} \|f_n - g_n\|_{\mathcal{H}_0} = 0.
+\end{equation}
+Then for any $\mathbf{x} \in \mathcal{X}$:
+\begin{equation}
+|\lim_{n \to \infty} f_n(\mathbf{x}) - \lim_{n \to \infty} g_n(\mathbf{x})| = \lim_{n \to \infty} |(f_n - g_n)(\mathbf{x})| \le \lim_{n \to \infty} \|f_n - g_n\|_{\mathcal{H}_0} \sqrt{k(\mathbf{x}, \mathbf{x})} = 0.
+\end{equation}
+Thus, equivalent Cauchy sequences define the \textbf{identical function} $f: \mathcal{X} \to \mathbb{R}$.
+We define $\mathcal{H}_K$ as the space of all such limit functions:
+\begin{equation}
+\mathcal{H}_K \triangleq \left\{ f: \mathcal{X} \to \mathbb{R} \;\middle|\; \exists (f_n) \subset \mathcal{H}_0 \text{ Cauchy s.t. } f(\mathbf{x}) = \lim_{n \to \infty} f_n(\mathbf{x}), \; \forall \mathbf{x} \in \mathcal{X} \right\}.
+\end{equation}
+For any $f, g \in \mathcal{H}_K$ generated by Cauchy sequences $(f_n), (g_n)$, we define the inner product:
+\begin{equation}
+\langle f, g \rangle_{\mathcal{H}_K} \triangleq \lim_{n \to \infty} \langle f_n, g_n \rangle_{\mathcal{H}_0}.
+\end{equation}
+By continuity of inner products, this limit exists and is independent of the Cauchy representatives.
+Now check the reproducing property for any $f \in \mathcal{H}_K$ and any $\mathbf{x} \in \mathcal{X}$:
+\begin{equation}
+\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K} = \lim_{n \to \infty} \langle f_n, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_0} = \lim_{n \to \infty} f_n(\mathbf{x}) = f(\mathbf{x}).
+\end{equation}
+Thus, the reproducing property holds universally on $\mathcal{H}_K$.
+Furthermore:
+\begin{equation}
+|f(\mathbf{x})| = |\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K}| \le \|f\|_{\mathcal{H}_K} \sqrt{k(\mathbf{x}, \mathbf{x})},
+\end{equation}
+which proves that evaluation functionals are bounded on $\mathcal{H}_K$.
+Thus, $\mathcal{H}_K$ is a genuine Reproducing Kernel Hilbert Space with reproducing kernel $k$.
+
+\subsubsection{Step 7: Proof of Uniqueness}
+
+Suppose $\mathcal{H}_1$ and $\mathcal{H}_2$ are two RKHSs on $\mathcal{X}$ having the identical reproducing kernel $k$.
+For any $\mathbf{x} \in \mathcal{X}$, $k(\cdot, \mathbf{x}) \in \mathcal{H}_1$ and $k(\cdot, \mathbf{x}) \in \mathcal{H}_2$.
+Therefore, their common dense subspace is $\mathcal{H}_0 = \operatorname{span}\{ k(\cdot, \mathbf{x}) : \mathbf{x} \in \mathcal{X} \}$.
+For any $f, g \in \mathcal{H}_0$, the inner products in $\mathcal{H}_1$ and $\mathcal{H}_2$ satisfy:
+\begin{equation}
+\langle f, g \rangle_{\mathcal{H}_1} = \sum_{i, j} \alpha_i \beta_j k(\mathbf{x}_i, \mathbf{z}_j) = \langle f, g \rangle_{\mathcal{H}_2}.
+\end{equation}
+Because $\mathcal{H}_0$ is dense in both $\mathcal{H}_1$ and $\mathcal{H}_2$, and their inner products coincide on $\mathcal{H}_0$, the identity map on $\mathcal{H}_0$ extends uniquely to a unitary isometric isomorphism between $\mathcal{H}_1$ and $\mathcal{H}_2$.
+Furthermore, because functions are identified pointwise via $\langle f, k(\cdot, \mathbf{x}) \rangle$, $\mathcal{H}_1 = \mathcal{H}_2$ as function spaces.
+This completes the proof of the Moore-Aronszajn Theorem. \qed
+
+\section{The Canonical Feature Map and RKHS Geometry}
+
+\subsection{The Canonical Feature Mapping}
+
+The Moore-Aronszajn construction immediately delivers the non-linear feature map that underpins the ``kernel trick''.
+
+\begin{definition}[Canonical Feature Map]
+\label{def:canonical_feature_map}
+Let $k$ be a positive definite kernel on $\mathcal{X}$ with associated RKHS $\mathcal{H}_K$.
+The \textbf{canonical feature map} is the mapping:
+\begin{equation}
+\label{eq:canonical_phi}
+\Phi: \mathcal{X} \longrightarrow \mathcal{H}_K, \quad \mathbf{x} \longmapsto \Phi(\mathbf{x}) \triangleq k(\cdot, \mathbf{x}).
+\end{equation}
+\end{definition}
+
+By the reproducing property~\eqref{eq:kernel_inner_product}:
+\begin{equation}
+\label{eq:kernel_trick_identity}
+\langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K} = \langle k(\cdot, \mathbf{x}), k(\cdot, \mathbf{x}') \rangle_{\mathcal{H}_K} = k(\mathbf{x}, \mathbf{x}').
+\end{equation}
+Equation~\eqref{eq:kernel_trick_identity} is the \textbf{Kernel Trick}:
+Any linear algorithm in Hilbert space that depends only on inner products between feature vectors $\langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle$ can be evaluated implicitly in the input space $\mathcal{X}$ by computing the kernel function $k(\mathbf{x}, \mathbf{x}')$, without ever computing the infinite-dimensional coordinates of $\Phi(\mathbf{x})$!
+
+\subsection{Metric and Angular Geometry in RKHS}
+
+The canonical feature map embeds the input domain $\mathcal{X}$ as a geometric manifold embedded in the Hilbert space $\mathcal{H}_K$.
+
+\begin{proposition}[Distance and Cosine Similarity in RKHS]
+Let $\Phi(\mathbf{x}) = k(\cdot, \mathbf{x}) \in \mathcal{H}_K$. Then:
+\begin{enumerate}
+    \item \textbf{Euclidean Distance in Feature Space:}
+    \begin{align}
+    d_{\mathcal{H}_K}(\mathbf{x}, \mathbf{x}')^2 &\triangleq \|\Phi(\mathbf{x}) - \Phi(\mathbf{x}')\|_{\mathcal{H}_K}^2 \nonumber \\
+    &= \langle \Phi(\mathbf{x}) - \Phi(\mathbf{x}'), \Phi(\mathbf{x}) - \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K} \nonumber \\
+    &= k(\mathbf{x}, \mathbf{x}) - 2 k(\mathbf{x}, \mathbf{x}') + k(\mathbf{x}', \mathbf{x}').
+    \end{align}
+    \item \textbf{Normalized Cosine Similarity in Feature Space:}
+    The angle $\theta(\mathbf{x}, \mathbf{x}')$ between two feature vectors satisfies:
+    \begin{equation}
+    \cos \theta(\mathbf{x}, \mathbf{x}') = \frac{\langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\mathcal{H}_K}}{\|\Phi(\mathbf{x})\|_{\mathcal{H}_K} \|\Phi(\mathbf{x}')\|_{\mathcal{H}_K}} = \frac{k(\mathbf{x}, \mathbf{x}')}{\sqrt{k(\mathbf{x}, \mathbf{x}) k(\mathbf{x}', \mathbf{x}')}}.
+    \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\begin{example}[Gaussian RBF Geometry on the Unit Sphere in $\mathcal{H}_K$]
+For the Gaussian RBF kernel $k(\mathbf{x}, \mathbf{x}') = \exp(-\|\mathbf{x} - \mathbf{x}'\|_2^2 / (2\sigma^2))$:
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}) = \exp(0) = 1, \quad \forall \mathbf{x} \in \mathcal{X}.
+\end{equation}
+Therefore, \textbf{every input vector $\mathbf{x}$ is mapped to the surface of the infinite-dimensional unit sphere in $\mathcal{H}_K$}:
+\begin{equation}
+\|\Phi(\mathbf{x})\|_{\mathcal{H}_K} = \sqrt{1} = 1.
+\end{equation}
+The chordal distance in feature space is:
+\begin{equation}
+d_{\mathcal{H}_K}(\mathbf{x}, \mathbf{x}') = \sqrt{2 - 2 \exp\left( -\frac{\|\mathbf{x} - \mathbf{x}'\|_2^2}{2\sigma^2} \right)}.
+\end{equation}
+As $\|\mathbf{x} - \mathbf{x}'\|_2 \to \infty$, $k(\mathbf{x}, \mathbf{x}') \to 0$, so feature vectors become \textbf{mutually orthogonal} in $\mathcal{H}_K$:
+$\langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle \to 0$, and their distance approaches $\sqrt{2}$.
+\end{example}
+
+\section{Connection Between Mercer Decompositions and the RKHS Norm}
+
+How does Mercer's spectral theorem (Lecture 3.1) relate to the Moore-Aronszajn Hilbert space $\mathcal{H}_K$?
+Mercer's theorem provides an explicit coordinate representation for functions in $\mathcal{H}_K$.
+
+\subsection{The Spectral Characterization of $\mathcal{H}_K$}
+
+Let $k$ be a continuous positive definite kernel on a compact metric space $\mathcal{X}$ with measure $\mu$.
+By Mercer's Theorem (Lecture 3.1, Theorem~4.1):
+\begin{equation}
+k(\mathbf{x}, \mathbf{x}') = \sum_{n=1}^\infty \lambda_n \psi_n(\mathbf{x}) \psi_n(\mathbf{x}'), \quad \lambda_n > 0.
+\end{equation}
+
+\begin{theorem}[Mercer Representation of $\mathcal{H}_K$]
+\label{thm:mercer_rkhs_norm}
+The Reproducing Kernel Hilbert Space $\mathcal{H}_K$ associated with $k$ is given explicitly by:
+\begin{equation}
+\label{eq:rkhs_function_set}
+\mathcal{H}_K = \left\{ f \in L^2(\mathcal{X}, \mu) \;\middle|\; f = \sum_{n=1}^\infty c_n \psi_n, \quad \text{with } \sum_{n=1}^\infty \frac{c_n^2}{\lambda_n} < \infty \right\},
+\end{equation}
+where $c_n = \langle f, \psi_n \rangle_{L^2(\mu)}$.
+The RKHS inner product between $f = \sum_n c_n \psi_n$ and $g = \sum_n d_n \psi_n$ is:
+\begin{equation}
+\label{eq:rkhs_mercer_inner_product}
+\langle f, g \rangle_{\mathcal{H}_K} = \sum_{n=1}^\infty \frac{c_n d_n}{\lambda_n} = \sum_{n=1}^\infty \frac{\langle f, \psi_n \rangle_{L^2} \langle g, \psi_n \rangle_{L^2}}{\lambda_n}.
+\end{equation}
+The induced RKHS norm is:
+\begin{equation}
+\label{eq:rkhs_mercer_norm}
+\|f\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \frac{\langle f, \psi_n \rangle_{L^2}^2}{\lambda_n}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let us verify the reproducing property using Equation~\eqref{eq:rkhs_mercer_inner_product}.
+Expand $k(\cdot, \mathbf{x}) = \sum_{n=1}^\infty (\lambda_n \psi_n(\mathbf{x})) \psi_n$.
+The $L^2$ projection of $k(\cdot, \mathbf{x})$ onto $\psi_n$ is:
+\begin{equation}
+\langle k(\cdot, \mathbf{x}), \psi_n \rangle_{L^2} = \lambda_n \psi_n(\mathbf{x}).
+\end{equation}
+Now evaluate the inner product with $f = \sum_{n=1}^\infty c_n \psi_n$:
+\begin{equation}
+\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K} = \sum_{n=1}^\infty \frac{\langle f, \psi_n \rangle_{L^2} \langle k(\cdot, \mathbf{x}), \psi_n \rangle_{L^2}}{\lambda_n} = \sum_{n=1}^\infty \frac{c_n (\lambda_n \psi_n(\mathbf{x}))}{\lambda_n} = \sum_{n=1}^\infty c_n \psi_n(\mathbf{x}) = f(\mathbf{x}).
+\end{equation}
+The reproducing property holds identically.
+By the uniqueness clause of the Moore-Aronszajn Theorem, the space defined by~\eqref{eq:rkhs_function_set} is precisely $\mathcal{H}_K$.
+\end{proof}
+
+\subsection{Physical Interpretation: The RKHS Norm as Kinetic Energy / Roughness Penalty}
+
+Examine the denominator of Equation~\eqref{eq:rkhs_mercer_norm}:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 = \sum_{n=1}^\infty \frac{c_n^2}{\lambda_n}.
+\end{equation}
+Recall from Lecture 3.1 that the eigenvalues $\lambda_n$ decay rapidly to zero as $n \to \infty$ (e.g., $\lambda_n \sim n^{-2}$ for Brownian motion, or $\lambda_n \sim B^n$ for Gaussian RBF).
+Consequently, the weights $\frac{1}{\lambda_n}$ \textbf{blow up dramatically for high-frequency modes}:
+\begin{equation}
+\frac{1}{\lambda_n} \longrightarrow +\infty \quad (\text{as } n \to \infty).
+\end{equation}
+
+For a function $f$ to have a finite RKHS norm $\|f\|_{\mathcal{H}_K} < \infty$, its high-frequency Fourier coefficients $c_n$ must decay substantially faster than $\sqrt{\lambda_n}$!
+In physics, this is exactly the form of a \textbf{generalized Sobolev kinetic energy}:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 \sim \int \left( (\nabla^m f)^2 + \alpha f^2 \right) d\mathbf{x}.
+\end{equation}
+Minimizing the RKHS norm $\|f\|_{\mathcal{H}_K}^2$ in regularized empirical risk minimization:
+\begin{equation}
+\min_{f \in \mathcal{H}_K} \frac{1}{m} \sum_{i=1}^m \ell(f(\mathbf{x}_i), y_i) + \frac{\lambda}{2} \|f\|_{\mathcal{H}_K}^2
+\end{equation}
+heavily suppresses rapid spatial oscillations, penalizing curvature and roughness while forcing the predictor to be smooth and physically well-behaved.
+
+\section{Derivatives in RKHS and Physics-Informed Kernel Operators}
+
+In physical applications—such as Hamiltonian mechanics ($\dot{\mathbf{q}} = \nabla_\mathbf{p} H, \dot{\mathbf{p}} = -\nabla_\mathbf{q} H$), fluid dynamics ($\nabla \cdot \mathbf{v} = 0$), and electrodynamics ($\nabla \times \mathbf{E} = \mathbf{0}$)—we must evaluate and constrain the spatial derivatives of functions.
+A remarkable property of an RKHS is that \textbf{differential operators commute with the inner product}, allowing derivatives to be computed analytically via the reproducing kernel!
+
+\subsection{The Derivative Reproducing Property}
+
+\begin{theorem}[Differentiability in RKHS; Zhou, 2008]
+\label{thm:rkhs_derivatives}
+Let $\mathcal{X} \subset \mathbb{R}^D$ be open.
+Suppose the reproducing kernel $k(\mathbf{x}, \mathbf{x}')$ is $s$-times continuously differentiable on $\mathcal{X} \times \mathcal{X}$ (i.e., $k \in \mathcal{C}^{2s}(\mathcal{X} \times \mathcal{X})$).
+Then:
+\begin{enumerate}
+    \item Every function $f \in \mathcal{H}_K$ is $s$-times continuously differentiable: $f \in \mathcal{C}^s(\mathcal{X})$.
+    \item For any multi-index $\boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_D)$ with $|\boldsymbol{\alpha}| \le s$, the differential operator $\partial^{\boldsymbol{\alpha}} = \frac{\partial^{|\boldsymbol{\alpha}|}}{\partial x_1^{\alpha_1} \dots \partial x_D^{\alpha_D}}$ defines a continuous linear functional on $\mathcal{H}_K$:
+    \begin{equation}
+    |\partial^{\boldsymbol{\alpha}} f(\mathbf{x})| \le C_{\mathbf{x}, \boldsymbol{\alpha}} \|f\|_{\mathcal{H}_K}.
+    \end{equation}
+    \item By Riesz representation, the derivative evaluation functional is represented by the partial derivative of the kernel with respect to its second argument:
+    \begin{equation}
+    \label{eq:derivative_reproducing}
+    \partial^{\boldsymbol{\alpha}} f(\mathbf{x}) = \left\langle f, \left. \partial_{\mathbf{x}'}^{\boldsymbol{\alpha}} k(\cdot, \mathbf{x}') \right|_{\mathbf{x}' = \mathbf{x}} \right\rangle_{\mathcal{H}_K}.
+    \end{equation}
+    \item The inner product of two derivative evaluation functionals is given by the mixed partial derivative:
+    \begin{equation}
+    \label{eq:mixed_derivative_kernel}
+    \left\langle \left. \partial_\mathbf{x}^{\boldsymbol{\alpha}} k(\cdot, \mathbf{x}) \right|_{\mathbf{x}}, \left. \partial_{\mathbf{x}'}^{\boldsymbol{\beta}} k(\cdot, \mathbf{x}') \right|_{\mathbf{x}'} \right\rangle_{\mathcal{H}_K} = \partial_\mathbf{x}^{\boldsymbol{\alpha}} \partial_{\mathbf{x}'}^{\boldsymbol{\beta}} k(\mathbf{x}, \mathbf{x}').
+    \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Consider the first partial derivative $\frac{\partial f(\mathbf{x})}{\partial x_j} = \lim_{h \to 0} \frac{f(\mathbf{x} + h \mathbf{e}_j) - f(\mathbf{x})}{h}$.
+By the reproducing property:
+\begin{equation}
+\frac{f(\mathbf{x} + h \mathbf{e}_j) - f(\mathbf{x})}{h} = \left\langle f, \frac{k(\cdot, \mathbf{x} + h \mathbf{e}_j) - k(\cdot, \mathbf{x})}{h} \right\rangle_{\mathcal{H}_K}.
+\end{equation}
+Define the difference quotient vector in $\mathcal{H}_K$:
+\begin{equation}
+\Delta_h(\cdot) \triangleq \frac{k(\cdot, \mathbf{x} + h \mathbf{e}_j) - k(\cdot, \mathbf{x})}{h} \in \mathcal{H}_K.
+\end{equation}
+Compute the Hilbert norm of the difference $\Delta_h - \Delta_{h'}$:
+\begin{align}
+\|\Delta_h - \Delta_{h'}\|_{\mathcal{H}_K}^2 &= \langle \Delta_h, \Delta_h \rangle - 2 \langle \Delta_h, \Delta_{h'} \rangle + \langle \Delta_{h'}, \Delta_{h'} \rangle \nonumber \\
+&= \frac{k(\mathbf{x} + h\mathbf{e}_j, \mathbf{x} + h\mathbf{e}_j) - 2k(\mathbf{x} + h\mathbf{e}_j, \mathbf{x}) + k(\mathbf{x}, \mathbf{x})}{h^2} \nonumber \\
+&\quad - 2 \frac{k(\mathbf{x} + h\mathbf{e}_j, \mathbf{x} + h'\mathbf{e}_j) - k(\mathbf{x} + h\mathbf{e}_j, \mathbf{x}) - k(\mathbf{x}, \mathbf{x} + h'\mathbf{e}_j) + k(\mathbf{x}, \mathbf{x})}{h h'} + \dots
+\end{align}
+Because $k \in \mathcal{C}^2$, by Taylor's theorem, as $h, h' \to 0$, this difference quotient converges to the second mixed partial derivative $\left.\frac{\partial^2 k(\mathbf{u}, \mathbf{v})}{\partial u_j \partial v_j}\right|_{\mathbf{u}=\mathbf{v}=\mathbf{x}}$.
+Thus, $(\Delta_h)$ is a Cauchy net in the complete Hilbert space $\mathcal{H}_K$, converging in Hilbert norm to an element:
+\begin{equation}
+\lim_{h \to 0} \Delta_h = \left. \frac{\partial k(\cdot, \mathbf{x}')}{\partial x_j'} \right|_{\mathbf{x}' = \mathbf{x}} \in \mathcal{H}_K.
+\end{equation}
+By continuity of the Hilbert inner product:
+\begin{equation}
+\frac{\partial f(\mathbf{x})}{\partial x_j} = \lim_{h \to 0} \langle f, \Delta_h \rangle_{\mathcal{H}_K} = \left\langle f, \lim_{h \to 0} \Delta_h \right\rangle_{\mathcal{H}_K} = \left\langle f, \left. \frac{\partial k(\cdot, \mathbf{x}')}{\partial x_j'} \right|_{\mathbf{x}' = \mathbf{x}} \right\rangle_{\mathcal{H}_K}. \quad \qedsymbol
+\end{equation}
+\end{proof}
+
+\subsection{Divergence-Free and Curl-Free Vector Kernels in Physics}
+
+In classical continuum mechanics and electrodynamics, vector fields $\mathbf{v}: \mathbb{R}^3 \to \mathbb{R}^3$ are constrained by physical laws:
+\begin{itemize}
+    \item Incompressible fluid flows: $\nabla \cdot \mathbf{v} = 0$ (solenoidal / divergence-free).
+    \item Electrostatic / conservative fields: $\nabla \times \mathbf{E} = \mathbf{0}$ (irrotational / curl-free).
+\end{itemize}
+Using Theorem~\ref{thm:rkhs_derivatives}, we can construct \textbf{matrix-valued reproducing kernels} $\mathbf{K}(\mathbf{x}, \mathbf{x}') \in \mathbb{R}^{3 \times 3}$ whose RKHS consists \textbf{exclusively} of divergence-free vector fields!
+
+Let $\phi(r)$ be a scalar radial kernel with $r = \|\mathbf{x} - \mathbf{x}'\|_2$.
+Define the divergence-free matrix kernel (Lowitzsch, 2005):
+\begin{equation}
+\label{eq:div_free_kernel}
+\mathbf{K}_{\mathrm{div}}(\mathbf{x}, \mathbf{x}') \triangleq \left( -\nabla^2 \mathbf{I} + \nabla \nabla^\top \right) \phi(\|\mathbf{x} - \mathbf{x}'\|_2) = \left( -\phi''(r) - \frac{2}{r}\phi'(r) \right) \mathbf{I} + \left( \phi''(r) - \frac{1}{r}\phi'(r) \right) \frac{\mathbf{r}\mathbf{r}^\top}{r^2}.
+\end{equation}
+Any linear predictor $\mathbf{v}(\mathbf{x}) = \sum_{i=1}^m \mathbf{K}_{\mathrm{div}}(\mathbf{x}, \mathbf{x}_i) \boldsymbol{\alpha}_i$ constructed in this RKHS satisfies $\nabla \cdot \mathbf{v} \equiv 0$ \textbf{identically everywhere}, guaranteeing that conservation of mass is preserved exactly at all points in the domain!
+
+\section{Operations on RKHSs: Sums, Tensor Products, and Infimal Convolutions}
+
+The algebraic composition of kernels corresponds to geometric operations on the underlying function spaces.
+
+\subsection{Direct Sums and Infimal Convolutions}
+
+Let $\mathcal{H}_1$ and $\mathcal{H}_2$ be two RKHSs on the same domain $\mathcal{X}$, with reproducing kernels $k_1$ and $k_2$.
+
+\begin{theorem}[Aronszajn Sum Theorem; Aronszajn, 1950]
+\label{thm:rkhs_sum}
+The kernel $k(\mathbf{x}, \mathbf{x}') = k_1(\mathbf{x}, \mathbf{x}') + k_2(\mathbf{x}, \mathbf{x}')$ is the reproducing kernel of the space of sum functions:
+\begin{equation}
+\label{eq:rkhs_sum_space}
+\mathcal{H} = \mathcal{H}_1 + \mathcal{H}_2 \triangleq \left\{ f = f_1 + f_2 : f_1 \in \mathcal{H}_1, \; f_2 \in \mathcal{H}_2 \right\}.
+\end{equation}
+The Hilbert norm on $\mathcal{H}$ is given by the \textbf{infimal convolution}:
+\begin{equation}
+\label{eq:infimal_convolution_norm}
+\|f\|_{\mathcal{H}}^2 = \min_{\substack{f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2 \\ f = f_1 + f_2}} \left( \|f_1\|_{\mathcal{H}_1}^2 + \|f_2\|_{\mathcal{H}_2}^2 \right).
+\end{equation}
+Furthermore, the minimizer $(f_1^*, f_2^*)$ is unique and satisfies the variational condition:
+\begin{equation}
+\label{eq:infimal_variational_euler_lagrange}
+\langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2} \quad \forall h \in \mathcal{H}_1 \cap \mathcal{H}_2.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We provide the complete constructive proof following Aronszajn's geometric orthogonal decomposition.
+Consider the external orthogonal direct sum Hilbert space:
+\begin{equation}
+\mathcal{W} \triangleq \mathcal{H}_1 \oplus \mathcal{H}_2 = \left\{ (f_1, f_2) : f_1 \in \mathcal{H}_1, \; f_2 \in \mathcal{H}_2 \right\},
+\end{equation}
+equipped with the canonical inner product:
+\begin{equation}
+\langle (f_1, f_2), (g_1, g_2) \rangle_{\mathcal{W}} = \langle f_1, g_1 \rangle_{\mathcal{H}_1} + \langle f_2, g_2 \rangle_{\mathcal{H}_2}.
+\end{equation}
+Define the linear summation operator $S: \mathcal{W} \to \mathbb{R}^{\mathcal{X}}$ by:
+\begin{equation}
+S(f_1, f_2) \triangleq f_1 + f_2.
+\end{equation}
+The range of $S$ is by definition the vector space $\mathcal{H} = \mathcal{H}_1 + \mathcal{H}_2$.
+The null space (kernel) of $S$ is given by:
+\begin{equation}
+\mathcal{N} \triangleq \operatorname{Ker}(S) = \left\{ (h, -h) : h \in \mathcal{H}_1 \cap \mathcal{H}_2 \right\}.
+\end{equation}
+We first verify that $\mathcal{N}$ is a closed subspace of $\mathcal{W}$. Let $(h_n, -h_n) \in \mathcal{N}$ converge in $\mathcal{W}$ to $(u, v)$.
+Convergence in $\mathcal{W}$ implies $\|h_n - u\|_{\mathcal{H}_1} \to 0$ and $\|-h_n - v\|_{\mathcal{H}_2} \to 0$.
+Since $\mathcal{H}_1$ and $\mathcal{H}_2$ are RKHSs, norm convergence implies pointwise convergence:
+$h_n(\mathbf{x}) \to u(\mathbf{x})$ and $-h_n(\mathbf{x}) \to v(\mathbf{x})$ for all $\mathbf{x} \in \mathcal{X}$.
+Hence, $v(\mathbf{x}) = -u(\mathbf{x})$, which implies $u \in \mathcal{H}_1 \cap \mathcal{H}_2$ and $(u, v) = (u, -u) \in \mathcal{N}$.
+Therefore, $\mathcal{N}$ is closed in $\mathcal{W}$.
+
+By the Projection Theorem for Hilbert spaces, $\mathcal{W}$ admits the orthogonal direct sum decomposition:
+\begin{equation}
+\mathcal{W} = \mathcal{N} \oplus \mathcal{N}^\perp.
+\end{equation}
+The restriction of the summation operator $S$ to $\mathcal{N}^\perp$, denoted $S|_{\mathcal{N}^\perp}: \mathcal{N}^\perp \to \mathcal{H}$, is a linear bijection.
+We define an inner product on $\mathcal{H}$ by pulling back the inner product of $\mathcal{N}^\perp$:
+for any $f \in \mathcal{H}$, let $(f_1^*, f_2^*)$ be the unique element in $\mathcal{N}^\perp$ such that $S(f_1^*, f_2^*) = f_1^* + f_2^* = f$.
+Then we define:
+\begin{equation}
+\|f\|_{\mathcal{H}}^2 \triangleq \|(f_1^*, f_2^*)\|_{\mathcal{W}}^2 = \|f_1^*\|_{\mathcal{H}_1}^2 + \|f_2^*\|_{\mathcal{H}_2}^2.
+\end{equation}
+For any other representation $f = f_1 + f_2$ with $(f_1, f_2) \in \mathcal{W}$, we have $S(f_1 - f_1^*, f_2 - f_2^*) = 0$, so $(f_1 - f_1^*, f_2 - f_2^*) \in \mathcal{N}$.
+Since $(f_1^*, f_2^*) \perp \mathcal{N}$, the Pythagorean theorem yields:
+\begin{equation}
+\|(f_1, f_2)\|_{\mathcal{W}}^2 = \|(f_1^*, f_2^*)\|_{\mathcal{W}}^2 + \|(f_1 - f_1^*, f_2 - f_2^*)\|_{\mathcal{W}}^2 \ge \|(f_1^*, f_2^*)\|_{\mathcal{W}}^2,
+\end{equation}
+with equality holding if and only if $(f_1, f_2) = (f_1^*, f_2^*)$. This proves the infimal convolution formula~\eqref{eq:infimal_convolution_norm}.
+Furthermore, the condition $(f_1^*, f_2^*) \in \mathcal{N}^\perp$ means that for every $(h, -h) \in \mathcal{N}$:
+\begin{equation}
+0 = \langle (f_1^*, f_2^*), (h, -h) \rangle_{\mathcal{W}} = \langle f_1^*, h \rangle_{\mathcal{H}_1} - \langle f_2^*, h \rangle_{\mathcal{H}_2},
+\end{equation}
+which proves the variational Euler-Lagrange condition $\langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2}$ for all $h \in \mathcal{H}_1 \cap \mathcal{H}_2$.
+
+Finally, we prove that $k = k_1 + k_2$ is the reproducing kernel for $\mathcal{H}$.
+Fix $\mathbf{x} \in \mathcal{X}$ and consider the element:
+\begin{equation}
+\mathbf{\Phi}(\mathbf{x}) \triangleq (k_1(\cdot, \mathbf{x}), k_2(\cdot, \mathbf{x})) \in \mathcal{W}.
+\end{equation}
+We test whether $\mathbf{\Phi}(\mathbf{x})$ is in $\mathcal{N}^\perp$. For any $(h, -h) \in \mathcal{N}$:
+\begin{equation}
+\langle \mathbf{\Phi}(\mathbf{x}), (h, -h) \rangle_{\mathcal{W}} = \langle k_1(\cdot, \mathbf{x}), h \rangle_{\mathcal{H}_1} - \langle k_2(\cdot, \mathbf{x}), h \rangle_{\mathcal{H}_2} = h(\mathbf{x}) - h(\mathbf{x}) = 0.
+\end{equation}
+Thus, $\mathbf{\Phi}(\mathbf{x})$ lies entirely in $\mathcal{N}^\perp$!
+Therefore, its image under $S$:
+\begin{equation}
+S(\mathbf{\Phi}(\mathbf{x})) = k_1(\cdot, \mathbf{x}) + k_2(\cdot, \mathbf{x}) = k(\cdot, \mathbf{x})
+\end{equation}
+is precisely an element of $\mathcal{H}$, and its unique minimal representation in $\mathcal{N}^\perp$ is $(k_1(\cdot, \mathbf{x}), k_2(\cdot, \mathbf{x}))$.
+Now, take any $f \in \mathcal{H}$ with minimal representative $(f_1^*, f_2^*) \in \mathcal{N}^\perp$.
+By definition of the inner product in $\mathcal{H}$:
+\begin{align}
+\langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} &= \langle (f_1^*, f_2^*), (k_1(\cdot, \mathbf{x}), k_2(\cdot, \mathbf{x})) \rangle_{\mathcal{W}} \nonumber \\
+&= \langle f_1^*, k_1(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_1} + \langle f_2^*, k_2(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_2} \nonumber \\
+&= f_1^*(\mathbf{x}) + f_2^*(\mathbf{x}) = f(\mathbf{x}).
+\end{align}
+Thus, $k(\cdot, \mathbf{x})$ satisfies the reproducing property for all $f \in \mathcal{H}$.
+By uniqueness of the reproducing kernel (Theorem~\ref{thm:uniqueness_kernel}), $k = k_1 + k_2$ is the unique reproducing kernel of $\mathcal{H}$.
+\end{proof}
+
+\subsection{Tensor Products and Multi-Domain Kernels}
+
+Let $\mathcal{H}_1$ be an RKHS on $\mathcal{X}_1$ with kernel $k_1$, and let $\mathcal{H}_2$ be an RKHS on $\mathcal{X}_2$ with kernel $k_2$.
+The product kernel on $\mathcal{X}_1 \times \mathcal{X}_2$:
+\begin{equation}
+\label{eq:tensor_kernel}
+k((\mathbf{x}_1, \mathbf{x}_2), (\mathbf{x}_1', \mathbf{x}_2')) \triangleq k_1(\mathbf{x}_1, \mathbf{x}_1') \cdot k_2(\mathbf{x}_2, \mathbf{x}_2')
+\end{equation}
+is the reproducing kernel of the \textbf{tensor product Hilbert space} $\mathcal{H}_1 \otimes \mathcal{H}_2$.
+If $\{ \phi_i \}$ is an orthonormal basis for $\mathcal{H}_1$ and $\{ \psi_j \}$ is an orthonormal basis for $\mathcal{H}_2$, then $\{ \phi_i \otimes \psi_j \}$ forms an orthonormal basis for $\mathcal{H}_1 \otimes \mathcal{H}_2$.
+
+\section{Sobolev Spaces as RKHSs and Differential Operator Green's Functions}
+\label{sec:sobolev_rkhs}
+
+In theoretical physics and mathematical analysis, function spaces are frequently defined through differential constraints and Sobolev norms rather than abstract kernels.
+A central bridge between classical field theory and machine learning is the fact that \textbf{Sobolev spaces with sufficiently high regularity are Reproducing Kernel Hilbert Spaces}, and their reproducing kernels are the exact \textbf{fundamental solutions (Green's functions)} of the underlying regularizing differential operators.
+
+\subsection{Sobolev Spaces and the Point Evaluation Functional}
+
+Let $\Omega \subseteq \mathbb{R}^d$ be an open domain. The Sobolev space $H^s(\Omega) = W^{s, 2}(\Omega)$ for $s \in \mathbb{N}$ consists of square-integrable functions whose weak derivatives up to order $s$ are square-integrable:
+\begin{equation}
+\label{eq:sobolev_space_def}
+H^s(\Omega) \triangleq \left\{ f \in L^2(\Omega) : D^{\boldsymbol{\alpha}} f \in L^2(\Omega) \quad \forall |\boldsymbol{\alpha}| \le s \right\},
+\end{equation}
+equipped with the inner product:
+\begin{equation}
+\label{eq:sobolev_inner_product}
+\langle f, g \rangle_{H^s} \triangleq \sum_{|\boldsymbol{\alpha}| \le s} c_{\boldsymbol{\alpha}} \int_{\Omega} D^{\boldsymbol{\alpha}} f(\mathbf{x}) \, D^{\boldsymbol{\alpha}} g(\mathbf{x}) \, d\mathbf{x},
+\end{equation}
+where $c_{\boldsymbol{\alpha}} > 0$ are combinatorial weights.
+
+When is $H^s(\mathbb{R}^d)$ an RKHS? By Theorem~\ref{thm:riesz_rkhs_equivalence}, $H^s(\mathbb{R}^d)$ is an RKHS if and only if the Dirac delta evaluation functional $\delta_{\mathbf{x}}: f \mapsto f(\mathbf{x})$ is a bounded linear functional on $H^s(\mathbb{R}^d)$.
+
+\begin{theorem}[Sobolev Embedding into RKHS]
+\label{thm:sobolev_embedding_rkhs}
+The Sobolev space $H^s(\mathbb{R}^d)$ is a Reproducing Kernel Hilbert Space if and only if:
+\begin{equation}
+\label{eq:sobolev_criterion}
+s > \frac{d}{2}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Using the Fourier transform $\hat{f}(\boldsymbol{\omega}) = (2\pi)^{-d/2} \int_{\mathbb{R}^d} f(\mathbf{x}) e^{-i \boldsymbol{\omega}^\top \mathbf{x}} d\mathbf{x}$, the Sobolev norm on $H^s(\mathbb{R}^d)$ is equivalent to:
+\begin{equation}
+\label{eq:sobolev_fourier_norm}
+\|f\|_{H^s}^2 = \int_{\mathbb{R}^d} \left( 1 + \|\boldsymbol{\omega}\|^2 \right)^s |\hat{f}(\boldsymbol{\omega})|^2 \, d\boldsymbol{\omega}.
+\end{equation}
+By the Fourier inversion formula, for any $f \in C_c^\infty(\mathbb{R}^d)$:
+\begin{equation}
+f(\mathbf{x}) = \frac{1}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} \hat{f}(\boldsymbol{\omega}) e^{i \boldsymbol{\omega}^\top \mathbf{x}} \, d\boldsymbol{\omega}.
+\end{equation}
+Applying the Cauchy-Schwarz inequality in $L^2(\mathbb{R}^d, d\boldsymbol{\omega})$:
+\begin{align}
+|f(\mathbf{x})| &\le \frac{1}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} |\hat{f}(\boldsymbol{\omega})| \, d\boldsymbol{\omega} \nonumber \\
+&= \frac{1}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} |\hat{f}(\boldsymbol{\omega})| \left( 1 + \|\boldsymbol{\omega}\|^2 \right)^{s/2} \left( 1 + \|\boldsymbol{\omega}\|^2 \right)^{-s/2} \, d\boldsymbol{\omega} \nonumber \\
+&\le \frac{1}{(2\pi)^{d/2}} \left( \int_{\mathbb{R}^d} |\hat{f}(\boldsymbol{\omega})|^2 \left( 1 + \|\boldsymbol{\omega}\|^2 \right)^s \, d\boldsymbol{\omega} \right)^{1/2} \left( \int_{\mathbb{R}^d} \frac{d\boldsymbol{\omega}}{\left( 1 + \|\boldsymbol{\omega}\|^2 \right)^s} \right)^{1/2} \nonumber \\
+&= \frac{1}{(2\pi)^{d/2}} \|f\|_{H^s} \left( \int_{\mathbb{R}^d} \frac{d\boldsymbol{\omega}}{\left( 1 + \|\boldsymbol{\omega}\|^2 \right)^s} \right)^{1/2}.
+\end{align}
+The evaluation functional $\delta_{\mathbf{x}}$ is bounded if and only if the integral:
+\begin{equation}
+I(s, d) \triangleq \int_{\mathbb{R}^d} \frac{d\boldsymbol{\omega}}{\left( 1 + \|\boldsymbol{\omega}\|^2 \right)^s}
+\end{equation}
+is strictly finite.
+Switching to $d$-dimensional spherical coordinates where $d\boldsymbol{\omega} = \Omega_{d-1} \rho^{d-1} d\rho$:
+\begin{equation}
+I(s, d) = \Omega_{d-1} \int_0^\infty \frac{\rho^{d-1}}{(1 + \rho^2)^s} \, d\rho.
+\end{equation}
+As $\rho \to \infty$, the integrand behaves asymptotically as $\rho^{d-1-2s}$.
+The integral converges at infinity if and only if:
+\begin{equation}
+d - 1 - 2s < -1 \iff 2s > d \iff s > \frac{d}{2}.
+\end{equation}
+Hence, for $s > d/2$, $\|\delta_{\mathbf{x}}\|_{H^{s*}} = (2\pi)^{-d/2} \sqrt{I(s, d)} < \infty$, so evaluation is a bounded linear functional, and $H^s(\mathbb{R}^d)$ is an RKHS.
+Conversely, if $s \le d/2$, one can construct a sequence of functions in $H^s(\mathbb{R}^d)$ that diverge logarithmically or algebraically at $\mathbf{x} = \mathbf{0}$ while having bounded Sobolev norm, proving that $\delta_{\mathbf{x}}$ is unbounded.
+\end{proof}
+
+\subsection{Green's Functions as Reproducing Kernels}
+
+Consider a linear, positive, self-adjoint differential operator $\mathcal{L}$ of order $2s$ defined on a Hilbert space of smooth functions satisfying appropriate boundary conditions:
+\begin{equation}
+\mathcal{L} f(\mathbf{x}) = \sum_{|\boldsymbol{\alpha}| \le s, |\boldsymbol{\beta}| \le s} (-1)^{|\boldsymbol{\alpha}|} D^{\boldsymbol{\alpha}} \left( a_{\boldsymbol{\alpha}\boldsymbol{\beta}}(\mathbf{x}) D^{\boldsymbol{\beta}} f(\mathbf{x}) \right).
+\end{equation}
+Suppose the inner product is given by the Dirichlet energy:
+\begin{equation}
+\langle f, g \rangle_{\mathcal{H}} = \int_\Omega (\mathcal{L}^{1/2} f)(\mathbf{x}) \, (\mathcal{L}^{1/2} g)(\mathbf{x}) \, d\mathbf{x} = \int_\Omega f(\mathbf{x}) (\mathcal{L} g)(\mathbf{x}) \, d\mathbf{x}.
+\end{equation}
+By the reproducing property, for any $f \in \mathcal{H}$:
+\begin{equation}
+f(\mathbf{x}) = \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}} = \int_\Omega f(\mathbf{y}) \left( \mathcal{L}_{\mathbf{y}} k(\mathbf{y}, \mathbf{x}) \right) d\mathbf{y}.
+\end{equation}
+Comparing this identity with the defining property of the Dirac delta distribution:
+\begin{equation}
+f(\mathbf{x}) = \int_\Omega f(\mathbf{y}) \delta(\mathbf{y} - \mathbf{x}) \, d\mathbf{y},
+\end{equation}
+we obtain the fundamental operator equation:
+\begin{equation}
+\label{eq:greens_function_pde}
+\mathcal{L}_{\mathbf{y}} k(\mathbf{y}, \mathbf{x}) = \delta(\mathbf{y} - \mathbf{x}) \quad \text{subject to boundary conditions}.
+\end{equation}
+\textbf{The reproducing kernel $k(\mathbf{y}, \mathbf{x})$ is precisely the Green's function of the differential operator $\mathcal{L}$!}
+
+\subsection{Explicit Derivation: The 1D Sobolev Space $H^1(\mathbb{R})$ and Laplace Kernel}
+
+Let us perform the explicit derivation for the first-order Sobolev space on $\mathbb{R}$:
+\begin{equation}
+H^1(\mathbb{R}) = \left\{ f \in L^2(\mathbb{R}) : f' \in L^2(\mathbb{R}) \right\},
+\end{equation}
+equipped with the energy inner product:
+\begin{equation}
+\label{eq:h1_inner_prod}
+\langle f, g \rangle_{H^1} \triangleq \int_{-\infty}^\infty \left( f(x) g(x) + \ell^2 f'(x) g'(x) \right) dx,
+\end{equation}
+where $\ell > 0$ is a characteristic length scale.
+Integrating by parts:
+\begin{equation}
+\int_{-\infty}^\infty \ell^2 f'(x) g'(x) dx = \left[ \ell^2 f(x) g'(x) \right]_{-\infty}^\infty - \int_{-\infty}^\infty \ell^2 f(x) g''(x) dx.
+\end{equation}
+For functions decaying at infinity, the boundary terms vanish, yielding:
+\begin{equation}
+\langle f, g \rangle_{H^1} = \int_{-\infty}^\infty f(x) \left( 1 - \ell^2 \frac{d^2}{dx^2} \right) g(x) \, dx.
+\end{equation}
+The underlying differential operator is $\mathcal{L} = 1 - \ell^2 \frac{d^2}{dx^2}$.
+To find the reproducing kernel $k(x, y)$, we solve the Green's function differential equation:
+\begin{equation}
+\label{eq:h1_green_ode}
+\left( 1 - \ell^2 \frac{d^2}{dx^2} \right) k(x, y) = \delta(x - y), \quad \lim_{|x| \to \infty} k(x, y) = 0.
+\end{equation}
+For $x \neq y$, the equation is homogeneous:
+\begin{equation}
+\ell^2 \frac{d^2 k}{dx^2} - k = 0 \implies k(x, y) = \begin{cases} A e^{(x-y)/\ell}, & x < y, \\ B e^{-(x-y)/\ell}, & x > y. \end{cases}
+\end{equation}
+By symmetry and continuity of the kernel at $x = y$:
+\begin{equation}
+k(y^-, y) = k(y^+, y) \implies A = B.
+\end{equation}
+To determine $A$, we integrate Equation~\eqref{eq:h1_green_ode} across the infinitesimal interval $[y - \epsilon, y + \epsilon]$:
+\begin{equation}
+\int_{y-\epsilon}^{y+\epsilon} k(x, y) \, dx - \ell^2 \int_{y-\epsilon}^{y+\epsilon} \frac{d^2 k}{dx^2} \, dx = \int_{y-\epsilon}^{y+\epsilon} \delta(x - y) \, dx = 1.
+\end{equation}
+As $\epsilon \to 0$, the first integral vanishes by continuity of $k$, leaving:
+\begin{equation}
+-\ell^2 \left[ \left. \frac{dk}{dx} \right|_{x = y^+} - \left. \frac{dk}{dx} \right|_{x = y^-} \right] = 1.
+\end{equation}
+Evaluating the derivatives from the left and right:
+\begin{equation}
+\left. \frac{dk}{dx} \right|_{x = y^+} = -\frac{B}{\ell} = -\frac{A}{\ell}, \qquad \left. \frac{dk}{dx} \right|_{x = y^-} = \frac{A}{\ell}.
+\end{equation}
+Substituting into the jump condition:
+\begin{equation}
+-\ell^2 \left( -\frac{A}{\ell} - \frac{A}{\ell} \right) = 2 \ell A = 1 \implies A = \frac{1}{2\ell}.
+\end{equation}
+Thus, the reproducing kernel of $H^1(\mathbb{R})$ is the famous \textbf{Laplace (exponential) kernel}:
+\begin{equation}
+\label{eq:laplace_kernel_sobolev}
+k(x, y) = \frac{1}{2\ell} \exp\left( -\frac{|x - y|}{\ell} \right).
+\end{equation}
+This remarkable result reveals that the Laplace kernel is not an arbitrary heuristic function: it is the exact Green's function for the screened 1D Poisson/Helmholtz operator!
+
+\subsection{The Matérn Family as Sobolev RKHS Kernels}
+
+In higher dimensions $d$, setting $\mathcal{L} = (I - \ell^2 \Delta)^s$ with $s = \nu + d/2$ leads to the celebrated \textbf{Matérn kernel family}:
+\begin{equation}
+\label{eq:matern_kernel_def}
+k_\nu(\mathbf{x}, \mathbf{y}) = \frac{2^{1-\nu}}{\Gamma(\nu)} \left( \frac{\sqrt{2\nu} \|\mathbf{x} - \mathbf{y}\|}{\ell} \right)^\nu K_\nu\left( \frac{\sqrt{2\nu} \|\mathbf{x} - \mathbf{y}\|}{\ell} \right),
+\end{equation}
+where $K_\nu$ is the modified Bessel function of the second kind.
+The RKHS associated with $k_\nu$ is norm-equivalent to the fractional Sobolev space $H^{\nu + d/2}(\mathbb{R}^d)$.
+Functions in this RKHS are precisely $\lceil \nu - 1 \rceil$ times continuously differentiable, providing continuous control over function smoothness in physical modeling.
+
+\section{Bochner's Theorem, Fourier Transforms, and Stationary RKHS Norms}
+\label{sec:bochner_fourier}
+
+When a kernel is translation-invariant (stationary), $k(\mathbf{x}, \mathbf{x}') = \kappa(\mathbf{x} - \mathbf{x}')$, the reproducing property takes a particularly elegant form in Fourier space.
+
+\subsection{Bochner's Theorem}
+
+\begin{theorem}[Bochner's Theorem; Bochner, 1932]
+\label{thm:bochner}
+A continuous, shift-invariant kernel $\kappa(\mathbf{x} - \mathbf{x}')$ on $\mathbb{R}^d$ is positive definite if and only if $\kappa$ is the Fourier transform of a finite, non-negative Borel measure $\Lambda$ on $\mathbb{R}^d$:
+\begin{equation}
+\label{eq:bochner_representation}
+\kappa(\boldsymbol{\tau}) = \int_{\mathbb{R}^d} e^{i \boldsymbol{\omega}^\top \boldsymbol{\tau}} \, d\Lambda(\boldsymbol{\omega}).
+\end{equation}
+If the measure $\Lambda$ has a density with respect to Lebesgue measure, $d\Lambda(\boldsymbol{\omega}) = p(\boldsymbol{\omega}) d\boldsymbol{\omega}$, then $p(\boldsymbol{\omega}) \ge 0$ is the \textbf{spectral power density} of the kernel:
+\begin{equation}
+\label{eq:spectral_density}
+p(\boldsymbol{\omega}) = \frac{1}{(2\pi)^d} \int_{\mathbb{R}^d} \kappa(\boldsymbol{\tau}) e^{-i \boldsymbol{\omega}^\top \boldsymbol{\tau}} \, d\boldsymbol{\tau}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Proof of Positive Definiteness from Non-Negative Spectral Measure]
+Suppose $\kappa(\boldsymbol{\tau}) = \int_{\mathbb{R}^d} e^{i \boldsymbol{\omega}^\top \boldsymbol{\tau}} d\Lambda(\boldsymbol{\omega})$ with $\Lambda \ge 0$.
+For any $N \in \mathbb{N}$, points $\mathbf{x}_1, \dots, \mathbf{x}_N \in \mathbb{R}^d$, and coefficients $c_1, \dots, c_N \in \mathbb{C}$:
+\begin{align}
+\sum_{i=1}^N \sum_{j=1}^N c_i \bar{c}_j \kappa(\mathbf{x}_i - \mathbf{x}_j) &= \sum_{i=1}^N \sum_{j=1}^N c_i \bar{c}_j \int_{\mathbb{R}^d} e^{i \boldsymbol{\omega}^\top (\mathbf{x}_i - \mathbf{x}_j)} \, d\Lambda(\boldsymbol{\omega}) \nonumber \\
+&= \int_{\mathbb{R}^d} \left( \sum_{i=1}^N c_i e^{i \boldsymbol{\omega}^\top \mathbf{x}_i} \right) \left( \sum_{j=1}^N \bar{c}_j e^{-i \boldsymbol{\omega}^\top \mathbf{x}_j} \right) \, d\Lambda(\boldsymbol{\omega}) \nonumber \\
+&= \int_{\mathbb{R}^d} \left| \sum_{i=1}^N c_i e^{i \boldsymbol{\omega}^\top \mathbf{x}_i} \right|^2 d\Lambda(\boldsymbol{\omega}) \ge 0,
+\end{align}
+since the integrand is non-negative and $d\Lambda(\boldsymbol{\omega}) \ge 0$. Hence, the Gram matrix is positive semi-definite.
+The converse follows from the Herglotz-Bochner representation theorem using the Riesz-Markov-Kakutani representation theorem on the space of continuous functions vanishing at infinity.
+\end{proof}
+
+\subsection{Fourier Characterization of the RKHS Inner Product}
+
+Given a stationary kernel with spectral density $p(\boldsymbol{\omega}) > 0$, what does the RKHS $\mathcal{H}_K$ look like?
+Let $f \in L^2(\mathbb{R}^d)$ have Fourier transform $\hat{f}(\boldsymbol{\omega})$.
+
+\begin{theorem}[Spectral Form of the RKHS Inner Product]
+\label{thm:fourier_rkhs_inner_product}
+The RKHS $\mathcal{H}_K$ associated with a continuous stationary kernel $k(\mathbf{x}, \mathbf{y}) = \kappa(\mathbf{x} - \mathbf{y})$ having strictly positive spectral density $p(\boldsymbol{\omega})$ consists of all functions $f \in L^2(\mathbb{R}^d) \cap C(\mathbb{R}^d)$ such that:
+\begin{equation}
+\label{eq:fourier_rkhs_norm}
+\|f\|_{\mathcal{H}_K}^2 = \int_{\mathbb{R}^d} \frac{|\hat{f}(\boldsymbol{\omega})|^2}{p(\boldsymbol{\omega})} \, d\boldsymbol{\omega} < \infty.
+\end{equation}
+The RKHS inner product between $f, g \in \mathcal{H}_K$ is:
+\begin{equation}
+\label{eq:fourier_rkhs_inner_prod}
+\langle f, g \rangle_{\mathcal{H}_K} = \int_{\mathbb{R}^d} \frac{\hat{f}(\boldsymbol{\omega}) \overline{\hat{g}(\boldsymbol{\omega})}}{p(\boldsymbol{\omega})} \, d\boldsymbol{\omega}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We verify that the kernel $k(\cdot, \mathbf{x})$ reproduces point evaluations under this inner product.
+Fix $\mathbf{x} \in \mathbb{R}^d$. The function $k_{\mathbf{x}}(\mathbf{y}) \triangleq \kappa(\mathbf{y} - \mathbf{x})$ has Fourier transform:
+\begin{equation}
+\widehat{k_{\mathbf{x}}}(\boldsymbol{\omega}) = \frac{1}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} \kappa(\mathbf{y} - \mathbf{x}) e^{-i \boldsymbol{\omega}^\top \mathbf{y}} \, d\mathbf{y}.
+\end{equation}
+Changing variables $\boldsymbol{\tau} = \mathbf{y} - \mathbf{x}$, so $\mathbf{y} = \boldsymbol{\tau} + \mathbf{x}$:
+\begin{equation}
+\widehat{k_{\mathbf{x}}}(\boldsymbol{\omega}) = \frac{e^{-i \boldsymbol{\omega}^\top \mathbf{x}}}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} \kappa(\boldsymbol{\tau}) e^{-i \boldsymbol{\omega}^\top \boldsymbol{\tau}} \, d\boldsymbol{\tau} = (2\pi)^{d/2} p(\boldsymbol{\omega}) e^{-i \boldsymbol{\omega}^\top \mathbf{x}}.
+\end{equation}
+Now, compute the inner product of any $f \in \mathcal{H}_K$ with $k_{\mathbf{x}}$ using formula~\eqref{eq:fourier_rkhs_inner_prod}:
+\begin{align}
+\langle f, k_{\mathbf{x}} \rangle_{\mathcal{H}_K} &= \int_{\mathbb{R}^d} \frac{\hat{f}(\boldsymbol{\omega}) \overline{\widehat{k_{\mathbf{x}}}(\boldsymbol{\omega})}}{p(\boldsymbol{\omega})} \, d\boldsymbol{\omega} \nonumber \\
+&= \int_{\mathbb{R}^d} \frac{\hat{f}(\boldsymbol{\omega}) \left( (2\pi)^{d/2} p(\boldsymbol{\omega}) e^{i \boldsymbol{\omega}^\top \mathbf{x}} \right)}{p(\boldsymbol{\omega})} \, d\boldsymbol{\omega} \nonumber \\
+&= (2\pi)^{d/2} \int_{\mathbb{R}^d} \hat{f}(\boldsymbol{\omega}) e^{i \boldsymbol{\omega}^\top \mathbf{x}} \, \frac{d\boldsymbol{\omega}}{(2\pi)^d} \nonumber \\
+&= \frac{1}{(2\pi)^{d/2}} \int_{\mathbb{R}^d} \hat{f}(\boldsymbol{\omega}) e^{i \boldsymbol{\omega}^\top \mathbf{x}} \, d\boldsymbol{\omega} = f(\mathbf{x}).
+\end{align}
+The $p(\boldsymbol{\omega})$ factors cancel identically, leaving precisely the Fourier inversion formula for $f(\mathbf{x})$!
+Furthermore:
+\begin{equation}
+\|k_{\mathbf{x}}\|_{\mathcal{H}_K}^2 = \int_{\mathbb{R}^d} \frac{|(2\pi)^{d/2} p(\boldsymbol{\omega}) e^{-i \boldsymbol{\omega}^\top \mathbf{x}}|^2}{p(\boldsymbol{\omega})} \, d\boldsymbol{\omega} = (2\pi)^d \int_{\mathbb{R}^d} p(\boldsymbol{\omega}) \, d\boldsymbol{\omega} = \kappa(\mathbf{0}) < \infty.
+\end{equation}
+Thus $k_{\mathbf{x}} \in \mathcal{H}_K$, and the reproducing property holds for all $f \in \mathcal{H}_K$.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    \begin{axis}[
+        xlabel={Frequency $\omega$},
+        ylabel={Energy / Penalty},
+        xmin=-4, xmax=4,
+        ymin=0, ymax=10,
+        axis lines=left,
+        legend pos=north west,
+        legend style={font=\footnotesize},
+        grid=both,
+        grid style={line width=.1pt, draw=gray!20},
+        major grid style={line width=.2pt, draw=gray!40},
+        width=11cm, height=6.5cm
+    ]
+        % Spectral density p(\omega) for Gaussian kernel
+        \addplot[blue, thick, domain=-4:4, samples=100] {5 * exp(-x^2 / 2)};
+        \addlegendentry{Spectral Density $p(\omega) = e^{-\omega^2 / 2\sigma^2}$ (Gaussian Kernel)}
+        
+        % Spectral penalty 1 / p(\omega)
+        \addplot[red, very thick, domain=-2.8:2.8, samples=100] {0.2 * exp(x^2 / 2)};
+        \addlegendentry{RKHS Frequency Penalty $1 / p(\omega) = e^{\omega^2 / 2\sigma^2}$}
+        
+        % Matérn spectral density
+        \addplot[teal, dashed, thick, domain=-4:4, samples=100] {5 / (1 + x^2)^2};
+        \addlegendentry{Matérn Spectral Density $p(\omega) \sim (1 + \omega^2)^{-(\nu + 1/2)}$}
+    \end{axis}
+\end{tikzpicture}
+\caption{The Fourier duality of RKHS regularization. The spectral density $p(\boldsymbol{\omega})$ acts as a frequency filter. The RKHS norm penalizes Fourier modes by $1/p(\boldsymbol{\omega})$. For Gaussian kernels, high frequencies are penalized exponentially, strictly forbidding non-analytic functions. For Matérn kernels, high frequencies are penalized polynomially, allowing functions with finite-order derivatives.}
+\label{fig:spectral_penalty}
+\end{figure}
+
+\begin{remark}[Physical Interpretation: Ultraviolet Regularization]
+Equation~\eqref{eq:fourier_rkhs_norm} provides deep physical intuition into why kernel methods prevent overfitting:
+The RKHS norm $\|f\|_{\mathcal{H}_K}^2$ penalizes each Fourier mode $\hat{f}(\boldsymbol{\omega})$ by the reciprocal spectral density $1/p(\boldsymbol{\omega})$.
+\begin{itemize}
+    \item For the \textbf{Gaussian RBF kernel}, $p(\boldsymbol{\omega}) \propto \exp(-\sigma^2 \|\boldsymbol{\omega}\|^2 / 2)$. The penalty factor is $e^{+\sigma^2 \|\boldsymbol{\omega}\|^2 / 2}$.
+    Any function whose Fourier spectrum does not decay faster than a Gaussian has infinite RKHS norm!
+    This acts as an extreme \textit{ultraviolet (UV) cutoff}, suppressing all high-frequency fluctuations.
+    \item For the \textbf{Laplace/Matérn kernel}, $p(\boldsymbol{\omega}) \propto (1 + \ell^2 \|\boldsymbol{\omega}\|^2)^{-s}$. The penalty factor grows polynomially: $(1 + \ell^2 \|\boldsymbol{\omega}\|^2)^s$.
+    This penalizes high frequencies according to the physical energy of the $s$-th derivative, exactly matching physical wave and elastic equations.
+\end{itemize}
+\end{remark}
+
+\section{Kernel Mean Embeddings of Distributions and Maximum Mean Discrepancy (MMD)}
+
+Can an RKHS be used to represent entire probability distributions rather than individual data points?
+In modern machine learning and non-parametric hypothesis testing, the theory of \textbf{Kernel Mean Embeddings} (Smola, Gretton, Song, Schölkopf, 2007) maps probability measures directly into $\mathcal{H}_K$.
+
+\subsection{The Kernel Mean Embedding}
+
+Let $\mathcal{P}$ be a probability distribution on $\mathcal{X}$.
+
+\begin{definition}[Kernel Mean Embedding]
+\label{def:mean_embedding}
+The \textbf{kernel mean embedding} of probability measure $\mathcal{P}$ into the RKHS $\mathcal{H}_K$ is the element $\mu_\mathcal{P} \in \mathcal{H}_K$ defined by the Bochner integral:
+\begin{equation}
+\label{eq:mean_embedding_def}
+\mu_\mathcal{P} \triangleq \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[\Phi(\mathbf{x})] = \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[k(\cdot, \mathbf{x})] = \int_\mathcal{X} k(\cdot, \mathbf{x}) \, d\mathcal{P}(\mathbf{x}).
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Existence and Reproducing Expectation]
+If $\mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[\sqrt{k(\mathbf{x}, \mathbf{x})}] < \infty$, then $\mu_\mathcal{P} \in \mathcal{H}_K$, and for all $f \in \mathcal{H}_K$:
+\begin{equation}
+\label{eq:mean_embedding_reproducing}
+\langle f, \mu_\mathcal{P} \rangle_{\mathcal{H}_K} = \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[f(\mathbf{x})].
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+By Fubini's Theorem and the reproducing property:
+\begin{equation}
+\langle f, \mu_\mathcal{P} \rangle_{\mathcal{H}_K} = \left\langle f, \int_\mathcal{X} k(\cdot, \mathbf{x}) d\mathcal{P}(\mathbf{x}) \right\rangle_{\mathcal{H}_K} = \int_\mathcal{X} \langle f, k(\cdot, \mathbf{x}) \rangle_{\mathcal{H}_K} d\mathcal{P}(\mathbf{x}) = \int_\mathcal{X} f(\mathbf{x}) d\mathcal{P}(\mathbf{x}) = \mathbb{E}_\mathcal{P}[f(\mathbf{x})].
+\end{equation}
+\end{proof}
+
+\subsection{The Maximum Mean Discrepancy (MMD)}
+
+How do we measure the distance between two probability distributions $\mathcal{P}$ and $\mathcal{Q}$?
+In Stage 0 Lecture 1, we introduced the Wasserstein-1 metric via Kantorovich-Rubinstein duality.
+The RKHS provides an alternative, closed-form metric that avoids optimization over all 1-Lipschitz functions: the \textbf{Maximum Mean Discrepancy (MMD)}.
+
+\begin{definition}[Maximum Mean Discrepancy; Gretton et al., 2012]
+\label{def:mmd}
+The \textbf{Maximum Mean Discrepancy (MMD)} between two distributions $\mathcal{P}$ and $\mathcal{Q}$ is the distance between their mean embeddings in the RKHS $\mathcal{H}_K$:
+\begin{equation}
+\label{eq:mmd_def}
+\operatorname{MMD}(\mathcal{P}, \mathcal{Q}) \triangleq \|\mu_\mathcal{P} - \mu_\mathcal{Q}\|_{\mathcal{H}_K} = \sup_{f \in \mathcal{H}_K, \|f\|_{\mathcal{H}_K} \le 1} \left( \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[f(\mathbf{x})] - \mathbb{E}_{\mathbf{y} \sim \mathcal{Q}}[f(\mathbf{y})] \right).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Closed-Form Squared MMD Formula]
+\label{thm:mmd_closed_form}
+The squared MMD is given by:
+\begin{equation}
+\label{eq:mmd_squared_formula}
+\operatorname{MMD}^2(\mathcal{P}, \mathcal{Q}) = \mathbb{E}_{\mathbf{x}, \mathbf{x}' \sim \mathcal{P}}[k(\mathbf{x}, \mathbf{x}')] - 2 \mathbb{E}_{\mathbf{x} \sim \mathcal{P}, \mathbf{y} \sim \mathcal{Q}}[k(\mathbf{x}, \mathbf{y})] + \mathbb{E}_{\mathbf{y}, \mathbf{y}' \sim \mathcal{Q}}[k(\mathbf{y}, \mathbf{y}')].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the squared Hilbert norm:
+\begin{align}
+\|\mu_\mathcal{P} - \mu_\mathcal{Q}\|_{\mathcal{H}_K}^2 &= \langle \mu_\mathcal{P} - \mu_\mathcal{Q}, \mu_\mathcal{P} - \mu_\mathcal{Q} \rangle_{\mathcal{H}_K} \nonumber \\
+&= \langle \mu_\mathcal{P}, \mu_\mathcal{P} \rangle - 2 \langle \mu_\mathcal{P}, \mu_\mathcal{Q} \rangle + \langle \mu_\mathcal{Q}, \mu_\mathcal{Q} \rangle.
+\end{align}
+Applying Equation~\eqref{eq:mean_embedding_reproducing} with $f = \mu_\mathcal{P}$:
+\begin{equation}
+\langle \mu_\mathcal{P}, \mu_\mathcal{P} \rangle = \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}[\mu_\mathcal{P}(\mathbf{x})] = \mathbb{E}_{\mathbf{x} \sim \mathcal{P}}\left[ \mathbb{E}_{\mathbf{x}' \sim \mathcal{P}}[k(\mathbf{x}, \mathbf{x}')] \right] = \mathbb{E}_{\mathbf{x}, \mathbf{x}' \sim \mathcal{P}}[k(\mathbf{x}, \mathbf{x}')].
+\end{equation}
+Similarly, $\langle \mu_\mathcal{P}, \mu_\mathcal{Q} \rangle = \mathbb{E}_{\mathbf{x} \sim \mathcal{P}, \mathbf{y} \sim \mathcal{Q}}[k(\mathbf{x}, \mathbf{y})]$ and $\langle \mu_\mathcal{Q}, \mu_\mathcal{Q} \rangle = \mathbb{E}_{\mathbf{y}, \mathbf{y}' \sim \mathcal{Q}}[k(\mathbf{y}, \mathbf{y}')]$.
+Substituting these identities establishes~\eqref{eq:mmd_squared_formula}.
+\end{proof}
+
+\subsection{Characteristic Kernels and Two-Sample Testing}
+
+\begin{definition}[Characteristic Kernel; Sriperumbudur et al., 2010]
+A kernel $k$ is called \textbf{characteristic} if the mean embedding mapping $\mathcal{P} \mapsto \mu_\mathcal{P}$ is strictly injective:
+\begin{equation}
+\mu_\mathcal{P} = \mu_\mathcal{Q} \iff \mathcal{P} = \mathcal{Q}.
+\end{equation}
+Equivalently, $k$ is characteristic if $\operatorname{MMD}(\mathcal{P}, \mathcal{Q}) = 0 \iff \mathcal{P} = \mathcal{Q}$.
+\end{definition}
+
+\begin{theorem}[Universal and Characteristic Kernels]
+The Gaussian RBF kernel $k(\mathbf{x}, \mathbf{x}') = \exp(-\|\mathbf{x} - \mathbf{x}'\|_2^2 / (2\sigma^2))$ and the Laplacian kernel $k(\mathbf{x}, \mathbf{x}') = \exp(-\|\mathbf{x} - \mathbf{x}'\|_2 / \sigma)$ are \textbf{characteristic} on $\mathbb{R}^D$.
+\end{theorem}
+This provides a non-parametric tool for \textbf{two-sample hypothesis testing} and generative modeling (MMD-GANs):
+Given empirical samples $X = \{\mathbf{x}_1, \dots, \mathbf{x}_m\} \sim \mathcal{P}$ and $Y = \{\mathbf{y}_1, \dots, \mathbf{y}_n\} \sim \mathcal{Q}$, the empirical MMD estimator:
+\begin{equation}
+\widehat{\operatorname{MMD}}^2(X, Y) = \frac{1}{m^2} \sum_{i, j=1}^m k(\mathbf{x}_i, \mathbf{x}_j) - \frac{2}{mn} \sum_{i=1}^m \sum_{j=1}^n k(\mathbf{x}_i, \mathbf{y}_j) + \frac{1}{n^2} \sum_{i, j=1}^n k(\mathbf{y}_i, \mathbf{y}_j)
+\end{equation}
+converges to 0 if and only if $\mathcal{P} = \mathcal{Q}$, without ever estimating high-dimensional density ratios or partitioning space into histograms!
+
+\section{Analytical Derivation Checkpoints and Problems}
+
+\begin{exercise}[1D Sobolev Space as an RKHS]
+Consider the Sobolev space $H^1([0, 1])$ consisting of absolutely continuous functions $f: [0, 1] \to \mathbb{R}$ with $f(0) = 0$ and square-integrable derivative $f' \in L^2([0, 1])$, endowed with the inner product:
+\begin{equation}
+\langle f, g \rangle_{H^1} \triangleq \int_0^1 f'(t) g'(t) \, dt.
+\end{equation}
+\begin{enumerate}
+    \item Use the Fundamental Theorem of Calculus and the Cauchy-Schwarz inequality to prove that for all $x \in [0, 1]$:
+    \begin{equation}
+    |f(x)| \le \sqrt{x} \|f\|_{H^1}.
+    \end{equation}
+    Deduce that $H^1([0, 1])$ is a valid RKHS.
+    \item Find the explicit reproducing kernel $k(s, t)$ by solving the Green's function differential equation:
+    \begin{equation}
+    -\frac{\partial^2 k(s, t)}{\partial t^2} = \delta(t - s), \quad \text{with } k(s, 0) = 0, \quad \left.\frac{\partial k(s, t)}{\partial t}\right|_{t=1} = 0.
+    \end{equation}
+    Prove that $k(s, t) = \min(s, t)$, which is precisely the Brownian motion covariance kernel!
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Finite-Sample MMD Concentration]
+Let $k(\mathbf{x}, \mathbf{x}') \le K_{\max}$ for all $\mathbf{x}, \mathbf{x}' \in \mathcal{X}$.
+\begin{enumerate}
+    \item Prove that replacing a single sample $\mathbf{x}_i \to \mathbf{x}_i'$ changes the empirical mean embedding $\|\hat{\mu}_X - \hat{\mu}_Y\|_{\mathcal{H}_K}$ by at most $\frac{2 \sqrt{K_{\max}}}{m}$.
+    \item Apply McDiarmid's Bounded Differences Inequality to prove that for any $\delta \in (0, 1)$, with probability at least $1 - \delta$:
+    \begin{equation}
+    \left| \widehat{\operatorname{MMD}}(X, Y) - \operatorname{MMD}(\mathcal{P}, \mathcal{Q}) \right| \le 2 \sqrt{\frac{K_{\max}}{m}} + 2 \sqrt{\frac{K_{\max}}{n}} + \sqrt{\frac{2 K_{\max} \ln(2/\delta)}{\min(m, n)}}.
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Linear Combinations of Kernel Gram Matrices]
+Let $k_1, k_2$ be positive definite kernels on $\mathcal{X}$ with associated RKHSs $\mathcal{H}_1, \mathcal{H}_2$.
+Consider the direct sum kernel $k = k_1 + k_2$.
+\begin{enumerate}
+    \item Prove that the RKHS $\mathcal{H}$ associated with $k$ is the space of sums:
+    \begin{equation}
+    \mathcal{H} = \{ f = f_1 + f_2 : f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2 \}.
+    \end{equation}
+    \item Prove that the induced norm satisfies the infimal convolution formula:
+    \begin{equation}
+    \|f\|_{\mathcal{H}}^2 = \min_{f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2, f = f_1 + f_2} \left( \|f_1\|_{\mathcal{H}_1}^2 + \|f_2\|_{\mathcal{H}_2}^2 \right).
+    \end{equation}
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+
+\begin{itemize}
+    \item \textbf{Aronszajn, Nachman} (\textit{Theory of Reproducing Kernels}), Transactions of the American Mathematical Society 1950:
+    \begin{itemize}
+        \item Sections 1–5, pp. 337–404. The seminal foundational paper proving the Moore-Aronszajn theorem and construction of RKHS.
+    \end{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Chapter 5.3–5.4 (\textit{Reproducing Kernel Hilbert Spaces and the Representer Theorem}), pp. 115–130 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0115}).
+    \end{itemize}
+    \item \textbf{Berlinet, Alain; Thomas-Agnan, Christine} (\textit{Reproducing Kernel Hilbert Spaces in Probability and Statistics}), Springer 2004:
+    \begin{itemize}
+        \item Comprehensive functional analysis reference for RKHS properties, operators, and convergence.
+    \end{itemize}
+    \item \textbf{Gretton, Arthur; Borgwardt, Karsten M.; Rasch, Malte J.; Schölkopf, Bernhard; Smola, Alexander} (\textit{A Kernel Two-Sample Test}), Journal of Machine Learning Research 2012:
+    \begin{itemize}
+        \item The definitive paper formulating Maximum Mean Discrepancy and kernel embeddings.
+    \end{itemize}
+    \item \textbf{Sriperumbudur, Bharath K.; Gretton, Arthur; Fukumizu, Kenji; Schölkopf, Bernhard; Lanckriet, Gert R. G.} (\textit{Hilbert Space Embeddings and Metrics on Probability Measures}), JMLR 2010:
+    \begin{itemize}
+        \item Proof that universal and characteristic kernels metrize weak convergence of probability measures.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

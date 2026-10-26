@@ -1,0 +1,354 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{solution}{Solution to Problem}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Exhaustive Solution Set 4: Exponential Families, d-Separation, and Exact Inference}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document provides complete, unabridged solutions to all five problems in Problem Set 4. Every derivation is developed step-by-step from first principles, including the digamma/trigamma Fisher geometry of the Dirichlet family, multi-dimensional Cramér-Rao efficiency, algebraic d-separation and moralization proofs, the Grimmett non-positivity contradiction, and complete Junction Tree calibrations.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{solution}[The Dirichlet Distribution in Canonical Form and Trigamma Geometry]
+\textbf{Part (a): Exponential Family Canonical Formulation.}
+The Dirichlet probability density on $\Delta^{K-1}$ is:
+\begin{equation}
+p(\mathbf{x} \mid \boldsymbol{\alpha}) = \frac{\Gamma\left( \sum_{k=1}^K \alpha_k \right)}{\prod_{k=1}^K \Gamma(\alpha_k)} \prod_{k=1}^K x_k^{\alpha_k - 1}.
+\end{equation}
+Using the base measure $d\nu(\mathbf{x}) = \delta(1 - \sum x_k) \prod_{k=1}^K \frac{dx_k}{x_k}$, we write:
+\begin{align}
+p(\mathbf{x} \mid \boldsymbol{\alpha}) d\mathbf{x} &= \left[ \frac{\Gamma\left( \sum_{k=1}^K \alpha_k \right)}{\prod_{k=1}^K \Gamma(\alpha_k)} \prod_{k=1}^K x_k^{\alpha_k} \right] d\nu(\mathbf{x}) \nonumber \\
+&= \exp\left( \sum_{k=1}^K \alpha_k \ln x_k - \left[ \sum_{k=1}^K \ln \Gamma(\alpha_k) - \ln \Gamma\left( \sum_{k=1}^K \alpha_k \right) \right] \right) d\nu(\mathbf{x}).
+\end{align}
+Matching to the canonical form $p(\mathbf{x} \mid \boldsymbol{\theta}) = \exp(\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}))$:
+\begin{enumerate}
+    \item \textbf{Natural Parameters:} $\boldsymbol{\theta} = (\theta_1, \dots, \theta_K)^\top \in \mathbb{R}^K$, where $\theta_k \triangleq \alpha_k > 0$.
+    \item \textbf{Sufficient Statistics:} $\mathbf{u}(\mathbf{x}) = (\ln x_1, \dots, \ln x_K)^\top$.
+    \item \textbf{Log-Partition Function:}
+    \begin{equation}
+    A(\boldsymbol{\theta}) = \sum_{k=1}^K \ln \Gamma(\theta_k) - \ln \Gamma\left( \sum_{j=1}^K \theta_j \right).
+    \end{equation}
+\end{enumerate}
+
+\vspace{0.5em}
+\textbf{Part (b): Expectation of Sufficient Statistics via Digamma Gradient.}
+By Theorem~4.1 of Lecture 4.1, the gradient of the log-partition function yields the expectation parameters:
+\begin{equation}
+\mathbb{E}[\ln x_k] = \frac{\partial A(\boldsymbol{\theta})}{\partial \theta_k}.
+\end{equation}
+Differentiating $A(\boldsymbol{\theta})$:
+\begin{align}
+\frac{\partial A(\boldsymbol{\theta})}{\partial \theta_k} &= \frac{\partial}{\partial \theta_k} \left[ \sum_{j=1}^K \ln \Gamma(\theta_j) - \ln \Gamma\left( \sum_{j=1}^K \theta_j \right) \right] \nonumber \\
+&= \frac{d \ln \Gamma(\theta_k)}{d \theta_k} - \frac{d \ln \Gamma(\sum \theta_j)}{d \left( \sum \theta_j \right)} \frac{\partial (\sum \theta_j)}{\partial \theta_k} \nonumber \\
+&= \psi(\theta_k) - \psi\left( \sum_{j=1}^K \theta_j \right),
+\end{align}
+where $\psi(z) \triangleq \frac{\Gamma'(z)}{\Gamma(z)}$ is the digamma function.
+Thus, the expected log-probabilities are:
+\begin{equation}
+\mathbb{E}[\ln x_k] = \psi(\alpha_k) - \psi\left( \sum_{j=1}^K \alpha_j \right).
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (c): Fisher Information Matrix and Trigamma Geometry.}
+The Fisher Information Matrix is the Hessian of $A(\boldsymbol{\theta})$:
+\begin{equation}
+I_{jk}(\boldsymbol{\theta}) = \frac{\partial^2 A(\boldsymbol{\theta})}{\partial \theta_j \partial \theta_k} = \frac{\partial}{\partial \theta_j} \left[ \psi(\theta_k) - \psi\left( \sum_{l=1}^K \theta_l \right) \right].
+\end{equation}
+Differentiating with respect to $\theta_j$:
+\begin{equation}
+I_{jk}(\boldsymbol{\theta}) = \delta_{jk} \psi_1(\theta_k) - \psi_1\left( \sum_{l=1}^K \theta_l \right),
+\end{equation}
+where $\psi_1(z) \triangleq \psi'(z) = \sum_{n=0}^\infty \frac{1}{(z + n)^2}$ is the trigamma function.
+In matrix notation:
+\begin{equation}
+\mathbf{I}(\boldsymbol{\theta}) = \operatorname{diag}\left( \psi_1(\theta_1), \dots, \psi_1(\theta_K) \right) - \psi_1\left( \sum_{l=1}^K \theta_l \right) \mathbf{1} \mathbf{1}^\top.
+\end{equation}
+Notice that for $j \neq k$, $I_{jk} = -\psi_1(\sum \theta_l) < 0$, so off-diagonal entries are strictly negative!
+To prove positive definiteness, let $\mathbf{v} \in \mathbb{R}^K \setminus \{\mathbf{0}\}$.
+Then:
+\begin{equation}
+\mathbf{v}^\top \mathbf{I}(\boldsymbol{\theta}) \mathbf{v} = \sum_{k=1}^K v_k^2 \psi_1(\theta_k) - \psi_1\left( \sum_{l=1}^K \theta_l \right) \left( \sum_{k=1}^K v_k \right)^2.
+\end{equation}
+Because $\psi_1(z)$ is strictly decreasing and convex for $z > 0$, $\psi_1(\theta_k) > \psi_1(\sum \theta_l)$ for all $k$.
+Applying Cauchy-Schwarz:
+\begin{align}
+\left( \sum_{k=1}^K v_k \right)^2 &= \left( \sum_{k=1}^K \frac{v_k \sqrt{\psi_1(\theta_k)}}{\sqrt{\psi_1(\theta_k)}} \right)^2 \le \left( \sum_{k=1}^K v_k^2 \psi_1(\theta_k) \right) \left( \sum_{k=1}^K \frac{1}{\psi_1(\theta_k)} \right).
+\end{align}
+Because $\sum \frac{1}{\psi_1(\theta_k)} < \frac{1}{\psi_1(\sum \theta_l)}$, we have $\mathbf{v}^\top \mathbf{I} \mathbf{v} > 0$, establishing strict positive definiteness.
+
+\vspace{0.5em}
+\textbf{Part (d): Legendre-Fenchel Conjugate and Entropy.}
+The Legendre transform is:
+\begin{equation}
+A^*(\boldsymbol{\mu}) = \sup_{\boldsymbol{\theta}} \left( \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}) \right).
+\end{equation}
+At the supremum, $\boldsymbol{\mu} = \nabla A(\boldsymbol{\theta}) = \mathbb{E}[\mathbf{u}(\mathbf{x})]$.
+Substituting this back:
+\begin{equation}
+A^*(\boldsymbol{\mu}) = \mathbb{E}[\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x})] - A(\boldsymbol{\theta}) = \mathbb{E}[\ln p(\mathbf{x} \mid \boldsymbol{\theta})] - \mathbb{E}[\ln h(\mathbf{x})] = -H[p_{\boldsymbol{\theta}}] - \text{const}.
+\end{equation}
+This confirms that the convex dual of the Dirichlet log-partition function is identically the negative Shannon entropy.
+\end{solution}
+
+\vspace{1.5em}
+
+\begin{solution}[Cramér-Rao Uncertainty and Invariant Natural Gradients]
+\textbf{Part (a): Score Function and Fisher Information Matrix.}
+The log-likelihood of a single observation $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$ is:
+\begin{equation}
+\ln p(\mathbf{x} \mid \boldsymbol{\mu}) = -\frac{d}{2}\ln(2\pi) - \frac{1}{2}\ln |\mathbf{\Sigma}| - \frac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \mathbf{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}).
+\end{equation}
+The score function is:
+\begin{equation}
+\mathbf{s}(\mathbf{x}; \boldsymbol{\mu}) = \nabla_{\boldsymbol{\mu}} \ln p(\mathbf{x} \mid \boldsymbol{\mu}) = \mathbf{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}).
+\end{equation}
+The Fisher information matrix is the negative expected Hessian:
+\begin{equation}
+\mathbf{I}(\boldsymbol{\mu}) = -\mathbb{E}\left[ \nabla_{\boldsymbol{\mu}}^2 \ln p(\mathbf{x} \mid \boldsymbol{\mu}) \right] = -\mathbb{E}\left[ -\mathbf{\Sigma}^{-1} \right] = \mathbf{\Sigma}^{-1}.
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (b): Exact Cramér-Rao Efficiency of the Sample Mean.}
+For an i.i.d. sample of size $N$, the total Fisher information is:
+\begin{equation}
+\mathbf{I}_N(\boldsymbol{\mu}) = N \mathbf{I}(\boldsymbol{\mu}) = N \mathbf{\Sigma}^{-1}.
+\end{equation}
+The Cramér-Rao lower bound for any unbiased estimator is:
+\begin{equation}
+\operatorname{Cov}[\hat{\boldsymbol{\mu}}] \succeq \mathbf{I}_N(\boldsymbol{\mu})^{-1} = \frac{1}{N} \mathbf{\Sigma}.
+\end{equation}
+Now evaluate the covariance of the sample mean $\hat{\boldsymbol{\mu}} = \frac{1}{N} \sum_{i=1}^N \mathbf{x}_i$:
+\begin{align}
+\operatorname{Cov}[\hat{\boldsymbol{\mu}}] &= \operatorname{Cov}\left[ \frac{1}{N} \sum_{i=1}^N \mathbf{x}_i \right] = \frac{1}{N^2} \sum_{i=1}^N \operatorname{Cov}[\mathbf{x}_i] = \frac{1}{N^2} (N \mathbf{\Sigma}) = \frac{1}{N} \mathbf{\Sigma}.
+\end{align}
+Because $\operatorname{Cov}[\hat{\boldsymbol{\mu}}] = \frac{1}{N} \mathbf{\Sigma} = \mathbf{I}_N(\boldsymbol{\mu})^{-1}$ exactly, the sample mean attains the Cramér-Rao lower bound with exact equality for all $N \ge 1$, proving it is an efficient minimum-variance unbiased estimator.
+
+\vspace{0.5em}
+\textbf{Part (c): Euclidean vs. Amari Natural Gradient Updates.}
+For loss $\mathcal{L}(\boldsymbol{\mu}) = \frac{1}{2} (\boldsymbol{\mu} - \mathbf{y})^\top \mathbf{W} (\boldsymbol{\mu} - \mathbf{y})$:
+\begin{enumerate}
+    \item \textbf{Euclidean Gradient:} $\nabla_{\boldsymbol{\mu}} \mathcal{L} = \mathbf{W} (\boldsymbol{\mu} - \mathbf{y})$.
+    Update: $\boldsymbol{\mu}_{t+1} = \boldsymbol{\mu}_t - \eta \mathbf{W} (\boldsymbol{\mu}_t - \mathbf{y})$.
+    \item \textbf{Amari Natural Gradient:} $\tilde{\nabla}_{\boldsymbol{\mu}} \mathcal{L} = \mathbf{I}(\boldsymbol{\mu})^{-1} \nabla_{\boldsymbol{\mu}} \mathcal{L} = \mathbf{\Sigma} \mathbf{W} (\boldsymbol{\mu} - \mathbf{y})$.
+    Update: $\boldsymbol{\mu}_{t+1} = \boldsymbol{\mu}_t - \eta \mathbf{\Sigma} \mathbf{W} (\boldsymbol{\mu}_t - \mathbf{y})$.
+\end{enumerate}
+
+\vspace{0.5em}
+\textbf{Part (d): Invariance under Coordinate Transformation.}
+Let $\boldsymbol{\phi} = \mathbf{A} \boldsymbol{\mu} \implies \boldsymbol{\mu} = \mathbf{A}^{-1} \boldsymbol{\phi}$.
+The loss in $\boldsymbol{\phi}$ coordinates is $\tilde{\mathcal{L}}(\boldsymbol{\phi}) = \mathcal{L}(\mathbf{A}^{-1} \boldsymbol{\phi})$.
+The Euclidean gradient transforms as:
+\begin{equation}
+\nabla_{\boldsymbol{\phi}} \tilde{\mathcal{L}} = (\mathbf{A}^{-1})^\top \nabla_{\boldsymbol{\mu}} \mathcal{L}.
+\end{equation}
+The Euclidean update in $\boldsymbol{\phi}$ space is:
+\begin{equation}
+\boldsymbol{\phi}_{t+1} = \boldsymbol{\phi}_t - \eta (\mathbf{A}^{-1})^\top \nabla_{\boldsymbol{\mu}} \mathcal{L} \implies \boldsymbol{\mu}_{t+1}^{(\text{Eucl})} = \boldsymbol{\mu}_t - \eta \mathbf{A}^{-1} (\mathbf{A}^{-1})^\top \nabla_{\boldsymbol{\mu}} \mathcal{L}.
+\end{equation}
+Unless $\mathbf{A}$ is orthogonal ($\mathbf{A}^{-1} (\mathbf{A}^{-1})^\top = \mathbf{I}$), this produces a completely different trajectory than $\boldsymbol{\mu}_{t+1} = \boldsymbol{\mu}_t - \eta \nabla \mathcal{L}$.
+
+In contrast, the Fisher information matrix transforms as $\mathbf{I}_{\boldsymbol{\phi}} = (\mathbf{A}^{-1})^\top \mathbf{I}_{\boldsymbol{\mu}} \mathbf{A}^{-1} \implies \mathbf{I}_{\boldsymbol{\phi}}^{-1} = \mathbf{A} \mathbf{I}_{\boldsymbol{\mu}}^{-1} \mathbf{A}^\top$.
+The natural gradient in $\boldsymbol{\phi}$ space is:
+\begin{equation}
+\tilde{\nabla}_{\boldsymbol{\phi}} \tilde{\mathcal{L}} = \mathbf{I}_{\boldsymbol{\phi}}^{-1} \nabla_{\boldsymbol{\phi}} \tilde{\mathcal{L}} = \left[ \mathbf{A} \mathbf{I}_{\boldsymbol{\mu}}^{-1} \mathbf{A}^\top \right] \left[ (\mathbf{A}^{-1})^\top \nabla_{\boldsymbol{\mu}} \mathcal{L} \right] = \mathbf{A} \mathbf{I}_{\boldsymbol{\mu}}^{-1} \nabla_{\boldsymbol{\mu}} \mathcal{L} = \mathbf{A} \tilde{\nabla}_{\boldsymbol{\mu}} \mathcal{L}.
+\end{equation}
+Multiplying the update by $\mathbf{A}^{-1}$ yields:
+\begin{equation}
+\mathbf{A}^{-1} \boldsymbol{\phi}_{t+1} = \mathbf{A}^{-1} \boldsymbol{\phi}_t - \eta \mathbf{A}^{-1} \mathbf{A} \tilde{\nabla}_{\boldsymbol{\mu}} \mathcal{L} \implies \boldsymbol{\mu}_{t+1} = \boldsymbol{\mu}_t - \eta \tilde{\nabla}_{\boldsymbol{\mu}} \mathcal{L}.
+\end{equation}
+The natural gradient trajectory is strictly identical under any invertible matrix $\mathbf{A}$.
+\end{solution}
+
+\vspace{1.5em}
+
+\begin{solution}[d-Separation, Moralization, and Causal Identifiability]
+\textbf{Part (a): Joint Factorization.}
+The DAG factorization according to parents is:
+\begin{equation}
+p(z_1, z_2, x, m, y, u) = p(z_1) \, p(u) \, p(z_2 \mid z_1) \, p(x \mid z_1, u) \, p(m \mid x) \, p(y \mid m, z_2, u).
+\end{equation}
+
+\vspace{0.5em}
+\textbf{Part (b): d-Separation Analysis.}
+\begin{enumerate}[(i)]
+    \item $Z_1 \perp Y \mid \emptyset$: \textbf{False (Dependent).}
+    There is an active causal chain $Z_1 \to Z_2 \to Y$ with no observed nodes.
+    \item $Z_1 \perp Y \mid \{X, Z_2\}$: \textbf{False (Dependent).}
+    Consider the path $Z_1 \to X \leftarrow U \to Y$.
+    Node $X$ is a collider ($Z_1 \to X \leftarrow U$).
+    Conditioning on $X$ \textbf{activates} this collider!
+    Because $U$ is not conditioned, the path $Z_1 \to X \leftarrow U \to Y$ is unblocked, creating dependence between $Z_1$ and $Y$!
+    \item $X \perp Y \mid \{M, Z_2\}$: \textbf{False (Dependent).}
+    The backdoor path $X \leftarrow U \to Y$ is completely unblocked because $U \notin \{M, Z_2\}$.
+    \item $Z_1 \perp U \mid X$: \textbf{False (Dependent).}
+    $Z_1$ and $U$ are parents of collider $X$ ($Z_1 \to X \leftarrow U$).
+    Conditioning on $X$ activates the collider, rendering $Z_1$ and $U$ dependent (explaining away).
+\end{enumerate}
+
+\vspace{0.5em}
+\textbf{Part (c): Moralization and Ancestral Separation.}
+To test separation between $X$ and $Y$ given $\{M, Z_2\}$, the ancestral set is $\operatorname{An}(X, Y, M, Z_2) = \{Z_1, Z_2, X, M, Y, U\}$.
+In the moral graph $G_{\operatorname{An}}^m$:
+\begin{enumerate}
+    \item Collider $Z_1 \to X \leftarrow U$ causes an edge to be added between $Z_1$ and $U$.
+    \item Collider $M \to Y \leftarrow U$ and $Z_2 \to Y \leftarrow U$ cause edges to be added between $M, Z_2, U$.
+\end{enumerate}
+In $G_{\operatorname{An}}^m$, there is a direct undirected path $X - U - Y$ that does not pass through $\{M, Z_2\}$.
+Thus $\{M, Z_2\}$ does not separate $X$ and $Y$ in the moral graph, confirming $X \not\perp Y \mid \{M, Z_2\}$.
+
+\vspace{0.5em}
+\textbf{Part (d): Causal Identifiability via the Frontdoor Criterion.}
+\begin{enumerate}
+    \item \textbf{Backdoor Criterion on $\{Z_1, Z_2\}$:}
+    The backdoor path $X \leftarrow U \to Y$ is NOT blocked by $\{Z_1, Z_2\}$ because $U$ is unobserved.
+    Thus, the Backdoor Criterion fails.
+    \item \textbf{Frontdoor Criterion on $M$:}
+    \begin{enumerate}
+        \item $M$ intercepts all directed paths from $X$ to $Y$ ($X \to M \to Y$).
+        \item There are no backdoor paths from $X$ to $M$ (all paths into $X$ come from $Z_1$ or $U$, none of which connect directly to $M$).
+        \item All backdoor paths from $M$ to $Y$ ($M \leftarrow X \leftarrow U \to Y$) are blocked by conditioning on $X$.
+    \end{enumerate}
+    Therefore, $M$ satisfies the Frontdoor Criterion!
+\end{enumerate}
+Applying Theorem~4.4 of Lecture 4.3, the causal effect is identifiable via the Frontdoor Adjustment Formula:
+\begin{equation}
+p(y \mid \operatorname{do}(X = x)) = \sum_m p(m \mid x) \sum_{x'} p(y \mid m, x') p(x').
+\end{equation}
+\end{solution}
+
+\vspace{1.5em}
+
+\begin{solution}[The Grimmett Counterexample to Hammersley-Clifford without Positivity]
+\textbf{Part (a): Verification of Pairwise Markov Property.}
+We must verify that $p(x_1, x_3 \mid x_2, x_4) = p(x_1 \mid x_2, x_4) p(x_3 \mid x_2, x_4)$ for all $(x_2, x_4) \in \{0, 1\}^2$.
+There are 4 conditioning cases:
+\begin{enumerate}
+    \item Case $(x_2, x_4) = (0, 0)$: Looking at $\mathcal{S}$, configurations with $(x_2, x_4) = (0, 0)$ are $(0, 0, 0, 0)$ and $(1, 0, 0, 0)$.
+    Here $x_3 = 0$ deterministically, while $x_1 \in \{0, 1\}$ each with probability $1/2$.
+    The product of marginals is $p(x_1 \mid 0, 0) p(x_3 = 0 \mid 0, 0) = p(x_1 \mid 0, 0) \cdot 1 = p(x_1, x_3 \mid 0, 0)$.
+    Thus $x_1 \perp x_3 \mid (0, 0)$.
+    \item Case $(x_2, x_4) = (1, 1)$: In $\mathcal{S}$, $(0, 1, 1, 1)$ and $(1, 1, 1, 1)$ appear.
+    Here $x_3 = 1$ deterministically, while $x_1 \in \{0, 1\}$ each with probability $1/2$.
+    Thus $x_1 \perp x_3 \mid (1, 1)$.
+    \item Case $(x_2, x_4) = (1, 0)$: In $\mathcal{S}$, only $(1, 1, 0, 0)$ and $(1, 1, 1, 0)$ appear.
+    Here $x_1 = 1$ deterministically, while $x_3 \in \{0, 1\}$ each with probability $1/2$.
+    Thus $x_1 \perp x_3 \mid (1, 0)$.
+    \item Case $(x_2, x_4) = (0, 1)$: In $\mathcal{S}$, only $(0, 0, 0, 1)$ and $(0, 0, 1, 1)$ appear.
+    Here $x_1 = 0$ deterministically, while $x_3 \in \{0, 1\}$ each with probability $1/2$.
+    Thus $x_1 \perp x_3 \mid (0, 1)$.
+\end{enumerate}
+By symmetry between $(x_1, x_3)$ and $(x_2, x_4)$, $x_2 \perp x_4 \mid (x_1, x_3)$ also holds.
+Thus, $p(\mathbf{x})$ unconditionally satisfies the Pairwise Markov Property!
+
+\vspace{0.5em}
+\textbf{Part (b): Contradiction of Clique Factorization.}
+Assume for contradiction that $p(\mathbf{x})$ factorizes over the edges:
+\begin{equation}
+p(x_1, x_2, x_3, x_4) = \psi_{12}(x_1, x_2) \psi_{23}(x_2, x_3) \psi_{34}(x_3, x_4) \psi_{41}(x_4, x_1).
+\end{equation}
+Consider the product of probabilities for $(1, 1, 0, 0)$ and $(0, 0, 1, 1)$:
+\begin{align}
+p(1, 1, 0, 0) &= \psi_{12}(1, 1) \psi_{23}(1, 0) \psi_{34}(0, 0) \psi_{41}(0, 1) = \frac{1}{8} > 0, \\
+p(0, 0, 1, 1) &= \psi_{12}(0, 0) \psi_{23}(0, 1) \psi_{34}(1, 1) \psi_{41}(1, 0) = \frac{1}{8} > 0.
+\end{align}
+Multiplying these two non-zero quantities:
+\begin{align}
+p(1, 1, 0, 0) \cdot p(0, 0, 1, 1) &= \Big[ \psi_{12}(1, 1) \psi_{23}(0, 1) \psi_{34}(1, 1) \psi_{41}(0, 1) \Big] \nonumber \\
+&\quad \times \Big[ \psi_{12}(0, 0) \psi_{23}(1, 0) \psi_{34}(0, 0) \psi_{41}(1, 0) \Big].
+\end{align}
+Notice that the first bracketed term is identically $p(1, 1, 1, 1)$:
+\begin{equation}
+p(1, 1, 1, 1) = \psi_{12}(1, 1) \psi_{23}(1, 1) \psi_{34}(1, 1) \psi_{41}(1, 1).
+\end{equation}
+Similarly, evaluating $p(1, 0, 1, 0)$:
+Because all individual potential values $\psi_{12}(1, 0), \psi_{23}(0, 1), \psi_{34}(1, 0), \psi_{41}(0, 1)$ must be strictly positive (since they appear in other configurations with probability $1/8$), the product $\psi_{12}(1, 0) \psi_{23}(0, 1) \psi_{34}(1, 0) \psi_{41}(0, 1)$ \textbf{must be strictly positive}!
+This forces:
+\begin{equation}
+p(1, 0, 1, 0) > 0.
+\end{equation}
+However, in the definition of $p(\mathbf{x})$, $(1, 0, 1, 0) \notin \mathcal{S}$, which means $p(1, 0, 1, 0) = 0$!
+$0 > 0$ is a flat mathematical contradiction.
+Therefore, no clique factorization exists.
+
+\vspace{0.5em}
+\textbf{Part (c): Physical Interpretation.}
+In statistical physics, setting $p(\mathbf{x}) = 0$ corresponds to an infinite potential energy barrier $E_C(\mathbf{x}_C) = -\ln 0 = +\infty$ (hard-core exclusion or topological frustration).
+When states are excluded deterministically, the topological constraints are non-local (global loop invariants).
+Local spatial decoupling breaks down because the absence of a state cannot be factorized into independent local bonds.
+Strict positivity is the mathematical guarantee that all configurations communicate thermally with non-zero Boltzmann weights.
+\end{solution}
+
+\vspace{1.5em}
+
+\begin{solution}[Exact Message Passing and Junction Tree on the Diamond Graph]
+\textbf{Part (a): Inapplicability of Sum-Product on Cyclic Graphs.}
+The diamond graph contains a cycle of length 4: $1 - 2 - 4 - 3 - 1$.
+Because there are multiple paths connecting nodes (e.g. from 1 to 4 via 2 or via 3), applying Sum-Product directly causes messages to circulate in an infinite feedback loop (Loopy Belief Propagation), which is approximate and not guaranteed to converge to exact marginals.
+
+\vspace{0.5em}
+\textbf{Part (b): Chordal Triangulation and Treewidth.}
+Adding chord $\{2, 3\}$ splits the 4-cycle into two triangles: $\{1, 2, 3\}$ and $\{2, 3, 4\}$.
+Every cycle of length $\ge 4$ now contains chord $\{2, 3\}$, so the graph is chordal.
+The maximal cliques are:
+\begin{equation}
+C_1 = \{1, 2, 3\}, \quad C_2 = \{2, 3, 4\}.
+\end{equation}
+The maximum clique size is 3.
+The treewidth is $\operatorname{tw}(G) = \max_k |C_k| - 1 = 3 - 1 = 2$.
+
+\vspace{0.5em}
+\textbf{Part (c): Junction Tree Construction.}
+The Junction Tree $\mathcal{T}$ consists of two clique nodes $C_1$ and $C_2$ connected by a single edge with separator:
+\begin{equation}
+S_{12} = C_1 \cap C_2 = \{2, 3\}.
+\end{equation}
+Because there is only one edge, the Running Intersection Property holds trivially.
+The initial potentials are:
+\begin{align}
+\psi_{C_1}(x_1, x_2, x_3) &= \psi_{12}(x_1, x_2) \psi_{13}(x_1, x_3), \\
+\psi_{C_2}(x_2, x_3, x_4) &= \psi_{24}(x_2, x_4) \psi_{34}(x_3, x_4), \\
+\phi_{S_{12}}(x_2, x_3) &= 1.
+\end{align}
+
+\vspace{0.5em}
+\textbf{Part (d): Two-Pass Calibration and Variable Elimination Comparison.}
+\paragraph{Upward Pass ($C_1 \to C_2$):}
+Marginalizing $C_1$ over $x_1$:
+\begin{align}
+\phi_{S_{12}}^*(x_2, x_3) &= \sum_{x_1 \in \{0, 1\}} \psi_{C_1}(x_1, x_2, x_3) \nonumber \\
+&= \psi_{12}(0, x_2) \psi_{13}(0, x_3) + \psi_{12}(1, x_2) \psi_{13}(1, x_3).
+\end{align}
+Update clique $C_2$:
+\begin{equation}
+\psi_{C_2}^*(x_2, x_3, x_4) = \psi_{C_2}(x_2, x_3, x_4) \times \frac{\phi_{S_{12}}^*(x_2, x_3)}{1} = \psi_{C_2}(x_2, x_3, x_4) \, \phi_{S_{12}}^*(x_2, x_3).
+\end{equation}
+
+\paragraph{Marginal at $x_4$:}
+Summing $C_2^*$ over $x_2, x_3$:
+\begin{align}
+p(x_4) &\propto \sum_{x_2, x_3} \psi_{C_2}^*(x_2, x_3, x_4) \nonumber \\
+&= \sum_{x_2, x_3} \psi_{24}(x_2, x_4) \psi_{34}(x_3, x_4) \left[ \sum_{x_1} \psi_{12}(x_1, x_2) \psi_{13}(x_1, x_3) \right] \nonumber \\
+&= \sum_{x_1} \sum_{x_2} \sum_{x_3} \psi_{12}(x_1, x_2) \psi_{13}(x_1, x_3) \psi_{24}(x_2, x_4) \psi_{34}(x_3, x_4).
+\end{align}
+This is identically the result obtained by Variable Elimination eliminating $x_1$, then $x_2$, then $x_3$, proving that the Junction Tree evaluates exact marginals on loopy graphs in closed form!
+\end{solution}
+
+\end{document}

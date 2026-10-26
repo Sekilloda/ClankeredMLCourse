@@ -1,0 +1,128 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 0: Mathematical Substrate of Machine Learning} \\ 
+\large \textbf{Problem Set 0: Foundations of Measure, Geometry, Symplectic Dynamics, and Duality}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Instructions for the Learner:} \\
+This problem set is designed to build rigorous mathematical problem-solving skills for a theoretical physicist transitioning into advanced machine learning. These problems are intentionally non-predigested: you are expected to work through proofs from first principles, verifying all assumptions, continuity bounds, and geometric properties. Complete, unskipped worked derivations are provided in the companion solution manual.
+
+\vspace{1em}
+\hrule
+\vspace{1em}
+
+\begin{problem}[Base Measure Invariance of Relative Entropy and Singularity]
+Let $(\mathcal{X}, \mathcal{E})$ be a measurable space. Let $P$ and $Q$ be two probability measures on $(\mathcal{X}, \mathcal{E})$.
+\begin{enumerate}
+    \item Suppose there exists a $\sigma$-finite reference measure $\mu$ such that $P \ll \mu$ and $Q \ll \mu$, with Radon-Nikodym derivatives $p = \frac{dP}{d\mu}$ and $q = \frac{dQ}{d\mu}$. The Kullback-Leibler (KL) divergence is defined as:
+    \begin{equation}
+    \mathbb{D}_{\text{KL}}(P \parallel Q) = \int_{\mathcal{X}} \ln\left( \frac{p(x)}{q(x)} \right) p(x) \, d\mu(x).
+    \end{equation}
+    Prove that this definition is \textbf{strictly independent} of the choice of dominating measure $\mu$. That is, if $\lambda$ is another $\sigma$-finite measure with $P \ll \lambda$ and $Q \ll \lambda$, prove:
+    \begin{equation}
+    \int_{\mathcal{X}} \ln\left( \frac{dP/d\mu}{dQ/d\mu} \right) \frac{dP}{d\mu} \, d\mu = \int_{\mathcal{X}} \ln\left( \frac{dP/d\lambda}{dQ/d\lambda} \right) \frac{dP}{d\lambda} \, d\lambda.
+    \end{equation}
+    \item Prove that if $P$ is \textbf{not} absolutely continuous with respect to $Q$ ($P \not\ll Q$), then $\mathbb{D}_{\text{KL}}(P \parallel Q) = +\infty$.
+    \item Explain the implications of this result for the training of Generative Adversarial Networks (GANs) and Normalizing Flows when the true data distribution $P$ is supported on a $d$-dimensional submanifold $\mathcal{M} \subset \mathbb{R}^D$ with $d < D$, while model $Q$ is supported on full ambient $\mathbb{R}^D$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1em}
+
+\begin{problem}[Riesz Representers and the Brownian Motion Kernel]
+Consider the Sobolev space of absolutely continuous functions on the unit interval that vanish at the origin:
+\begin{equation}
+\mathcal{H} = \left\{ f: [0, 1] \to \mathbb{R} \;\middle|\; f \text{ is abs. continuous}, \; f(0) = 0, \; f' \in L^2([0, 1]) \right\}.
+\end{equation}
+Equip $\mathcal{H}$ with the inner product:
+\begin{equation}
+\langle f, g \rangle_{\mathcal{H}} = \int_0^1 f'(t) g'(t) \, dt.
+\end{equation}
+\begin{enumerate}
+    \item Prove that $\mathcal{H}$ is complete, and thus is a real Hilbert space.
+    \item For any fixed $x \in (0, 1]$, define the point-evaluation functional $L_x: \mathcal{H} \to \mathbb{R}$ by $L_x(f) = f(x)$. Prove that $L_x$ is a continuous (bounded) linear functional, and compute its exact operator norm $\|L_x\|_{\mathcal{H}^*}$.
+    \item By the Riesz Representation Theorem, there exists a unique function $K_x \in \mathcal{H}$ such that $f(x) = \langle f, K_x \rangle_{\mathcal{H}}$ for all $f \in \mathcal{H}$. Calculate the explicit functional form of $K_x(t) = K(x, t)$ for all $x, t \in [0, 1]$.
+    \item Show that $K(x, t) = \min(x, t)$, and explain why this reproducing kernel is identically the covariance function of a standard 1D Wiener process (Brownian motion).
+\end{enumerate}
+\end{problem}
+
+\vspace{1em}
+
+\begin{problem}[Hyperbolic Geometry of the Univariate Gaussian Manifold]
+Consider the 2D statistical manifold of univariate normal distributions:
+\begin{equation}
+\mathcal{S} = \left\{ p(x; \mu, \sigma) = \frac{1}{\sqrt{2\pi \sigma^2}} \exp\left( -\frac{(x - \mu)^2}{2\sigma^2} \right) \;\middle|\; \mu \in \mathbb{R}, \; \sigma > 0 \right\},
+\end{equation}
+parameterized by coordinates $\boldsymbol{\theta} = (\theta^1, \theta^2) = (\mu, \sigma) \in \mathbb{H}^2 = \mathbb{R} \times (0, \infty)$.
+\begin{enumerate}
+    \item Compute the components of the Fisher Information Matrix $\mathbf{G}(\mu, \sigma) = [g_{ij}(\mu, \sigma)]_{i,j=1}^2$ from first principles.
+    \item Write the Riemannian line element $ds^2 = g_{ij} d\theta^i d\theta^j$, and show that, up to a global constant scaling, the statistical manifold $(\mathcal{S}, \mathbf{G})$ is isometric to the \textbf{Poincaré Upper Half-Plane} model of hyperbolic geometry.
+    \item Compute all eight Christoffel symbols of the second kind:
+    \begin{equation}
+    \Gamma_{ij}^k = \frac{1}{2} \sum_{l=1}^2 g^{kl} \left( \frac{\partial g_{li}}{\partial \theta^j} + \frac{\partial g_{lj}}{\partial \theta^i} - \frac{\partial g_{ij}}{\partial \theta^l} \right).
+    \end{equation}
+    \item Write the geodesic differential equations $\ddot{\theta}^k + \sum_{i,j} \Gamma_{ij}^k \dot{\theta}^i \dot{\theta}^j = 0$, and prove that the geodesics on this statistical manifold are semicircles orthogonal to the boundary $\sigma = 0$ and vertical straight lines $\mu = \text{const}$.
+    \item Compute the exact Fisher geodesic distance $d_{\mathcal{S}}(p_1, p_2)$ between two distributions $p_1 = \mathcal{N}(\mu_1, \sigma_1^2)$ and $p_2 = \mathcal{N}(\mu_2, \sigma_2^2)$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1em}
+
+\begin{problem}[Symplectic Geometry, Stability, and Shadow Hamiltonians of Leapfrog]
+Consider the 1D harmonic oscillator with mass $m=1$ and frequency $\omega_0 > 0$:
+\begin{equation}
+H(q, p) = \frac{1}{2} p^2 + \frac{1}{2} \omega_0^2 q^2.
+\end{equation}
+\begin{enumerate}
+    \item Derive the exact matrix representation of the leapfrog update:
+    \begin{equation}
+    \begin{bmatrix} q_{n+1} \\ p_{n+1} \end{bmatrix} = \mathbf{M}(\epsilon) \begin{bmatrix} q_n \\ p_n \end{bmatrix},
+    \end{equation}
+    and explicitly verify that $\det \mathbf{M}(\epsilon) = 1$ for all step sizes $\epsilon$.
+    \item Compute the eigenvalues of $\mathbf{M}(\epsilon)$. Prove that the numerical dynamics are neutrally stable if and only if the step size satisfies the Courant-type condition:
+    \begin{equation}
+    \epsilon < \frac{2}{\omega_0}.
+    \end{equation}
+    What happens to the numerical trajectory when $\epsilon > 2/\omega_0$?
+    \item Using backward error analysis, find the \textbf{exact shadow Hamiltonian} $\tilde{H}_\epsilon(q, p)$ that is conserved to order $\mathcal{O}(\epsilon^2)$ by the numerical trajectory.
+\end{enumerate}
+\end{problem}
+
+\vspace{1em}
+
+\begin{problem}[Fenchel Duality, Dual Norms, and the Geometry of Lasso]
+Let $V = \mathbb{R}^D$.
+\begin{enumerate}
+    \item Let $p \in (1, \infty)$ and $q \in (1, \infty)$ satisfy $\frac{1}{p} + \frac{1}{q} = 1$. Let $f(x) = \frac{1}{p} \|x\|_p^p = \frac{1}{p} \sum_{i=1}^D |x_i|^p$. Prove that its Fenchel conjugate is:
+    \begin{equation}
+    f^*(y) = \frac{1}{q} \|y\|_q^q.
+    \end{equation}
+    \item Let $\|\cdot\|$ be an arbitrary norm on $\mathbb{R}^D$, and let $\mathcal{B} = \{ x \in \mathbb{R}^D \mid \|x\| \le 1 \}$ denote its closed unit ball. Define the indicator function:
+    \begin{equation}
+    \iota_{\mathcal{B}}(x) = \begin{cases} 0, & x \in \mathcal{B} \\ +\infty, & x \notin \mathcal{B} \end{cases}
+    \end{equation}
+    Prove that the Fenchel conjugate of the indicator function is the dual norm:
+    \begin{equation}
+    \iota_{\mathcal{B}}^*(y) = \|y\|_*, \quad \text{where } \|y\|_* = \sup_{\|x\| \le 1} \langle y, x \rangle.
+    \end{equation}
+    \item Consider the Lasso optimization problem:
+    \begin{equation}
+    \min_{w \in \mathbb{R}^D} \frac{1}{2} \|y - Xw\|_2^2 + \lambda \|w\|_1.
+    \end{equation}
+    Derive the Fenchel dual optimization problem, and geometrically explain why the $L_\infty$ dual ball constraint enforces exact parameter sparsity in $w$.
+\end{enumerate}
+\end{problem}
+
+\end{document}

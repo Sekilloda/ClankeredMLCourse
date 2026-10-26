@@ -1,0 +1,810 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 3: Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling} \\ 
+\large \textbf{Lecture 3.4: The Generalized Representer Theorem, Kernel Ridge Regression, and Spectral Filtering}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the foundational theory of non-parametric variational regularization in Reproducing Kernel Hilbert Spaces (RKHS). Grounded in the physical scaffold of Dirichlet boundary value problems, Green's function potential theory, and elastic thin-plate splines, we establish why infinite-dimensional functional optimization problems collapse identically into finite-dimensional algebraic systems. We prove the Generalized Representer Theorem of Schölkopf, Herbrich, and Smola from first principles using orthogonal subspace projections, emphasizing its universal validity for arbitrary, non-convex empirical risk functions. We derive the closed-form resolvent solution for Kernel Ridge Regression (KRR) and analyze its spectral filtering behavior via the Mercer eigenspectrum. We establish the concept of effective degrees of freedom and Wiener-Kolmogorov smoothing. Finally, we formulate non-linear manifold feature extraction via Kernel Principal Component Analysis (Kernel PCA) and Kernel Fisher Discriminant Analysis (KFD), deriving exact centering projectors and generalized eigenvalue systems.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Dirichlet Potential Theory and Thin-Plate Splines}
+\label{sec:physical_scaffolding}
+
+In classical physics, boundary value problems frequently require determining a continuous field that minimizes an internal deformation or field energy subject to discrete empirical constraints at probe locations.
+The mathematical mechanisms governing these physical systems are the exact precursors to the Representer Theorem in machine learning.
+
+\subsection{Electrostatic Potential Fields with Discrete Probe Constraints}
+
+Consider an electrostatic field in a region $\Omega \subseteq \mathbb{R}^d$.
+The field is described by a scalar potential $\Phi(\mathbf{x})$.
+In the absence of free volume charges, the electrostatic field $\mathbf{E} = -\nabla \Phi$ minimizes the total Dirichlet field energy:
+\begin{equation}
+\label{eq:dirichlet_field_energy}
+\mathcal{U}[\Phi] \triangleq \frac{1}{2} \int_\Omega \|\nabla \Phi(\mathbf{x})\|_2^2 \, d\mathbf{x}.
+\end{equation}
+Now suppose an experimentalist places $m$ electrostatic potential probes at fixed spatial coordinates $\{\mathbf{x}_1, \dots, \mathbf{x}_m\}$, measuring target voltages $\{y_1, \dots, y_m\}$.
+Because physical measurements contain noise or because we seek a regularized field that balances measurement fidelity against field energy, we formulate the variational problem:
+\begin{equation}
+\label{eq:variational_electrostatic_problem}
+\min_{\Phi \in H^1(\Omega)} \left\{ \sum_{i=1}<ctrl61>^m \left( \Phi(\mathbf{x}_i) - y_i \right)^2 + \lambda \int_\Omega \|\nabla \Phi(\mathbf{x})\|_2^2 \, d\mathbf{x} \right\}.
+\end{equation}
+The search space $H^1(\Omega)$ is \textbf{uncountably infinite-dimensional}.
+Yet, what does the minimizing potential $\Phi^*$ look like?
+Taking the functional Euler-Lagrange derivative with respect to $\Phi(\mathbf{x})$:
+\begin{equation}
+\label{eq:euler_lagrange_potential}
+\frac{\delta}{\delta \Phi(\mathbf{x})} \left[ \sum_{i=1}^m (\Phi(\mathbf{x}_i) - y_i)^2 + \lambda \int_\Omega \|\nabla \Phi\|^2 d\mathbf{x} \right] = 2 \sum_{i=1}^m (\Phi(\mathbf{x}_i) - y_i) \delta(\mathbf{x} - \mathbf{x}_i) - 2 \lambda \Delta \Phi(\mathbf{x}) = 0.
+\end{equation}
+Rearranging terms:
+\begin{equation}
+\label{eq:poisson_point_charges}
+-\lambda \Delta \Phi(\mathbf{x}) = \sum_{i=1}^m (y_i - \Phi(\mathbf{x}_i)) \delta(\mathbf{x} - \mathbf{x}_i).
+\end{equation}
+Notice the striking physical consequence:
+The governing equation is the \textbf{Poisson equation} with a source term consisting exclusively of \textbf{point charges} located at the probe coordinates $\mathbf{x}_i$!
+Let $G(\mathbf{x}, \mathbf{x}')$ be the fundamental solution (Green's function) of the negative Laplacian $-\Delta G(\mathbf{x}, \mathbf{x}') = \delta(\mathbf{x} - \mathbf{x}')$.
+By linearity, the unique potential field must be:
+\begin{equation}
+\label{eq:green_potential_expansion}
+\Phi^*(\mathbf{x}) = \sum_{i=1}^m \alpha_i G(\mathbf{x}, \mathbf{x}_i), \quad \text{where } \alpha_i \triangleq \frac{y_i - \Phi^*(\mathbf{x}_i)}{\lambda}.
+\end{equation}
+\textbf{The infinite-dimensional variational problem collapses identically to a finite linear combination of $m$ Green's functions centered at the data points!}
+Any component of $\Phi$ that is orthogonal to the subspace spanned by $\{G(\cdot, \mathbf{x}_i)\}_{i=1}^m$ vanishes identically at all probe points $\mathbf{x}_i$, contributes nothing to satisfying the boundary data, and only incurs a superfluous energetic penalty $\int \|\nabla \Phi_\perp\|^2 d\mathbf{x} > 0$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Domain boundary
+    \draw[thick, gray!60, rounded corners=15pt] (-1, -1) rectangle (8, 5);
+    \node[gray] at (7.3, 4.5) {$\Omega \subset \mathbb{R}^d$};
+    
+    % Data points / Probes
+    \fill[red] (1.5, 2.0) circle (3pt) node[below] {$\mathbf{x}_1, q_1$};
+    \fill[blue] (4.0, 3.5) circle (3pt) node[above] {$\mathbf{x}_2, q_2$};
+    \fill[teal] (6.0, 1.5) circle (3pt) node[below] {$\mathbf{x}_3, q_3$};
+    
+    % Equipotential contour lines around x1
+    \draw[red!70, dashed] (1.5, 2.0) circle (0.6cm);
+    \draw[red!50, dashed] (1.5, 2.0) circle (1.1cm);
+    
+    % Equipotential contour lines around x2
+    \draw[blue!70, dashed] (4.0, 3.5) circle (0.7cm);
+    \draw[blue!50, dashed] (4.0, 3.5) circle (1.3cm);
+    
+    % Equipotential contour lines around x3
+    \draw[teal!70, dashed] (6.0, 1.5) circle (0.6cm);
+    \draw[teal!50, dashed] (6.0, 1.5) circle (1.2cm);
+    
+    % Query point x
+    \fill[black] (3.5, 1.8) circle (2.5pt) node[above right] {Query $\mathbf{x}$};
+    \draw[->, thick, purple] (1.5, 2.0) -- (3.5, 1.8) node[midway, below] {$G(\mathbf{x}, \mathbf{x}_1)$};
+    \draw[->, thick, purple] (4.0, 3.5) -- (3.5, 1.8) node[midway, left] {$G(\mathbf{x}, \mathbf{x}_2)$};
+    \draw[->, thick, purple] (6.0, 1.5) -- (3.5, 1.8) node[midway, below] {$G(\mathbf{x}, \mathbf{x}_3)$};
+\end{tikzpicture}
+\caption{The physical geometry of the Representer Theorem. A continuous field $\Phi(\mathbf{x})$ subject to discrete probe constraints at $\{\mathbf{x}_i\}_{i=1}^m$ consists entirely of a superposition of Green's functions $G(\mathbf{x}, \mathbf{x}_i)$ radiating from point sources $q_i = \alpha_i$ located at the probes.}
+\label{fig:representer_green_potential}
+\end{figure}
+
+\subsection{Mechanical Elastic Cantilevers and Thin-Plate Splines}
+
+A dual mechanical manifestation appears in the theory of thin elastic plates (Timoshenko \& Woinowsky-Krieger, 1959).
+Consider an elastic sheet or beam clamped or pinned at discrete spatial locations $\mathbf{x}_i$ to heights $y_i$.
+The elastic bending energy of a 2D thin plate deformed by vertical deflection $w(\mathbf{x})$ is:
+\begin{equation}
+\label{eq:thin_plate_bending_energy}
+E_{\text{bend}}[w] = \frac{1}{2} \int_{\mathbb{R}^2} \left[ \left( \frac{\partial^2 w}{\partial x_1^2} \right)^2 + 2 \left( \frac{\partial^2 w}{\partial x_1 \partial x_2} \right)^2 + \left( \frac{\partial^2 w}{\partial x_2^2} \right)^2 \right] d\mathbf{x} = \frac{1}{2} \int_{\mathbb{R}^2} \|\Delta w(\mathbf{x})\|^2 d\mathbf{x}.
+\end{equation}
+The plate seeks the equilibrium shape that balances bending energy against pin reactions:
+\begin{equation}
+\Delta^2 w(\mathbf{x}) = \sum_{i=1}^m F_i \delta(\mathbf{x} - \mathbf{x}_i),
+\end{equation}
+where $\Delta^2 = \Delta \Delta$ is the biharmonic differential operator, and $F_i$ are discrete pin reaction forces.
+The fundamental solution of the 2D biharmonic operator is the \textbf{thin-plate spline kernel}:
+\begin{equation}
+\label{eq:thin_plate_spline_kernel}
+k(\mathbf{x}, \mathbf{x}') = \|\mathbf{x} - \mathbf{x}'\|_2^2 \ln \|\mathbf{x} - \mathbf{x}'\|_2.
+\end{equation}
+The optimal deflected surface is:
+\begin{equation}
+w^*(\mathbf{x}) = \sum_{i=1}^m \alpha_i \|\mathbf{x} - \mathbf{x}_i\|_2^2 \ln \|\mathbf{x} - \mathbf{x}_i\|_2 + \mathbf{a}^\top \mathbf{x} + b,
+\end{equation}
+where the linear affine term $\mathbf{a}^\top \mathbf{x} + b$ spans the null space of the biharmonic operator ($\Delta^2 (\mathbf{a}^\top \mathbf{x} + b) = 0$).
+
+\section{The Generalized Representer Theorem}
+\label{sec:representer_theorem}
+
+We now elevate these physical observations into an exact, comprehensive theorem for general Reproducing Kernel Hilbert Spaces.
+The classical Representer Theorem was originally proved by Kimeldorf and Wahba (1971) for spline smoothing under quadratic loss.
+In 2001, Schölkopf, Herbrich, and Smola generalized the theorem to arbitrary empirical risk functions and strictly monotonic regularizers.
+
+\subsection{Formal Variational Setup}
+
+Let $\mathcal{X}$ be a non-empty set, and let $\mathcal{H}_K$ be an arbitrary RKHS of real-valued functions on $\mathcal{X}$ with reproducing kernel $k: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$.
+Let $S = \{(\mathbf{x}_1, y_1), \dots, (\mathbf{x}_m, y_m)\} \subset \mathcal{X} \times \mathcal{Y}$ be a training set of $m$ samples.
+
+Consider the regularized functional optimization problem:
+\begin{equation}
+\label{eq:generalized_erm_rkhs}
+\min_{f \in \mathcal{H}_K} \mathcal{J}(f) \triangleq \mathcal{E}\left( (\mathbf{x}_1, y_1, f(\mathbf{x}_1)), \dots, (\mathbf{x}_m, y_m, f(\mathbf{x}_m)) \right) + \Omega\left( \|f\|_{\mathcal{H}_K}^2 \right),
+\end{equation}
+where:
+\begin{enumerate}
+    \item $\mathcal{E}: (\mathcal{X} \times \mathcal{Y} \times \mathbb{R})^m \to \mathbb{R} \cup \{\infty\}$ is an \textbf{arbitrary} empirical error function. Crucially, $\mathcal{E}$ is \textbf{not} required to be convex, smooth, or differentiable! It can represent squared loss, hinge loss, 0-1 classification loss, $\epsilon$-insensitive loss, or hard equality/inequality constraints encoded via indicator functions:
+    \begin{equation}
+    I_C(u) = \begin{cases} 0, & u \in C, \\ +\infty, & u \notin C. \end{cases}
+    \end{equation}
+    \item $\Omega: [0, \infty) \to \mathbb{R}$ is a \textbf{strictly monotonically increasing} function:
+    \begin{equation}
+    0 \le t_1 < t_2 \implies \Omega(t_1) < \Omega(t_2).
+    \end{equation}
+    Common choices include $\Omega(t) = \frac{\lambda}{2} t$ (standard $L_2$ regularization) or $\Omega(t) = \frac{\lambda}{p} t^{p/2}$ for $p \ge 1$.
+\end{enumerate}
+
+\subsection{Unabridged Proof via Orthogonal Subspace Decomposition}
+
+\begin{theorem}[Generalized Representer Theorem; Schölkopf, Herbrich, Smola, 2001]
+\label{thm:representer_theorem}
+Under the variational setup~\eqref{eq:generalized_erm_rkhs}, any minimizer $f^* \in \mathcal{H}_K$ admits an exact representation as a finite linear combination of kernel evaluations centered at the training instances:
+\begin{equation}
+\label{eq:representer_theorem_claim}
+f^*(\cdot) = \sum_{i=1}^m \alpha_i k(\cdot, \mathbf{x}_i), \quad \text{for some } \boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_m)^\top \in \mathbb{R}^m.
+\end{equation}
+If $\Omega$ is strictly monotonically increasing, then \textbf{every} minimizer $f^*$ of $\mathcal{J}$ necessarily takes this form.
+\end{theorem}
+
+\begin{proof}
+The proof relies entirely on the geometric Projection Theorem in Hilbert spaces combined with the reproducing property.
+
+\paragraph{Step 1: Subspace Definition and Orthogonal Decomposition.}
+Define the finite-dimensional subspace $\mathcal{H}_0 \subset \mathcal{H}_K$ spanned by the kernel sections evaluated at the $m$ training points:
+\begin{equation}
+\label{eq:span_kernel_subspace}
+\mathcal{H}_0 \triangleq \operatorname{span}\left\{ k(\cdot, \mathbf{x}_1), k(\cdot, \mathbf{x}_2), \dots, k(\cdot, \mathbf{x}_m) \right\} = \left\{ \sum_{i=1}^m c_i k(\cdot, \mathbf{x}_i) : c_i \in \mathbb{R} \right\}.
+\end{equation}
+Since $\mathcal{H}_0$ is the linear span of at most $m$ vectors, it is a finite-dimensional subspace of $\mathcal{H}_K$.
+In any Hilbert space, every finite-dimensional subspace is complete and therefore closed.
+By the Orthogonal Projection Theorem for Hilbert spaces (Lecture 0.2), the RKHS decomposes uniquely into the orthogonal direct sum:
+\begin{equation}
+\label{eq:orthogonal_decomposition_rkhs}
+\mathcal{H}_K = \mathcal{H}_0 \oplus \mathcal{H}_0^\perp,
+\end{equation}
+where $\mathcal{H}_0^\perp \triangleq \{ g \in \mathcal{H}_K : \langle g, h \rangle_{\mathcal{H}_K} = 0 \quad \forall h \in \mathcal{H}_0 \}$.
+Therefore, an arbitrary candidate function $f \in \mathcal{H}_K$ can be decomposed uniquely as:
+\begin{equation}
+\label{eq:f_parallel_perp}
+f = f_\parallel + f_\perp, \quad \text{where } f_\parallel \in \mathcal{H}_0 \quad \text{and} \quad f_\perp \in \mathcal{H}_0^\perp.
+\end{equation}
+
+\paragraph{Step 2: Vanishing of $f_\perp$ at Training Points.}
+Now evaluate $f$ at an arbitrary training instance $\mathbf{x}_j$ for $j \in \{1, \dots, m\}$.
+By the reproducing property of $\mathcal{H}_K$ (Lecture 3.2):
+\begin{equation}
+f(\mathbf{x}_j) = \langle f, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K}.
+\end{equation}
+Substituting the orthogonal decomposition $f = f_\parallel + f_\perp$:
+\begin{equation}
+f(\mathbf{x}_j) = \langle f_\parallel + f_\perp, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} = \langle f_\parallel, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} + \langle f_\perp, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K}.
+\end{equation}
+By definition of the subspace $\mathcal{H}_0$, the kernel function $k(\cdot, \mathbf{x}_j)$ is an element of $\mathcal{H}_0$.
+Since $f_\perp \in \mathcal{H}_0^\perp$, it is orthogonal to every element in $\mathcal{H}_0$.
+Consequently:
+\begin{equation}
+\label{eq:f_perp_orthogonality}
+\langle f_\perp, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} = 0 \quad \forall j \in \{1, \dots, m\}.
+\end{equation}
+Therefore:
+\begin{equation}
+\label{eq:f_perp_eval_zero}
+f_\perp(\mathbf{x}_j) = \langle f_\perp, k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} = 0 \quad \forall j \in \{1, \dots, m\}.
+\end{equation}
+This proves that the orthogonal component $f_\perp$ vanishes identically at every training instance $\mathbf{x}_1, \dots, \mathbf{x}_m$!
+Hence:
+\begin{equation}
+\label{eq:empirical_loss_invariance}
+f(\mathbf{x}_j) = f_\parallel(\mathbf{x}_j) \quad \forall j \in \{1, \dots, m\}.
+\end{equation}
+Because the empirical error term $\mathcal{E}$ depends on $f$ \textbf{only through its evaluations at the training points} $\{f(\mathbf{x}_1), \dots, f(\mathbf{x}_m)\}$:
+\begin{equation}
+\mathcal{E}\left( (\mathbf{x}_1, y_1, f(\mathbf{x}_1)), \dots, (\mathbf{x}_m, y_m, f(\mathbf{x}_m)) \right) = \mathcal{E}\left( (\mathbf{x}_1, y_1, f_\parallel(\mathbf{x}_1)), \dots, (\mathbf{x}_m, y_m, f_\parallel(\mathbf{x}_m)) \right).
+\end{equation}
+The empirical loss is completely invariant under the addition of $f_\perp$.
+
+\paragraph{Step 3: Energetic Penalization of $f_\perp$.}
+Now examine the regularizer $\Omega(\|f\|_{\mathcal{H}_K}^2)$.
+By the Pythagorean theorem in Hilbert spaces, since $f_\parallel \perp f_\perp$:
+\begin{equation}
+\label{eq:pythagorean_rkhs_norm}
+\|f\|_{\mathcal{H}_K}^2 = \|f_\parallel + f_\perp\|_{\mathcal{H}_K}^2 = \|f_\parallel\|_{\mathcal{H}_K}^2 + \|f_\perp\|_{\mathcal{H}_K}^2 + 2 \underbrace{\langle f_\parallel, f_\perp \rangle_{\mathcal{H}_K}}_{= 0} = \|f_\parallel\|_{\mathcal{H}_K}^2 + \|f_\perp\|_{\mathcal{H}_K}^2.
+\end{equation}
+Because $\|f_\perp\|_{\mathcal{H}_K}^2 \ge 0$:
+\begin{equation}
+\|f\|_{\mathcal{H}_K}^2 \ge \|f_\parallel\|_{\mathcal{H}_K}^2,
+\end{equation}
+with equality holding if and only if $\|f_\perp\|_{\mathcal{H}_K} = 0$, which occurs if and only if $f_\perp = 0$.
+Since $\Omega$ is strictly monotonically increasing:
+\begin{equation}
+\label{eq:omega_strict_inequality}
+\Omega\left( \|f\|_{\mathcal{H}_K}^2 \right) = \Omega\left( \|f_\parallel\|_{\mathcal{H}_K}^2 + \|f_\perp\|_{\mathcal{H}_K}^2 \right) \ge \Omega\left( \|f_\parallel\|_{\mathcal{H}_K}^2 \right),
+\end{equation}
+with strict inequality $\Omega(\|f\|_{\mathcal{H}_K}^2) > \Omega(\|f_\parallel\|_{\mathcal{H}_K}^2)$ whenever $f_\perp \neq 0$.
+
+\paragraph{Step 4: Conclusion.}
+Combining the empirical loss and regularization terms:
+\begin{align}
+\mathcal{J}(f) &= \mathcal{E}(f(\mathbf{x}_1), \dots) + \Omega(\|f\|_{\mathcal{H}_K}^2) \nonumber \\
+&= \mathcal{E}(f_\parallel(\mathbf{x}_1), \dots) + \Omega(\|f_\parallel\|_{\mathcal{H}_K}^2 + \|f_\perp\|_{\mathcal{H}_K}^2) \nonumber \\
+&\ge \mathcal{E}(f_\parallel(\mathbf{x}_1), \dots) + \Omega(\|f_\parallel\|_{\mathcal{H}_K}^2) = \mathcal{J}(f_\parallel).
+\end{align}
+If $f_\perp \neq 0$, then $\mathcal{J}(f) > \mathcal{J}(f_\parallel)$, meaning $f$ cannot be a minimizer of $\mathcal{J}$!
+Therefore, any minimizer $f^*$ must satisfy $f_\perp = 0$, which implies $f^* = f_\parallel \in \mathcal{H}_0$.
+Since $f^* \in \mathcal{H}_0$, it can be written as an explicit linear combination of the spanning elements $\{k(\cdot, \mathbf{x}_i)\}_{i=1}^m$:
+\begin{equation}
+f^*(\cdot) = \sum_{i=1}^m \alpha_i k(\cdot, \mathbf{x}_i), \quad \text{for some } \alpha_i \in \mathbb{R}.
+\end{equation}
+This completes the proof.
+\end{proof}
+
+\subsection{The Semi-Parametric Representer Theorem}
+
+In many physical applications, certain global low-frequency trends or invariants (e.g., constant offsets, linear Galilean velocity drifts, or rigid body modes) should not be penalized by the RKHS norm.
+Let $\{\psi_1, \dots, \psi_p\}$ be a set of $p$ linearly independent real-valued functions on $\mathcal{X}$ spanning the unpenalized subspace $\mathcal{P} \triangleq \operatorname{span}\{\psi_1, \dots, \psi_p\}$.
+Consider candidate functions of the semi-parametric form:
+\begin{equation}
+\label{eq:semi_parametric_form}
+f(\mathbf{x}) = h(\mathbf{x}) + \sum_{j=1}^p \beta_j \psi_j(\mathbf{x}), \quad h \in \mathcal{H}_K, \; \boldsymbol{\beta} \in \mathbb{R}^p,
+\end{equation}
+with variational objective:
+\begin{equation}
+\min_{h \in \mathcal{H}_K, \; \boldsymbol{\beta} \in \mathbb{R}^p} \left\{ \mathcal{E}\left( (\mathbf{x}_i, y_i, f(\mathbf{x}_i))_{i=1}^m \right) + \Omega\left( \|h\|_{\mathcal{H}_K}^2 \right) \right\}.
+\end{equation}
+
+\begin{theorem}[Semi-Parametric Representer Theorem; Schölkopf \& Smola, 2002]
+\label{thm:semi_parametric_representer}
+Assume that the $m \times p$ empirical matrix $\mathbf{\Psi} \in \mathbb{R}^{m \times p}$ with entries $\Psi_{ij} = \psi_j(\mathbf{x}_i)$ has full column rank $p \le m$.
+Then any minimizer $(h^*, \boldsymbol{\beta}^*)$ satisfies:
+\begin{equation}
+\label{eq:semi_parametric_minimizer}
+h^*(\cdot) = \sum_{i=1}^m \alpha_i k(\cdot, \mathbf{x}_i),
+\end{equation}
+and consequently, the optimal function is:
+\begin{equation}
+\label{eq:semi_parametric_total_f}
+f^*(\mathbf{x}) = \sum_{i=1}^m \alpha_i k(\mathbf{x}, \mathbf{x}_i) + \sum_{j=1}^p \beta_j \psi_j(\mathbf{x}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+For any fixed coefficient vector $\boldsymbol{\beta}$, decompose $h = h_\parallel + h_\perp$ with $h_\parallel \in \mathcal{H}_0 = \operatorname{span}\{k(\cdot, \mathbf{x}_i)\}$ and $h_\perp \in \mathcal{H}_0^\perp$.
+As in Theorem~\ref{thm:representer_theorem}, $h_\perp(\mathbf{x}_i) = 0$ for all $i$, so $f(\mathbf{x}_i) = h_\parallel(\mathbf{x}_i) + \sum_{j=1}^p \beta_j \psi_j(\mathbf{x}_i)$.
+Thus the empirical error depends only on $h_\parallel$ and $\boldsymbol{\beta}$, while $\|h\|_{\mathcal{H}_K}^2 = \|h_\parallel\|_{\mathcal{H}_K}^2 + \|h_\perp\|_{\mathcal{H}_K}^2 \ge \|h_\parallel\|_{\mathcal{H}_K}^2$.
+Strict monotonicity of $\Omega$ forces $h_\perp = 0$.
+The full rank condition on $\mathbf{\Psi}$ guarantees that $\boldsymbol{\beta}^*$ is uniquely identified by the data.
+\end{proof}
+
+\section{Kernel Ridge Regression (KRR)}
+\label{sec:krr_derivation}
+
+We now apply the Representer Theorem to solve the fundamental problem of regularized least-squares regression in RKHS, known as \textbf{Kernel Ridge Regression} (Saunders, Gammerman, Vovk, 1998).
+
+\subsection{Variational Problem and Kernel Parameterization}
+
+Let $\mathcal{Y} = \mathbb{R}$. We consider the quadratic empirical loss:
+\begin{equation}
+\label{eq:krr_variational_primal}
+\min_{f \in \mathcal{H}_K} \mathcal{J}(f) \triangleq \frac{1}{2} \sum_{i=1}^m \left( f(\mathbf{x}_i) - y_i \right)^2 + \frac{\lambda}{2} \|f\|_{\mathcal{H}_K}^2,
+\end{equation}
+where $\lambda > 0$ is the regularization parameter.
+By Theorem~\ref{thm:representer_theorem}, the optimal function $f^*$ can be written exactly as:
+\begin{equation}
+\label{eq:krr_representer_ansatz}
+f(\mathbf{x}) = \sum_{j=1}^m \alpha_j k(\mathbf{x}, \mathbf{x}_j).
+\end{equation}
+Let $\mathbf{K} \in \mathbb{R}^{m \times m}$ denote the symmetric Gram matrix with entries $K_{ij} = k(\mathbf{x}_i, \mathbf{x}_j)$.
+Let $\boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_m)^\top \in \mathbb{R}^m$ and $\mathbf{y} = (y_1, \dots, y_m)^\top \in \mathbb{R}^m$.
+
+\paragraph{Evaluation at Training Points:}
+For each training point $\mathbf{x}_i$:
+\begin{equation}
+f(\mathbf{x}_i) = \sum_{j=1}^m \alpha_j k(\mathbf{x}_i, \mathbf{x}_j) = \sum_{j=1}^m K_{ij} \alpha_j = (\mathbf{K} \boldsymbol{\alpha})_i.
+\end{equation}
+In vector notation, the vector of model predictions on the training data is:
+\begin{equation}
+\label{eq:training_predictions_vector}
+\mathbf{f} \triangleq \left( f(\mathbf{x}_1), \dots, f(\mathbf{x}_m) \right)^\top = \mathbf{K} \boldsymbol{\alpha}.
+\end{equation}
+Hence the empirical sum of squared errors is:
+\begin{equation}
+\label{eq:krr_empirical_loss_matrix}
+\frac{1}{2} \sum_{i=1}^m (f(\mathbf{x}_i) - y_i)^2 = \frac{1}{2} \|\mathbf{K}\boldsymbol{\alpha} - \mathbf{y}\|_2^2.
+\end{equation}
+
+\paragraph{Evaluation of the RKHS Norm:}
+Using the reproducing property and bilinearity of the inner product:
+\begin{align}
+\label{eq:krr_rkhs_norm_matrix}
+\|f\|_{\mathcal{H}_K}^2 &= \left\langle \sum_{i=1}^m \alpha_i k(\cdot, \mathbf{x}_i), \sum_{j=1}^m \alpha_j k(\cdot, \mathbf{x}_j) \right\rangle_{\mathcal{H}_K} \nonumber \\
+&= \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j \langle k(\cdot, \mathbf{x}_i), k(\cdot, \mathbf{x}_j) \rangle_{\mathcal{H}_K} \nonumber \\
+&= \sum_{i=1}^m \sum_{j=1}^m \alpha_i \alpha_j k(\mathbf{x}_i, \mathbf{x}_j) = \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha}.
+\end{align}
+
+\subsection{Closed-Form Resolvent Derivation}
+
+Substituting Equations~\eqref{eq:krr_empirical_loss_matrix} and \eqref{eq:krr_rkhs_norm_matrix} into the objective~\eqref{eq:krr_variational_primal} converts the infinite-dimensional functional optimization problem into a finite-dimensional unconstrained quadratic form in $\mathbb{R}^m$:
+\begin{equation}
+\label{eq:krr_algebraic_objective}
+J(\boldsymbol{\alpha}) \triangleq \frac{1}{2} \|\mathbf{K}\boldsymbol{\alpha} - \mathbf{y}\|_2^2 + \frac{\lambda}{2} \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha}.
+\end{equation}
+Expanding the quadratic term:
+\begin{align}
+J(\boldsymbol{\alpha}) &= \frac{1}{2} (\mathbf{K}\boldsymbol{\alpha} - \mathbf{y})^\top (\mathbf{K}\boldsymbol{\alpha} - \mathbf{y}) + \frac{\lambda}{2} \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha} \nonumber \\
+&= \frac{1}{2} \boldsymbol{\alpha}^\top \mathbf{K}^2 \boldsymbol{\alpha} - \mathbf{y}^\top \mathbf{K} \boldsymbol{\alpha} + \frac{1}{2} \|\mathbf{y}\|_2^2 + \frac{\lambda}{2} \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha}.
+\end{align}
+
+\paragraph{Differentiating with respect to $\boldsymbol{\alpha}$:}
+Using matrix calculus rules for symmetric $\mathbf{K}$:
+\begin{align}
+\nabla_{\boldsymbol{\alpha}} J(\boldsymbol{\alpha}) &= \mathbf{K}^2 \boldsymbol{\alpha} - \mathbf{K} \mathbf{y} + \lambda \mathbf{K} \boldsymbol{\alpha} \nonumber \\
+&= \mathbf{K} \left( \mathbf{K}\boldsymbol{\alpha} + \lambda \boldsymbol{\alpha} - \mathbf{y} \right) \nonumber \\
+&= \mathbf{K} \left[ (\mathbf{K} + \lambda \mathbf{I}_m)\boldsymbol{\alpha} - \mathbf{y} \right].
+\end{align}
+Setting the gradient to zero:
+\begin{equation}
+\label{eq:krr_normal_equations}
+\mathbf{K} \left[ (\mathbf{K} + \lambda \mathbf{I}_m)\boldsymbol{\alpha}^* - \mathbf{y} \right] = \mathbf{0}.
+\end{equation}
+Notice that Equation~\eqref{eq:krr_normal_equations} is satisfied if the bracketed term vanishes:
+\begin{equation}
+\label{eq:krr_resolvent_linear_system}
+(\mathbf{K} + \lambda \mathbf{I}_m)\boldsymbol{\alpha}^* = \mathbf{y}.
+\end{equation}
+
+\begin{proposition}[Invertibility of the Resolvent Matrix]
+For any $\lambda > 0$ and any positive semi-definite Gram matrix $\mathbf{K} \succeq \mathbf{0}$, the matrix $\mathbf{K} + \lambda \mathbf{I}_m$ is strictly positive definite and invertible:
+\begin{equation}
+\label{eq:resolvent_eigenvalues}
+\operatorname{spec}(\mathbf{K} + \lambda \mathbf{I}_m) \subset [\lambda, \infty).
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Let $\mathbf{K} = \mathbf{U} \boldsymbol{\Lambda} \mathbf{U}^\top$ be the spectral decomposition of $\mathbf{K}$, with eigenvalues $\mu_1 \ge \mu_2 \ge \dots \ge \mu_m \ge 0$.
+Then $\mathbf{K} + \lambda \mathbf{I}_m = \mathbf{U} (\boldsymbol{\Lambda} + \lambda \mathbf{I}_m) \mathbf{U}^\top$.
+The eigenvalues of $\mathbf{K} + \lambda \mathbf{I}_m$ are $\mu_i + \lambda \ge \lambda > 0$.
+Since all eigenvalues are strictly positive, the determinant $\det(\mathbf{K} + \lambda \mathbf{I}_m) = \prod_{i=1}^m (\mu_i + \lambda) \ge \lambda^m > 0$.
+Hence $\mathbf{K} + \lambda \mathbf{I}_m$ is strictly invertible.
+\end{proof}
+
+Therefore, the unique optimal dual coefficient vector $\boldsymbol{\alpha}^*$ is given in closed form by:
+\begin{equation}
+\label{eq:krr_optimal_alpha}
+\boldsymbol{\alpha}^* = (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y}.
+\end{equation}
+
+\subsection{Out-of-Sample Prediction Formula}
+
+Let $\mathbf{x} \in \mathcal{X}$ be a novel test query point.
+Define the empirical kernel evaluation vector between $\mathbf{x}$ and the training dataset:
+\begin{equation}
+\label{eq:test_kernel_vector}
+\mathbf{k}_{\mathbf{x}} \triangleq \left( k(\mathbf{x}_1, \mathbf{x}), k(\mathbf{x}_2, \mathbf{x}), \dots, k(\mathbf{x}_m, \mathbf{x}) \right)^\top \in \mathbb{R}^m.
+\end{equation}
+Substituting $\boldsymbol{\alpha}^*$ into the ansatz~\eqref{eq:krr_representer_ansatz}, the prediction at query point $\mathbf{x}$ is:
+\begin{equation}
+\label{eq:krr_prediction_formula}
+\hat{f}(\mathbf{x}) = \sum_{i=1}^m \alpha_i^* k(\mathbf{x}, \mathbf{x}_i) = \mathbf{k}_{\mathbf{x}}^\top \boldsymbol{\alpha}^* = \mathbf{k}_{\mathbf{x}}^\top (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y}.
+\end{equation}
+This is the celebrated closed-form Kernel Ridge Regression predictor.
+Its computational complexity consists of:
+\begin{enumerate}
+    \item \textbf{Training Phase}: Constructing $\mathbf{K}$ in $O(m^2 d)$ operations and solving the linear system $(\mathbf{K} + \lambda \mathbf{I})\boldsymbol{\alpha} = \mathbf{y}$ via Cholesky factorization in $O(m^3)$ operations.
+    \item \textbf{Inference Phase}: Computing $\mathbf{k}_{\mathbf{x}}$ in $O(m d)$ operations and taking the inner product $\mathbf{k}_{\mathbf{x}}^\top \boldsymbol{\alpha}^*$ in $O(m)$ operations.
+\end{enumerate}
+
+\section{Spectral Filtering and Resolvent Operator Theory}
+\label{sec:spectral_filtering}
+
+To gain profound physical insight into how Kernel Ridge Regression prevents overfitting, we analyze its behavior in the eigenbasis of the Gram matrix.
+
+\subsection{The Resolvent Operator as a Low-Pass Filter}
+
+Let $\mathbf{K} = \sum_{k=1}^m \mu_k \mathbf{u}_k \mathbf{u}_k^\top = \mathbf{U} \boldsymbol{\Lambda} \mathbf{U}^\top$ be the eigendecomposition of the Gram matrix, where $\mathbf{U} = [\mathbf{u}_1, \dots, \mathbf{u}_m]$ is orthogonal ($\mathbf{U}^\top \mathbf{U} = \mathbf{I}_m$) and $\boldsymbol{\Lambda} = \operatorname{diag}(\mu_1, \dots, \mu_m)$ with $\mu_1 \ge \mu_2 \ge \dots \ge \mu_m \ge 0$.
+The in-sample predictions at the training points are:
+\begin{equation}
+\label{eq:in_sample_predictions}
+\hat{\mathbf{y}} = \mathbf{K} \boldsymbol{\alpha}^* = \mathbf{K} (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y} \triangleq \mathbf{S}_\lambda \mathbf{y},
+\end{equation}
+where $\mathbf{S}_\lambda \triangleq \mathbf{K} (\mathbf{K} + \lambda \mathbf{I}_m)^{-1}$ is the \textbf{smoothing matrix} (or \textit{hat matrix}).
+
+Substituting the spectral decomposition:
+\begin{align}
+\mathbf{S}_\lambda &= \left( \mathbf{U} \boldsymbol{\Lambda} \mathbf{U}^\top \right) \left[ \mathbf{U} (\boldsymbol{\Lambda} + \lambda \mathbf{I}_m)^{-1} \mathbf{U}^\top \right] \nonumber \\
+&= \mathbf{U} \left[ \boldsymbol{\Lambda} (\boldsymbol{\Lambda} + \lambda \mathbf{I}_m)^{-1} \right] \mathbf{U}^\top \nonumber \\
+&= \mathbf{U} \operatorname{diag}\left( \frac{\mu_1}{\mu_1 + \lambda}, \frac{\mu_2}{\mu_2 + \lambda}, \dots, \frac{\mu_m}{\mu_m + \lambda} \right) \mathbf{U}^\top.
+\end{align}
+Decomposing the training target vector $\mathbf{y}$ into the orthonormal eigenbasis:
+\begin{equation}
+\mathbf{y} = \sum_{k=1}^m (\mathbf{u}_k^\top \mathbf{y}) \mathbf{u}_k = \sum_{k=1}^m y_k^{\text{spectral}} \mathbf{u}_k.
+\end{equation}
+The in-sample prediction decomposes along each eigenmode as:
+\begin{equation}
+\label{eq:spectral_mode_prediction}
+\hat{\mathbf{y}} = \sum_{k=1}^m \left( \frac{\mu_k}{\mu_k + \lambda} \right) (\mathbf{u}_k^\top \mathbf{y}) \mathbf{u}_k.
+\end{equation}
+
+\begin{definition}[Spectral Filter Function]
+The \textbf{spectral filter function} of Tikhonov regularized KRR is:
+\begin{equation}
+\label{eq:filter_function_def}
+g_\lambda(\mu) \triangleq \frac{\mu}{\mu + \lambda}.
+\end{equation}
+\end{definition}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    \begin{axis}[
+        xlabel={Gram Eigenvalue $\mu$},
+        ylabel={Filter Gain $g_\lambda(\mu)$},
+        xmin=0, xmax=10,
+        ymin=0, ymax=1.1,
+        axis lines=left,
+        legend pos=south east,
+        grid=both,
+        width=11cm, height=6.5cm
+    ]
+        % Hard cutoff (PCA / Truncated SVD)
+        \addplot[red, very thick, domain=0:2] {0};
+        \addplot[red, very thick, domain=2:10] {1};
+        \draw[red, very thick, dashed] (axis cs:2, 0) -- (axis cs:2, 1);
+        \addlegendentry{Ideal Cutoff (Spectral Truncation)}
+        
+        % Tikhonov resolvent filter for lambda = 1
+        \addplot[blue!90!black, line width=1.5pt, domain=0:10, samples=100] {x / (x + 1)};
+        \addlegendentry{KRR Resolvent $g_{\lambda=1}(\mu) = \frac{\mu}{\mu + 1}$}
+        
+        % Tikhonov resolvent filter for lambda = 3
+        \addplot[teal, dashed, line width=1.3pt, domain=0:10, samples=100] {x / (x + 3)};
+        \addlegendentry{KRR Resolvent $g_{\lambda=3}(\mu) = \frac{\mu}{\mu + 3}$}
+        
+        % Half-power point
+        \fill[purple] (axis cs:1, 0.5) circle (2.5pt) node[above left] {$\mu = \lambda \; (g = 0.5)$};
+    \end{axis}
+\end{tikzpicture}
+\caption{The spectral filtering gain $g_\lambda(\mu) = \frac{\mu}{\mu + \lambda}$ of Kernel Ridge Regression. Eigenmodes corresponding to large eigenvalues ($\mu \gg \lambda$) pass through unattenuated ($g_\lambda \approx 1$). Eigenmodes corresponding to small eigenvalues ($\mu \ll \lambda$) representing high-frequency noise are smoothly suppressed ($g_\lambda \approx \mu / \lambda \to 0$).}
+\label{fig:spectral_filter_krr}
+\end{figure}
+
+\begin{remark}[Physical Interpretation: Wiener Filtering]
+Recall from Lecture 3.1 that the eigenfunctions associated with large Mercer eigenvalues $\mu_k$ correspond to \textbf{smooth, low-frequency macroscopic physical modes}, while eigenfunctions with small eigenvalues $\mu_k \to 0$ correspond to \textbf{rapidly oscillating, high-frequency microscopic fluctuations}.
+Equation~\eqref{eq:spectral_mode_prediction} demonstrates that KRR acts as a smooth \textbf{Wiener-Kolmogorov low-pass filter}:
+\begin{itemize}
+    \item \textbf{Macroscopic Signal Modes ($\mu_k \gg \lambda$)}:
+    \begin{equation}
+    g_\lambda(\mu_k) = \frac{\mu_k}{\mu_k + \lambda} \approx 1 - \frac{\lambda}{\mu_k} \approx 1.
+    \end{equation}
+    These low-frequency components represent genuine physical signal and are transmitted almost unperturbed.
+    
+    \item \textbf{Microscopic Noise Modes ($\mu_k \ll \lambda$)}:
+    \begin{equation}
+    g_\lambda(\mu_k) = \frac{\mu_k}{\mu_k + \lambda} \approx \frac{\mu_k}{\lambda} \ll 1.
+    \end{equation}
+    These high-frequency components are suppressed proportionally to $\mu_k / \lambda$, preventing the model from fitting high-frequency sample noise!
+    
+    \item \textbf{Transition Frequency ($\mu_k = \lambda$)}:
+    The half-power point occurs at $\mu_k = \lambda$, where $g_\lambda(\lambda) = 0.5$.
+    The parameter $\lambda$ plays the exact role of a \textbf{spectral cutoff frequency}.
+\end{itemize}
+\end{remark}
+
+\subsection{Effective Degrees of Freedom (Effective Dimension)}
+
+In parametric linear regression with $p$ predictors, the number of degrees of freedom is simply the integer dimension $p = \operatorname{Tr}(\mathbf{X}(\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top)$.
+In non-parametric RKHS models where the feature space is infinite-dimensional, what is the effective complexity of the fitted model?
+
+\begin{definition}[Effective Degrees of Freedom]
+The \textbf{effective degrees of freedom} (or \textit{effective dimension}) of Kernel Ridge Regression with parameter $\lambda > 0$ is defined as the trace of the smoothing matrix $\mathbf{S}_\lambda$:
+\begin{equation}
+\label{eq:deff_definition}
+d_{\mathrm{eff}}(\lambda) \triangleq \operatorname{Tr}(\mathbf{S}_\lambda) = \operatorname{Tr}\left( \mathbf{K} (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \right).
+\end{equation}
+\end{definition}
+
+Using the cyclic invariance of the trace and the spectral decomposition:
+\begin{equation}
+\label{eq:deff_sum_formula}
+d_{\mathrm{eff}}(\lambda) = \operatorname{Tr}\left( \mathbf{U} \operatorname{diag}\left( \frac{\mu_k}{\mu_k + \lambda} \right) \mathbf{U}^\top \right) = \sum_{k=1}^m \frac{\mu_k}{\mu_k + \lambda}.
+\end{equation}
+
+\begin{proposition}[Monotonicity and Asymptotics of $d_{\mathrm{eff}}(\lambda)$]
+The effective dimension $d_{\mathrm{eff}}(\lambda)$ satisfies:
+\begin{enumerate}
+    \item $d_{\mathrm{eff}}(\lambda)$ is strictly monotonically decreasing in $\lambda \in (0, \infty)$.
+    \item As $\lambda \to 0^+$, $d_{\mathrm{eff}}(\lambda) \to \operatorname{rank}(\mathbf{K}) \le m$.
+    \item As $\lambda \to \infty$, $d_{\mathrm{eff}}(\lambda) \to 0$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Differentiating each term with respect to $\lambda$:
+\begin{equation}
+\frac{d}{d\lambda} \left( \frac{\mu_k}{\mu_k + \lambda} \right) = -\frac{\mu_k}{(\mu_k + \lambda)^2} \le 0,
+\end{equation}
+with strict negativity whenever $\mu_k > 0$. Summing over $k$ proves strict monotonic decrease.
+As $\lambda \to 0^+$, $\frac{\mu_k}{\mu_k + \lambda} \to 1$ for all $\mu_k > 0$, and $0$ for $\mu_k = 0$, summing to $\operatorname{rank}(\mathbf{K})$.
+As $\lambda \to \infty$, $\frac{\mu_k}{\mu_k + \lambda} \le \frac{\mu_k}{\lambda} \to 0$.
+\end{proof}
+
+\section{Kernel Principal Component Analysis (Kernel PCA)}
+\label{sec:kpca}
+
+Linear Principal Component Analysis (PCA) finds the orthogonal directions of maximal variance in the input space $\mathbb{R}^d$.
+However, if the underlying physical manifold is curved (e.g., a spiral, torus, or folded conformational state in molecular dynamics), linear PCA fails to capture the true low-dimensional structure.
+Schölkopf, Smola, and Müller (1998) introduced \textbf{Kernel PCA} to perform non-linear feature extraction by mapping data into $\mathcal{H}_K$.
+
+\subsection{Covariance Operator in Hilbert Space}
+
+Let $\Phi: \mathcal{X} \to \mathcal{H}_K$ be the feature map.
+Assume temporarily that the mapped data points are centered in $\mathcal{H}_K$:
+\begin{equation}
+\label{eq:centered_assumption}
+\frac{1}{m} \sum_{i=1}^m \Phi(\mathbf{x}_i) = 0.
+\end{equation}
+The sample covariance operator $C: \mathcal{H}_K \to \mathcal{H}_K$ is:
+\begin{equation}
+\label{eq:covariance_operator_rkhs}
+C \triangleq \frac{1}{m} \sum_{i=1}^m \Phi(\mathbf{x}_i) \otimes \Phi(\mathbf{x}_i),
+\end{equation}
+where $(\Phi(\mathbf{x}_i) \otimes \Phi(\mathbf{x}_i)) v \triangleq \langle \Phi(\mathbf{x}_i), v \rangle_{\mathcal{H}_K} \Phi(\mathbf{x}_i)$.
+We wish to solve the eigenvalue problem in $\mathcal{H}_K$:
+\begin{equation}
+\label{eq:kpca_operator_eigenvalue}
+C v = \lambda v, \quad \lambda > 0, \; v \in \mathcal{H}_K \setminus \{0\}.
+\end{equation}
+Expanding the definition of $C$:
+\begin{equation}
+\frac{1}{m} \sum_{i=1}^m \langle \Phi(\mathbf{x}_i), v \rangle_{\mathcal{H}_K} \Phi(\mathbf{x}_i) = \lambda v \implies v = \frac{1}{m \lambda} \sum_{i=1}^m \langle \Phi(\mathbf{x}_i), v \rangle_{\mathcal{H}_K} \Phi(\mathbf{x}_i).
+\end{equation}
+\textbf{The Representer Theorem strikes again!}
+The eigenvector $v$ lies strictly in the linear span of the training feature vectors:
+\begin{equation}
+\label{eq:kpca_v_span}
+v = \sum_{i=1}^m \alpha_i \Phi(\mathbf{x}_i).
+\end{equation}
+
+\subsection{Derivation of the Dual Matrix Eigenvalue Problem}
+
+To determine the expansion coefficients $\boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_m)^\top$, we substitute Equation~\eqref{eq:kpca_v_span} back into the eigenvalue equation $C v = \lambda v$:
+\begin{equation}
+\frac{1}{m} \sum_{i=1}^m \Phi(\mathbf{x}_i) \left\langle \Phi(\mathbf{x}_i), \sum_{j=1}^m \alpha_j \Phi(\mathbf{x}_j) \right\rangle_{\mathcal{H}_K} = \lambda \sum_{j=1}^m \alpha_j \Phi(\mathbf{x}_j).
+\end{equation}
+Using $\langle \Phi(\mathbf{x}_i), \Phi(\mathbf{x}_j) \rangle = K_{ij}$:
+\begin{equation}
+\frac{1}{m} \sum_{i=1}^m \Phi(\mathbf{x}_i) \left( \sum_{j=1}^m K_{ij} \alpha_j \right) = \lambda \sum_{j=1}^m \alpha_j \Phi(\mathbf{x}_j).
+\end{equation}
+Take the inner product of both sides with $\Phi(\mathbf{x}_k)$ for each $k \in \{1, \dots, m\}$:
+\begin{equation}
+\frac{1}{m} \sum_{i=1}^m \underbrace{\langle \Phi(\mathbf{x}_k), \Phi(\mathbf{x}_i) \rangle}_{= K_{ki}} (\mathbf{K} \boldsymbol{\alpha})_i = \lambda \sum_{j=1}^m \alpha_j \underbrace{\langle \Phi(\mathbf{x}_k), \Phi(\mathbf{x}_j) \rangle}_{= K_{kj}}.
+\end{equation}
+In compact matrix notation:
+\begin{equation}
+\label{eq:kpca_matrix_k2}
+\frac{1}{m} \mathbf{K}^2 \boldsymbol{\alpha} = \lambda \mathbf{K} \boldsymbol{\alpha} \iff \mathbf{K} \left( \frac{1}{m} \mathbf{K} \boldsymbol{\alpha} - \lambda \boldsymbol{\alpha} \right) = \mathbf{0}.
+\end{equation}
+A sufficient condition satisfying this equation is the standard matrix eigenvalue problem:
+\begin{equation}
+\label{eq:kpca_standard_eigen}
+\mathbf{K} \boldsymbol{\alpha} = m \lambda \boldsymbol{\alpha}.
+\end{equation}
+
+\subsection{Normalization of Eigenvectors in $\mathcal{H}_K$}
+
+The principal axis in $\mathcal{H}_K$ must have unit norm: $\|v\|_{\mathcal{H}_K}^2 = 1$.
+Computing the norm:
+\begin{equation}
+\|v\|_{\mathcal{H}_K}^2 = \left\langle \sum_{i=1}^m \alpha_i \Phi(\mathbf{x}_i), \sum_{j=1}^m \alpha_j \Phi(\mathbf{x}_j) \right\rangle = \boldsymbol{\alpha}^\top \mathbf{K} \boldsymbol{\alpha} = 1.
+\end{equation}
+Using $\mathbf{K} \boldsymbol{\alpha} = m \lambda \boldsymbol{\alpha}$:
+\begin{equation}
+\boldsymbol{\alpha}^\top (m \lambda \boldsymbol{\alpha}) = m \lambda \|\boldsymbol{\alpha}\|_2^2 = 1 \implies \|\boldsymbol{\alpha}\|_2 = \frac{1}{\sqrt{m \lambda}}.
+\end{equation}
+If $\mathbf{a}_k$ is a normalized Euclidean eigenvector of $\mathbf{K}$ ($\|\mathbf{a}_k\|_2 = 1$) with eigenvalue $\gamma_k = m \lambda_k$, then:
+\begin{equation}
+\label{eq:kpca_normalized_alpha}
+\boldsymbol{\alpha}_k = \frac{1}{\sqrt{\gamma_k}} \mathbf{a}_k.
+\end{equation}
+
+\subsection{Centering in the Feature Space}
+
+In general, the feature vectors $\Phi(\mathbf{x}_i)$ are not centered ($\frac{1}{m}\sum \Phi(\mathbf{x}_i) \neq 0$).
+We cannot compute the centered vectors $\tilde{\Phi}(\mathbf{x}) = \Phi(\mathbf{x}) - \frac{1}{m}\sum_{j=1}^m \Phi(\mathbf{x}_j)$ explicitly because $\mathcal{H}_K$ may be infinite-dimensional.
+However, we can compute the \textbf{centered Gram matrix} $\tilde{\mathbf{K}}$ purely algebraically!
+
+\begin{theorem}[Centering Projector for the Gram Matrix]
+\label{thm:centering_projector}
+Let $\mathbf{H} \triangleq \mathbf{I}_m - \frac{1}{m} \mathbf{1}_m \mathbf{1}_m^\top \in \mathbb{R}^{m \times m}$ be the orthogonal centering projection matrix.
+Then the Gram matrix $\tilde{\mathbf{K}}$ of centered features $\tilde{K}_{ij} \triangleq \langle \tilde{\Phi}(\mathbf{x}_i), \tilde{\Phi}(\mathbf{x}_j) \rangle$ is given by:
+\begin{equation}
+\label{eq:centered_gram_matrix}
+\tilde{\mathbf{K}} = \mathbf{H} \mathbf{K} \mathbf{H} = \mathbf{K} - \frac{1}{m} \mathbf{1}_m \mathbf{1}_m^\top \mathbf{K} - \frac{1}{m} \mathbf{K} \mathbf{1}_m \mathbf{1}_m^\top + \frac{1}{m^2} \mathbf{1}_m \mathbf{1}_m^\top \mathbf{K} \mathbf{1}_m \mathbf{1}_m^\top.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By definition:
+\begin{align}
+\tilde{K}_{ij} &= \left\langle \Phi(\mathbf{x}_i) - \frac{1}{m}\sum_{r=1}^m \Phi(\mathbf{x}_r), \; \Phi(\mathbf{x}_j) - \frac{1}{m}\sum_{s=1}^m \Phi(\mathbf{x}_s) \right\rangle \nonumber \\
+&= \langle \Phi(\mathbf{x}_i), \Phi(\mathbf{x}_j) \rangle - \frac{1}{m}\sum_{s=1}^m \langle \Phi(\mathbf{x}_i), \Phi(\mathbf{x}_s) \rangle - \frac{1}{m}\sum_{r=1}^m \langle \Phi(\mathbf{x}_r), \Phi(\mathbf{x}_j) \rangle + \frac{1}{m^2}\sum_{r, s=1}^m \langle \Phi(\mathbf{x}_r), \Phi(\mathbf{x}_s) \rangle \nonumber \\
+&= K_{ij} - \frac{1}{m}\sum_{s=1}^m K_{is} - \frac{1}{m}\sum_{r=1}^m K_{rj} + \frac{1}{m^2}\sum_{r=1}^m \sum_{s=1}^m K_{rs}.
+\end{align}
+Writing this in matrix notation with $(\mathbf{1}_m \mathbf{1}_m^\top)_{ij} = 1$:
+\begin{equation}
+\tilde{\mathbf{K}} = \left( \mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top \right) \mathbf{K} \left( \mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top \right) = \mathbf{H} \mathbf{K} \mathbf{H}.
+\end{equation}
+\end{proof}
+
+\subsection{Projection of Novel Test Points}
+
+To project a novel query point $\mathbf{x} \in \mathcal{X}$ onto the $k$-th non-linear principal axis $v_k$:
+\begin{equation}
+p_k(\mathbf{x}) \triangleq \langle v_k, \tilde{\Phi}(\mathbf{x}) \rangle_{\mathcal{H}_K} = \sum_{i=1}^m \alpha_{k, i} \langle \Phi(\mathbf{x}_i), \tilde{\Phi}(\mathbf{x}) \rangle_{\mathcal{H}_K}.
+\end{equation}
+Expanding the centered inner product:
+\begin{equation}
+\label{eq:kpca_projection_formula}
+p_k(\mathbf{x}) = \sum_{i=1}^m \alpha_{k, i} \left( k(\mathbf{x}_i, \mathbf{x}) - \frac{1}{m}\sum_{j=1}^m k(\mathbf{x}_j, \mathbf{x}) - \frac{1}{m}\sum_{r=1}^m k(\mathbf{x}_i, \mathbf{x}_r) + \frac{1}{m^2}\sum_{r, s=1}^m k(\mathbf{x}_r, \mathbf{x}_s) \right).
+\end{equation}
+
+\section{Kernel Fisher Discriminant Analysis (KFD)}
+\label{sec:kfd}
+
+Fisher Linear Discriminant Analysis (Stage 1, Lecture 1.5) finds a projection vector $\mathbf{w}$ maximizing the Rayleigh quotient of between-class to within-class scatter:
+\begin{equation}
+J(\mathbf{w}) = \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}.
+\end{equation}
+Mika et al. (1999) generalized this to RKHS as \textbf{Kernel Fisher Discriminant Analysis}.
+
+\subsection{Scatter Operators in $\mathcal{H}_K$}
+
+Let $S_1 = \{\mathbf{x}_1^{(1)}, \dots, \mathbf{x}_{m_1}^{(1)}\}$ and $S_2 = \{\mathbf{x}_1^{(2)}, \dots, \mathbf{x}_{m_2}^{(2)}\}$ with $m = m_1 + m_2$.
+The class mean elements in $\mathcal{H}_K$ are:
+\begin{equation}
+\mathbf{m}_1 \triangleq \frac{1}{m_1} \sum_{i=1}^{m_1} \Phi(\mathbf{x}_i^{(1)}), \qquad \mathbf{m}_2 \triangleq \frac{1}{m_2} \sum_{i=1}^{m_2} \Phi(\mathbf{x}_i^{(2)}).
+\end{equation}
+The between-class scatter operator is $S_B^\Phi \triangleq (\mathbf{m}_1 - \mathbf{m}_2) \otimes (\mathbf{m}_1 - \mathbf{m}_2)$.
+The within-class scatter operator is:
+\begin{equation}
+S_W^\Phi \triangleq \sum_{c \in \{1, 2\}} \sum_{i=1}^{m_c} (\Phi(\mathbf{x}_i^{(c)}) - \mathbf{m}_c) \otimes (\Phi(\mathbf{x}_i^{(c)}) - \mathbf{m}_c).
+\end{equation}
+We wish to maximize the functional Rayleigh quotient:
+\begin{equation}
+\label{eq:kfd_rayleigh_quotient}
+J(w) \triangleq \frac{\langle w, S_B^\Phi w \rangle_{\mathcal{H}_K}}{\langle w, S_W^\Phi w \rangle_{\mathcal{H}_K}}.
+\end{equation}
+By the Representer Theorem, the optimal projection vector $w \in \mathcal{H}_K$ lies in the span of the training features:
+\begin{equation}
+w = \sum_{i=1}^m \alpha_i \Phi(\mathbf{x}_i).
+\end{equation}
+
+\subsection{The Generalized Matrix Eigenvalue Problem}
+
+Define the vector $\mathbf{M} \in \mathbb{R}^m$ by:
+\begin{equation}
+M_i \triangleq \langle \Phi(\mathbf{x}_i), \mathbf{m}_1 - \mathbf{m}_2 \rangle = \frac{1}{m_1} \sum_{j=1}^{m_1} k(\mathbf{x}_i, \mathbf{x}_j^{(1)}) - \frac{1}{m_2} \sum_{j=1}^{m_2} k(\mathbf{x}_i, \mathbf{x}_j^{(2)}).
+\end{equation}
+Then the numerator of Equation~\eqref{eq:kfd_rayleigh_quotient} is:
+\begin{equation}
+\langle w, (\mathbf{m}_1 - \mathbf{m}_2) \rangle^2 = \left( \sum_{i=1}^m \alpha_i M_i \right)^2 = \boldsymbol{\alpha}^\top (\mathbf{M} \mathbf{M}^\top) \boldsymbol{\alpha}.
+\end{equation}
+Similarly, the denominator is quadratic in $\boldsymbol{\alpha}$:
+\begin{equation}
+\langle w, S_W^\Phi w \rangle = \boldsymbol{\alpha}^\top \mathbf{N} \boldsymbol{\alpha},
+\end{equation}
+where $\mathbf{N} \triangleq \mathbf{K}_1 (\mathbf{I} - \frac{1}{m_1}\mathbf{1}\mathbf{1}^\top) \mathbf{K}_1^\top + \mathbf{K}_2 (\mathbf{I} - \frac{1}{m_2}\mathbf{1}\mathbf{1}^\top) \mathbf{K}_2^\top \in \mathbb{R}^{m \times m}$.
+Because $\mathcal{H}_K$ is infinite-dimensional, $\mathbf{N}$ is typically ill-conditioned or singular.
+Adding Tikhonov regularization $\mathbf{N}_\epsilon \triangleq \mathbf{N} + \epsilon \mathbf{K}$ ensures strict invertibility:
+\begin{equation}
+\label{eq:kfd_generalized_eigen}
+(\mathbf{M} \mathbf{M}^\top) \boldsymbol{\alpha} = \lambda (\mathbf{N} + \epsilon \mathbf{K}) \boldsymbol{\alpha}.
+\end{equation}
+Since $\mathbf{M} \mathbf{M}^\top \boldsymbol{\alpha}$ is in the direction of $\mathbf{M}$, the optimal coefficient vector is obtained in closed form:
+\begin{equation}
+\label{eq:kfd_optimal_solution}
+\boldsymbol{\alpha}^* = (\mathbf{N} + \epsilon \mathbf{K})^{-1} \mathbf{M}.
+\end{equation}
+
+\section{Analytical Derivation Checkpoints and Problems}
+\label{sec:analytical_problems}
+
+\begin{exercise}[Orthogonal Decomposition with Non-Convex Empirical Loss]
+Consider the 0-1 step loss $\ell_{0-1}(y, \hat{y}) = \mathbf{1}_{\{y \hat{y} < 0\}}$, which is discontinuous and highly non-convex.
+\begin{enumerate}
+    \item Does the Representer Theorem (Theorem~\ref{thm:representer_theorem}) guarantee that any minimizer of $\sum_{i=1}^m \ell_{0-1}(y_i, f(\mathbf{x}_i)) + \lambda \|f\|_{\mathcal{H}_K}^2$ lies in $\operatorname{span}\{k(\cdot, \mathbf{x}_i)\}$?
+    \item Carefully trace each step of the proof to determine where, if anywhere, convexity of $\mathcal{E}$ was assumed.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Equivalence of KRR and OLS in Infinite Feature Dimensions]
+Let $\Phi: \mathbb{R}^d \to \ell^2(\mathbb{N})$ be a feature map with $k(\mathbf{x}, \mathbf{x}') = \langle \Phi(\mathbf{x}), \Phi(\mathbf{x}') \rangle_{\ell^2}$.
+Let $\mathbf{\Phi} = [\Phi(\mathbf{x}_1), \dots, \Phi(\mathbf{x}_m)]^\top$ be the $m \times \infty$ design matrix.
+\begin{enumerate}
+    \item Write down the primal ridge regression normal equations for the infinite-dimensional weight vector $w \in \ell^2$.
+    \item Prove using the Woodbury operator identity that:
+    \begin{equation}
+    w^* = (\mathbf{\Phi}^\top \mathbf{\Phi} + \lambda \mathcal{I})^{-1} \mathbf{\Phi}^\top \mathbf{y} = \mathbf{\Phi}^\top (\mathbf{\Phi} \mathbf{\Phi}^\top + \lambda \mathbf{I}_m)^{-1} \mathbf{y}.
+    \end{equation}
+    \item Deduce that $w^* = \sum_{i=1}^m \alpha_i \Phi(\mathbf{x}_i)$ with $\boldsymbol{\alpha} = (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y}$, reproducing the KRR solution directly from primal operator algebra!
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Effective Degrees of Freedom for Power-Law Kernels]
+Suppose the eigenvalues of the Gram matrix decay as a power law: $\mu_k = C k^{-2s}$ for $s > 1/2$.
+\begin{enumerate}
+    \item Approximate the sum $d_{\mathrm{eff}}(\lambda) = \sum_{k=1}^\infty \frac{C k^{-2s}}{C k^{-2s} + \lambda}$ by an integral.
+    \item Compute the asymptotic scaling of $d_{\mathrm{eff}}(\lambda)$ as a function of $\lambda \to 0^+$.
+    \item Show that $d_{\mathrm{eff}}(\lambda) = \Theta(\lambda^{-1/(2s)})$, and interpret this result physically in terms of the effective number of resolved Fourier modes.
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Kimeldorf, George; Wahba, Grace} (\textit{Some Results on Tchebycheffian Spline Functions}), Journal of Mathematical Analysis and Applications 1971:
+    \begin{itemize}
+        \item The original paper proving the Representer Theorem for spline interpolation in RKHS.
+    \end{itemize}
+    \item \textbf{Schölkopf, Bernhard; Herbrich, Ralf; Smola, Alexander} (\textit{A Generalized Representer Theorem}), Computational Learning Theory (COLT) 2001:
+    \begin{itemize}
+        \item The definitive proof generalizing the Representer Theorem to arbitrary non-convex loss functions and strictly monotonic regularizers.
+    \end{itemize}
+    \item \textbf{Schölkopf, Bernhard; Smola, Alexander; Müller, Klaus-Robert} (\textit{Nonlinear Component Analysis as a Kernel Eigenvalue Problem}), Neural Computation 1998:
+    \begin{itemize}
+        \item The seminal paper introducing Kernel PCA and algebraic centering projectors.
+    \end{itemize}
+    \item \textbf{Saunders, Craig; Gammerman, Alex; Vovk, Vladimir} (\textit{Ridge Regression Learning with Kernel Machines}), ICML 1998:
+    \begin{itemize}
+        \item Formulation and closed-form derivation of Kernel Ridge Regression.
+    \end{itemize}
+    \item \textbf{Mika, Sebastian; Rätsch, Gunnar; Weston, Jason; Schölkopf, Bernhard; Müller, Klaus-Robert} (\textit{Fisher Discriminant Analysis with Kernels}), IEEE NNSP 1999:
+    \begin{itemize}
+        \item Derivation of Kernel Fisher Discriminant Analysis and regularization of the within-class scatter operator.
+    \end{itemize}
+    \item \textbf{Mohri, Mehryar; Rostamizadeh, Afshin; Talwalkar, Ameet} (\textit{Foundations of Machine Learning}), MIT Press 2018:
+    \begin{itemize}
+        \item Chapter 5.4 (\textit{The Representer Theorem}), pp. 118--124 (\texttt{mohri\_mehryar\_afshin\_rostamizadeh\_and\_ameet\_talwal\_p0118}).
+    \end{itemize}
+\end{itemize}
+
+\end{document}

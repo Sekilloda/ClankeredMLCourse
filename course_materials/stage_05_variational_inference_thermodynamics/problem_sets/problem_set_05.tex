@@ -1,0 +1,105 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Analytical Problem Set 5: Free Energy Bounds, Mean-Field CAVI, and Stochastic Gradients}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This analytical problem set tests rigorous theoretical mastery of the Expectation-Maximization algorithm as thermodynamic coordinate ascent, mean-field cavity approximations, non-equilibrium work dissipation, conditionally conjugate exponential family updates, and black-box stochastic gradient estimators. Problems demand complete first-principles derivations, information-geometric proofs, and analytical variance evaluations.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{problem}[EM for the Multivariate Student-t Distribution as a Gaussian Scale Mixture]
+The multivariate Student-t distribution with $\nu > 0$ degrees of freedom is a robust heavy-tailed alternative to the Gaussian.
+It can be represented hierarchically as a continuous scale mixture of Gaussians:
+\begin{align}
+u_i &\sim \text{Gamma}\left( \frac{\nu}{2}, \frac{\nu}{2} \right), \\
+\mathbf{x}_i \mid u_i &\sim \mathcal{N}\left( \boldsymbol{\mu}, \frac{1}{u_i} \mathbf{\Sigma} \right), \quad i \in \{1, \dots, N\},
+\end{align}
+where $\mathbf{x}_i \in \mathbb{R}^D$, $\boldsymbol{\mu} \in \mathbb{R}^D$, $\mathbf{\Sigma} \succ \mathbf{0}$, and $p(u) = \frac{(\nu/2)^{\nu/2}}{\Gamma(\nu/2)} u^{\nu/2 - 1} e^{-\nu u / 2}$.
+Here, the scale variables $u_i > 0$ are unobserved latent variables.
+\begin{enumerate}[(a)]
+    \item Formulate the complete-data log-likelihood $\ln p(\mathbf{X}, \mathbf{u} \mid \boldsymbol{\mu}, \mathbf{\Sigma}, \nu)$ for an i.i.d. dataset $\mathbf{X} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$.
+    \item In the E-step, show that the posterior distribution of the latent scale $p(u_i \mid \mathbf{x}_i, \boldsymbol{\mu}^{(t)}, \mathbf{\Sigma}^{(t)})$ is an exact Gamma distribution $\text{Gamma}(a_i, b_i)$.
+    Compute the posterior expectation $\hat{u}_i \triangleq \mathbb{E}[u_i \mid \mathbf{x}_i]$ in terms of the Mahalanobis distance $\Delta_i^2 = (\mathbf{x}_i - \boldsymbol{\mu}^{(t)})^\top (\mathbf{\Sigma}^{(t)})^{-1} (\mathbf{x}_i - \boldsymbol{\mu}^{(t)})$.
+    \item In the M-step, derive the closed-form updates for the mean $\boldsymbol{\mu}^{(t+1)}$ and scale matrix $\mathbf{\Sigma}^{(t+1)}$ by maximizing the expected complete-data log-likelihood $\mathcal{Q}$.
+    Explain physically how $\hat{u}_i$ acts as an automatic down-weighting mechanism for outliers.
+    \item Evaluate the missing information matrix $\mathbf{I}_{\text{miss}}$ and discuss the asymptotic rate of convergence of EM as $\nu \to \infty$ (Gaussian limit) versus $\nu \to 1$ (Cauchy limit).
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Mean-Field Variational Inference for Bayesian Matrix Factorization and ARD]
+Consider an observed data matrix $\mathbf{X} \in \mathbb{R}^{N \times D}$ modeled via low-rank latent factors $\mathbf{Z} \in \mathbb{R}^{N \times K}$ and loading matrix $\mathbf{W} \in \mathbb{R}^{D \times K}$ with $K < \min(N, D)$:
+\begin{equation}
+\mathbf{x}_n = \mathbf{W} \mathbf{z}_n + \boldsymbol{\epsilon}_n, \quad \boldsymbol{\epsilon}_n \sim \mathcal{N}\left( \mathbf{0}, \tau^{-1} \mathbf{I}_D \right), \quad n \in \{1, \dots, N\},
+\end{equation}
+with independent latent priors $\mathbf{z}_n \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_K)$.
+To implement Automatic Relevance Determination (ARD), we assign independent Gaussian priors to each column $\mathbf{w}_k$ of $\mathbf{W}$ governed by precision hyperparameter $\alpha_k$:
+\begin{equation}
+p(\mathbf{W} \mid \boldsymbol{\alpha}) = \prod_{k=1}^K \left( \frac{\alpha_k}{2\pi} \right)^{D/2} \exp\left( -\frac{\alpha_k}{2} \|\mathbf{w}_k\|_2^2 \right), \quad p(\alpha_k) = \text{Gamma}(\alpha_k \mid a_0, b_0).
+\end{equation}
+We adopt the mean-field variational family $q(\mathbf{Z}, \mathbf{W}, \boldsymbol{\alpha}) = \left( \prod_{n=1}^N q(\mathbf{z}_n) \right) \left( \prod_{d=1}^D q(\mathbf{w}_{d\cdot}) \right) \prod_{k=1}^K q(\alpha_k)$.
+\begin{enumerate}[(a)]
+    \item Using the CAVI master equation, prove that the optimal factor $q^*(\mathbf{z}_n)$ is a multivariate Gaussian $\mathcal{N}(\mathbf{m}_n, \mathbf{\Sigma}_{\mathbf{z}})$.
+    Derive the closed-form expressions for $\mathbf{\Sigma}_{\mathbf{z}}$ and $\mathbf{m}_n$.
+    \item Prove that the optimal factor $q^*(\mathbf{w}_{d\cdot})$ for the $d$-th row of $\mathbf{W}$ is a multivariate Gaussian $\mathcal{N}(\mathbf{r}_d, \mathbf{\Sigma}_{\mathbf{w}})$.
+    Derive the closed-form expressions for $\mathbf{\Sigma}_{\mathbf{w}}$ and $\mathbf{r}_d$.
+    \item Prove that $q^*(\alpha_k) = \text{Gamma}(a_k, b_k)$, and derive the parameter updates $(a_k, b_k)$.
+    \item Show that if a latent dimension $k$ does not contribute to explaining the variance of $\mathbf{X}$, its expected precision $\mathbb{E}[\alpha_k] \to \infty$, driving the entire $k$-th column of $\mathbf{W}$ to zero and pruning the dimension.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Non-Equilibrium Work Distributions and the Jarzynski Equality in Harmonic Traps]
+A Brownian particle in one dimension is trapped in a time-dependent harmonic potential $\mathcal{U}(x, t) = \frac{1}{2} k(t) x^2$, where the stiffness parameter is continuously varied from $k(0) = k_0$ to $k(\tau) = k_1$ over duration $\tau$.
+The system is in initial thermal equilibrium at inverse temperature $\beta$.
+The microscopic work performed along a trajectory is $W = \int_0^\tau \frac{1}{2} \dot{k}(t) x(t)^2 dt$.
+\begin{enumerate}[(a)]
+    \item Compute the exact equilibrium Helmholtz free energy difference $\Delta F = F(k_1) - F(k_0)$.
+    \item In the instantaneous limit $\tau \to 0^+$ (sudden jump from $k_0$ to $k_1$ before the particle has time to move), the work performed is $W = \frac{1}{2}(k_1 - k_0) x_0^2$, where $x_0 \sim \mathcal{N}\left( 0, \frac{1}{\beta k_0} \right)$.
+    Compute the probability density function of work $P(W)$.
+    \item Evaluate the non-equilibrium work expectation $\left\langle e^{-\beta W} \right\rangle$ under $P(W)$, and prove that it matches $e^{-\beta \Delta F}$ identically, verifying the Jarzynski equality.
+    \item Compute the average dissipated work $\langle W_{\text{diss}} \rangle = \langle W \rangle - \Delta F$, and verify that $\langle W_{\text{diss}} \rangle \ge 0$, with equality if and only if $k_1 = k_0$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Analytical Variance Comparison: Score Function vs. Pathwise Reparameterization]
+Consider estimating the gradient $g = \nabla_\phi \mathbb{E}_{q_\phi}[f(z)]$ where $f(z) = e^{\alpha z}$ ($\alpha \neq 0$), and $q_\phi(z) = \mathcal{N}(\mu, \sigma^2)$ with parameter $\phi = \mu$.
+\begin{enumerate}[(a)]
+    \item Using the moment-generating function of the Gaussian distribution, compute the exact analytical gradient $g = \nabla_\mu \mathbb{E}_q[e^{\alpha z}]$.
+    \item Formulate the Score Function estimator $\hat{g}_{\text{score}} = e^{\alpha z} \left( \frac{z - \mu}{\sigma^2} \right)$.
+    Using Gaussian expectations, compute its exact theoretical variance $\operatorname{Var}(\hat{g}_{\text{score}})$.
+    \item Formulate the Pathwise Reparameterization estimator $\hat{g}_{\text{path}} = \alpha e^{\alpha (\mu + \sigma \epsilon)}$ where $\epsilon \sim \mathcal{N}(0, 1)$.
+    Compute its exact theoretical variance $\operatorname{Var}(\hat{g}_{\text{path}})$.
+    \item Prove that the ratio of variances satisfies:
+    \begin{equation}
+    \frac{\operatorname{Var}(\hat{g}_{\text{score}})}{\operatorname{Var}(\hat{g}_{\text{path}})} = 1 + \frac{1}{\alpha^2 \sigma^2}.
+    \end{equation}
+    Analyze the behavior of this ratio as $\alpha \to 0$ or $\sigma \to 0$, providing an ironclad mathematical explanation for why the pathwise estimator is unconditionally superior.
+\end{enumerate}
+\end{problem}
+
+\end{document}

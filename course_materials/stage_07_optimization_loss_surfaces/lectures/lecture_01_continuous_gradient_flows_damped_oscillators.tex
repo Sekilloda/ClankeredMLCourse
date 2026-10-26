@@ -1,0 +1,1079 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Lecture 7.1: Continuous Gradient Flows, Dissipative Mechanics, and the Damped Harmonic Oscillator}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture establishes an exhaustive, mathematically rigorous foundation for optimization dynamics in machine learning, treating gradient-based parameter updates as continuous physical flows and dissipative Hamiltonian systems. We begin by examining the physical scaffolding of continuous-time gradient flows, contrasting Aristotelian overdamped kinematics in viscous media with second-order Newtonian inertial mechanics. We prove the existence, uniqueness, and Lyapunov stability of gradient trajectories under Cauchy-Lipschitz conditions, establishing global exponential convergence under the Polyak-Łojasiewicz (PL) inequality and characterizing the Kurdyka-Łojasiewicz geometric geometry. We dissect the discretization dilemma of standard gradient descent, proving how Forward Euler integration induces catastrophic numerical stiffness and an $\mathcal{O}(\kappa)$ iteration complexity in anisotropic potential ravines. We then formulate Polyak's classical Heavy-Ball momentum as a damped physical harmonic oscillator with linear friction. By transforming the discrete two-step recurrence into a spectral transfer matrix on phase space, we derive the celebrated Polyak Optimal Tuning Theorem, demonstrating how critical damping accelerates convergence from the condition number $\kappa$ to $\sqrt{\kappa}$. Finally, we investigate the phase space energy dissipation rate, the geometric pathology of momentum on non-convex landscapes (including the Lessard-Recht-Packard limit cycle phenomenon), and provide comprehensive analytical exercises.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Overdamped Dynamics vs. Inertial Mechanics}
+\label{sec:physical_scaffolding}
+
+In classical classical mechanics, the dynamics of a physical particle of mass $m > 0$ moving through a continuous configuration space $\mathbb{R}^D$ under the influence of a conservative potential energy field $V: \mathbb{R}^D \to \mathbb{R}$ and a phenomenological viscous damping force is governed by Newton's second law:
+\begin{equation}
+\label{eq:newton_second_law}
+m \ddot{\mathbf{w}}(t) + \mathbf{F}_{\text{diss}}(\dot{\mathbf{w}}(t)) + \nabla V(\mathbf{w}(t)) = \mathbf{0},
+\end{equation}
+where $\mathbf{w}(t) \in \mathbb{R}^D$ denotes the generalized position vector of the particle at time $t \ge 0$, $\dot{\mathbf{w}}(t) \triangleq \frac{d\mathbf{w}}{dt}$ is the velocity vector, $\ddot{\mathbf{w}}(t) \triangleq \frac{d^2\mathbf{w}}{dt^2}$ is the acceleration vector, and $\nabla V(\mathbf{w}) = \left(\frac{\partial V}{\partial w_1}, \dots, \frac{\partial V}{\partial w_D}\right)^\top$ represents the conservative force field acting against the particle.
+
+When the viscous dissipation arises from linear Stokes drag—characteristic of laminar fluid flow at infinitesimal Reynolds numbers—the dissipative force takes the linear form:
+\begin{equation}
+\label{eq:stokes_drag}
+\mathbf{F}_{\text{diss}}(\dot{\mathbf{w}}) = \gamma \dot{\mathbf{w}}(t),
+\end{equation}
+where $\gamma > 0$ represents the macroscopic coefficient of friction.
+Equation~\eqref{eq:newton_second_law} can be derived variationally by augmenting the classical Lagrangian $L(\mathbf{w}, \dot{\mathbf{w}}) = \frac{1}{2}m \|\dot{\mathbf{w}}\|^2 - V(\mathbf{w})$ with Rayleigh's dissipation function $\mathcal{R}(\dot{\mathbf{w}}) = \frac{1}{2}\gamma \|\dot{\mathbf{w}}\|^2$ via the Euler-Lagrange-Rayleigh equations of motion:
+\begin{equation}
+\label{eq:euler_lagrange_rayleigh}
+\frac{d}{dt}\left( \frac{\partial L}{\partial \dot{\mathbf{w}}} \right) - \frac{\partial L}{\partial \mathbf{w}} + \frac{\partial \mathcal{R}}{\partial \dot{\mathbf{w}}} = \mathbf{0}.
+\end{equation}
+
+\subsection{The Aristotelian Overdamped Limit}
+In the physical regime where the viscous damping is overwhelmingly dominant compared to the inertial terms—such as a microscopic bacterium swimming through glycerol, or a colloidal particle suspended in highly viscous oil—the mass of the particle becomes negligible ($m \to 0$).
+Under this singular asymptotic perturbation, the inertial term $m \ddot{\mathbf{w}}(t)$ vanishes, reducing second-order Newtonian mechanics to first-order Aristotelian kinematics:
+\begin{equation}
+\label{eq:aristotelian_flow}
+\gamma \dot{\mathbf{w}}(t) = -\nabla V(\mathbf{w}(t)).
+\end{equation}
+By rescaling the continuous temporal coordinate $\tau \triangleq t / \gamma$, and identifying the physical potential energy $V(\mathbf{w})$ with the empirical risk or loss function $\mathcal{L}(\mathbf{w})$ of a parameterized machine learning model, Equation~\eqref{eq:aristotelian_flow} transforms into the canonical \textbf{Continuous Gradient Flow}:
+\begin{equation}
+\label{eq:continuous_gradient_flow}
+\frac{d\mathbf{w}}{dt} = -\nabla \mathcal{L}(\mathbf{w}(t)), \quad \mathbf{w}(0) = \mathbf{w}_0 \in \mathbb{R}^D.
+\end{equation}
+
+In this overdamped regime, the particle possesses zero memory, zero momentum, and zero kinetic persistence.
+The velocity vector $\dot{\mathbf{w}}(t)$ is tied instantaneously and rigidly to the local negative gradient field $-\nabla \mathcal{L}(\mathbf{w}(t))$.
+If the potential landscape features a narrow, asymmetric valley—an anisotropic quadratic bowl whose cross-sectional curvature along an orthogonal transverse direction is $10^4$ times steeper than the longitudinal valley floor—the overdamped particle suffers a fundamental geometric pathology.
+Because the gradient vector is perpendicular to the equipotential level contours, $-\nabla \mathcal{L}(\mathbf{w})$ points almost entirely toward the opposite valley wall rather than along the gentle longitudinal axis toward the global minimum.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+  \begin{axis}[
+      title={\textbf{Phase Space Trajectories: Overdamped vs. Inertial Flow}},
+      xlabel={$w_1$ (Slow Coordinate, $\lambda_1 = 1$)},
+      ylabel={$w_2$ (Fast Stiff Coordinate, $\lambda_2 = 25$)},
+      xmin=-3.5, xmax=3.5,
+      ymin=-2.0, ymax=2.0,
+      axis lines=center,
+      axis on top=true,
+      domain=-3.2:3.2,
+      view={0}{90}
+    ]
+    % Level curves of 0.5 * (w_1^2 + 25 * w_2^2)
+    \addplot[domain=-3:3, samples=100, color=gray!40, thick] {sqrt(max(0, (2 - 0.5*x^2)/12.5))};
+    \addplot[domain=-3:3, samples=100, color=gray!40, thick] {-sqrt(max(0, (2 - 0.5*x^2)/12.5))};
+    \addplot[domain=-3:3, samples=100, color=gray!60, thick] {sqrt(max(0, (6 - 0.5*x^2)/12.5))};
+    \addplot[domain=-3:3, samples=100, color=gray!60, thick] {-sqrt(max(0, (6 - 0.5*x^2)/12.5))};
+    \addplot[domain=-3:3, samples=100, color=gray!80, thick] {sqrt(max(0, (12 - 0.5*x^2)/12.5))};
+    \addplot[domain=-3:3, samples=100, color=gray!80, thick] {-sqrt(max(0, (12 - 0.5*x^2)/12.5))};
+
+    % Discrete Gradient Descent Zig-zag path (Forward Euler)
+    \draw[red, thick, ->] (axis cs:-3.0, 1.2) -- (axis cs:-2.7, -0.9);
+    \draw[red, thick, ->] (axis cs:-2.7, -0.9) -- (axis cs:-2.43, 0.68);
+    \draw[red, thick, ->] (axis cs:-2.43, 0.68) -- (axis cs:-2.18, -0.51);
+    \draw[red, thick, ->] (axis cs:-2.18, -0.51) -- (axis cs:-1.96, 0.38);
+    \draw[red, thick, ->] (axis cs:-1.96, 0.38) -- (axis cs:-1.76, -0.29);
+    \node[red, above] at (axis cs:-2.2, 0.9) {\footnotesize Forward Euler (Zig-zag)};
+
+    % Inertial Momentum Path (Smooth curve)
+    \draw[blue!80!black, ultra thick, ->] (axis cs:-3.0, 1.2) 
+      .. controls (axis cs:-2.2, -0.4) and (axis cs:-1.2, 0.1) .. (axis cs:0.0, 0.0);
+    \node[blue!80!black, below] at (axis cs:-1.0, -0.3) {\footnotesize Heavy-Ball Momentum};
+
+    \node[circle, fill=black, inner sep=1.5pt] at (axis cs:0,0) {};
+    \node[below right] at (axis cs:0,0) {$\mathbf{w}^* = \mathbf{0}$};
+  \end{axis}
+\end{tikzpicture}
+\caption{Trajectory comparison in an ill-conditioned anisotropic quadratic potential $\mathcal{L}(w_1, w_2) = \frac{1}{2}w_1^2 + \frac{25}{2}w_2^2$ ($\kappa = 25$). Discrete gradient descent with forward Euler exhibits severe orthogonal oscillation (zig-zagging) constrained by the maximum curvature $\lambda_2$. Polyak heavy-ball momentum accumulates directional kinetic velocity along the low-curvature valley floor while dynamically canceling high-frequency transverse vibrations.}
+\label{fig:trajectory_comparison}
+\end{figure}
+
+\subsection{The Newtonian Inertial Paradigm}
+To surmount the geometric limitations of Aristotelian overdamping, classical momentum reinstates the physical inertial mass $m > 0$.
+The particle is no longer an inertialess point blown passively by potential winds; it possesses kinetic momentum $\mathbf{p} = m \dot{\mathbf{w}}$.
+When moving through an anisotropic ravine, high-frequency orthogonal forces cancel out through destructive interference over time, while persistent, unidirectional forces along the flat valley floor integrate constructively into substantial macroscopic velocity.
+Understanding this physical transition requires establishing the continuous mathematical foundations of gradient flows before introducing discrete momentum integration.
+
+---
+
+\section{Continuous-Time Gradient Flows and Lyapunov Stability}
+\label{sec:continuous_gradient_flows}
+
+We begin by formalizing continuous-time gradient flows in an arbitrary Hilbert space $\mathcal{H} \cong \mathbb{R}^D$ equipped with standard Euclidean inner product $\langle \mathbf{u}, \mathbf{v} \rangle = \mathbf{u}^\top \mathbf{v}$ and induced norm $\|\mathbf{u}\| = \sqrt{\langle \mathbf{u}, \mathbf{u} \rangle}$.
+
+\begin{definition}[$L$-Smooth Loss Function]
+A continuously differentiable objective function $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ is said to be $L$-smooth (or $L$-Lipschitz gradient) if there exists a finite constant $L \in (0, \infty)$ such that for all $\mathbf{u}, \mathbf{v} \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:lipschitz_gradient}
+\|\nabla \mathcal{L}(\mathbf{u}) - \nabla \mathcal{L}(\mathbf{v})\| \le L \|\mathbf{u} - \mathbf{v}\|.
+\end{equation}
+Equivalently, if $\mathcal{L} \in C^2(\mathbb{R}^D)$, the spectral norm of the Hessian operator is uniformly bounded:
+\begin{equation}
+\label{eq:hessian_spectral_bound}
+\sup_{\mathbf{w} \in \mathbb{R}^D} \|\nabla^2 \mathcal{L}(\mathbf{w})\|_{\text{op}} = \sup_{\mathbf{w} \in \mathbb{R}^D} \lambda_{\max}(\nabla^2 \mathcal{L}(\mathbf{w})) \le L.
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Existence and Uniqueness of Global Flows]
+\label{thm:picard_lindelof_flow}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be $L$-smooth and lower bounded ($\inf_{\mathbf{w}} \mathcal{L}(\mathbf{w}) = \mathcal{L}^* > -\infty$).
+Then, for every initial condition $\mathbf{w}_0 \in \mathbb{R}^D$, there exists a unique, globally defined, continuously differentiable trajectory $\mathbf{w} \in C^1([0, \infty); \mathbb{R}^D)$ satisfying the initial value problem:
+\begin{equation}
+\label{eq:ivp_gradient_flow}
+\dot{\mathbf{w}}(t) = -\nabla \mathcal{L}(\mathbf{w}(t)), \quad \mathbf{w}(0) = \mathbf{w}_0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+The vector field $\mathbf{f}(\mathbf{w}) \triangleq -\nabla \mathcal{L}(\mathbf{w})$ is globally Lipschitz continuous on $\mathbb{R}^D$ with Lipschitz constant $L$ by Equation~\eqref{eq:lipschitz_gradient}.
+By the classical Picard-Lindelöf (Cauchy-Lipschitz) theorem on Banach spaces, there exists a unique local solution $\mathbf{w}(t)$ on an interval $[0, T_{\max})$.
+Furthermore, along any solution trajectory, we evaluate the total time derivative of $\mathcal{L}(\mathbf{w}(t))$ using the multivariable chain rule:
+\begin{equation}
+\label{eq:loss_decay_proof}
+\frac{d}{dt}\mathcal{L}(\mathbf{w}(t)) = \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle = \langle \nabla \mathcal{L}(\mathbf{w}(t)), -\nabla \mathcal{L}(\mathbf{w}(t)) \rangle = -\|\nabla \mathcal{L}(\mathbf{w}(t))\|^2 \le 0.
+\end{equation}
+Integrating Equation~\eqref{eq:loss_decay_proof} from $t = 0$ to any $T < T_{\max}$ yields:
+\begin{equation}
+\label{eq:integrated_dissipation}
+\mathcal{L}(\mathbf{w}(T)) + \int_0^T \|\nabla \mathcal{L}(\mathbf{w}(t))\|^2 \, dt = \mathcal{L}(\mathbf{w}_0).
+\end{equation}
+Since $\mathcal{L}(\mathbf{w}(T)) \ge \mathcal{L}^*$, the integral $\int_0^T \|\nabla \mathcal{L}(\mathbf{w}(t))\|^2 dt \le \mathcal{L}(\mathbf{w}_0) - \mathcal{L}^* < \infty$ remains uniformly bounded for all $T$.
+Hence, the velocity $\|\dot{\mathbf{w}}(t)\| = \|\nabla \mathcal{L}(\mathbf{w}(t))\|$ is square-integrable on $[0, T_{\max})$, precluding finite-time blowup ($\lim_{t \to T_{\max}} \|\mathbf{w}(t)\| = \infty$).
+By the continuation theorem for ordinary differential equations, the maximal existence time is infinite: $T_{\max} = \infty$.
+\end{proof}
+
+\subsection{Lyapunov Functions and Asymptotic Stability}
+Equation~\eqref{eq:loss_decay_proof} demonstrates that the objective function $\mathcal{L}(\mathbf{w})$ acts as a natural \textbf{Lyapunov function} for the continuous gradient system.
+
+\begin{definition}[Lyapunov Function]
+Let $\mathbf{w}^* \in \mathbb{R}^D$ be a stationary point ($\nabla \mathcal{L}(\mathbf{w}^*) = \mathbf{0}$). A continuously differentiable function $V: \mathbb{R}^D \to \mathbb{R}$ is a Lyapunov function for the dynamical system $\dot{\mathbf{w}} = \mathbf{f}(\mathbf{w})$ in an open neighborhood $\mathcal{U} \subset \mathbb{R}^D$ of $\mathbf{w}^*$ if:
+\begin{enumerate}
+    \item $V(\mathbf{w}^*) = 0$ and $V(\mathbf{w}) > 0$ for all $\mathbf{w} \in \mathcal{U} \setminus \{\mathbf{w}^*\}$.
+    \item $\dot{V}(\mathbf{w}) \triangleq \langle \nabla V(\mathbf{w}), \mathbf{f}(\mathbf{w}) \rangle \le 0$ for all $\mathbf{w} \in \mathcal{U}$.
+\end{enumerate}
+If $\dot{V}(\mathbf{w}) < 0$ for all $\mathbf{w} \in \mathcal{U} \setminus \{\mathbf{w}^*\}$, the equilibrium $\mathbf{w}^*$ is said to be \textbf{asymptotically stable}.
+\end{definition}
+
+For continuous gradient flows, choosing $V(\mathbf{w}) = \mathcal{L}(\mathbf{w}) - \mathcal{L}(\mathbf{w}^*)$ yields $\dot{V}(\mathbf{w}) = -\|\nabla \mathcal{L}(\mathbf{w})\|^2 \le 0$.
+By LaSalle's Invariance Principle, every bounded trajectory converges asymptotically to the largest invariant subset contained within the set of stationary points $\{\mathbf{w} \in \mathbb{R}^D \mid \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}\}$.
+
+\subsection{The Polyak-Łojasiewicz (PL) Inequality and Exponential Rates}
+Monotonic decrease alone does not guarantee a fast convergence rate.
+To establish exponential (linear in log scale) convergence of continuous gradient flows without requiring global convexity, we invoke the functional inequality introduced independently by Boris Polyak (1963) and Stanisław Łojasiewicz (1963).
+
+\begin{definition}[Polyak-Łojasiewicz (PL) Condition]
+A differentiable function $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ with infimum $\mathcal{L}^* = \inf_{\mathbf{w}} \mathcal{L}(\mathbf{w}) > -\infty$ satisfies the Polyak-Łojasiewicz inequality with modulus $\mu > 0$ if for all $\mathbf{w} \in \mathbb{R}^D$:
+\begin{equation}
+\label{eq:pl_inequality}
+\frac{1}{2}\|\nabla \mathcal{L}(\mathbf{w})\|^2 \ge \mu (\mathcal{L}(\mathbf{w}) - \mathcal{L}^*).
+\end{equation}
+\end{definition}
+
+\begin{remark}
+The PL inequality does not require $\mathcal{L}$ to be convex.
+For instance, the function $f(w) = w^2 + 3\sin^2(w)$ is non-convex on $\mathbb{R}$ but satisfies the PL inequality.
+Crucially, every $\mu$-strongly convex function satisfies the PL inequality with the same parameter $\mu$, but the set of PL functions includes overparameterized non-linear neural networks and low-rank matrix recovery objectives where the set of global minimizers is an entire connected manifold rather than an isolated point.
+\end{remark}
+
+\begin{theorem}[Global Exponential Convergence of Continuous Gradient Flow]
+\label{thm:continuous_pl_convergence}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be $L$-smooth and satisfy the PL inequality~\eqref{eq:pl_inequality} with modulus $\mu > 0$.
+Then, along the unique trajectory of the continuous gradient flow~\eqref{eq:ivp_gradient_flow}, the suboptimality gap decays exponentially:
+\begin{equation}
+\label{eq:exponential_loss_decay}
+\mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \le e^{-2\mu t} (\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*), \quad \forall t \ge 0.
+\end{equation}
+Furthermore, the trajectory has finite arc length and converges to a global minimizer $\mathbf{w}^*$:
+\begin{equation}
+\label{eq:finite_arc_length}
+\int_0^\infty \|\dot{\mathbf{w}}(t)\| \, dt \le \frac{\sqrt{2(\mathcal{L}(\mathbf{w}_0) - \mathcal{L}^*)}}{\sqrt{\mu}} < \infty.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Define the scalar energy gap function $E(t) \triangleq \mathcal{L}(\mathbf{w}(t)) - \mathcal{L}^* \ge 0$.
+Differentiating $E(t)$ with respect to time $t$:
+\begin{equation}
+\frac{dE}{dt} = \langle \nabla \mathcal{L}(\mathbf{w}(t)), \dot{\mathbf{w}}(t) \rangle = -\|\nabla \mathcal{L}(\mathbf{w}(t))\|^2.
+\end{equation}
+Applying the PL inequality~\eqref{eq:pl_inequality}, we obtain the differential inequality:
+\begin{equation}
+\label{eq:diff_ineq_pl}
+\frac{dE}{dt} \le -2\mu E(t).
+\end{equation}
+Multiplying both sides by the integrating factor $e^{2\mu t}$:
+\begin{equation}
+\frac{d}{dt}\left( e^{2\mu t} E(t) \right) = e^{2\mu t}\left( \frac{dE}{dt} + 2\mu E(t) \right) \le 0.
+\end{equation}
+Integrating from $0$ to $t$ establishes Equation~\eqref{eq:exponential_loss_decay}:
+\begin{equation}
+E(t) \le E(0) e^{-2\mu t}.
+\end{equation}
+
+To establish the finite arc length, we compute the instantaneous velocity:
+\begin{equation}
+\|\dot{\mathbf{w}}(t)\| = \|\nabla \mathcal{L}(\mathbf{w}(t))\| = \frac{\|\nabla \mathcal{L}(\mathbf{w}(t))\|^2}{\|\nabla \mathcal{L}(\mathbf{w}(t))\|} = -\frac{1}{\|\nabla \mathcal{L}(\mathbf{w}(t))\|} \frac{dE}{dt}.
+\end{equation}
+From the PL inequality, $\|\nabla \mathcal{L}(\mathbf{w}(t))\| \ge \sqrt{2\mu E(t)}$. Thus:
+\begin{equation}
+\|\dot{\mathbf{w}}(t)\| \le -\frac{1}{\sqrt{2\mu E(t)}} \frac{dE}{dt} = -\sqrt{\frac{2}{\mu}} \frac{d}{dt}\left( \sqrt{E(t)} \right).
+\end{equation}
+Integrating this inequality over $t \in [0, \infty)$:
+\begin{equation}
+\int_0^\infty \|\dot{\mathbf{w}}(t)\| \, dt \le -\sqrt{\frac{2}{\mu}} \left( \lim_{t \to \infty} \sqrt{E(t)} - \sqrt{E(0)} \right) = \sqrt{\frac{2 E(0)}{\mu}} < \infty.
+\end{equation}
+Because the space $\mathbb{R}^D$ is complete and the trajectory has finite arc length, the limit $\lim_{t \to \infty} \mathbf{w}(t) = \mathbf{w}^*$ exists, and $\mathcal{L}(\mathbf{w}^*) = \mathcal{L}^*$.
+\end{proof}
+
+---
+
+\section{The Discretization Dilemma: Forward Euler and Stiffness}
+\label{sec:discretization_dilemma}
+
+Computers cannot execute continuous differential equations directly; they must numerically integrate them using discrete approximations.
+The standard Gradient Descent (GD) algorithm with constant learning rate $\eta > 0$:
+\begin{equation}
+\label{eq:standard_gd}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k), \quad k = 0, 1, 2, \dots
+\end{equation}
+is precisely the classical \textbf{Forward (Explicit) Euler} numerical discretization of the continuous gradient flow $\dot{\mathbf{w}} = -\nabla \mathcal{L}(\mathbf{w})$ with step size $h = \eta$:
+\begin{equation}
+\label{eq:forward_euler_scheme}
+\frac{\mathbf{w}_{k+1} - \mathbf{w}_k}{\eta} = -\nabla \mathcal{L}(\mathbf{w}_k) + \mathcal{O}(\eta).
+\end{equation}
+
+\subsection{Spectral Modal Analysis on Quadratic Landscapes}
+To reveal why Forward Euler fails dramatically in ill-conditioned geometries, consider a canonical strongly convex quadratic potential centered at the origin:
+\begin{equation}
+\label{eq:quadratic_loss}
+\mathcal{L}(\mathbf{w}) = \frac{1}{2} \mathbf{w}^\top \mathbf{A} \mathbf{w},
+\end{equation}
+where $\mathbf{A} \in \mathbb{R}^{D \times D}$ is a symmetric positive definite matrix with spectral decomposition $\mathbf{A} = \mathbf{Q} \mathbf{\Lambda} \mathbf{Q}^\top$, with orthogonal eigenvectors $\mathbf{Q} = [\mathbf{q}_1, \dots, \mathbf{q}_D]$ and ordered eigenvalues:
+\begin{equation}
+0 < \mu = \lambda_1 \le \lambda_2 \le \dots \le \lambda_D = L.
+\end{equation}
+The matrix condition number is defined as the dimensionless ratio:
+\begin{equation}
+\label{eq:condition_number}
+\kappa \triangleq \frac{L}{\mu} = \frac{\lambda_{\max}(\mathbf{A})}{\lambda_{\min}(\mathbf{A})} \ge 1.
+\end{equation}
+
+The gradient is $\nabla \mathcal{L}(\mathbf{w}) = \mathbf{A}\mathbf{w}$.
+Substituting this into discrete gradient descent~\eqref{eq:standard_gd}:
+\begin{equation}
+\label{eq:linear_gd_recursion}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \eta \mathbf{A}\mathbf{w}_k = (\mathbf{I} - \eta \mathbf{A}) \mathbf{w}_k.
+\end{equation}
+Projecting the parameters into the orthonormal eigenbasis of the Hessian via the coordinate transformation $\mathbf{u}_k \triangleq \mathbf{Q}^\top \mathbf{w}_k$:
+\begin{equation}
+\label{eq:decoupled_modal_dynamics}
+u_{i, k+1} = (1 - \eta \lambda_i) u_{i, k}, \quad i = 1, \dots, D.
+\end{equation}
+The $D$-dimensional coupled vector recursion decomposes cleanly into $D$ independent scalar dynamical modes.
+
+\subsection{Numerical Stability Limit and Convergence Rate}
+For the discrete dynamical system~\eqref{eq:decoupled_modal_dynamics} to remain numerically stable and converge to zero ($u_{i, k} \to 0$ as $k \to \infty$) for all modes $i \in \{1, \dots, D\}$, the amplification factor must lie strictly within the open complex unit disk:
+\begin{equation}
+\label{eq:stability_condition}
+|1 - \eta \lambda_i| < 1 \iff -1 < 1 - \eta \lambda_i < 1 \iff 0 < \eta < \frac{2}{\lambda_i}.
+\end{equation}
+Because this condition must hold simultaneously for all eigenvalues, the step size is rigidly capped by the \textbf{stiffest mode} (the direction of maximum curvature):
+\begin{equation}
+\label{eq:max_stepsize}
+\eta < \frac{2}{\lambda_{\max}} = \frac{2}{L}.
+\end{equation}
+
+If $\eta \ge 2/L$, the highest-frequency mode $u_{D, k}$ oscillates with exploding amplitude $|1 - \eta L| \ge 1$, causing catastrophic numerical instability.
+Now, under this rigidly bounded step size, let us evaluate the contraction factor of the slowest mode ($\lambda_1 = \mu$):
+\begin{equation}
+\label{eq:slow_mode_decay}
+u_{1, k+1} = (1 - \eta \mu) u_{1, k}.
+\end{equation}
+To achieve the fastest overall convergence, we must minimize the spectral radius of the iteration operator $\mathbf{T}_{\text{GD}} \triangleq \mathbf{I} - \eta \mathbf{A}$:
+\begin{equation}
+\label{eq:minimax_gd_spectral_radius}
+\rho^*(\mathbf{T}_{\text{GD}}) = \min_{\eta > 0} \max_{i \in \{1, \dots, D\}} |1 - \eta \lambda_i| = \min_{\eta > 0} \max \left\{ 1 - \eta \mu, \, \eta L - 1 \right\}.
+\end{equation}
+The optimal step size $\eta^*$ occurs at the exact balance point where the slowest mode contraction equals the negated fastest mode contraction:
+\begin{equation}
+1 - \eta^* \mu = \eta^* L - 1 \implies \eta^* = \frac{2}{L + \mu}.
+\end{equation}
+Substituting $\eta^*$ back into the contraction factor yields the optimal convergence factor:
+\begin{equation}
+\label{eq:gd_optimal_rate}
+\rho^* = 1 - \frac{2\mu}{L + \mu} = \frac{L - \mu}{L + \mu} = \frac{\kappa - 1}{\kappa + 1} = 1 - \frac{2}{\kappa + 1}.
+\end{equation}
+
+\begin{theorem}[Iteration Complexity of Discrete Gradient Descent]
+\label{thm:gd_iteration_complexity}
+To reduce the initial distance to the minimum $\|\mathbf{w}_0 - \mathbf{w}^*\|$ by a factor of $\epsilon \in (0, 1)$, gradient descent with optimal step size requires:
+\begin{equation}
+\label{eq:gd_complexity}
+K_{\text{GD}}(\epsilon) \ge \frac{1}{2}(\kappa + 1) \ln\left( \frac{1}{\epsilon} \right) = \mathcal{O}\left( \kappa \ln\left( \frac{1}{\epsilon} \right) \right) \text{ iterations}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+From Equation~\eqref{eq:gd_optimal_rate}, $\|\mathbf{w}_K - \mathbf{w}^*\| \le (\rho^*)^K \|\mathbf{w}_0 - \mathbf{w}^*\|$. Setting $(\rho^*)^K \le \epsilon$:
+\begin{equation}
+K \ln(\rho^*) \le \ln(\epsilon) \implies K \ge \frac{\ln(1/\epsilon)}{-\ln(\rho^*)}.
+\end{equation}
+Using the standard logarithmic inequality $-\ln(1 - x) > x$ valid for all $x \in (0, 1)$:
+\begin{equation}
+-\ln(\rho^*) = -\ln\left( 1 - \frac{2}{\kappa + 1} \right) > \frac{2}{\kappa + 1}.
+\end{equation}
+Therefore:
+\begin{equation}
+K \ge \frac{\kappa + 1}{2} \ln\left( \frac{1}{\epsilon} \right).
+\end{equation}
+\end{proof}
+
+\begin{remark}[The Curse of Ill-Conditioning]
+In deep neural networks, condition numbers routinely exceed $\kappa \sim 10^4$ or $10^6$.
+Equation~\eqref{eq:gd_complexity} proves that Forward Euler requires millions of iterations.
+The fundamental defect is that the step size is locked to the microscopic transverse stability scale $\eta < 2/L$, while progress along the longitudinal valley floor advances at the agonizingly slow rate of $\eta \mu \sim 2/\kappa \ll 1$.
+\end{remark}
+
+---
+
+\section{Polyak Heavy-Ball Momentum as a Damped Harmonic Oscillator}
+\label{sec:polyak_momentum_oscillator}
+
+To break the $\mathcal{O}(\kappa)$ bottleneck of Forward Euler, Boris Polyak (1964) introduced the \textbf{Heavy-Ball Method}.
+Rather than treating the optimization trajectory as an overdamped particle, Polyak endowed the particle with physical mass $m > 0$.
+
+\subsection{Continuous Limit of the Heavy-Ball Recurrence}
+The classical discrete heavy-ball momentum algorithm is defined by the two-step recurrence:
+\begin{equation}
+\label{eq:polyak_discrete_def}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \alpha \nabla \mathcal{L}(\mathbf{w}_k) + \beta (\mathbf{w}_k - \mathbf{w}_{k-1}),
+\end{equation}
+where $\alpha > 0$ is the learning rate, and $\beta \in [0, 1)$ is the momentum damping coefficient.
+Equivalently, introducing the discrete velocity vector $\mathbf{v}_{k+1} \triangleq \mathbf{w}_{k+1} - \mathbf{w}_k$:
+\begin{align}
+\label{eq:polyak_velocity_form}
+\mathbf{v}_{k+1} &= \beta \mathbf{v}_k - \alpha \nabla \mathcal{L}(\mathbf{w}_k), \\
+\mathbf{w}_{k+1} &= \mathbf{w}_k + \mathbf{v}_{k+1}.
+\end{align}
+
+We now derive the exact continuous dynamical system of which Equation~\eqref{eq:polyak_discrete_def} is a finite-difference discretization.
+
+\begin{theorem}[Continuous-Time Limit of Polyak Momentum]
+\label{thm:polyak_continuous_limit}
+Let $h > 0$ denote a continuous time-step parameter such that $t = k h$.
+Set the algorithmic hyperparameters to scale with $h$ as:
+\begin{equation}
+\label{eq:scaling_ansatz}
+\alpha = h^2, \quad \beta = 1 - \gamma h,
+\end{equation}
+where $\gamma > 0$ represents a physical friction parameter.
+As the time step $h \to 0$, the discrete trajectory $\mathbf{w}_k$ converges weakly to the solution of the second-order ordinary differential equation:
+\begin{equation}
+\label{eq:damped_newton_ode}
+\ddot{\mathbf{w}}(t) + \gamma \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Rearrange the discrete momentum update~\eqref{eq:polyak_discrete_def} by grouping terms around $\mathbf{w}_k$:
+\begin{equation}
+\label{eq:grouped_polyak}
+(\mathbf{w}_{k+1} - \mathbf{w}_k) - \beta (\mathbf{w}_k - \mathbf{w}_{k-1}) + \alpha \nabla \mathcal{L}(\mathbf{w}_k) = \mathbf{0}.
+\end{equation}
+Substitute $\beta = 1 - \gamma h$:
+\begin{align}
+(\mathbf{w}_{k+1} - \mathbf{w}_k) - (1 - \gamma h)(\mathbf{w}_k - \mathbf{w}_{k-1}) + \alpha \nabla \mathcal{L}(\mathbf{w}_k) &= \mathbf{0} \notag \\
+(\mathbf{w}_{k+1} - 2\mathbf{w}_k + \mathbf{w}_{k-1}) + \gamma h (\mathbf{w}_k - \mathbf{w}_{k-1}) + \alpha \nabla \mathcal{L}(\mathbf{w}_k) &= \mathbf{0}.
+\end{align}
+Substitute $\alpha = h^2$ and divide the entire equation by $h^2$:
+\begin{equation}
+\label{eq:finite_difference_quotient}
+\frac{\mathbf{w}(t+h) - 2\mathbf{w}(t) + \mathbf{w}(t-h)}{h^2} + \gamma \left( \frac{\mathbf{w}(t) - \mathbf{w}(t-h)}{h} \right) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+Recall the standard Taylor expansions for smooth trajectories $\mathbf{w}(t) \in C^3(\mathbb{R}^D)$:
+\begin{align}
+\mathbf{w}(t+h) &= \mathbf{w}(t) + h \dot{\mathbf{w}}(t) + \frac{h^2}{2}\ddot{\mathbf{w}}(t) + \frac{h^3}{6}\dddot{\mathbf{w}}(t) + \mathcal{O}(h^4), \\
+\mathbf{w}(t-h) &= \mathbf{w}(t) - h \dot{\mathbf{w}}(t) + \frac{h^2}{2}\ddot{\mathbf{w}}(t) - \frac{h^3}{6}\dddot{\mathbf{w}}(t) + \mathcal{O}(h^4).
+\end{align}
+Summing the expansions yields the centered second-order difference quotient:
+\begin{equation}
+\frac{\mathbf{w}(t+h) - 2\mathbf{w}(t) + \mathbf{w}(t-h)}{h^2} = \ddot{\mathbf{w}}(t) + \mathcal{O}(h^2).
+\end{equation}
+Similarly, the backward first-order difference quotient satisfies:
+\begin{equation}
+\frac{\mathbf{w}(t) - \mathbf{w}(t-h)}{h} = \dot{\mathbf{w}}(t) - \frac{h}{2}\ddot{\mathbf{w}}(t) + \mathcal{O}(h^2) = \dot{\mathbf{w}}(t) + \mathcal{O}(h).
+\end{equation}
+Substituting these asymptotic limits into Equation~\eqref{eq:finite_difference_quotient}:
+\begin{equation}
+\left( \ddot{\mathbf{w}}(t) + \mathcal{O}(h^2) \right) + \gamma \left( \dot{\mathbf{w}}(t) + \mathcal{O}(h) \right) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+\end{equation}
+Taking the continuous limit $h \to 0^+$ yields precisely Equation~\eqref{eq:damped_newton_ode}.
+\end{proof}
+
+\subsection{Phase Space Formulation and Energy Dissipation}
+Equation~\eqref{eq:damped_newton_ode} can be cast as a first-order dynamical system on the continuous phase space $\mathbb{R}^{2D}$ with state vector $\mathbf{z}(t) = (\mathbf{w}(t), \mathbf{v}(t))^\top$:
+\begin{equation}
+\label{eq:phase_space_system}
+\begin{pmatrix} \dot{\mathbf{w}} \\ \dot{\mathbf{v}} \end{pmatrix} = \begin{pmatrix} \mathbf{v} \\ -\gamma \mathbf{v} - \nabla \mathcal{L}(\mathbf{w}) \end{pmatrix}.
+\end{equation}
+
+\begin{theorem}[Monotonic Phase Space Energy Dissipation]
+\label{thm:phase_energy_dissipation}
+Define the total mechanical energy (Hamiltonian) of the system as the sum of kinetic energy and potential energy:
+\begin{equation}
+\label{eq:total_hamiltonian}
+\mathcal{E}(\mathbf{w}, \mathbf{v}) \triangleq \frac{1}{2}\|\mathbf{v}\|^2 + \mathcal{L}(\mathbf{w}).
+\end{equation}
+Then, along any trajectory of the heavy-ball dynamical system~\eqref{eq:phase_space_system}, the total energy is strictly non-increasing:
+\begin{equation}
+\label{eq:hamiltonian_decay_rate}
+\frac{d}{dt}\mathcal{E}(\mathbf{w}(t), \mathbf{v}(t)) = -\gamma \|\mathbf{v}(t)\|^2 \le 0.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Compute the total time derivative of $\mathcal{E}$ via the chain rule:
+\begin{align}
+\frac{d\mathcal{E}}{dt} &= \left\langle \frac{\partial \mathcal{E}}{\partial \mathbf{w}}, \dot{\mathbf{w}} \right\rangle + \left\langle \frac{\partial \mathcal{E}}{\partial \mathbf{v}}, \dot{\mathbf{v}} \right\rangle \notag \\
+&= \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{v} \rangle + \langle \mathbf{v}, -\gamma \mathbf{v} - \nabla \mathcal{L}(\mathbf{w}) \rangle \notag \\
+&= \langle \nabla \mathcal{L}(\mathbf{w}), \mathbf{v} \rangle - \gamma \|\mathbf{v}\|^2 - \langle \mathbf{v}, \nabla \mathcal{L}(\mathbf{w}) \rangle \notag \\
+&= -\gamma \|\mathbf{v}\|^2.
+\end{align}
+Because $\gamma > 0$ and $\|\mathbf{v}\|^2 \ge 0$, $\frac{d\mathcal{E}}{dt} \le 0$ with equality if and only if the velocity is zero ($\mathbf{v} = \mathbf{0}$).
+\end{proof}
+
+---
+
+\section{Spectral Analysis and Dynamical Regimes}
+\label{sec:spectral_analysis_regimes}
+
+To understand how heavy-ball momentum accelerates convergence, we linearize the system around a local minimum $\mathbf{w}^*$ where $\nabla \mathcal{L}(\mathbf{w}^*) = \mathbf{0}$ and $\nabla^2 \mathcal{L}(\mathbf{w}^*) = \mathbf{A} \succ 0$.
+Under the modal decoupling $\mathbf{u}(t) = \mathbf{Q}^\top (\mathbf{w}(t) - \mathbf{w}^*)$, each independent coordinate $u_i(t)$ satisfies the classical one-dimensional damped harmonic oscillator:
+\begin{equation}
+\label{eq:1d_damped_oscillator}
+\ddot{u}_i(t) + \gamma \dot{u}_i(t) + \lambda_i u_i(t) = 0, \quad \lambda_i \in [\mu, L].
+\end{equation}
+
+\subsection{Classification of Damped Regimes}
+Setting the exponential ansatz $u_i(t) = e^{s t}$ yields the algebraic characteristic equation:
+\begin{equation}
+\label{eq:oscillator_characteristic}
+s^2 + \gamma s + \lambda_i = 0.
+\end{equation}
+The characteristic roots are given by the quadratic formula:
+\begin{equation}
+\label{eq:characteristic_roots}
+s_\pm(\lambda_i) = -\frac{\gamma}{2} \pm \sqrt{\frac{\gamma^2}{4} - \lambda_i} = -\frac{\gamma}{2} \pm \frac{1}{2}\sqrt{\gamma^2 - 4\lambda_i}.
+\end{equation}
+
+Depending on the sign of the discriminant $\Delta(\lambda_i) \triangleq \gamma^2 - 4\lambda_i$, three distinct physical regimes emerge:
+
+\begin{enumerate}
+    \item \textbf{Overdamped Regime ($\gamma^2 > 4\lambda_i$):}
+    The discriminant is strictly positive, yielding two distinct negative real roots:
+    \begin{equation}
+    s_- < s_+ = -\frac{\gamma}{2} + \sqrt{\frac{\gamma^2}{4} - \lambda_i} < 0.
+    \end{equation}
+    The trajectory decays monotonically without oscillation: $u_i(t) = C_1 e^{s_+ t} + C_2 e^{s_- t}$.
+    The asymptotic rate of convergence is governed by the slower root $s_+$.
+    In the limit of strong damping $\gamma \gg \sqrt{\lambda_i}$, Taylor expanding the square root yields:
+    \begin{equation}
+    s_+ = -\frac{\gamma}{2} + \frac{\gamma}{2}\sqrt{1 - \frac{4\lambda_i}{\gamma^2}} = -\frac{\gamma}{2} + \frac{\gamma}{2}\left( 1 - \frac{2\lambda_i}{\gamma^2} + \mathcal{O}(\gamma^{-4}) \right) = -\frac{\lambda_i}{\gamma}.
+    \end{equation}
+    The particle behaves sluggishly, recovering the overdamped Aristotelian limit $\dot{u} \approx -(\lambda_i / \gamma) u$.
+
+    \item \textbf{Underdamped Regime ($\gamma^2 < 4\lambda_i$):}
+    The discriminant is strictly negative, producing complex conjugate roots:
+    \begin{equation}
+    s_\pm = -\frac{\gamma}{2} \pm i \omega_d, \quad \omega_d \triangleq \sqrt{\lambda_i - \frac{\gamma^2}{4}}.
+    \end{equation}
+    The solution oscillates with damped frequency $\omega_d$:
+    \begin{equation}
+    u_i(t) = A_0 e^{-\frac{\gamma}{2} t} \cos(\omega_d t + \phi_0).
+    \end{equation}
+    Crucially, the envelope of the oscillations decays at a rate determined solely by the friction coefficient $\gamma$, completely \textbf{independent of the curvature} $\lambda_i$:
+    \begin{equation}
+    \label{eq:universal_underdamped_envelope}
+    |u_i(t)| \le A_0 e^{-\frac{\gamma}{2} t}.
+    \end{equation}
+
+    \item \textbf{Critically Damped Regime ($\gamma^2 = 4\lambda_i$):}
+    The discriminant vanishes identically, yielding a degenerate real root $s = -\frac{\gamma}{2} = -\sqrt{\lambda_i}$.
+    The general solution takes the form:
+    \begin{equation}
+    u_i(t) = (C_1 + C_2 t) e^{-\sqrt{\lambda_i} t}.
+    \end{equation}
+    Critical damping achieves the fastest non-oscillatory asymptotic approach to equilibrium.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+      title={\textbf{Damped Harmonic Oscillator Regimes ($\lambda = 1.0$)}},
+      xlabel={Time $t$},
+      ylabel={$u(t)$},
+      xmin=0, xmax=10,
+      ymin=-0.4, ymax=1.1,
+      grid=both,
+      legend pos=north east,
+      width=12cm, height=6.5cm
+    ]
+    % Overdamped (gamma = 3.0, roots s+ = -0.382, s- = -2.618)
+    \addplot[domain=0:10, samples=100, blue, thick] {1.17*exp(-0.382*x) - 0.17*exp(-2.618*x)};
+    \addlegendentry{Overdamped ($\gamma = 3.0$)}
+
+    % Critically damped (gamma = 2.0, root s = -1.0)
+    \addplot[domain=0:10, samples=100, red!80!black, ultra thick] {(1.0 + 1.0*x)*exp(-1.0*x)};
+    \addlegendentry{Critically Damped ($\gamma = 2.0$)}
+
+    % Underdamped (gamma = 0.5, omega_d = sqrt(1 - 0.0625) = 0.968)
+    \addplot[domain=0:10, samples=150, teal, thick] {exp(-0.25*x)*cos(deg(0.968*x))};
+    \addlegendentry{Underdamped ($\gamma = 0.5$)}
+
+    % Underdamped Envelope
+    \addplot[domain=0:10, samples=50, gray, dashed] {exp(-0.25*x)};
+    \addplot[domain=0:10, samples=50, gray, dashed] {-exp(-0.25*x)};
+  \end{axis}
+\end{tikzpicture}
+\caption{Temporal response of the three physical damping regimes for initial displacement $u(0)=1, \dot{u}(0)=0$ with $\lambda = 1.0$. The critically damped solution reaches the origin in minimal time without overshooting. The underdamped solution oscillates across zero within an exponentially contracting envelope.}
+\label{fig:damping_regimes}
+\end{figure}
+
+\subsection{The Continuous Friction Optimization Problem}
+In an ill-conditioned system with eigenvalues spanning $[\mu, L]$, a single scalar friction coefficient $\gamma$ must simultaneously govern all $D$ modes.
+If we tune $\gamma$ to be critically damped for the stiffest mode ($\gamma = 2\sqrt{L}$), the slowest mode $\lambda = \mu$ becomes severely overdamped:
+\begin{equation}
+s_+(\mu) \approx -\frac{\mu}{\gamma} = -\frac{\mu}{2\sqrt{L}} = -\frac{\sqrt{\mu}}{2\sqrt{\kappa}},
+\end{equation}
+which is even slower than standard gradient descent!
+
+Conversely, what happens if we tune $\gamma$ to be critically damped for the \textbf{slowest mode}?
+\begin{equation}
+\label{eq:optimal_continuous_gamma}
+\gamma^* = 2\sqrt{\mu}.
+\end{equation}
+Then, the slowest mode decays at rate:
+\begin{equation}
+s(\mu) = -\frac{\gamma^*}{2} = -\sqrt{\mu}.
+\end{equation}
+For all faster modes $\lambda_i > \mu$, the discriminant is strictly negative: $\gamma^{*2} - 4\lambda_i = 4(\mu - \lambda_i) < 0$.
+Thus, \textbf{every single mode $\lambda_i > \mu$ is underdamped!}
+By Equation~\eqref{eq:universal_underdamped_envelope}, the real part of the characteristic root for every underdamped mode is identically:
+\begin{equation}
+\operatorname{Re}(s_\pm(\lambda_i)) = -\frac{\gamma^*}{2} = -\sqrt{\mu}.
+\end{equation}
+Consequently, \textbf{every modal direction converges at exactly the same uniform exponential rate}:
+\begin{equation}
+\label{eq:accelerated_continuous_decay}
+\|\mathbf{w}(t) - \mathbf{w}^*\| \le C e^{-\sqrt{\mu} t}.
+\end{equation}
+Notice the profound physical transformation:
+Whereas continuous gradient flow under optimal discrete tuning was limited by $\mu = \frac{L}{\kappa}$, momentum accelerates the continuous decay rate to $\sqrt{\mu} = \frac{\sqrt{L}}{\sqrt{\kappa}}$, replacing $\kappa$ with $\sqrt{\kappa}$!
+
+---
+
+\section{Discrete Polyak Momentum and the Transfer Matrix}
+\label{sec:discrete_transfer_matrix}
+
+We now analyze the fully discrete algorithm~\eqref{eq:polyak_discrete_def} on the quadratic objective $\mathcal{L}(\mathbf{w}) = \frac{1}{2}\mathbf{w}^\top \mathbf{A} \mathbf{w}$, proving Polyak's exact discrete tuning theorem.
+
+For any decoupled eigenvector mode $u_k \in \mathbb{R}$ corresponding to eigenvalue $\lambda \in [\mu, L]$, the discrete recurrence is:
+\begin{equation}
+\label{eq:scalar_discrete_polyak}
+u_{k+1} = (1 + \beta - \alpha \lambda) u_k - \beta u_{k-1}.
+\end{equation}
+This is a second-order linear recurrence with constant coefficients.
+We cast Equation~\eqref{eq:scalar_discrete_polyak} into a first-order two-dimensional state space system:
+\begin{equation}
+\label{eq:transfer_matrix_system}
+\begin{pmatrix} u_{k+1} \\ u_k \end{pmatrix} = \mathbf{T}_\lambda \begin{pmatrix} u_k \\ u_{k-1} \end{pmatrix}, \quad \text{where } \mathbf{T}_\lambda \triangleq \begin{pmatrix} 1 + \beta - \alpha \lambda & -\beta \\ 1 & 0 \end{pmatrix} \in \mathbb{R}^{2 \times 2}.
+\end{equation}
+The matrix $\mathbf{T}_\lambda$ is the \textbf{companion transfer matrix} of the discrete momentum dynamics.
+
+\subsection{Characteristic Polynomial and Spectral Radius}
+The eigenvalues $z \in \mathbb{C}$ of the transfer matrix $\mathbf{T}_\lambda$ satisfy the characteristic equation:
+\begin{equation}
+\label{eq:companion_char_poly}
+\det(z \mathbf{I} - \mathbf{T}_\lambda) = \det \begin{pmatrix} z - (1 + \beta - \alpha \lambda) & \beta \\ -1 & z \end{pmatrix} = z^2 - (1 + \beta - \alpha \lambda) z + \beta = 0.
+\end{equation}
+Notice that for any choice of hyperparameters $\alpha$ and $\beta$, the product of the two eigenvalues equals the determinant:
+\begin{equation}
+\label{eq:vieta_determinant}
+z_1 z_2 = \det(\mathbf{T}_\lambda) = \beta.
+\end{equation}
+The sum of the eigenvalues equals the trace:
+\begin{equation}
+\label{eq:vieta_trace}
+z_1 + z_2 = \operatorname{tr}(\mathbf{T}_\lambda) = 1 + \beta - \alpha \lambda.
+\end{equation}
+The discriminant of the quadratic equation~\eqref{eq:companion_char_poly} is:
+\begin{equation}
+\label{eq:discrete_discriminant}
+\Delta(\lambda) \triangleq (1 + \beta - \alpha \lambda)^2 - 4\beta.
+\end{equation}
+
+The roots are given by:
+\begin{equation}
+\label{eq:transfer_roots}
+z_{1, 2}(\lambda) = \frac{(1 + \beta - \alpha \lambda) \pm \sqrt{\Delta(\lambda)}}{2}.
+\end{equation}
+
+\begin{proposition}[Spectral Radius under Complex Roots]
+\label{prop:complex_spectral_radius}
+If the discriminant is non-positive, $\Delta(\lambda) \le 0$, then the roots $z_1, z_2$ form a complex conjugate pair, and the spectral radius $\rho(\mathbf{T}_\lambda) \triangleq \max(|z_1|, |z_2|)$ is constant and strictly determined by $\beta$:
+\begin{equation}
+\label{eq:constant_spectral_radius}
+\rho(\mathbf{T}_\lambda) = |z_1| = \sqrt{z_1 \bar{z}_1} = \sqrt{z_1 z_2} = \sqrt{\beta}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+When $\Delta(\lambda) \le 0$, $\sqrt{\Delta(\lambda)} = i \sqrt{4\beta - (1 + \beta - \alpha \lambda)^2}$.
+The roots are:
+\begin{equation}
+z_{1, 2} = \frac{1 + \beta - \alpha \lambda}{2} \pm i \frac{\sqrt{4\beta - (1 + \beta - \alpha \lambda)^2}}{2}.
+\end{equation}
+The squared modulus of each root is:
+\begin{equation}
+|z|^2 = \left( \frac{1 + \beta - \alpha \lambda}{2} \right)^2 + \frac{4\beta - (1 + \beta - \alpha \lambda)^2}{4} = \frac{4\beta}{4} = \beta.
+\end{equation}
+Taking the positive square root yields $\rho(\mathbf{T}_\lambda) = \sqrt{\beta}$.
+\end{proof}
+
+\subsection{Derivation of Polyak's Optimal Tuning Theorem}
+We seek the optimal hyperparameter pair $(\alpha^*, \beta^*)$ that minimizes the worst-case spectral radius across the entire spectrum $\lambda \in [\mu, L]$:
+\begin{equation}
+\label{eq:minimax_polyak}
+\rho^* \triangleq \min_{\alpha > 0, \, \beta \in [0, 1)} \max_{\lambda \in [\mu, L]} \rho(\mathbf{T}_\lambda).
+\end{equation}
+
+\begin{theorem}[Polyak's Optimal Momentum Tuning]
+\label{thm:polyak_optimal_tuning}
+Let $\mathcal{L}(\mathbf{w}) = \frac{1}{2}\mathbf{w}^\top \mathbf{A} \mathbf{w}$ be a quadratic loss with spectrum $\operatorname{spec}(\mathbf{A}) \subset [\mu, L]$, where $0 < \mu \le L$.
+The minimax optimal parameters for Polyak's heavy-ball method are uniquely given by:
+\begin{align}
+\label{eq:polyak_optimal_alpha}
+\alpha^* &= \frac{4}{(\sqrt{L} + \sqrt{\mu})^2}, \\
+\label{eq:polyak_optimal_beta}
+\beta^* &= \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right)^2 = \left( \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \right)^2.
+\end{align}
+Under this optimal tuning, the spectral radius across all modes $\lambda \in [\mu, L]$ is uniformly bounded by:
+\begin{equation}
+\label{eq:polyak_optimal_spectral_radius}
+\rho^*(\mathbf{T}_\lambda) \le \sqrt{\beta^*} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} = 1 - \frac{2}{\sqrt{\kappa} + 1}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By Proposition~\ref{prop:complex_spectral_radius}, whenever $\Delta(\lambda) \le 0$, the spectral radius is $\sqrt{\beta}$.
+If for some $\lambda$, $\Delta(\lambda) > 0$, the roots are real and distinct:
+\begin{equation}
+z_1 = \frac{(1 + \beta - \alpha \lambda) + \sqrt{(1 + \beta - \alpha \lambda)^2 - 4\beta}}{2}.
+\end{equation}
+Because $z_1 z_2 = \beta < 1$, one root must have magnitude strictly greater than $\sqrt{\beta}$: $|z_1| > \sqrt{\beta}$.
+Therefore, to minimize the maximum spectral radius across all $\lambda \in [\mu, L]$, we must ensure that the discriminant condition $\Delta(\lambda) \le 0$ holds across the entire interval $[\mu, L]$:
+\begin{equation}
+\label{eq:discriminant_condition_interval}
+(1 + \beta - \alpha \lambda)^2 - 4\beta \le 0 \iff -2\sqrt{\beta} \le 1 + \beta - \alpha \lambda \le 2\sqrt{\beta}, \quad \forall \lambda \in [\mu, L].
+\end{equation}
+Because $1 + \beta - \alpha \lambda$ is a strictly decreasing linear function of $\lambda$, its maximum occurs at the minimum eigenvalue $\lambda = \mu$, and its minimum occurs at the maximum eigenvalue $\lambda = L$.
+To minimize $\beta$ (and thus minimize $\rho = \sqrt{\beta}$), the two boundary constraints must be saturated simultaneously at the extreme endpoints:
+\begin{align}
+\label{eq:boundary_saturation_mu}
+1 + \beta - \alpha \mu &= 2\sqrt{\beta}, \\
+\label{eq:boundary_saturation_L}
+1 + \beta - \alpha L &= -2\sqrt{\beta}.
+\end{align}
+
+We now solve this coupled non-linear system for $\alpha$ and $\beta$.
+Subtracting Equation~\eqref{eq:boundary_saturation_L} from Equation~\eqref{eq:boundary_saturation_mu}:
+\begin{equation}
+\alpha(L - \mu) = 4\sqrt{\beta} \implies \alpha = \frac{4\sqrt{\beta}}{L - \mu}.
+\end{equation}
+Adding Equation~\eqref{eq:boundary_saturation_mu} and Equation~\eqref{eq:boundary_saturation_L}:
+\begin{equation}
+2(1 + \beta) - \alpha(L + \mu) = 0 \implies 1 + \beta = \frac{1}{2}\alpha(L + \mu).
+\end{equation}
+Substitute the expression for $\alpha$ into this relation:
+\begin{equation}
+1 + \beta = \frac{1}{2}\left( \frac{4\sqrt{\beta}}{L - \mu} \right)(L + \mu) = 2\sqrt{\beta} \left( \frac{L + \mu}{L - \mu} \right) = 2\sqrt{\beta} \left( \frac{\kappa + 1}{\kappa - 1} \right).
+\end{equation}
+Let $\xi \triangleq \sqrt{\beta} \in (0, 1)$.
+The equation becomes a quadratic equation in $\xi$:
+\begin{equation}
+\xi^2 - 2\left( \frac{\kappa + 1}{\kappa - 1} \right) \xi + 1 = 0.
+\end{equation}
+Solving for $\xi$ using the quadratic formula:
+\begin{align}
+\xi &= \left( \frac{\kappa + 1}{\kappa - 1} \right) \pm \sqrt{\left( \frac{\kappa + 1}{\kappa - 1} \right)^2 - 1} \notag \\
+&= \left( \frac{\kappa + 1}{\kappa - 1} \right) \pm \sqrt{\frac{(\kappa + 1)^2 - (\kappa - 1)^2}{(\kappa - 1)^2}} \notag \\
+&= \left( \frac{\kappa + 1}{\kappa - 1} \right) \pm \frac{\sqrt{4\kappa}}{\kappa - 1} = \frac{\kappa \pm 2\sqrt{\kappa} + 1}{\kappa - 1}.
+\end{align}
+Since $\xi = \sqrt{\beta} < 1$, we select the minus root:
+\begin{equation}
+\xi = \frac{\kappa - 2\sqrt{\kappa} + 1}{\kappa - 1} = \frac{(\sqrt{\kappa} - 1)^2}{(\sqrt{\kappa} - 1)(\sqrt{\kappa} + 1)} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}.
+\end{equation}
+Thus, the optimal momentum coefficient is:
+\begin{equation}
+\beta^* = \xi^2 = \left( \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \right)^2.
+\end{equation}
+
+Now compute the optimal learning rate $\alpha^*$:
+\begin{align}
+\alpha^* &= \frac{4\sqrt{\beta^*}}{L - \mu} = \frac{4}{L - \mu} \left( \frac{\sqrt{L/\mu} - 1}{\sqrt{L/\mu} + 1} \right) \notag \\
+&= \frac{4}{L - \mu} \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right) = \frac{4}{(\sqrt{L} + \sqrt{\mu})(\sqrt{L} - \sqrt{\mu})} \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right) \notag \\
+&= \frac{4}{(\sqrt{L} + \sqrt{\mu})^2}.
+\end{align}
+Finally, the optimal spectral radius is:
+\begin{equation}
+\rho^* = \sqrt{\beta^*} = \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}.
+\end{equation}
+\end{proof}
+
+\begin{corollary}[Accelerated Quadratic Complexity]
+\label{cor:accelerated_complexity}
+To achieve $\|\mathbf{w}_K - \mathbf{w}^*\| \le \epsilon \|\mathbf{w}_0 - \mathbf{w}^*\|$, Polyak momentum requires:
+\begin{equation}
+\label{eq:polyak_complexity}
+K_{\text{Momentum}}(\epsilon) = \mathcal{O}\left( \sqrt{\kappa} \ln\left( \frac{1}{\epsilon} \right) \right) \text{ iterations}.
+\end{equation}
+\end{corollary}
+
+\begin{proof}
+Applying the asymptotic expansion of $-\ln(1 - x)$ as in Theorem~\ref{thm:gd_iteration_complexity} with $x = \frac{2}{\sqrt{\kappa} + 1}$:
+\begin{equation}
+K \ge \frac{\sqrt{\kappa} + 1}{2} \ln\left( \frac{1}{\epsilon} \right).
+\end{equation}
+\end{proof}
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of Iteration Complexity: Standard Gradient Descent vs. Polyak Momentum.}
+\label{tab:convergence_comparison}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Metric / Algorithm} & \textbf{Standard GD (Forward Euler)} & \textbf{Polyak Heavy-Ball Momentum} & \textbf{Speedup Factor} \\ \midrule
+Contraction Factor $\rho$ & $\frac{\kappa - 1}{\kappa + 1} \approx 1 - \frac{2}{\kappa}$ & $\frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \approx 1 - \frac{2}{\sqrt{\kappa}}$ & --- \\
+Iterations ($\kappa = 10^2$) & $\approx 50 \ln(1/\epsilon)$ & $\approx 5 \ln(1/\epsilon)$ & $10\times$ \\
+Iterations ($\kappa = 10^4$) & $\approx 5\,000 \ln(1/\epsilon)$ & $\approx 50 \ln(1/\epsilon)$ & $100\times$ \\
+Iterations ($\kappa = 10^6$) & $\approx 500\,000 \ln(1/\epsilon)$ & $\approx 500 \ln(1/\epsilon)$ & $1\,000\times$ \\
+Physical Regimes & Sluggish Overdamped & Tuned Critical Damping & Phase Resonance \\ \bottomrule
+\end{tabular}
+\end{table}
+
+---
+
+\section{Geometric Pathologies of Momentum in Non-Convex Landscapes}
+\label{sec:nonconvex_pathologies}
+
+While Polyak momentum achieves optimal acceleration on quadratic potentials, its physical inertia introduces substantial vulnerabilities when deployed in non-convex or non-quadratic landscapes.
+
+\subsection{Kinetic Overshooting and Potential Barriers}
+Because the heavy ball possesses non-zero momentum $\mathbf{p} = m \dot{\mathbf{w}}$, its motion is non-local in time.
+When descending into a steep potential basin, the particle converts potential energy into kinetic energy:
+\begin{equation}
+\frac{1}{2}\|\mathbf{v}\|^2 = \mathcal{L}(\mathbf{w}_0) - \mathcal{L}(\mathbf{w}) - \int_0^t \gamma \|\mathbf{v}(\tau)\|^2 d\tau.
+\end{equation}
+Upon reaching the local minimum $\mathbf{w}^*$ where $\nabla \mathcal{L}(\mathbf{w}^*) = \mathbf{0}$, the velocity $\mathbf{v}^*$ is typically at its maximum.
+Consequently, the particle does not halt at the minimum; it overshoots, climbing up the opposing potential wall.
+If the opposing wall terminates in a sharp ridge followed by a high-loss plateau, the kinetic inertia can launch the particle out of a favorable basin of attraction into a chaotic region of the parameter space.
+
+\subsection{The Lessard-Recht-Packard Limit Cycle Phenomenon}
+For decades, it was widely conjectured that Polyak momentum would retain its global linear convergence rate on arbitrary strongly convex functions with Lipschitz gradients.
+In a landmark result, Laurent Lessard, Benjamin Recht, and Andrew Packard (2016) disproved this conjecture using integral quadratic constraints (IQCs) from robust control theory.
+
+\begin{theorem}[Lessard-Recht-Packard Counterexample]
+\label{thm:lrp_counterexample}
+There exist smooth, strongly convex functions $\mathcal{L}: \mathbb{R} \to \mathbb{R}$ with parameter ratio $\kappa = L / \mu > 1$ for which Polyak momentum with constant tuning $(\alpha^*, \beta^*)$ fails to converge globally to the unique minimizer.
+Specifically, for piecewise quadratic functions of the form:
+\begin{equation}
+\label{eq:piecewise_quadratic}
+\mathcal{L}(w) = \begin{cases} \frac{L}{2} w^2 & \text{if } |w| \le 1, \\ \frac{\mu}{2} w^2 + (L - \mu)(|w| - \frac{1}{2}) & \text{if } |w| > 1, \end{cases}
+\end{equation}
+there exist initial conditions $(w_0, w_{-1})$ for which the momentum iteration enters an asymptotic non-decaying \textbf{limit cycle}, oscillating indefinitely without converging to $w^* = 0$.
+\end{theorem}
+
+The mathematical mechanism behind this failure is the mismatch in local curvature:
+Polyak's tuning theorem assumes a static transfer matrix $\mathbf{T}_\lambda$.
+When the trajectory crosses the boundary between the stiff region ($|w| \le 1$, curvature $L$) and the soft region ($|w| > 1$, curvature $\mu$), the dynamical system undergoes a hybrid switching between two non-commuting transfer matrices $\mathbf{T}_L$ and $\mathbf{T}_\mu$.
+Even though both individual matrices have spectral radius $\rho < 1$, their non-commutative product can satisfy:
+\begin{equation}
+\label{eq:joint_spectral_radius_explosion}
+\rho(\mathbf{T}_L \mathbf{T}_\mu \mathbf{T}_L \dots) \ge 1,
+\end{equation}
+a phenomenon characterized in dynamical systems theory by the \textbf{joint spectral radius}.
+
+\subsection{Momentum Resetting and Adaptive Friction}
+To mitigate kinetic overshooting and limit cycles in non-convex optimization, modern machine learning relies on two stabilization mechanisms:
+
+\begin{enumerate}
+    \item \textbf{Gradient-Velocity Angle Resetting (O'Donoghue \& Candès, 2015):}
+    Monitor the instantaneous mechanical power $P(t) \triangleq -\langle \nabla \mathcal{L}(\mathbf{w}_k), \mathbf{v}_k \rangle$.
+    If $\langle \nabla \mathcal{L}(\mathbf{w}_k), \mathbf{v}_k \rangle > 0$, the velocity is pointing uphill against the conservative force (kinetic energy is fighting potential ascent).
+    At that exact instant, immediately reset the momentum to zero:
+    \begin{equation}
+    \label{eq:momentum_restart}
+    \text{if } \langle \nabla \mathcal{L}(\mathbf{w}_k), \mathbf{v}_{k+1} \rangle > 0, \quad \text{set } \mathbf{v}_{k+1} = \mathbf{0}.
+    \end{equation}
+    Restarting dissipates stored kinetic energy, preventing overshooting while preserving acceleration during monotonic descents.
+
+    \item \textbf{Curvature-Adaptive Friction:}
+    Rather than maintaining a constant scalar friction $\gamma$, allow $\gamma(\mathbf{w})$ to scale dynamically with local Riemannian curvature, a concept leading directly to Nesterov acceleration and adaptive metric algorithms (Adam).
+\end{enumerate}
+
+---
+
+\section{Symplectic Discretization of Dissipative Systems}
+\label{sec:symplectic_discretization}
+
+In Stage 6, we demonstrated that standard numerical integrators (Forward Euler, Runge-Kutta) destroy phase space geometry when applied to Hamiltonian flows, requiring symplectic integrators (Leapfrog / Störmer-Verlet).
+Does the heavy-ball system admit a symplectic or contact-geometric formulation?
+
+\subsection{The Time-Dependent Hamiltonian Formulation}
+The heavy-ball equation $\ddot{\mathbf{w}} + \gamma \dot{\mathbf{w}} + \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$ can be derived from a time-dependent Lagrangian known as the \textbf{Caldirola-Kanai Lagrangian}:
+\begin{equation}
+\label{eq:caldirola_kanai_lagrangian}
+L_{\text{CK}}(\mathbf{w}, \dot{\mathbf{w}}, t) \triangleq e^{\gamma t} \left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - \mathcal{L}(\mathbf{w}) \right).
+\end{equation}
+Let us verify the Euler-Lagrange equations:
+\begin{equation}
+\frac{\partial L_{\text{CK}}}{\partial \mathbf{w}} = -e^{\gamma t} \nabla \mathcal{L}(\mathbf{w}), \quad \frac{\partial L_{\text{CK}}}{\partial \dot{\mathbf{w}}} = e^{\gamma t} \dot{\mathbf{w}}.
+\end{equation}
+Differentiating with respect to time $t$:
+\begin{equation}
+\frac{d}{dt}\left( \frac{\partial L_{\text{CK}}}{\partial \dot{\mathbf{w}}} \right) = \frac{d}{dt}\left( e^{\gamma t} \dot{\mathbf{w}} \right) = e^{\gamma t} \ddot{\mathbf{w}} + \gamma e^{\gamma t} \dot{\mathbf{w}}.
+\end{equation}
+The Euler-Lagrange equation $\frac{d}{dt}\left(\frac{\partial L}{\partial \dot{\mathbf{w}}}\right) - \frac{\partial L}{\partial \mathbf{w}} = \mathbf{0}$ becomes:
+\begin{equation}
+e^{\gamma t} \left( \ddot{\mathbf{w}} + \gamma \dot{\mathbf{w}} + \nabla \mathcal{L}(\mathbf{w}) \right) = \mathbf{0}.
+\end{equation}
+Dividing by $e^{\gamma t} > 0$ recovers the heavy-ball equation identically!
+
+\subsection{Canonical Momentum and Hamiltonian}
+The canonical conjugate momentum is:
+\begin{equation}
+\label{eq:ck_canonical_momentum}
+\mathbf{p} \triangleq \frac{\partial L_{\text{CK}}}{\partial \dot{\mathbf{w}}} = e^{\gamma t} \dot{\mathbf{w}} \implies \dot{\mathbf{w}} = e^{-\gamma t} \mathbf{p}.
+\end{equation}
+The canonical Hamiltonian is obtained via the Legendre transform:
+\begin{align}
+\label{eq:ck_hamiltonian}
+\mathcal{H}_{\text{CK}}(\mathbf{w}, \mathbf{p}, t) &\triangleq \langle \mathbf{p}, \dot{\mathbf{w}} \rangle - L_{\text{CK}}(\mathbf{w}, \dot{\mathbf{w}}, t) \notag \\
+&= \langle \mathbf{p}, e^{-\gamma t}\mathbf{p} \rangle - e^{\gamma t} \left( \frac{1}{2} e^{-2\gamma t} \|\mathbf{p}\|^2 - \mathcal{L}(\mathbf{w}) \right) \notag \\
+&= \frac{1}{2} e^{-\gamma t} \|\mathbf{p}\|^2 + e^{\gamma t} \mathcal{L}(\mathbf{w}).
+\end{align}
+
+Hamilton's canonical equations of motion are:
+\begin{align}
+\label{eq:ck_hamilton_eqs}
+\dot{\mathbf{w}} &= \frac{\partial \mathcal{H}_{\text{CK}}}{\partial \mathbf{p}} = e^{-\gamma t} \mathbf{p}, \\
+\dot{\mathbf{p}} &= -\frac{\partial \mathcal{H}_{\text{CK}}}{\partial \mathbf{w}} = -e^{\gamma t} \nabla \mathcal{L}(\mathbf{w}).
+\end{align}
+
+\subsection{Phase Volume Contraction and Liouville's Theorem}
+In conservative Hamiltonian systems, Liouville's theorem states that phase space volume is strictly preserved ($\nabla \cdot \mathbf{v} = 0$).
+What is the phase space volume contraction rate under physical friction?
+
+Let $\mathbf{z} \triangleq (\mathbf{w}, \mathbf{v})^\top \in \mathbb{R}^{2D}$ denote the standard position-velocity coordinates governed by Equation~\eqref{eq:phase_space_system}:
+\begin{equation}
+\mathbf{F}(\mathbf{z}) = \begin{pmatrix} \mathbf{v} \\ -\gamma \mathbf{v} - \nabla \mathcal{L}(\mathbf{w}) \end{pmatrix}.
+\end{equation}
+We compute the divergence of this vector field in $\mathbb{R}^{2D}$:
+\begin{equation}
+\label{eq:dissipative_divergence}
+\operatorname{div}(\mathbf{F}) \triangleq \sum_{i=1}^D \frac{\partial \dot{w}_i}{\partial w_i} + \sum_{i=1}^D \frac{\partial \dot{v}_i}{\partial v_i} = \sum_{i=1}^D (0) + \sum_{i=1}^D (-\gamma) = -\gamma D.
+\end{equation}
+By Liouville's continuity equation for the flow map $\boldsymbol{\Phi}_t: \mathbb{R}^{2D} \to \mathbb{R}^{2D}$, the Jacobian determinant of the flow contracts exponentially:
+\begin{equation}
+\label{eq:exponential_volume_contraction}
+\det\left( \frac{\partial \boldsymbol{\Phi}_t(\mathbf{z})}{\partial \mathbf{z}} \right) = \exp\left( \int_0^t \operatorname{div}(\mathbf{F}) d\tau \right) = \exp(-\gamma D t).
+\end{equation}
+Phase space volume shrinks at a constant rate proportional to friction $\gamma$ and dimension $D$.
+The dynamical flow is a \textbf{dissipative contact flow}, collapsing the entire phase space onto a lower-dimensional attractor: the stationary point $(\mathbf{w}^*, \mathbf{0})$.
+
+---
+
+\section{Comprehensive Analytical Exercises}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Continuous Gradient Flow on Generalized Quartic Landscapes]
+\label{ex:quartic_flow}
+Consider the non-quadratic scalar loss function:
+\begin{equation}
+\mathcal{L}(w) = \frac{1}{4} w^4, \quad w \in \mathbb{R}.
+\end{equation}
+\begin{enumerate}
+    \item Write down the continuous gradient flow differential equation for $w(t)$ with initial condition $w(0) = w_0 > 0$.
+    \item Solve the non-linear differential equation analytically by separation of variables.
+    \item Determine whether the convergence to the global minimum $w^* = 0$ is exponential ($e^{-\lambda t}$) or polynomial ($t^{-\alpha}$).
+    \item Verify whether $\mathcal{L}(w)$ satisfies the PL inequality~\eqref{eq:pl_inequality} in any neighborhood of $w = 0$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} The gradient is $\nabla \mathcal{L}(w) = w^3$. The gradient flow ODE is $\dot{w}(t) = -w^3(t)$. \\
+\textbf{(b)} Separate variables: $\frac{dw}{w^3} = -dt \implies \int_{w_0}^{w(t)} w^{-3} dw = -\int_0^t d\tau$.
+Integrating: $\left[ -\frac{1}{2w^2} \right]_{w_0}^{w(t)} = -t \implies \frac{1}{2w(t)^2} - \frac{1}{2w_0^2} = t$.
+Solving for $w(t)$:
+\begin{equation}
+w(t) = \frac{w_0}{\sqrt{1 + 2 w_0^2 t}}.
+\end{equation}
+\textbf{(c)} The loss gap evaluates to:
+\begin{equation}
+\mathcal{L}(w(t)) = \frac{1}{4} w(t)^4 = \frac{w_0^4}{4 (1 + 2 w_0^2 t)^2} = \mathcal{O}\left( \frac{1}{t^2} \right).
+\end{equation}
+The convergence is strictly polynomial ($\sim t^{-2}$), not exponential! \\
+\textbf{(d)} Test the PL condition: $\frac{1}{2}|\mathcal{L}'(w)|^2 = \frac{1}{2}(w^3)^2 = \frac{1}{2}w^6$.
+The loss gap is $\mathcal{L}(w) - \mathcal{L}^* = \frac{1}{4}w^4$.
+The ratio is:
+\begin{equation}
+\frac{\frac{1}{2}|\mathcal{L}'(w)|^2}{\mathcal{L}(w) - \mathcal{L}^*} = \frac{\frac{1}{2}w^6}{\frac{1}{4}w^4} = 2 w^2.
+\end{equation}
+As $w \to 0$, $2w^2 \to 0$. There exists no strictly positive constant $\mu > 0$ such that $\frac{1}{2}|\mathcal{L}'(w)|^2 \ge \mu (\mathcal{L}(w) - \mathcal{L}^*)$ for all $w$ in any open neighborhood of the origin.
+Hence, the PL condition fails at the origin due to the degeneracy of the Hessian ($\mathcal{L}''(0) = 0$), explaining the drop from exponential to polynomial convergence.
+\end{proof}
+
+\begin{exercise}[Unabridged Derivation of the Discrete Momentum Jordan Form at Endpoint Criticality]
+\label{ex:jordan_form_momentum}
+In Theorem~\ref{thm:polyak_optimal_tuning}, at the extreme eigenvalues $\lambda = \mu$ and $\lambda = L$, the discriminant vanishes identically: $\Delta(\mu) = \Delta(L) = 0$.
+\begin{enumerate}
+    \item Compute the algebraic and geometric multiplicity of the eigenvalue of $\mathbf{T}_\mu$ under optimal tuning.
+    \item Prove that $\mathbf{T}_\mu$ is non-diagonalizable and determine its Jordan canonical form $\mathbf{J} = \mathbf{P}^{-1} \mathbf{T}_\mu \mathbf{P}$.
+    \item Using the Jordan form, derive an explicit analytical formula for the $k$-th power matrix $\mathbf{T}_\mu^k$.
+    \item Prove that the sequence of state vectors satisfies:
+    \begin{equation}
+    \begin{pmatrix} u_k \\ u_{k-1} \end{pmatrix} = (\sqrt{\beta^*})^k \begin{pmatrix} 1 + k & -k \sqrt{\beta^*} \\ \frac{k}{\sqrt{\beta^*}} & 1 - k \end{pmatrix} \begin{pmatrix} u_0 \\ u_{-1} \end{pmatrix},
+    \end{equation}
+    and explain the physical significance of the secular linear prefactor $(1 + k)$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} At $\lambda = \mu$, Equation~\eqref{eq:boundary_saturation_mu} gives $1 + \beta^* - \alpha^* \mu = 2\sqrt{\beta^*}$.
+The characteristic polynomial is $(z - \sqrt{\beta^*})^2 = 0$.
+The sole eigenvalue is $z_0 = \sqrt{\beta^*} = \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1}$, with algebraic multiplicity 2.
+The transfer matrix is:
+\begin{equation}
+\mathbf{T}_\mu = \begin{pmatrix} 2\sqrt{\beta^*} & -\beta^* \\ 1 & 0 \end{pmatrix}.
+\end{equation}
+Subtracting $z_0 \mathbf{I}$:
+\begin{equation}
+\mathbf{T}_\mu - \sqrt{\beta^*} \mathbf{I} = \begin{pmatrix} \sqrt{\beta^*} & -\beta^* \\ 1 & -\sqrt{\beta^*} \end{pmatrix}.
+\end{equation}
+The rank of this matrix is 1. The nullity is $\dim(\ker(\mathbf{T}_\mu - \sqrt{\beta^*}\mathbf{I})) = 2 - 1 = 1$.
+The geometric multiplicity is 1. Because the geometric multiplicity is strictly less than the algebraic multiplicity, $\mathbf{T}_\mu$ is defective (non-diagonalizable). \\
+\textbf{(b)} The Jordan canonical form is $\mathbf{J} = \begin{pmatrix} \sqrt{\beta^*} & 1 \\ 0 & \sqrt{\beta^*} \end{pmatrix}$.
+The generalized eigenvector $\mathbf{v}_2$ satisfies $(\mathbf{T}_\mu - \sqrt{\beta^*}\mathbf{I})\mathbf{v}_2 = \mathbf{v}_1 = \begin{pmatrix} \sqrt{\beta^*} \\ 1 \end{pmatrix}$. \\
+\textbf{(c)} For any $2 \times 2$ Jordan block $\mathbf{J} = z_0 \mathbf{I} + \mathbf{N}$ where $\mathbf{N} = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix}$ with $\mathbf{N}^2 = \mathbf{0}$:
+\begin{equation}
+\mathbf{J}^k = (z_0 \mathbf{I} + \mathbf{N})^k = z_0^k \mathbf{I} + k z_0^{k-1} \mathbf{N} = \begin{pmatrix} z_0^k & k z_0^{k-1} \\ 0 & z_0^k \end{pmatrix}.
+\end{equation}
+Transforming back via $\mathbf{T}_\mu^k = \mathbf{P} \mathbf{J}^k \mathbf{P}^{-1}$ yields the stated expression. \\
+\textbf{(d)} The linear term $(1 + k)$ represents a \textbf{secular resonance} arising from the defective Jordan structure, exactly analogous to the $(C_1 + C_2 t) e^{-\sqrt{\lambda} t}$ secular polynomial in continuous critical damping! Because $\sqrt{\beta^*} < 1$, the exponential term $(\sqrt{\beta^*})^k$ dominates the polynomial $k$ asymptotically, ensuring that $\lim_{k \to \infty} k (\sqrt{\beta^*})^k = 0$.
+\end{proof}
+
+\begin{exercise}[Heavy Ball on Non-Convex Cubic Ridges]
+\label{ex:cubic_ridge}
+Consider the two-dimensional potential landscape:
+\begin{equation}
+\mathcal{L}(w_1, w_2) = \frac{1}{2} w_1^2 + \frac{1}{2}(w_2 - w_1^2)^2.
+\end{equation}
+\begin{enumerate}
+    \item Compute the gradient vector $\nabla \mathcal{L}(w_1, w_2)$ and the Hessian matrix $\nabla^2 \mathcal{L}(w_1, w_2)$.
+    \item Show that the origin $(0, 0)$ is the unique critical point and global minimizer.
+    \item Compute the spectrum of the Hessian at the origin, and determine the optimal Polyak parameters $(\alpha^*, \beta^*)$ predicted by local linear theory.
+    \item Now consider an initialization at $\mathbf{w}_0 = (3, 9)$ on the parabolic valley floor.
+    Explain analytically why the momentum vector accumulates kinetic velocity that forces the trajectory to leave the valley floor, oscillating violently across the non-linear curvature boundaries.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution Outline]
+\textbf{(a)} Let $r \triangleq w_2 - w_1^2$. Then $\mathcal{L} = \frac{1}{2}w_1^2 + \frac{1}{2}r^2$.
+The gradients are:
+\begin{align}
+\frac{\partial \mathcal{L}}{\partial w_1} &= w_1 + r(-2w_1) = w_1 - 2w_1(w_2 - w_1^2) = w_1(1 - 2w_2 + 2w_1^2), \\
+\frac{\partial \mathcal{L}}{\partial w_2} &= r = w_2 - w_1^2.
+\end{align}
+The Hessian components are:
+\begin{align}
+\frac{\partial^2 \mathcal{L}}{\partial w_1^2} &= 1 - 2w_2 + 6w_1^2, \\
+\frac{\partial^2 \mathcal{L}}{\partial w_1 \partial w_2} &= -2w_1, \\
+\frac{\partial^2 \mathcal{L}}{\partial w_2^2} &= 1.
+\end{align}
+\textbf{(b)} Critical points require $w_2 = w_1^2$ and $w_1(1 - 2w_1^2 + 2w_1^2) = w_1 = 0 \implies (w_1, w_2) = (0, 0)$.
+Since $\mathcal{L} \ge 0$ and $\mathcal{L}(0, 0) = 0$, the origin is the unique global minimum. \\
+\textbf{(c)} At the origin $(0, 0)$:
+\begin{equation}
+\nabla^2 \mathcal{L}(0, 0) = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix} = \mathbf{I}.
+\end{equation}
+The eigenvalues are $\mu = L = 1$, giving condition number $\kappa = 1$.
+Local linear theory predicts optimal parameters $\alpha^* = \frac{4}{(1+1)^2} = 1.0$ and $\beta^* = 0$ (no momentum needed!). \\
+\textbf{(d)} Away from the origin, along the curved valley $w_2 = w_1^2$, the Hessian is:
+\begin{equation}
+\nabla^2 \mathcal{L}(w_1, w_1^2) = \begin{pmatrix} 1 + 4w_1^2 & -2w_1 \\ -2w_1 & 1 \end{pmatrix}.
+\end{equation}
+At $w_1 = 3$, the Hessian entry $\frac{\partial^2 \mathcal{L}}{\partial w_1^2} = 1 + 36 = 37$.
+The eigenvalues are approximately $\lambda_{\max} \approx 37.1$ and $\lambda_{\min} \approx 0.027$, yielding an effective local condition number $\kappa \approx 1370$!
+If a particle moves with momentum tuned to the origin ($\alpha = 1, \beta = 0$), the step size $\alpha = 1$ exceeds the local stability threshold $\frac{2}{\lambda_{\max}} \approx \frac{2}{37.1} \approx 0.054$ by a factor of 18!
+The particle experiences massive gradient explosions and is thrown violently out of the valley floor.
+\end{proof}
+
+---
+
+\section{Summary and Conceptual Synthesis}
+\label{sec:summary_synthesis}
+
+In this lecture, we demonstrated that the analysis of optimization algorithms is fundamentally an inquiry into the physics of dynamical systems on high-dimensional manifolds:
+
+\begin{enumerate}
+    \item \textbf{Continuous Gradient Flows as Overdamped Kinematics:}
+    Standard gradient descent is the forward Euler integration of an inertialess Aristotelian particle moving in high friction. While continuous flows converge exponentially under the Polyak-Łojasiewicz condition ($\mathcal{L}(t) - \mathcal{L}^* \le e^{-2\mu t} E_0$), discrete Forward Euler is constrained by the maximum Hessian eigenvalue ($0 < \eta < 2/L$), leading to severe numerical stiffness and an $\mathcal{O}(\kappa \ln(1/\epsilon))$ iteration complexity.
+    
+    \item \textbf{Polyak Momentum as a Damped Harmonic Oscillator:}
+    Endowing the optimizer with physical mass converts the flow into a second-order dissipative Newtonian system: $\ddot{\mathbf{w}} + \gamma \dot{\mathbf{w}} + \nabla \mathcal{L}(\mathbf{w}) = \mathbf{0}$.
+    The Hamiltonian energy $\mathcal{E} = \frac{1}{2}\|\mathbf{v}\|^2 + \mathcal{L}(\mathbf{w})$ dissipates monotonically at rate $\dot{\mathcal{E}} = -\gamma \|\mathbf{v}\|^2$.
+    
+    \item \textbf{Phase Resonance and Optimal Damping:}
+    By casting discrete momentum into a $2 \times 2$ companion transfer matrix, we proved that setting the discriminant to zero at the spectral boundaries yields the optimal momentum $\beta^* = \left( \frac{\sqrt{\kappa}-1}{\sqrt{\kappa}+1} \right)^2$ and step size $\alpha^* = \frac{4}{(\sqrt{L}+\sqrt{\mu})^2}$.
+    This induces critical damping on the slowest mode and underdamping across all faster modes, compressing the iteration complexity from $\mathcal{O}(\kappa \ln(1/\epsilon))$ to $\mathcal{O}(\sqrt{\kappa} \ln(1/\epsilon))$.
+    
+    \item \textbf{Non-Convex Vulnerabilities:}
+    In non-quadratic and non-convex landscapes, inertia can cause overshooting, limit cycles (Lessard-Recht-Packard phenomenon), and instability on non-linear ridges. These pathologies necessitate momentum restarting and adaptive metrics, motivating our upcoming explorations of Nesterov acceleration, random matrix loss landscapes, and adaptive preconditioning.
+\end{enumerate}
+
+\end{document}

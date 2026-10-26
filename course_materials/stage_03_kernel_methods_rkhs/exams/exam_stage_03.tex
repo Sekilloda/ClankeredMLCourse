@@ -1,0 +1,178 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 3 Comprehensive Qualifying Examination} \\ 
+\large \textbf{Reproducing Kernel Hilbert Spaces \& Non-Parametric Modeling: Mercer Spectra, RKHS Geometry, Wolfe Duality, Resolvent Operators, and Gaussian Processes}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{Time Allowed: 3 Hours \quad \textbar \quad Total Score: 100 Points}
+
+\begin{document}
+\maketitle
+
+\noindent \textbf{Examination Protocol \& Instructions:}
+\begin{itemize}[leftmargin=1.5em]
+    \item This examination serves as the formal mathematical qualification checkpoint for Stage 3.
+    \item Closed-book, closed-notes. Calculators and electronic computation devices are strictly prohibited.
+    \item Mathematical rigor is mandatory. Clearly state all Hilbert spaces, integral operators, spectra, Lagrange multipliers, KKT conditions, and measure spaces invoked.
+    \item Show all intermediate derivation steps. Physics bridges (Green's functions, Signorini contact mechanics, electrostatic field energy, thermal vibrations) are encouraged, but full analytical justification is required.
+    \item Total score: 100 points, distributed equally across 5 problems (20 points each).
+\end{itemize}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 1: Mercer Integral Operators & Schoenberg's Characterization
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Mercer Integral Operators, Trace-Class Properties, and Schoenberg's Characterization}
+
+Let $\mathcal{X} \subset \mathbb{R}^d$ be a compact metric space, and let $k: \mathcal{X} \times \mathcal{X} \to \mathbb{R}$ be a continuous, symmetric, positive semi-definite kernel.
+The Fredholm integral operator $T_k: L^2(\mathcal{X}) \to L^2(\mathcal{X})$ is defined by $(T_k f)(\mathbf{x}) \triangleq \int_\mathcal{X} k(\mathbf{x}, \mathbf{x}') f(\mathbf{x}') \, d\mu(\mathbf{x}')$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[5 points]} Prove from first principles that the positive semi-definiteness of the Gram matrices implies the kernel Cauchy-Schwarz inequality:
+    \begin{equation*}
+    |k(\mathbf{x}, \mathbf{x}')|^2 \le k(\mathbf{x}, \mathbf{x}) \cdot k(\mathbf{x}', \mathbf{x}'), \quad \forall \mathbf{x}, \mathbf{x}' \in \mathcal{X}.
+    \end{equation*}
+
+    \item \textbf{[7 points]} Prove that $T_k$ is a compact, self-adjoint, trace-class operator.
+    Prove Mercer's trace identity:
+    \begin{equation*}
+    \operatorname{Tr}(T_k) = \sum_{n=1}^\infty \lambda_n = \int_\mathcal{X} k(\mathbf{x}, \mathbf{x}) \, d\mu(\mathbf{x}) < \infty.
+    \end{equation*}
+
+    \item \textbf{[8 points]} Consider a stationary dot-product kernel $k(\mathbf{x}, \mathbf{x}') = \phi(\langle \mathbf{x}, \mathbf{x}' \rangle)$ defined on the unit sphere $\mathbb{S}^{d-1} \subset \mathbb{R}^d$.
+    State Schoenberg's Characterization Theorem and prove that if $\phi(t) = \sum_{n=0}^\infty a_n t^n$ with $a_n \ge 0$ for all $n$ and $\sum_{n=0}^\infty a_n < \infty$, then $k$ is strictly positive definite on $\mathbb{R}^d$ for all dimensions $d \in \mathbb{N}$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 2: Moore-Aronszajn Construction & Maximum Mean Discrepancy
+% =========================================================================
+\begin{problem}[20 Points] \textbf{The Moore-Aronszajn Construction, Infimal Convolutions, and Kernel Mean Embeddings}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 points]} Outline the constructive proof of the Moore-Aronszajn Theorem: define the pre-Hilbert space $\mathcal{H}_0$, verify that the inner product $\langle \sum_i a_i k(\cdot, \mathbf{x}_i), \sum_j b_j k(\cdot, \mathbf{x}_j') \rangle \triangleq \sum_{i,j} a_i b_j k(\mathbf{x}_i, \mathbf{x}_j')$ is well-defined and positive definite, and prove that Cauchy completion preserves the reproducing property.
+
+    \item \textbf{[7 points]} Let $\mathcal{H}_1, \mathcal{H}_2$ be two RKHSs on $\mathcal{X}$ with kernels $k_1, k_2$.
+    Prove that the sum kernel $k = k_1 + k_2$ has RKHS $\mathcal{H} = \mathcal{H}_1 + \mathcal{H}_2$ with norm:
+    \begin{equation*}
+    \|f\|_{\mathcal{H}}^2 = \min_{f_1 \in \mathcal{H}_1, f_2 \in \mathcal{H}_2, f = f_1 + f_2} \left( \|f_1\|_{\mathcal{H}_1}^2 + \|f_2\|_{\mathcal{H}_2}^2 \right).
+    \end{equation*}
+    Prove that the optimal split $(f_1^*, f_2^*)$ satisfies $\langle f_1^*, h \rangle_{\mathcal{H}_1} = \langle f_2^*, h \rangle_{\mathcal{H}_2}$ for all $h \in \mathcal{H}_1 \cap \mathcal{H}_2$.
+
+    \item \textbf{[7 points]} Define the Kernel Mean Embedding $\mu_{\mathcal{P}} \in \mathcal{H}_K$ of a probability distribution $\mathcal{P}$.
+    Derive the exact analytical formula for the Maximum Mean Discrepancy (MMD) between two distributions $\mathcal{P}$ and $\mathcal{Q}$:
+    \begin{equation*}
+    \operatorname{MMD}^2(\mathcal{P}, \mathcal{Q}) \triangleq \|\mu_{\mathcal{P}} - \mu_{\mathcal{Q}}\|_{\mathcal{H}_K}^2 = \mathbb{E}_{X, X'}[k(X, X')] - 2\mathbb{E}_{X, Y}[k(X, Y)] + \mathbb{E}_{Y, Y'}[k(Y, Y')].
+    \end{equation*}
+    Explain what condition on the kernel ensures that $\operatorname{MMD}(\mathcal{P}, \mathcal{Q}) = 0 \iff \mathcal{P} = \mathcal{Q}$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 3: Support Vector Machines & SMO Coordinate Ascent
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Convex Duality, KKT Complementary Slackness, and the SMO Algorithm}
+
+Consider the Soft-Margin Support Vector Machine primal problem:
+\begin{equation*}
+\min_{\mathbf{w} \in \mathcal{H}_K, \; b \in \mathbb{R}, \; \boldsymbol{\xi} \in \mathbb{R}^m} \frac{1}{2} \|w\|_{\mathcal{H}_K}^2 + C \sum_{i=1}^m \xi_i \quad \text{s.t.} \quad y_i (\langle w, \Phi(\mathbf{x}_i) \rangle + b) \ge 1 - \xi_i, \quad \xi_i \ge 0.
+\end{equation*}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 points]} Formulate the Lagrangian and carry out the complete, step-by-step derivation of the Wolfe Dual Problem:
+    \begin{equation*}
+    \max_{\boldsymbol{\alpha}} \sum_{i=1}^m \alpha_i - \frac{1}{2} \sum_{i,j=1}^m \alpha_i \alpha_j y_i y_j k(\mathbf{x}_i, \mathbf{x}_j) \quad \text{s.t.} \quad 0 \le \alpha_i \le C, \quad \sum_{i=1}^m \alpha_i y_i = 0.
+    \end{equation*}
+
+    \item \textbf{[6 points]} State the complete KKT optimality conditions.
+    Classify the training points into: interior points ($\alpha_i = 0$), free support vectors ($0 < \alpha_i < C$), and bounded support vectors ($\alpha_i = C$).
+    Explain why bounded support vectors cannot be used to determine the bias $b^*$, and derive the exact formula for $b^*$ using free support vectors.
+
+    \item \textbf{[8 points]} In the Sequential Minimal Optimization (SMO) algorithm, consider optimizing two multipliers $\alpha_1, \alpha_2$ with $\alpha_1 y_1 + \alpha_2 y_2 = \zeta$.
+    Derive the unclipped analytic update:
+    \begin{equation*}
+    \alpha_2^{\text{new, unclipped}} = \alpha_2^{\text{old}} + \frac{y_2 (E_1 - E_2)}{\eta}, \quad \text{where } \eta = 2 k_{12} - k_{11} - k_{22}.
+    \end{equation*}
+    Derive the analytic clipping bounds $[L, H]$ for both cases: $y_1 = y_2$ and $y_1 \neq y_2$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 4: Representer Theorem, Spectral Filtering & Kernel PCA
+% =========================================================================
+\begin{problem}[20 Points] \textbf{The Generalized Representer Theorem, Spectral Filtering, and Kernel PCA}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[7 points]} State and prove the Generalized Representer Theorem (Schölkopf, Herbrich, Smola, 2001) for:
+    \begin{equation*}
+    \min_{f \in \mathcal{H}_K} \mathcal{E}(f(\mathbf{x}_1), \dots, f(\mathbf{x}_m)) + \Omega(\|f\|_{\mathcal{H}_K}^2),
+    \end{equation*}
+    where $\mathcal{E}$ is an arbitrary empirical loss and $\Omega$ is strictly monotonically increasing.
+    Prove that every minimizer lies strictly in $\operatorname{span}\{k(\cdot, \mathbf{x}_1), \dots, k(\cdot, \mathbf{x}_m)\}$ using orthogonal projections.
+
+    \item \textbf{[6 points]} In Kernel Ridge Regression, derive the closed-form solution $\boldsymbol{\alpha}^* = (\mathbf{K} + \lambda \mathbf{I}_m)^{-1} \mathbf{y}$.
+    Express the in-sample predictions $\hat{\mathbf{y}} = \mathbf{K} \boldsymbol{\alpha}^*$ in terms of the Mercer eigenbasis of $\mathbf{K}$, and prove that KRR acts as a spectral low-pass filter with gain $g_\lambda(\mu) = \frac{\mu}{\mu + \lambda}$.
+
+    \item \textbf{[7 points]} In Kernel PCA, let $\Phi(\mathbf{x})$ be the non-linear feature map.
+    Derive the centering projector matrix $\mathbf{H} = \mathbf{I} - \frac{1}{m}\mathbf{1}\mathbf{1}^\top$ such that the centered Gram matrix is $\tilde{\mathbf{K}} = \mathbf{H} \mathbf{K} \mathbf{H}$.
+    Derive the formula for projecting a novel test point $\mathbf{x}$ onto the $k$-th non-linear principal component axis.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+% =========================================================================
+% Problem 5: Gaussian Processes & Cameron-Martin Space
+% =========================================================================
+\begin{problem}[20 Points] \textbf{Gaussian Processes: Conditioning, Marginal Likelihood, and the Cameron-Martin Paradox}
+
+Consider a Gaussian Process $f \sim \mathcal{GP}(0, k)$ with noisy observations $y_i = f(\mathbf{x}_i) + \epsilon_i$, $\epsilon_i \sim \mathcal{N}(0, \sigma_n^2)$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[7 points]} Using the block inversion formula and Schur complements, prove that the posterior predictive distribution at test locations $\mathbf{X}_*$ is Gaussian:
+    \begin{align*}
+    \bar{\mathbf{f}}_* &= \mathbf{K}(\mathbf{X}_*, \mathbf{X}) \left[ \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m \right]^{-1} \mathbf{y}, \\
+    \operatorname{cov}(\mathbf{f}_*) &= \mathbf{K}(\mathbf{X}_*, \mathbf{X}_*) - \mathbf{K}(\mathbf{X}_*, \mathbf{X}) \left[ \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}_m \right]^{-1} \mathbf{K}(\mathbf{X}, \mathbf{X}_*).
+    \end{align*}
+
+    \item \textbf{[7 points]} Derive the analytical gradient of the log marginal likelihood with respect to a kernel hyperparameter $\theta_j$:
+    \begin{equation*}
+    \frac{\partial \ln p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})}{\partial \theta_j} = \frac{1}{2} \operatorname{Tr}\left( \left( \boldsymbol{\alpha} \boldsymbol{\alpha}^\top - \mathbf{K}_y^{-1} \right) \frac{\partial \mathbf{K}_y}{\partial \theta_j} \right), \quad \text{where } \boldsymbol{\alpha} = \mathbf{K}_y^{-1} \mathbf{y}.
+    \end{equation*}
+    Explain how this gradient balances data fit against model complexity.
+
+    \item \textbf{[6 points]} State and prove the Cameron-Martin / Kallianpur Zero-One Law:
+    prove that for any infinite-dimensional RKHS $\mathcal{H}_K$, sample paths of the Gaussian process satisfy:
+    \begin{equation*}
+    \mathbb{P}\left( f \in \mathcal{H}_K \right) = 0.
+    \end{equation*}
+    Explain the true functional relationship between $\mathcal{GP}(0, k)$ and $\mathcal{H}_K$.
+\end{enumerate}
+\end{problem}
+
+\end{document}

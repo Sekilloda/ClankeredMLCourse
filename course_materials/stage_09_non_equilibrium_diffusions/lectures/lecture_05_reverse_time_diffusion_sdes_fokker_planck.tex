@@ -1,0 +1,511 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{cite}
+
+% Theorem environments
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 9: Non-Equilibrium Generative Modeling \& Diffusion SDEs} \\
+\Large Lecture 05: Reverse-Time Stochastic Differential Equations, Anderson's Theorem, and the Fokker-Planck Duality}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This lecture culminates Stage 9 by synthesizing generative deep learning with continuous-time non-equilibrium statistical thermodynamics, It\^{o} stochastic calculus, and time-reversed stochastic differential equations (SDEs). We examine the thermodynamic arrow of time, demonstrating that while the Second Law dictates non-decreasing entropy in forward dissipative diffusions, Brian Anderson's celebrated 1982 Time-Reversal Theorem guarantees that any forward diffusion process can be run backward in time provided the time-dependent Stein score force field $\nabla_{\mathbf{x}} \ln p_t(\mathbf{x})$ is continuously supplied. We formulate the general continuous forward It\^{o} SDE, deriving the Variance Preserving (VP), Variance Exploding (VE), and Sub-VP systems. We establish the Fokker-Planck duality and derive the deterministic Song et al. \textit{Probability Flow ODE}, which shares the exact instantaneous marginal probability densities $p_t(\mathbf{x})$ of the stochastic system while enabling exact likelihood evaluation via the continuous instantaneous change of variables theorem. We bridge continuous diffusion SDEs to discrete Denoising Diffusion Probabilistic Models (DDPM), proving that Ho et al.'s noise-prediction objective is mathematically isomorphic to continuous score matching. Finally, we analyze conditional generation through Classifier Guidance and Jonathan Ho's Classifier-Free Guidance (CFG), and dissect the physical mechanics of Predictor-Corrector and high-order exponential integrators (DPM-Solver) that achieve rapid generative sampling.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: The Thermodynamic Arrow of Time and Anderson's Theorem}
+
+In non-equilibrium statistical thermodynamics, Sir Arthur Eddington's celebrated \textbf{arrow of time} is dictated by the Second Law: in an isolated physical system, macroscopic entropy $S$ increases monotonically:
+\begin{equation}
+\frac{dS_{\text{total}}}{dt} \ge 0.
+\end{equation}
+Consider an ink droplet dropped into a glass of pure water. Initially, the ink molecules form a highly organized, low-entropy macroscopic configuration ($p_0(\mathbf{x}) = p_{\text{data}}(\mathbf{x})$). Under thermal Brownian agitation from surrounding water molecules, the ink diffuses outward. Over a characteristic diffusion time $T$, the macroscopic order dissolves into an isotropic, high-entropy, homogeneous thermal equilibrium state ($p_T(\mathbf{x}) \approx \mathcal{N}(\mathbf{0}, \sigma_{\max}^2 \mathbf{I})$).
+
+To the macroscopic observer, this process appears strictly irreversible: no glass of dyed water spontaneously separates back into a clear liquid and a concentrated drop of ink.
+
+However, in 1982, Australian control theorist and electrical engineer Brian D.~O.~Anderson proved a profound mathematical theorem in stochastic calculus:
+
+\begin{theorem}[Anderson's Reverse-Time SDE Theorem (1982)]
+Let $\mathbf{x}(t) \in \mathbb{R}^D$ be a continuous diffusion process governed by the forward It\^{o} Stochastic Differential Equation:
+\begin{equation}
+d\mathbf{x} = \mathbf{f}(\mathbf{x}, t) dt + g(t) d\mathbf{w}_t, \quad t \in [0, T],
+\end{equation}
+where $\mathbf{w}_t$ is standard $D$-dimensional Brownian motion, and $p_t(\mathbf{x})$ denotes the marginal probability density of $\mathbf{x}(t)$.
+Assume that $\mathbf{f}$ and $g$ satisfy standard Lipschitz and growth conditions, and that $\nabla_{\mathbf{x}} \ln p_t(\mathbf{x})$ is well-defined.
+Then, under time reversal $\bar{t} = T - t$ running backward from $T$ to $0$, the reverse trajectory $\mathbf{x}(\bar{t})$ is an exact diffusion process governed by the \textbf{Reverse-Time Stochastic Differential Equation}:
+\begin{equation}
+d\mathbf{x} = \left[ \mathbf{f}(\mathbf{x}, t) - g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] dt + g(t) d\bar{\mathbf{w}}_t,
+\end{equation}
+where $d\bar{\mathbf{w}}_t$ is an independent standard Brownian motion running backward in time from $t = T$ to $t = 0$.
+\end{theorem}
+
+Anderson's theorem establishes the theoretical foundation of \textbf{Score-Based Diffusion Generative Modeling}:
+\begin{enumerate}
+    \item \textbf{The Forward Noise Process ($0 \to T$):} A parameter-free physical process that gradually injects thermal entropy, dissolving structured data $\mathbf{x}_0 \sim p_{\text{data}}$ into isotropic Gaussian white noise $\mathbf{x}_T \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$.
+    \item \textbf{Score Learning:} A deep neural network $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, t)$ is trained via Denoising Score Matching (Lecture 04) to learn the time-dependent thermodynamic score force field $\nabla_{\mathbf{x}} \ln p_t(\mathbf{x})$.
+    \item \textbf{The Reverse Generative Process ($T \to 0$):} We sample pure thermal noise from the heat bath $\mathbf{x}_T \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ and numerically integrate Anderson's reverse SDE back to $t = 0$. The learned score force field injects negative thermodynamic entropy, driving the thermal dust to spontaneously crystallize into a brand-new, photorealistic physical sample $\mathbf{x}_0 \sim p_{\text{data}}$!
+\end{enumerate}
+
+\newpage
+\section{The Forward SDE Formulation: VP, VE, and Sub-VP Systems}
+
+We consider the general family of forward diffusion processes on $\mathbb{R}^D$ parameterized by linear drift:
+\begin{equation}
+d\mathbf{x} = \mathbf{f}(\mathbf{x}, t) dt + g(t) d\mathbf{w}_t = f(t) \mathbf{x} \, dt + g(t) d\mathbf{w}_t, \quad t \in [0, T].
+\end{equation}
+
+Because the drift is linear in $\mathbf{x}$ and the diffusion coefficient $g(t)$ is state-independent, the conditional distribution $p_{0t}(\mathbf{x}_t \mid \mathbf{x}_0)$ is an \textbf{exact multivariate Gaussian} at all times $t \in [0, T]$.
+
+\begin{theorem}[Analytical Transition Kernel of Linear SDEs]
+For the linear forward SDE $d\mathbf{x} = f(t) \mathbf{x} dt + g(t) d\mathbf{w}_t$, the transition probability distribution conditioned on initial state $\mathbf{x}_0$ is:
+\begin{equation}
+p_{0t}(\mathbf{x}_t \mid \mathbf{x}_0) = \mathcal{N}\left( \mathbf{x}_t; \mu(t) \mathbf{x}_0, \sigma^2(t) \mathbf{I}_D \right),
+\end{equation}
+where the mean scaling factor $\mu(t)$ and noise variance $\sigma^2(t)$ are given analytically by:
+\begin{align}
+\mu(t) &= \exp\left( \int_0^t f(s) ds \right), \\
+\sigma^2(t) &= \int_0^t g(s)^2 \exp\left( 2 \int_s^t f(u) du \right) ds.
+\end{align}
+\end{theorem}
+
+\begin{proof}
+Let $\Phi(t) = \exp\left( \int_0^t f(s) ds \right)$ be the integrating factor satisfying $\dot{\Phi}(t) = f(t) \Phi(t)$ with $\Phi(0) = 1$. Consider the transformed variable $\mathbf{y}(t) = \Phi(t)^{-1} \mathbf{x}(t)$. Applying It\^{o}'s lemma:
+\begin{align}
+d\mathbf{y} &= d\left( \Phi(t)^{-1} \mathbf{x}(t) \right) = \left( \frac{d\Phi^{-1}}{dt} \mathbf{x} + \Phi^{-1} f(t) \mathbf{x} \right) dt + \Phi(t)^{-1} g(t) d\mathbf{w}_t \nonumber \\
+&= \left( -\Phi(t)^{-2} f(t) \Phi(t) \mathbf{x} + \Phi(t)^{-1} f(t) \mathbf{x} \right) dt + \Phi(t)^{-1} g(t) d\mathbf{w}_t \nonumber \\
+&= \Phi(t)^{-1} g(t) d\mathbf{w}_t.
+\end{align}
+Integrating both sides from $0$ to $t$:
+\begin{equation}
+\mathbf{y}(t) = \mathbf{y}(0) + \int_0^t \Phi(s)^{-1} g(s) d\mathbf{w}_s \implies \mathbf{x}(t) = \Phi(t) \mathbf{x}_0 + \int_0^t \Phi(t) \Phi(s)^{-1} g(s) d\mathbf{w}_s.
+\end{equation}
+Because the It\^{o} integral of a deterministic function against Brownian motion is Gaussian with zero mean:
+\begin{equation}
+\mathbb{E}[\mathbf{x}(t) \mid \mathbf{x}_0] = \Phi(t) \mathbf{x}_0 = \exp\left( \int_0^t f(s) ds \right) \mathbf{x}_0 \equiv \mu(t) \mathbf{x}_0.
+\end{equation}
+By It\^{o} isometry, the covariance matrix is isotropic:
+\begin{align}
+\operatorname{Cov}(\mathbf{x}(t) \mid \mathbf{x}_0) &= \mathbb{E}\left[ \left( \int_0^t \frac{\Phi(t)}{\Phi(s)} g(s) d\mathbf{w}_s \right) \left( \int_0^t \frac{\Phi(t)}{\Phi(u)} g(u) d\mathbf{w}_u \right)^\top \right] \nonumber \\
+&= \int_0^t \left( \frac{\Phi(t)}{\Phi(s)} \right)^2 g(s)^2 ds \cdot \mathbf{I}_D \equiv \sigma^2(t) \mathbf{I}_D.
+\end{align}
+Substituting $\frac{\Phi(t)}{\Phi(s)} = \exp\left( \int_s^t f(u) du \right)$ establishes the claim.
+\end{proof}
+
+\subsection{Canonical SDE Archetypes}
+
+In Yang Song et al. (2021), three canonical SDE architectures were established:
+
+\begin{enumerate}
+    \item \textbf{Variance Preserving (VP) SDE (Continuous DDPM):}
+    Choose $f(t) = -\frac{1}{2} \beta(t)$ and $g(t) = \sqrt{\beta(t)}$:
+    \begin{equation}
+    d\mathbf{x} = -\frac{1}{2} \beta(t) \mathbf{x} \, dt + \sqrt{\beta(t)} \, d\mathbf{w}_t.
+    \end{equation}
+    Evaluating the mean scaling and variance:
+    \begin{align}
+    \mu(t) &= \exp\left( -\frac{1}{2} \int_0^t \beta(s) ds \right), \\
+    \sigma^2(t) &= \int_0^t \beta(s) \exp\left( -\int_s^t \beta(u) du \right) ds = \left[ \exp\left( -\int_s^t \beta(u) du \right) \right]_0^t = 1 - e^{-\int_0^t \beta(s) ds}.
+    \end{align}
+    Notice that $\mu(t)^2 + \sigma^2(t) \equiv 1$! If the initial data has unit variance $\operatorname{Var}(\mathbf{x}_0) = 1$, the total variance at all times $t$ is strictly preserved:
+    \begin{equation}
+    \operatorname{Var}(\mathbf{x}_t) = \mu(t)^2 \operatorname{Var}(\mathbf{x}_0) + \sigma^2(t) = \mu(t)^2 + (1 - \mu(t)^2) = 1.
+    \end{equation}
+
+    \item \textbf{Variance Exploding (VE) SDE (Continuous SMLD / NCSN):}
+    Choose $f(t) = 0$ (no drift) and $g(t) = \sqrt{\frac{d[\sigma^2(t)]}{dt}}$:
+    \begin{equation}
+    d\mathbf{x} = \sqrt{\frac{d[\sigma^2(t)]}{dt}} \, d\mathbf{w}_t.
+    \end{equation}
+    Here $\mu(t) \equiv 1$, and the variance grows monotonically:
+    \begin{equation}
+    p_{0t}(\mathbf{x}_t \mid \mathbf{x}_0) = \mathcal{N}\left( \mathbf{x}_t; \mathbf{x}_0, \sigma^2(t) \mathbf{I} \right).
+    \end{equation}
+    As $t \to T$, $\sigma(T) \to \sigma_{\max} \gg 1$, completely drowning out the data in explosive thermal fluctuations.
+
+    \item \textbf{sub-VP SDE:}
+    Interpolates with a strictly tighter variance bound:
+    \begin{equation}
+    d\mathbf{x} = -\frac{1}{2}\beta(t) \mathbf{x} \, dt + \sqrt{\beta(t) \left( 1 - e^{-2\int_0^t \beta(s)ds} \right)} \, d\mathbf{w}_t.
+    \end{equation}
+\end{enumerate}
+
+\newpage
+\section{The Fokker-Planck Duality and the Probability Flow ODE}
+
+\subsection{The Fokker-Planck Equation in Conservation Form}
+
+For any continuous diffusion process $d\mathbf{x} = \mathbf{f}(\mathbf{x}, t) dt + g(t) d\mathbf{w}_t$, the marginal probability density $p_t(\mathbf{x})$ evolves in time according to the \textbf{Fokker-Planck (Forward Kolmogorov) equation}:
+\begin{equation}
+\frac{\partial p_t(\mathbf{x})}{\partial t} = -\sum_{i=1}^D \frac{\partial}{\partial x_i} \left[ f_i(\mathbf{x}, t) p_t(\mathbf{x}) \right] + \frac{1}{2} g(t)^2 \sum_{i=1}^D \frac{\partial^2 p_t(\mathbf{x})}{\partial x_i^2}.
+\end{equation}
+
+In vector notation:
+\begin{equation}
+\frac{\partial p_t(\mathbf{x})}{\partial t} = -\nabla_{\mathbf{x}} \cdot \left( \mathbf{f}(\mathbf{x}, t) p_t(\mathbf{x}) \right) + \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}}^2 p_t(\mathbf{x}).
+\end{equation}
+
+We now rewrite the second-order diffusion Laplacian term $\nabla_{\mathbf{x}}^2 p_t$ in divergence form. Using the identity $\nabla p = p \nabla \ln p$:
+\begin{align}
+\frac{1}{2} g(t)^2 \nabla_{\mathbf{x}}^2 p_t(\mathbf{x}) &= \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \cdot \left( \nabla_{\mathbf{x}} p_t(\mathbf{x}) \right) \nonumber \\
+&= \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \cdot \left( p_t(\mathbf{x}) \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right) \nonumber \\
+&= \nabla_{\mathbf{x}} \cdot \left( \left[ \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] p_t(\mathbf{x}) \right).
+\end{align}
+
+Substituting this into the Fokker-Planck equation:
+\begin{align}
+\frac{\partial p_t(\mathbf{x})}{\partial t} &= -\nabla_{\mathbf{x}} \cdot \left( \mathbf{f}(\mathbf{x}, t) p_t(\mathbf{x}) \right) + \nabla_{\mathbf{x}} \cdot \left( \left[ \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] p_t(\mathbf{x}) \right) \nonumber \\
+&= -\nabla_{\mathbf{x}} \cdot \left( \left[ \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}) \right] p_t(\mathbf{x}) \right).
+\end{align}
+
+\subsection{The Song et al. Probability Flow ODE (2021)}
+
+Look at the resulting PDE:
+\begin{equation}
+\frac{\partial p_t(\mathbf{x})}{\partial t} + \nabla_{\mathbf{x}} \cdot \left( p_t(\mathbf{x}) \mathbf{v}_t(\mathbf{x}) \right) = 0.
+\end{equation}
+This is \textbf{identically equal to the fluid continuity equation} for a deterministic velocity field:
+\begin{equation}
+\mathbf{v}_t(\mathbf{x}) \equiv \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}).
+\end{equation}
+
+\begin{theorem}[The Probability Flow ODE Theorem]
+Consider the deterministic Ordinary Differential Equation:
+\begin{equation}
+\frac{d\mathbf{x}}{dt} = \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \nabla_{\mathbf{x}} \ln p_t(\mathbf{x}).
+\end{equation}
+Let $\mathbf{x}(t)$ be the trajectory of this ODE initialized from $\mathbf{x}(0) \sim p_0(\mathbf{x})$. Then, at every continuous time instant $t \in [0, T]$, the marginal probability distribution of the deterministic state $\mathbf{x}(t)$ is \textbf{identically equal} to the marginal distribution of the stochastic SDE:
+\begin{equation}
+p_t^{\text{ODE}}(\mathbf{x}) \equiv p_t^{\text{SDE}}(\mathbf{x}), \quad \forall t \in [0, T].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the Instantaneous Change of Variables theorem (Lecture 03), the probability density of particles transported by the ODE $\dot{\mathbf{x}} = \mathbf{v}_t(\mathbf{x})$ satisfies the continuity equation $\frac{\partial p}{\partial t} + \nabla \cdot (p \mathbf{v}_t) = 0$. Since this continuity equation is algebraically identical to the Fokker-Planck equation governing the SDE, and both systems share the identical initial condition $p_0(\mathbf{x}) = p_{\text{data}}(\mathbf{x})$, by the uniqueness theorem for linear second-order parabolic PDEs, their solution trajectories $p_t(\mathbf{x})$ must coincide for all $t$.
+\end{proof}
+
+\subsection{Exact Likelihood Computation via Probability Flow ODEs}
+
+The existence of the Probability Flow ODE provides diffusion models with an extraordinary capability: \textbf{exact log-likelihood evaluation}.
+
+By replacing the true score with the trained neural score network $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, t) \approx \nabla_{\mathbf{x}} \ln p_t(\mathbf{x})$, the deterministic ODE becomes:
+\begin{equation}
+\frac{d\mathbf{x}}{dt} = \mathbf{f}(\mathbf{x}, t) - \frac{1}{2} g(t)^2 \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, t).
+\end{equation}
+Applying the continuous Change of Variables theorem from Lecture 03:
+\begin{equation}
+\ln p_0(\mathbf{x}_0) = \ln p_T(\mathbf{x}_T) + \int_0^T \nabla_{\mathbf{x}} \cdot \left[ \mathbf{f}(\mathbf{x}(t), t) - \frac{1}{2} g(t)^2 \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}(t), t) \right] dt.
+\end{equation}
+Evaluating the divergence using Hutchinson's trace estimator:
+\begin{equation}
+\ln p_0(\mathbf{x}_0) = \ln \mathcal{N}(\mathbf{x}_T; \mathbf{0}, \mathbf{I}) + \int_0^T \left( \operatorname{div}(\mathbf{f}) - \frac{1}{2} g(t)^2 \, \mathbb{E}_{\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})}\left[ \boldsymbol{\epsilon}^\top \mathbf{J}_{\mathbf{s}_{\boldsymbol{\theta}}}(\mathbf{x}(t), t) \boldsymbol{\epsilon} \right] \right) dt.
+\end{equation}
+Diffusion models can compute the exact test log-likelihood of any input image in a single adaptive numerical ODE integration pass!
+
+\newpage
+\section{Denoising Diffusion Probabilistic Models (DDPM) as Discrete Discretization}
+
+In 2020, Jonathan Ho, Ajay Jain, and Pieter Abbeel introduced \textbf{Denoising Diffusion Probabilistic Models (DDPM)}, which propelled diffusion models to state-of-the-art image synthesis. Here, we demonstrate how DDPM arises as a discrete time discretization of the continuous Variance Preserving SDE.
+
+\subsection{Discrete Forward and Reverse Markov Chains}
+
+Let $t \in \{1, 2, \dots, T\}$ be discrete time steps, and let $\beta_1, \beta_2, \dots, \beta_T \in (0, 1)$ be a variance schedule.
+\begin{enumerate}
+    \item \textbf{Forward Transition Kernel:}
+    \begin{equation}
+    q(\mathbf{x}_t \mid \mathbf{x}_{t-1}) = \mathcal{N}\left( \mathbf{x}_t; \sqrt{1 - \beta_t} \mathbf{x}_{t-1}, \beta_t \mathbf{I} \right).
+    \end{equation}
+    \item \textbf{Direct Jump to Arbitrary Timestep $t$:}
+    Define $\alpha_t \equiv 1 - \beta_t$ and $\bar{\alpha}_t \equiv \prod_{s=1}^t \alpha_s$. Using the composition rule for independent Gaussians:
+    \begin{equation}
+    q(\mathbf{x}_t \mid \mathbf{x}_0) = \mathcal{N}\left( \mathbf{x}_t; \sqrt{\bar{\alpha}_t} \mathbf{x}_0, (1 - \bar{\alpha}_t) \mathbf{I} \right).
+    \end{equation}
+    Any noisy sample can be generated directly via the reparameterization trick:
+    \begin{equation}
+    \mathbf{x}_t = \sqrt{\bar{\alpha}_t} \mathbf{x}_0 + \sqrt{1 - \bar{\alpha}_t} \, \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}).
+    \end{equation}
+    \item \textbf{Analytical Forward Posterior $q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0)$:}
+    Applying Bayes' rule on the joint Gaussian distribution:
+    \begin{equation}
+    q(\mathbf{x}_{t-1} \mid \mathbf{x}_t, \mathbf{x}_0) = \mathcal{N}\left( \mathbf{x}_{t-1}; \tilde{\boldsymbol{\mu}}_t(\mathbf{x}_t, \mathbf{x}_0), \tilde{\beta}_t \mathbf{I} \right),
+    \end{equation}
+    where:
+    \begin{equation}
+    \tilde{\boldsymbol{\mu}}_t(\mathbf{x}_t, \mathbf{x}_0) = \frac{\sqrt{\bar{\alpha}_{t-1}} \beta_t}{1 - \bar{\alpha}_t} \mathbf{x}_0 + \frac{\sqrt{\alpha_t}(1 - \bar{\alpha}_{t-1})}{1 - \bar{\alpha}_t} \mathbf{x}_t, \quad \tilde{\beta}_t = \frac{1 - \bar{\alpha}_{t-1}}{1 - \bar{\alpha}_t} \beta_t.
+    \end{equation}
+\end{enumerate}
+
+\subsection{Eliminating $\mathbf{x}_0$ and the Noise-Prediction Parameterization}
+
+Since $\mathbf{x}_t = \sqrt{\bar{\alpha}_t} \mathbf{x}_0 + \sqrt{1 - \bar{\alpha}_t} \boldsymbol{\epsilon}$, we can invert for $\mathbf{x}_0$:
+\begin{equation}
+\mathbf{x}_0 = \frac{\mathbf{x}_t - \sqrt{1 - \bar{\alpha}_t} \boldsymbol{\epsilon}}{\sqrt{\bar{\alpha}_t}}.
+\end{equation}
+Substituting this expression for $\mathbf{x}_0$ into the posterior mean $\tilde{\boldsymbol{\mu}}_t$:
+\begin{align}
+\tilde{\boldsymbol{\mu}}_t(\mathbf{x}_t) &= \frac{\sqrt{\bar{\alpha}_{t-1}} \beta_t}{1 - \bar{\alpha}_t} \left( \frac{\mathbf{x}_t - \sqrt{1 - \bar{\alpha}_t} \boldsymbol{\epsilon}}{\sqrt{\bar{\alpha}_t}} \right) + \frac{\sqrt{\alpha_t}(1 - \bar{\alpha}_{t-1})}{1 - \bar{\alpha}_t} \mathbf{x}_t \nonumber \\
+&= \left( \frac{\beta_t}{\sqrt{\alpha_t}(1 - \bar{\alpha}_t)} + \frac{\alpha_t(1 - \bar{\alpha}_{t-1})}{\sqrt{\alpha_t}(1 - \bar{\alpha}_t)} \right) \mathbf{x}_t - \frac{\beta_t \sqrt{1 - \bar{\alpha}_t}}{\sqrt{\alpha_t}(1 - \bar{\alpha}_t)} \boldsymbol{\epsilon} \nonumber \\
+&= \left( \frac{\beta_t + \alpha_t - \alpha_t \bar{\alpha}_{t-1}}{\sqrt{\alpha_t}(1 - \bar{\alpha}_t)} \right) \mathbf{x}_t - \frac{\beta_t}{\sqrt{\alpha_t} \sqrt{1 - \bar{\alpha}_t}} \boldsymbol{\epsilon} \nonumber \\
+&= \left( \frac{1 - \bar{\alpha}_t}{\sqrt{\alpha_t}(1 - \bar{\alpha}_t)} \right) \mathbf{x}_t - \frac{\beta_t}{\sqrt{\alpha_t} \sqrt{1 - \bar{\alpha}_t}} \boldsymbol{\epsilon} \nonumber \\
+&= \frac{1}{\sqrt{\alpha_t}} \left( \mathbf{x}_t - \frac{\beta_t}{\sqrt{1 - \bar{\alpha}_t}} \boldsymbol{\epsilon} \right).
+\end{align}
+
+Instead of predicting the clean data $\mathbf{x}_0$ or the mean $\tilde{\boldsymbol{\mu}}_t$, Ho et al. train a neural network $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ to predict the added Gaussian noise vector $\boldsymbol{\epsilon}$.
+
+\begin{theorem}[Equivalence of Noise Prediction to Score Matching]
+The neural noise prediction network $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ is related to the continuous Stein score function $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)$ by the exact identity:
+\begin{equation}
+\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t) = -\frac{\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t)}{\sqrt{1 - \bar{\alpha}_t}}.
+\end{equation}
+Minimizing the simplified DDPM objective:
+\begin{equation}
+\mathcal{L}_{\text{simple}}(\boldsymbol{\theta}) = \mathbb{E}_{t, \mathbf{x}_0, \boldsymbol{\epsilon}} \left[ \left\| \boldsymbol{\epsilon} - \boldsymbol{\epsilon}_{\boldsymbol{\theta}}\left( \sqrt{\bar{\alpha}_t}\mathbf{x}_0 + \sqrt{1 - \bar{\alpha}_t} \boldsymbol{\epsilon}, t \right) \right\|_2^2 \right]
+\end{equation}
+is mathematically isomorphic to continuous-time Denoising Score Matching on the Variance Preserving SDE.
+\end{theorem}
+
+\newpage
+\section{Controlling Diffusion: Classifier Guidance and Classifier-Free Guidance (CFG)}
+
+In conditional generative modeling, our objective is to sample from a conditional data distribution $p(\mathbf{x} \mid y)$, where $y$ represents a conditioning label, text prompt, or physical class.
+
+By Bayes' rule, the conditional score decomposes into:
+\begin{equation}
+\nabla_{\mathbf{x}} \ln p_t(\mathbf{x} \mid y) = \nabla_{\mathbf{x}} \ln \left( \frac{p_t(\mathbf{x}) p_t(y \mid \mathbf{x})}{p(y)} \right) = \underbrace{\nabla_{\mathbf{x}} \ln p_t(\mathbf{x})}_{\text{Unconditional Score}} + \underbrace{\nabla_{\mathbf{x}} \ln p_t(y \mid \mathbf{x})}_{\text{Classifier Gradient}}.
+\end{equation}
+
+\subsection{Classifier Guidance (Dhariwal \& Nichol, 2021)}
+
+In \textbf{Classifier Guidance}, Prafulla Dhariwal and Alex Nichol trained an independent, time-dependent noisy classifier $p_{\boldsymbol{\phi}}(y \mid \mathbf{x}_t, t)$ on intermediate noisy images $\mathbf{x}_t$.
+To control the trade-off between sample diversity and alignment with class label $y$, they introduced a temperature guidance weight $w \ge 1$:
+\begin{equation}
+\tilde{\mathbf{s}}(\mathbf{x}_t, t, y) = \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_t, t) + w \, \nabla_{\mathbf{x}_t} \ln p_{\boldsymbol{\phi}}(y \mid \mathbf{x}_t, t).
+\end{equation}
+When $w > 1$, the sampler acts as an extreme gradient ascent optimizer, pushing generation into the sharpest, most prototypical modes of class $y$, dramatically improving visual fidelity at the expense of diversity.
+
+However, classifier guidance requires training an auxiliary classifier on noisy images $\mathbf{x}_t$, which is brittle, computationally expensive, and struggles to scale to complex multi-modal text prompts.
+
+\subsection{Classifier-Free Guidance (CFG, Ho \& Salimans, 2022)}
+
+In 2022, Jonathan Ho and Tim Salimans revolutionized conditional diffusion modeling by inventing \textbf{Classifier-Free Guidance (CFG)}.
+
+Notice that from Bayes' rule:
+\begin{equation}
+\nabla_{\mathbf{x}_t} \ln p_t(y \mid \mathbf{x}_t) = \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t \mid y) - \nabla_{\mathbf{x}_t} \ln p_t(\mathbf{x}_t).
+\end{equation}
+Substituting this into the guided score formula:
+\begin{align}
+\tilde{\mathbf{s}}(\mathbf{x}_t, t, y) &= \mathbf{s}(\mathbf{x}_t, t) + w \left( \mathbf{s}(\mathbf{x}_t, t, y) - \mathbf{s}(\mathbf{x}_t, t) \right) \nonumber \\
+&= (1 - w) \mathbf{s}(\mathbf{x}_t, t) + w \, \mathbf{s}(\mathbf{x}_t, t, y).
+\end{align}
+
+Converting this to noise prediction $\boldsymbol{\epsilon}$:
+
+\begin{theorem}[Classifier-Free Guidance Extrapolation Formula]
+Let $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, y)$ be a conditional diffusion model, and let $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, \varnothing)$ be the unconditional model evaluated by replacing condition $y$ with an empty/null token $\varnothing$.
+The guided noise prediction with guidance scale $w \ge 1$ is:
+\begin{equation}
+\hat{\boldsymbol{\epsilon}}(\mathbf{x}_t, t, y) = \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, \varnothing) + w \left( \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, y) - \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, \varnothing) \right).
+\end{equation}
+\end{theorem}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.92\textwidth}{
+\textbf{The Extrapolation Geometry of Classifier-Free Guidance} \\
+\vspace{0.5em}
+\begin{itemize}
+    \item When $w = 1$, we obtain standard conditional generation $\hat{\boldsymbol{\epsilon}} = \boldsymbol{\epsilon}_{\boldsymbol{\theta}}(\mathbf{x}_t, t, y)$.
+    \item When $w > 1$ (typically $w \in [5, 8]$ in Stable Diffusion), the update vector extrapolates \textbf{linearly along the difference direction} $(\boldsymbol{\epsilon}_{\text{cond}} - \boldsymbol{\epsilon}_{\text{uncond}})$.
+    \item Geometrically, this subtracts generic, unconditioned background features and amplifies features specifically associated with prompt $y$.
+    \item During training, condition $y$ is randomly dropped to the null token $\varnothing$ with probability $p_{\text{uncond}} \approx 0.1$, training both models in a \textbf{single unified neural network}!
+\end{itemize}
+}}
+\caption{The mechanics of Classifier-Free Guidance (CFG).}
+\end{figure}
+
+\newpage
+\section{Numerical Solvers: Predictor-Corrector and High-Order Samplers}
+
+Standard Euler-Maruyama integration of the reverse SDE requires $1000$ sequential steps to produce high-quality samples. To accelerate generation, two advanced numerical methodologies were developed:
+
+\subsection{Predictor-Corrector (PC) Sampling (Song et al., 2021)}
+
+At each discrete time step $t_i$:
+\begin{enumerate}
+    \item \textbf{Predictor Step:} A numerical ODE or SDE solver (e.g., Euler-Maruyama or reverse RK4) takes a step forward in time from $t_i \to t_{i-1}$, predicting the next state $\mathbf{x}_{i-1}$.
+    \item \textbf{Corrector Step:} Because numerical discretization introduces truncation error, the state drifts away from the true marginal distribution $p_{t_{i-1}}(\mathbf{x})$. The corrector runs $M$ steps of MCMC (specifically, Langevin dynamics at fixed time $t_{i-1}$) using the score $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, t_{i-1})$, restoring the sample to the exact typical set of $p_{t_{i-1}}$.
+\end{enumerate}
+
+\subsection{Accelerated Exponential Integrators: DPM-Solver (Lu et al., 2022)}
+
+Notice that in the Probability Flow ODE:
+\begin{equation}
+\frac{d\mathbf{x}}{dt} = f(t) \mathbf{x} - \frac{1}{2} g(t)^2 \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, t),
+\end{equation}
+the linear drift term $f(t) \mathbf{x}$ can be \textbf{integrated analytically in closed form} via an integrating factor! The stiffness of the differential equation comes almost entirely from the linear term.
+
+Cheng Lu et al. (2022) formulated \textbf{DPM-Solver}, which transforms the ODE into an integral equation over continuous noise schedule $\lambda(t) = \ln(\alpha_t / \sigma_t)$:
+\begin{equation}
+\mathbf{x}_{t_{i-1}} = \frac{\sigma_{t_{i-1}}}{\sigma_{t_i}} \mathbf{x}_{t_i} - \alpha_{t_{i-1}} \int_{\lambda(t_i)}^{\lambda(t_{i-1})} e^{-\lambda} \hat{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}(\mathbf{x}(\lambda), \lambda) d\lambda.
+\end{equation}
+By approximating the non-linear network output $\hat{\boldsymbol{\epsilon}}_{\boldsymbol{\theta}}$ via high-order Taylor/Hermite polynomials, DPM-Solver integrates the Probability Flow ODE with 2nd- and 3rd-order accuracy, \textbf{reducing sampling from 1000 steps to just 15--20 steps} without any loss in perceptual quality!
+
+\newpage
+\section{Pedagogical Case Study: Analytical 1D Ornstein-Uhlenbeck Process}
+
+To verify all SDE, Fokker-Planck, and reverse-time equations with complete mathematical transparency, we solve a 1D linear Ornstein-Uhlenbeck diffusion process.
+
+\subsection{Forward SDE Specification}
+Let $x(t) \in \mathbb{R}$ evolve according to the 1D Ornstein-Uhlenbeck SDE:
+\begin{equation}
+dx = -\gamma x \, dt + \sigma dw_t, \quad x(0) = x_0,
+\end{equation}
+where $\gamma > 0$ is the friction coefficient, and $\sigma > 0$ is the diffusion constant.
+
+\subsection{Forward Analytical Solution and Transition Density}
+Applying the integrating factor $e^{\gamma t}$:
+\begin{equation}
+d\left( e^{\gamma t} x \right) = \gamma e^{\gamma t} x dt + e^{\gamma t} dx = \sigma e^{\gamma t} dw_t \implies x(t) = x_0 e^{-\gamma t} + \sigma \int_0^t e^{-\gamma(t - s)} dw_s.
+\end{equation}
+The conditional distribution is an exact Gaussian:
+\begin{align}
+\mathbb{E}[x(t) \mid x_0] &= x_0 e^{-\gamma t}, \\
+\operatorname{Var}(x(t) \mid x_0) &= \sigma^2 \int_0^t e^{-2\gamma(t - s)} ds = \frac{\sigma^2}{2\gamma} \left( 1 - e^{-2\gamma t} \right).
+\end{align}
+As $t \to \infty$, the memory of initial condition $x_0$ decays exponentially to zero, and the process relaxes to the stationary Gibbs distribution:
+\begin{equation}
+p_\infty(x) = \mathcal{N}\left( 0, \frac{\sigma^2}{2\gamma} \right).
+\end{equation}
+
+\subsection{The Analytical Score Function}
+For a single initial state $x_0$, the conditional score is:
+\begin{equation}
+\nabla_x \ln p_t(x \mid x_0) = -\frac{x - x_0 e^{-\gamma t}}{\frac{\sigma^2}{2\gamma}(1 - e^{-2\gamma t})}.
+\end{equation}
+
+\subsection{Analytical Reverse SDE and Probability Flow ODE}
+Substituting into Anderson's Reverse SDE formula ($g(t) = \sigma, f(x, t) = -\gamma x$):
+\begin{align}
+dx &= \left[ -\gamma x - \sigma^2 \nabla_x \ln p_t(x) \right] dt + \sigma d\bar{w}_t \nonumber \\
+&= \left[ -\gamma x + \frac{2\gamma(x - x_0 e^{-\gamma t})}{1 - e^{-2\gamma t}} \right] dt + \sigma d\bar{w}_t.
+\end{align}
+Similarly, the deterministic Probability Flow ODE is:
+\begin{align}
+\frac{dx}{dt} &= -\gamma x - \frac{1}{2}\sigma^2 \nabla_x \ln p_t(x) \nonumber \\
+&= -\gamma x + \frac{\gamma(x - x_0 e^{-\gamma t})}{1 - e^{-2\gamma t}} = \gamma \left( \frac{1 + e^{-2\gamma t}}{1 - e^{-2\gamma t}} x - \frac{2 e^{-\gamma t}}{1 - e^{-2\gamma t}} x_0 \right).
+\end{align}
+Integrating this ODE backward from $t = T$ to $t = 0$ deterministically recovers the exact initial point $x_0$ with zero stochastic error!
+
+\newpage
+\section{Summary and Conceptual Roadmap}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Framework} & \textbf{Time Model} & \textbf{Core Equation} & \textbf{Physical Equivalent} \\
+\midrule
+\textbf{DDPM (Ho et al.)} & Discrete $t \in [1, T]$ & $\mathbf{x}_{t-1} = \frac{1}{\sqrt{\alpha_t}}(\mathbf{x}_t - \frac{\beta_t}{\sqrt{1-\bar{\alpha}_t}}\boldsymbol{\epsilon}_\theta) + \sigma_t \mathbf{z}$ & Discrete non-eq Markov chain \\
+\textbf{VP SDE} & Continuous $t \in [0, T]$ & $d\mathbf{x} = -\frac{1}{2}\beta(t)\mathbf{x} dt + \sqrt{\beta(t)} d\mathbf{w}$ & Overdamped harmonic well \\
+\textbf{VE SDE} & Continuous $t \in [0, T]$ & $d\mathbf{x} = \sqrt{\frac{d\sigma^2}{dt}} d\mathbf{w}$ & Exploding Brownian heat bath \\
+\textbf{Reverse SDE} & Continuous backward & $d\mathbf{x} = [\mathbf{f} - g^2 \nabla \ln p_t] dt + g d\bar{\mathbf{w}}$ & Anderson time-reversed drift \\
+\textbf{Probability Flow} & Deterministic ODE & $\frac{d\mathbf{x}}{dt} = \mathbf{f} - \frac{1}{2} g^2 \nabla \ln p_t$ & Incompressible Eulerian fluid flow \\
+\textbf{CFG} & Extrapolated score & $\hat{\boldsymbol{\epsilon}} = \boldsymbol{\epsilon}_\varnothing + w(\boldsymbol{\epsilon}_y - \boldsymbol{\epsilon}_\varnothing)$ & Directional thermodynamic force \\
+\bottomrule
+\end{tabular}
+\caption{Comprehensive synthesis of Continuous and Discrete Diffusion Frameworks.}
+\end{table}
+
+\subsection{Key Takeaways}
+\begin{enumerate}
+    \item \textbf{Anderson's Time-Reversal Theorem:} Forward Brownian diffusion $d\mathbf{x} = \mathbf{f} dt + g d\mathbf{w}$ can be exactly reversed in time via $d\mathbf{x} = [\mathbf{f} - g^2 \nabla_{\mathbf{x}} \ln p_t] dt + g d\bar{\mathbf{w}}$, converting thermal noise into structured data.
+    \item \textbf{The Probability Flow ODE:} Expressing Fokker-Planck in continuity form reveals a deterministic ODE sharing identical marginal distributions $p_t(\mathbf{x})$, enabling exact log-likelihoods in a single continuous ODE pass.
+    \item \textbf{DDPM is Discrete VP-SDE:} Predicting the noise residual $\boldsymbol{\epsilon}_{\boldsymbol{\theta}}$ in DDPM is mathematically identical to estimating the continuous Stein score $\mathbf{s}_{\boldsymbol{\theta}} = -\boldsymbol{\epsilon}_{\boldsymbol{\theta}} / \sqrt{1 - \bar{\alpha}_t}$.
+    \item \textbf{Classifier-Free Guidance:} Extrapolating linearly between conditional and unconditional scores $\boldsymbol{\epsilon}_\varnothing + w(\boldsymbol{\epsilon}_y - \boldsymbol{\epsilon}_\varnothing)$ amplifies prompt-specific features without training external classifiers.
+    \item \textbf{Exponential Solvers:} Transforming the probability flow ODE into semi-linear form allows DPM-Solver to integrate trajectories with high-order accuracy in only 15--20 steps.
+\end{enumerate}
+
+With the completion of Stage 9, we have unified Generative Deep Learning with Non-Equilibrium Statistical Mechanics. In \textbf{Stage 10}, we embark on the final frontier: \textbf{Reinforcement Learning, Optimal Control, and Feynman Path Integrals}.
+
+\newpage
+\begin{thebibliography}{99}
+\bibitem{anderson1982reverse}
+B.~D.~O. Anderson.
+\newblock Reverse-time diffusion equation models.
+\newblock {\em Stochastic Processes and their Applications}, 12(3):313--326, 1982.
+
+\bibitem{sohl2015deep}
+J.~Sohl-Dickstein, E.~Weiss, N.~Sukhbaatar, and S.~Ganguli.
+\newblock Deep unsupervised learning using nonequilibrium thermodynamics.
+\newblock In {\em International Conference on Machine Learning (ICML)}, pages 2256--2265, 2015.
+
+\bibitem{song2020score}
+Y.~Song, J.~Sohl-Dickstein, D.~P. Kingma, A.~Kumar, S.~Ermon, and B.~Poole.
+\newblock Score-based generative modeling through stochastic differential equations.
+\newblock In {\em International Conference on Learning Representations (ICLR)}, 2021.
+
+\bibitem{ho2020denoising}
+J.~Ho, A.~Jain, and P.~Abbeel.
+\newblock Denoising diffusion probabilistic models.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~33, pages 6840--6851, 2020.
+
+\bibitem{dhariwal2021diffusion}
+P.~Dhariwal and A.~Nichol.
+\newblock Diffusion models beat {GAN}s on image synthesis.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~34, pages 8780--8794, 2021.
+
+\bibitem{ho2022classifier}
+J.~Ho and T.~Salimans.
+\newblock Classifier-free diffusion guidance.
+\newblock In {\em NeurIPS Workshop on NeurIPS}, 2022.
+
+\bibitem{lu2022dpm}
+C.~Lu, Y.~Zhou, F.~Bao, J.~Chen, C.~Li, and J.~Zhu.
+\newblock {DPM-Solver}: A fast high-order solver for diffusion probabilistic models.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~35, pages 5466--5478, 2022.
+
+\bibitem{prince2023understanding}
+S.~J.~D. Prince.
+\newblock {\em Understanding Deep Learning}.
+\newblock MIT Press, 2023.
+
+\bibitem{bishop2023deep}
+C.~M. Bishop and H.~Bishop.
+\newblock {\em Deep Learning: Foundations and Concepts}.
+\newblock Springer, 2023.
+
+\end{thebibliography}
+
+\end{document}

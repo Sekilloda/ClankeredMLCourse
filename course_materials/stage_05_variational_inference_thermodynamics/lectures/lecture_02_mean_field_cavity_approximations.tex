@@ -1,0 +1,860 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 5: Variational Inference \& Thermodynamic Free Energy} \\ 
+\large \textbf{Lecture 5.2: Mean-Field Variational Inference \& Factorized Cavity Approximations}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of Mean-Field Variational Inference (MFVI), grounded in condensed matter physics, the Weiss molecular field theory of ferromagnetism, and the Bethe-Peierls cavity method. We resolve the intractable normalization of high-dimensional coupled Bayesian posteriors by restricting the variational search to completely factorized probability families. Using the functional calculus of variations, we derive the universal Coordinate Ascent Variational Inference (CAVI) master update equation from first principles, proving that the optimal coordinate density is the exponential of the cavity-averaged joint log-likelihood. We establish the Markov Blanket localization principle, demonstrate the zero-forcing pathology and systematic variance shrinkage induced by reverse Kullback-Leibler optimization, and contrast Mean-Field free energies against the Bethe Free Energy framework of loopy graphical models. Finally, we execute a complete, step-by-step analytical derivation of mean-field inference for conjugate Gaussian-Gamma models, accompanied by exhaustive solutions to analytical exercises on correlated bivariate Gaussians and the Curie-Weiss phase transition.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Weiss Molecular Field and the Cavity Method}
+\label{sec:physical_scaffolding}
+
+In classical many-body statistical mechanics, calculating the thermodynamic partition function of an interacting lattice system is one of the most formidable challenges in theoretical physics.
+Consider the $D$-dimensional \textbf{Ising model} of ferromagnetism consisting of $M$ interacting microscopic magnetic dipoles (spins) $\mathbf{s} = (s_1, \dots, s_M)^\top$, where each spin takes discrete values $s_i \in \{-1, +1\}$.
+The total microscopic energy of the system is governed by the Hamiltonian:
+\begin{equation}
+\label{eq:ising_hamiltonian}
+\mathcal{H}(\mathbf{s}) = -J \sum_{\langle i, j \rangle} s_i s_j - h \sum_{i=1}^M s_i,
+\end{equation}
+where $J > 0$ is the ferromagnetic exchange coupling between nearest-neighbor pairs $\langle i, j \rangle$, and $h$ is an external macroscopic magnetic field.
+At absolute temperature $T$, the equilibrium canonical probability of state $\mathbf{s}$ is given by the Boltzmann distribution:
+\begin{equation}
+\label{eq:boltzmann_ising}
+p(\mathbf{s}) = \frac{1}{Z(\beta)} \exp\left( -\beta \mathcal{H}(\mathbf{s}) \right) = \frac{1}{Z(\beta)} \exp\left( \beta J \sum_{\langle i, j \rangle} s_i s_j + \beta h \sum_{i=1}^M s_i \right),
+\end{equation}
+where $\beta \triangleq \frac{1}{k_B T}$.
+Computing the partition function $Z(\beta) = \sum_{\mathbf{s} \in \{-1, +1\}^M} \exp(-\beta \mathcal{H}(\mathbf{s}))$ requires summing over $2^M$ microscopic configurations.
+For a small macroscopic block of matter containing $M \approx 10^{23}$ atoms, exact summation is physically and mathematically impossible.
+
+\subsection{The Weiss Molecular Field Approximation}
+
+To break this combinatorial bottleneck, Pierre Weiss (1907) introduced the \textbf{Mean-Field Approximation}.
+Isolate an arbitrary spin $s_i$ and rewrite its local energy contribution:
+\begin{equation}
+\label{eq:local_spin_energy}
+E_i(s_i) = -s_i \left( h + J \sum_{j \in \mathcal{N}(i)} s_j \right),
+\end{equation}
+where $\mathcal{N}(i)$ denotes the set of nearest neighbors of site $i$ (with coordination number $z \triangleq |\mathcal{N}(i)|$).
+In a true physical crystal, the neighboring spins $\{s_j\}_{j \in \mathcal{N}(i)}$ fluctuate wildly due to thermal noise and mutual interactions.
+Weiss posited the following radical ansatz:
+\begin{quote}
+\textit{Replace the rapidly fluctuating quantum/thermal variables $s_j$ with their average thermal expectation value $\langle s_j \rangle \equiv m$.
+Every spin behaves as an independent particle experiencing a smooth, static, effective external magnetic field created by the collective ensemble of its neighbors.}
+\end{quote}
+Under this ansatz, the fluctuating local field is replaced by the \textbf{effective molecular field} $B_{\text{eff}}$:
+\begin{equation}
+\label{eq:effective_molecular_field}
+B_{\text{eff}} \triangleq h + J \sum_{j \in \mathcal{N}(i)} \langle s_j \rangle = h + z J m.
+\end{equation}
+The single-spin effective Hamiltonian becomes strictly decoupled:
+\begin{equation}
+\label{eq:mean_field_single_hamiltonian}
+\mathcal{H}_{\text{MF}}(s_i) = -B_{\text{eff}} s_i.
+\end{equation}
+The single-spin probability distribution factorizes into an independent Bernoulli/Boltzmann distribution:
+\begin{equation}
+\label{eq:single_spin_prob}
+q_i(s_i) = \frac{e^{\beta B_{\text{eff}} s_i}}{e^{\beta B_{\text{eff}}} + e^{-\beta B_{\text{eff}}}} = \frac{e^{\beta (h + z J m) s_i}}{2 \cosh(\beta (h + z J m))}.
+\end{equation}
+The macroscopic magnetization $m \triangleq \langle s_i \rangle_{q_i}$ is then calculated directly:
+\begin{align}
+m &= \sum_{s_i \in \{-1, +1\}} s_i q_i(s_i) = (+1) \frac{e^{\beta B_{\text{eff}}}}{2 \cosh(\beta B_{\text{eff}})} + (-1) \frac{e^{-\beta B_{\text{eff}}}}{2 \cosh(\beta B_{\text{eff}})} \nonumber \\
+&= \frac{e^{\beta B_{\text{eff}}} - e^{-\beta B_{\text{eff}}}}{e^{\beta B_{\text{eff}}} + e^{-\beta B_{\text{eff}}}} = \tanh(\beta B_{\text{eff}}).
+\label{eq:tanh_derivation}
+\end{align}
+Substituting \eqref{eq:effective_molecular_field} into \eqref{eq:tanh_derivation} produces the celebrated \textbf{Weiss Self-Consistency Equation}:
+\begin{equation}
+\label{eq:weiss_self_consistency}
+m = \tanh\left( \beta (h + z J m) \right).
+\end{equation}
+Notice the mathematical structure: \eqref{eq:weiss_self_consistency} is a non-linear fixed-point transcendental equation.
+The magnetization $m$ determines the effective field $B_{\text{eff}}$, which in turn determines the probability distribution $q$, which in turn reproduces $m$!
+
+\subsection{The Cavity Method (Bethe-Peierls)}
+
+In the refined \textbf{Cavity Method} developed by Hans Bethe and Rudolf Peierls (and modernized by Mézard, Parisi, and Virasoro in spin glass theory), one formally removes spin $s_i$ from the lattice, creating a physical "cavity".
+The distribution of the remaining spins in the presence of this cavity is denoted $p^{(i)}(\mathbf{s}_{-i})$.
+The true conditional distribution of spin $s_i$ when reintroduced into the cavity is:
+\begin{equation}
+\label{eq:cavity_field_reintro}
+p(s_i \mid \mathbf{s}_{-i}) \propto \exp\left( \beta h s_i + \beta J s_i \sum_{j \in \mathcal{N}(i)} s_j \right).
+\end{equation}
+Averaging over the cavity distribution $p^{(i)}$ defines the \textbf{cavity field} $h_{i \to j}$, decoupling interactions along the boundary of the cavity.
+
+\section{The Factorized Mean-Field Variational Family}
+\label{sec:mean_field_family}
+
+We now transition from statistical mechanics to Bayesian statistical machine learning.
+Let $\mathbf{x} \in \mathcal{X}$ denote observed data and $\mathbf{z} = (z_1, \dots, z_M)^\top \in \mathcal{Z}$ denote a high-dimensional vector of latent variables or unobserved parameters.
+The joint generative model is $p(\mathbf{x}, \mathbf{z})$.
+The target of Bayesian inference is the posterior distribution:
+\begin{equation}
+\label{eq:bayesian_posterior_intractable}
+p(\mathbf{z} \mid \mathbf{x}) = \frac{p(\mathbf{x}, \mathbf{z})}{p(\mathbf{x})} = \frac{p(\mathbf{x}, \mathbf{z})}{\int_{\mathcal{Z}} p(\mathbf{x}, \mathbf{z}) d\mathbf{z}}.
+\end{equation}
+In almost all real-world models, the denominator $p(\mathbf{x}) = \int p(\mathbf{x}, \mathbf{z}) d\mathbf{z}$ is an intractable high-dimensional integral over $\mathcal{Z} \subseteq \mathbb{R}^M$.
+Exact inference is impossible.
+
+In Lecture 5.1, we proved that finding the posterior $p(\mathbf{z} \mid \mathbf{x})$ is equivalent to maximizing the Evidence Lower Bound (ELBO):
+\begin{equation}
+\label{eq:elbo_general_mf}
+\mathcal{L}(q) \triangleq \mathbb{E}_{q(\mathbf{z})} \left[ \ln \frac{p(\mathbf{x}, \mathbf{z})}{q(\mathbf{z})} \right] = \ln p(\mathbf{x}) - \mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}) \right).
+\end{equation}
+Without constraints on $q(\mathbf{z})$, unconstrained maximization yields $q^*(\mathbf{z}) = p(\mathbf{z} \mid \mathbf{x})$, which leaves us right back where we started with an intractable distribution.
+
+\subsection{The Mean-Field Restriction}
+
+Following the Weiss molecular field ansatz, we restrict the variational search space to the \textbf{Mean-Field Variational Family} $\mathcal{Q}_{\text{MF}}$.
+\begin{definition}[Mean-Field Variational Family]
+The mean-field variational family consists of all probability densities $q(\mathbf{z})$ that factorize completely into mutually independent individual factors:
+\begin{equation}
+\label{eq:mean_field_factorization}
+q(\mathbf{z}) = \prod_{j=1}^M q_j(z_j), \quad \text{with } q_j(z_j) \ge 0, \quad \int_{\mathcal{Z}_j} q_j(z_j) dz_j = 1, \; \forall j \in \{1, \dots, M\}.
+\end{equation}
+\end{definition}
+\begin{remark}[Block / Structured Mean-Field]
+The components $z_j$ need not be scalar variables.
+In \textbf{Structured (or Block) Mean-Field}, $\mathbf{z}$ is partitioned into disjoint subsets or blocks $\mathbf{z} = (\mathbf{z}_{B_1}, \dots, \mathbf{z}_{B_K})$, with $q(\mathbf{z}) = \prod_{k=1}^K q_k(\mathbf{z}_{B_k})$.
+Intra-block dependencies are preserved exactly, while inter-block couplings are decoupled.
+All derivations presented below apply verbatim to block factorizations.
+\end{remark}
+
+Crucially, we do \emph{not} specify any parametric functional form (such as Gaussian or Gamma) for the individual factors $q_j(z_j)$.
+Instead, the optimal functional form of each factor $q_j^*(z_j)$ will emerge automatically from the calculus of variations!
+
+\section{Calculus of Variations: Derivation of the CAVI Master Equation}
+\label{sec:cavi_derivation}
+
+We now execute a rigorous, unabridged derivation of the optimal coordinate update equation for an arbitrary mean-field factor $q_j(z_j)$ using functional variational calculus.
+
+\begin{theorem}[Universal Mean-Field Coordinate Update Theorem]
+\label{thm:cavi_master}
+Let the variational distribution factorize as $q(\mathbf{z}) = \prod_{k=1}^M q_k(z_k)$.
+Then, holding all other factors $q_{-j}(\mathbf{z}_{-j}) \triangleq \prod_{k \neq j} q_k(z_k)$ fixed, the unique global maximizer of the ELBO $\mathcal{L}(q)$ with respect to coordinate factor $q_j(z_j)$ satisfies:
+\begin{equation}
+\label{eq:cavi_master_log}
+\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] + \mathrm{const},
+\end{equation}
+where the expectation is taken with respect to the variational distribution over all latent variables other than $z_j$:
+\begin{equation}
+\label{eq:cavity_expectation_def}
+\mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] \triangleq \int_{\mathcal{Z}_{-j}} \ln p(\mathbf{x}, \mathbf{z}) \left( \prod_{k \neq j} q_k(z_k) dz_k \right).
+\end{equation}
+Equivalently, the normalized optimal coordinate distribution is given by:
+\begin{equation}
+\label{eq:cavi_master_normalized}
+q_j^*(z_j) = \frac{\exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] \right)}{\int_{\mathcal{Z}_j} \exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z}')] \right) dz_j'}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We substitute the factorized product form $q(\mathbf{z}) = \prod_{k=1}^M q_k(z_k)$ into the ELBO functional:
+\begin{equation}
+\label{eq:proof_elbo_expand}
+\mathcal{L}(q) = \int_{\mathcal{Z}} \left( \prod_{k=1}^M q_k(z_k) \right) \left[ \ln p(\mathbf{x}, \mathbf{z}) - \sum_{k=1}^M \ln q_k(z_k) \right] d\mathbf{z}.
+\end{equation}
+We isolate the specific index $j$ and decompose the differential volume element as $d\mathbf{z} = dz_j d\mathbf{z}_{-j}$, where $d\mathbf{z}_{-j} \triangleq \prod_{k \neq j} dz_k$.
+Splitting the integral into two parts:
+\begin{align}
+\mathcal{L}(q) &= \int_{\mathcal{Z}_j} \int_{\mathcal{Z}_{-j}} q_j(z_j) q_{-j}(\mathbf{z}_{-j}) \ln p(\mathbf{x}, \mathbf{z}) d\mathbf{z}_{-j} dz_j \nonumber \\
+&\quad - \sum_{k=1}^M \int_{\mathcal{Z}} \left( \prod_{l=1}^M q_l(z_l) \right) \ln q_k(z_k) d\mathbf{z}.
+\label{eq:proof_split}
+\end{align}
+Examine the first integral: since $q_j(z_j)$ does not depend on $\mathbf{z}_{-j}$, we pull it out of the inner integral:
+\begin{align}
+\int_{\mathcal{Z}_j} q_j(z_j) \left[ \int_{\mathcal{Z}_{-j}} \ln p(\mathbf{x}, \mathbf{z}) q_{-j}(\mathbf{z}_{-j}) d\mathbf{z}_{-j} \right] dz_j &= \int_{\mathcal{Z}_j} q_j(z_j) \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] dz_j.
+\label{eq:first_int_reduced}
+\end{align}
+Now examine the entropy summation in the second line of \eqref{eq:proof_split}.
+For $k = j$:
+\begin{align}
+\int_{\mathcal{Z}} \left( \prod_{l=1}^M q_l(z_l) \right) \ln q_j(z_j) d\mathbf{z} &= \left( \int_{\mathcal{Z}_j} q_j(z_j) \ln q_j(z_j) dz_j \right) \prod_{l \neq j} \underbrace{\int_{\mathcal{Z}_l} q_l(z_l) dz_l}_{= 1} \nonumber \\
+&= \int_{\mathcal{Z}_j} q_j(z_j) \ln q_j(z_j) dz_j.
+\label{eq:entropy_j_term}
+\end{align}
+For any other index $k \neq j$:
+\begin{align}
+\int_{\mathcal{Z}} \left( \prod_{l=1}^M q_l(z_l) \right) \ln q_k(z_k) d\mathbf{z} &= \left( \int_{\mathcal{Z}_k} q_k(z_k) \ln q_k(z_k) dz_k \right) \underbrace{\int_{\mathcal{Z}_j} q_j(z_j) dz_j}_{= 1} \prod_{l \neq j, k} \int q_l dz_l \nonumber \\
+&= \int_{\mathcal{Z}_k} q_k(z_k) \ln q_k(z_k) dz_k = -\mathcal{H}[q_k].
+\label{eq:entropy_other_terms}
+\end{align}
+Crucially, for all $k \neq j$, the integral $-\mathcal{H}[q_k]$ is completely \emph{independent} of $q_j(z_j)$.
+Therefore, we collect all terms that do not depend on $q_j$ into an additive constant $C_{-j}$:
+\begin{equation}
+\label{eq:elbo_as_functional_of_qj}
+\mathcal{L}(q_j) = \int_{\mathcal{Z}_j} q_j(z_j) \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] dz_j - \int_{\mathcal{Z}_j} q_j(z_j) \ln q_j(z_j) dz_j + C_{-j}.
+\end{equation}
+Now define an auxiliary unnormalized density $\tilde{p}(\mathbf{x}, z_j)$ over coordinate space $\mathcal{Z}_j$:
+\begin{equation}
+\label{eq:auxiliary_p_tilde}
+\ln \tilde{p}(\mathbf{x}, z_j) \triangleq \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})].
+\end{equation}
+Then $\tilde{p}(\mathbf{x}, z_j) = \exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] \right)$.
+Define its normalization constant (effective partition function):
+\begin{equation}
+\label{eq:z_tilde_def}
+\tilde{Z}_j \triangleq \int_{\mathcal{Z}_j} \tilde{p}(\mathbf{x}, z_j) dz_j = \int_{\mathcal{Z}_j} \exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z}')] \right) dz_j'.
+\end{equation}
+Let $\tilde{P}_j(z_j) \triangleq \frac{1}{\tilde{Z}_j} \tilde{p}(\mathbf{x}, z_j)$ be the properly normalized probability density.
+Substitute $\mathbb{E}_{q_{-j}}[\ln p(\mathbf{x}, \mathbf{z})] = \ln \tilde{p}(\mathbf{x}, z_j) = \ln \tilde{P}_j(z_j) + \ln \tilde{Z}_j$ into \eqref{eq:elbo_as_functional_of_qj}:
+\begin{align}
+\mathcal{L}(q_j) &= \int_{\mathcal{Z}_j} q_j(z_j) \left[ \ln \tilde{P}_j(z_j) + \ln \tilde{Z}_j \right] dz_j - \int_{\mathcal{Z}_j} q_j(z_j) \ln q_j(z_j) dz_j + C_{-j} \nonumber \\
+&= \int_{\mathcal{Z}_j} q_j(z_j) \ln \left( \frac{\tilde{P}_j(z_j)}{q_j(z_j)} \right) dz_j + \ln \tilde{Z}_j \underbrace{\int_{\mathcal{Z}_j} q_j(z_j) dz_j}_{= 1} + C_{-j} \nonumber \\
+&= -\int_{\mathcal{Z}_j} q_j(z_j) \ln \left( \frac{q_j(z_j)}{\tilde{P}_j(z_j)} \right) dz_j + \ln \tilde{Z}_j + C_{-j} \nonumber \\
+&= -\mathbb{D}_{\text{KL}}\left( q_j(z_j) \,\parallel\, \tilde{P}_j(z_j) \right) + \text{const}.
+\label{eq:cavi_kl_revelation}
+\end{align}
+Because $\mathbb{D}_{\text{KL}} \ge 0$ with equality if and only if $q_j(z_j) = \tilde{P}_j(z_j)$ almost everywhere, the ELBO $\mathcal{L}(q_j)$ is globally and uniquely maximized when:
+\begin{equation}
+q_j^*(z_j) = \tilde{P}_j(z_j) = \frac{\exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] \right)}{\int \exp\left( \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z}')] \right) dz_j'}.
+\end{equation}
+Taking the logarithm yields $\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})] - \ln \tilde{Z}_j$, which completes the proof.
+\end{proof}
+
+\noindent\textbf{Physical Meaning of Theorem~\ref{thm:cavi_master}:}\quad
+Equation \eqref{eq:cavi_master_log} is the exact mathematical realization of the Weiss molecular field ansatz!
+The optimal distribution $q_j^*(z_j)$ for degree of freedom $z_j$ is a Boltzmann distribution governed by the \textbf{cavity-averaged Hamiltonian}:
+\begin{equation}
+\label{eq:cavity_hamiltonian}
+\mathcal{H}_{\text{eff}}(z_j) \triangleq -\mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})].
+\end{equation}
+The degree of freedom $z_j$ does not interact with the individual microscopic fluctuations of all other variables $z_{k \neq j}$; rather, it bathes in their \emph{expected macroscopic cavity field}!
+
+\section{The Markov Blanket Simplification Principle}
+\label{sec:markov_blanket_principle}
+
+In complex Bayesian networks and Probabilistic Graphical Models (PGMs), the joint distribution $p(\mathbf{x}, \mathbf{z})$ factors over the nodes of a directed or undirected graph $\mathcal{G} = (\mathcal{V}, \mathcal{E})$:
+\begin{equation}
+\label{eq:graph_joint_factorization}
+p(\mathbf{x}, \mathbf{z}) = \prod_{v \in \mathcal{V}} p(v \mid \operatorname{pa}(v)).
+\end{equation}
+At first glance, computing the cavity expectation $\mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})]$ appears to require integrating over all $M-1$ other latent variables across the entire universe of the model.
+Fortunately, graphical model theory provides a massive computational simplification:
+\begin{theorem}[Markov Blanket Localization of CAVI Updates]
+\label{thm:markov_blanket_cavi}
+Let $\operatorname{MB}(z_j)$ denote the Markov Blanket of latent node $z_j$ in the graphical model.
+Then the CAVI update for factor $q_j(z_j)$ depends exclusively on the variables in $\operatorname{MB}(z_j)$:
+\begin{equation}
+\label{eq:markov_blanket_update}
+\ln q_j^*(z_j) = \mathbb{E}_{q(\operatorname{MB}(z_j))} \left[ \ln p(z_j \mid \operatorname{MB}(z_j)) \right] + \mathrm{const}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the log-joint distribution into the sum of local conditional log-densities:
+\begin{equation}
+\ln p(\mathbf{x}, \mathbf{z}) = \ln p(z_j \mid \operatorname{pa}(z_j)) + \sum_{k \in \operatorname{ch}(z_j)} \ln p(z_k \mid \operatorname{pa}(z_k)) + \sum_{v \notin \{z_j\} \cup \operatorname{ch}(z_j)} \ln p(v \mid \operatorname{pa}(v)).
+\end{equation}
+Consider any node $v$ that is neither $z_j$ nor a child of $z_j$.
+By graph topology, $z_j \notin \operatorname{pa}(v)$ and $z_j \neq v$.
+Therefore, the term $\ln p(v \mid \operatorname{pa}(v))$ is completely independent of $z_j$.
+When we evaluate $\mathbb{E}_{q_{-j}} [\ln p(\mathbf{x}, \mathbf{z})]$ as a function of $z_j$, the expectation of any such term is simply a constant with respect to $z_j$:
+\begin{equation}
+\mathbb{E}_{q_{-j}} \left[ \sum_{v \notin \{z_j\} \cup \operatorname{ch}(z_j)} \ln p(v \mid \operatorname{pa}(v)) \right] = \text{const}(z_j).
+\end{equation}
+Absorbing all constant terms into the normalization constant:
+\begin{equation}
+\label{eq:mb_isolated_terms}
+\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}} \left[ \ln p(z_j \mid \operatorname{pa}(z_j)) + \sum_{k \in \operatorname{ch}(z_j)} \ln p(z_k \mid \operatorname{pa}(z_k)) \right] + \text{const}.
+\end{equation}
+The variables appearing in $\operatorname{pa}(z_j)$, $\operatorname{ch}(z_j)$, and $\operatorname{pa}(\operatorname{ch}(z_j))$ constitute precisely the \textbf{Markov Blanket} of $z_j$:
+\begin{equation}
+\label{eq:mb_def}
+\operatorname{MB}(z_j) \triangleq \operatorname{pa}(z_j) \cup \operatorname{ch}(z_j) \cup \operatorname{copa}(z_j).
+\end{equation}
+Any variable $z_l \notin \operatorname{MB}(z_j)$ does not appear in the bracketed expression \eqref{eq:mb_isolated_terms}.
+Hence, integrating over $q_l(z_l)$ yields 1.
+Applying Bayes' rule, the bracketed term is identically $\ln p(z_j \mid \mathbf{x}, \mathbf{z}_{-j}) = \ln p(z_j \mid \operatorname{MB}(z_j)) + \text{const}$, completing the proof.
+\end{proof}
+
+\noindent\textbf{Significance:}\quad
+Theorem~\ref{thm:markov_blanket_cavi} guarantees that Coordinate Ascent Variational Inference is an entirely \textbf{local message-passing algorithm}.
+To update the distribution of a variable, one only needs to gather expectations from its parents, its children, and its co-parents!
+
+\section{Pathologies and Structural Failure Modes of Mean-Field VI}
+\label{sec:pathologies_mean_field}
+
+While computationally scalable, Mean-Field Variational Inference exhibits profound qualitative and quantitative failure modes that every rigorous practitioner and physicist must understand.
+
+\subsection{Reverse KL vs. Forward KL: The Zero-Forcing Pathology}
+
+Variational inference minimizes the \textbf{reverse KL divergence}:
+\begin{equation}
+\label{eq:reverse_kl_integral}
+\mathbb{D}_{\text{KL}}\left( q(\mathbf{z}) \,\parallel\, p(\mathbf{z} \mid \mathbf{x}) \right) = \int_{\mathcal{Z}} q(\mathbf{z}) \ln \left( \frac{q(\mathbf{z})}{p(\mathbf{z} \mid \mathbf{x})} \right) d\mathbf{z}.
+\end{equation}
+Contrast this with the \textbf{forward KL divergence} minimized in classical density estimation (Maximum Likelihood):
+\begin{equation}
+\label{eq:forward_kl_integral}
+\mathbb{D}_{\text{KL}}\left( p(\mathbf{z} \mid \mathbf{x}) \,\parallel\, q(\mathbf{z}) \right) = \int_{\mathcal{Z}} p(\mathbf{z} \mid \mathbf{x}) \ln \left( \frac{p(\mathbf{z} \mid \mathbf{x})}{q(\mathbf{z})} \right) d\mathbf{z}.
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+    % Forward KL (Zero-avoiding)
+    \draw[->] (-3.5, 0) -- (3.5, 0) node[right] {$z$};
+    \draw[->] (0, -0.2) -- (0, 3.2);
+    % True multimodal p
+    \draw[thick, blue, smooth] plot coordinates {(-3,0.05) (-2, 2.2) (-1, 0.4) (0, 0.1) (1, 0.4) (2, 2.2) (3, 0.05)};
+    \node[blue] at (-2, 2.5) {$p(z)$ (True)};
+    % Forward KL q (covers all)
+    \draw[thick, dashed, orange!90!black, smooth] plot coordinates {(-3,0.2) (-1.5, 1.1) (0, 1.4) (1.5, 1.1) (3, 0.2)};
+    \node[orange!90!black] at (0, 1.7) {$q_{\text{Forward}}(z)$ (Zero-Avoiding)};
+    \node at (0, -0.8) {\textbf{(a) Forward KL:} $\mathbb{D}_{\text{KL}}(p \parallel q)$};
+
+    % Reverse KL (Zero-forcing)
+    \begin{scope}[xshift=8cm]
+    \draw[->] (-3.5, 0) -- (3.5, 0) node[right] {$z$};
+    \draw[->] (0, -0.2) -- (0, 3.2);
+    % True multimodal p
+    \draw[thick, blue, smooth] plot coordinates {(-3,0.05) (-2, 2.2) (-1, 0.4) (0, 0.1) (1, 0.4) (2, 2.2) (3, 0.05)};
+    \node[blue] at (-2, 2.5) {$p(z)$ (True)};
+    % Reverse KL q (locks onto one mode)
+    \draw[thick, dashed, red!90!black, smooth] plot coordinates {(-3,0.05) (-2, 2.6) (-1, 0.05) (0, 0) (3, 0)};
+    \node[red!90!black] at (-2, 2.9) {$q_{\text{Reverse}}(z)$ (Zero-Forcing)};
+    \node at (0, -0.8) {\textbf{(b) Reverse KL:} $\mathbb{D}_{\text{KL}}(q \parallel p)$};
+    \end{scope}
+\end{tikzpicture}
+\caption{The fundamental divergence dichotomy: (a) Forward KL is \textit{zero-avoiding} / mass-covering, forcing $q > 0$ wherever $p > 0$. (b) Reverse KL is \textit{zero-forcing} / mode-locking, forcing $q = 0$ wherever $p = 0$, leading to severe mode collapse.}
+\label{fig:kl_dichotomy}
+\end{figure}
+
+The behavior of these two objectives differs dramatically in regions where densities approach zero:
+\begin{enumerate}
+    \item \textbf{Forward KL is Zero-Avoiding (Mass-Covering):}\quad
+    In \eqref{eq:forward_kl_integral}, the integration weight is $p(\mathbf{z} \mid \mathbf{x})$.
+    If $p(\mathbf{z} \mid \mathbf{x}) > 0$ anywhere, $q(\mathbf{z})$ \emph{cannot} be zero, because if $q(\mathbf{z}) \to 0$, the ratio $\frac{p}{q} \to \infty$ and $\ln(p/q) \to \infty$, causing the integral to diverge to $+\infty$.
+    Therefore, forward KL forces $q(\mathbf{z}) > 0$ across the entire support of $p$, yielding a wide, dispersed distribution that bridges gaps between modes (over-estimating variance).
+    \item \textbf{Reverse KL is Zero-Forcing (Mode-Seeking):}\quad
+    In \eqref{eq:reverse_kl_integral}, the integration weight is $q(\mathbf{z})$.
+    If $p(\mathbf{z} \mid \mathbf{x}) \approx 0$ in some region, $q(\mathbf{z})$ \emph{must be identically zero} in that region!
+    If $q(\mathbf{z}) > 0$ where $p \approx 0$, the ratio $\frac{q}{p} \to \infty$, incurring an infinite penalty $q \ln(q/p) \to \infty$.
+    Conversely, if $p(\mathbf{z} \mid \mathbf{x}) > 0$ but $q(\mathbf{z}) = 0$, the integrand evaluates to $\lim_{q \to 0} q \ln(q/p) = 0$, incurring \emph{zero penalty}!
+\end{enumerate}
+\begin{corollary}[Mode Collapse in Multimodal Posteriors]
+If the true posterior $p(\mathbf{z} \mid \mathbf{x})$ possesses multiple isolated modes, the mean-field variational distribution $q(\mathbf{z})$ will lock onto a single mode, underestimating the total probability mass and completely ignoring all alternative modes.
+\end{corollary}
+
+\subsection{Systematic Underestimation of Posterior Variance (Variance Shrinkage)}
+
+Even when the target distribution $p(\mathbf{z} \mid \mathbf{x})$ is strictly unimodal (e.g., a correlated multivariate Gaussian), the mean-field approximation commits a severe structural error.
+By enforcing $q(\mathbf{z}) = \prod_{j=1}^M q_j(z_j)$, the variational covariance between any two distinct variables is identically zero:
+\begin{equation}
+\label{eq:zero_covariance_error}
+\operatorname{Cov}_q(z_j, z_k) \triangleq \mathbb{E}_q[z_j z_k] - \mathbb{E}_q[z_j]\mathbb{E}_q[z_k] = 0, \quad \forall j \neq k.
+\end{equation}
+Even more perniciously, because $q(\mathbf{z})$ must squeeze itself inside the narrowest contour of the correlated probability ellipse to prevent its tails from spilling into low-probability regions, the \textbf{marginal variances are systematically underestimated}:
+\begin{equation}
+\label{eq:variance_underestimation_inequality}
+\operatorname{Var}_{q_j}(z_j) < \operatorname{Var}_{p}(z_j \mid \mathbf{x}).
+\end{equation}
+This phenomenon is known as \textbf{variance shrinkage}.
+Bayesian credible intervals constructed from mean-field variational inference are systematically overconfident and under-dispersed.
+
+\section{Comparison: Mean-Field vs. Bethe Free Energy}
+\label{sec:mean_field_vs_bethe}
+
+How does Mean-Field Variational Inference relate to Loopy Belief Propagation (LBP) studied in Stage 4?
+Both methods are variational approximations to the true Gibbs free energy, but they operate on fundamentally different variational ansätze:
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Feature} & \textbf{Mean-Field Approximation} & \textbf{Bethe Free Energy / LBP} \\
+\midrule
+\textbf{Variational Distribution} & Completely factorized: $q(\mathbf{z}) = \prod_i q_i(z_i)$ & Pairwise factorized: $q(\mathbf{z}) = \frac{\prod_{(ij)} q_{ij}}{\prod_i q_i^{d_i-1}}$ \\
+\textbf{Correlations} & Zero ($\operatorname{Cov}_q(z_i, z_j) = 0$) & Preserves local pairwise marginals $q_{ij}(z_i, z_j)$ \\
+\textbf{Entropy Functional} & Exact independent entropy: $\sum_i \mathcal{H}[q_i]$ & Exact on trees, pseudo-entropy on graphs \\
+\textbf{Lower Bound Guarantee} & \textbf{Rigorous lower bound}: $\mathcal{L}_{\text{MF}} \le \ln p(\mathbf{x})$ & \textbf{No bound guarantee} ($F_{\text{Bethe}} \gtrless -\ln Z$) \\
+\textbf{Algorithmic Algorithm} & CAVI (Coordinate Ascent) & Sum-Product / Message Passing \\
+\textbf{Convergence} & Guaranteed monotonic convergence & May oscillate or fail to converge on dense graphs \\
+\bottomrule
+\end{tabular}
+\caption{Fundamental comparison between Mean-Field Variational Inference and the Bethe Free Energy / Loopy Belief Propagation framework.}
+\label{tab:mf_vs_bethe}
+\end{table}
+
+\noindent\textbf{Key Takeaway:}\quad
+Mean-field sacrifices pairwise correlation structure to achieve an unbreakable, unconditionally convergent mathematical lower bound $\mathcal{L}_{\text{MF}} \le \ln p(\mathbf{x})$.
+Bethe retains pairwise correlations and yields vastly superior variance estimates, but sacrifices the lower bound property and can fail to converge on loopy topologies.
+
+\section{Step-by-Step Derivation: Conjugate Gaussian-Gamma Model}
+\label{sec:gaussian_gamma_derivation}
+
+We now execute a complete, step-by-step mathematical derivation of Mean-Field Variational Inference for a canonical continuous model: a univariate Gaussian with both unknown mean $\mu$ and unknown precision (inverse variance) $\tau$.
+
+\subsection{Generative Model Specification}
+
+Let $\mathbf{x} = \{x_1, \dots, x_N\}$ be an i.i.d. dataset drawn from $\mathcal{N}(\mu, \tau^{-1})$.
+The likelihood is:
+\begin{equation}
+\label{eq:gauss_gamma_lik}
+p(\mathbf{x} \mid \mu, \tau) = \prod_{i=1}^N \left( \frac{\tau}{2\pi} \right)^{1/2} \exp\left( -\frac{\tau}{2}(x_i - \mu)^2 \right).
+\end{equation}
+We assign independent conjugate priors to the latent parameters $\mathbf{z} = (\mu, \tau)^\top$:
+\begin{align}
+p(\mu) &= \mathcal{N}\left( \mu \mid \mu_0, \lambda_0^{-1} \right) = \left( \frac{\lambda_0}{2\pi} \right)^{1/2} \exp\left( -\frac{\lambda_0}{2}(\mu - \mu_0)^2 \right), \label{eq:prior_mu} \\
+p(\tau) &= \text{Gamma}\left( \tau \mid a_0, b_0 \right) = \frac{b_0^{a_0}}{\Gamma(a_0)} \tau^{a_0 - 1} \exp(-b_0 \tau). \label{eq:prior_tau}
+\end{align}
+Notice that although the priors are independent, the posterior $p(\mu, \tau \mid \mathbf{x}) \propto p(\mathbf{x} \mid \mu, \tau) p(\mu) p(\tau)$ couples $\mu$ and $\tau$ non-linearly through the cross-term $\tau \sum_{i=1}^N (x_i - \mu)^2 = \tau \left( N \mu^2 - 2\mu \sum x_i + \sum x_i^2 \right)$.
+The true joint posterior is a Normal-Gamma distribution.
+We now apply the mean-field approximation:
+\begin{equation}
+\label{eq:mf_ansatz_gauss_gamma}
+q(\mu, \tau) = q_\mu(\mu) q_\tau(\tau).
+\end{equation}
+
+\subsection{The Joint Log-Likelihood}
+
+Taking the logarithm of the complete joint density:
+\begin{align}
+\ln p(\mathbf{x}, \mu, \tau) &= \ln p(\mathbf{x} \mid \mu, \tau) + \ln p(\mu) + \ln p(\tau) \nonumber \\
+&= \frac{N}{2}\ln \tau - \frac{N}{2}\ln(2\pi) - \frac{\tau}{2}\sum_{i=1}^N (x_i - \mu)^2 \nonumber \\
+&\quad + \frac{1}{2}\ln \lambda_0 - \frac{1}{2}\ln(2\pi) - \frac{\lambda_0}{2}(\mu - \mu_0)^2 \nonumber \\
+&\quad + a_0 \ln b_0 - \ln\Gamma(a_0) + (a_0 - 1)\ln \tau - b_0 \tau.
+\label{eq:joint_log_gauss_gamma}
+\end{align}
+
+\subsection{Derivation of Optimal Factor \texorpdfstring{$q_\mu^*(\mu)$}{q\_mu*(mu)}}
+
+By Theorem~\ref{thm:cavi_master}, the optimal log-density for $\mu$ is:
+\begin{equation}
+\label{eq:q_mu_cavi_start}
+\ln q_\mu^*(\mu) = \mathbb{E}_{q_\tau} [\ln p(\mathbf{x}, \mu, \tau)] + \text{const}.
+\end{equation}
+We collect all terms in \eqref{eq:joint_log_gauss_gamma} that depend on $\mu$:
+\begin{equation}
+\ln p(\mathbf{x}, \mu, \tau) = -\frac{\tau}{2}\sum_{i=1}^N (x_i - \mu)^2 - \frac{\lambda_0}{2}(\mu - \mu_0)^2 + \text{const}(\mu).
+\end{equation}
+Expanding the quadratic expressions:
+\begin{equation}
+-\frac{\tau}{2} \left( N \mu^2 - 2 \mu \sum_{i=1}^N x_i + \sum_{i=1}^N x_i^2 \right) - \frac{\lambda_0}{2} \left( \mu^2 - 2 \mu \mu_0 + \mu_0^2 \right).
+\end{equation}
+Taking the expectation with respect to $q_\tau(\tau)$:
+\begin{align}
+\mathbb{E}_{q_\tau} [\ln p(\mathbf{x}, \mu, \tau)] &= -\frac{\mathbb{E}[\tau]}{2} \left( N \mu^2 - 2 \mu N \bar{x} \right) - \frac{\lambda_0}{2} \left( \mu^2 - 2 \mu \mu_0 \right) + \text{const} \nonumber \\
+&= -\frac{1}{2} \left( \lambda_0 + N \mathbb{E}[\tau] \right) \mu^2 + \left( \lambda_0 \mu_0 + N \mathbb{E}[\tau] \bar{x} \right) \mu + \text{const},
+\label{eq:mu_quadratic_collected}
+\end{align}
+where $\bar{x} \triangleq \frac{1}{N}\sum_{i=1}^N x_i$.
+Expression \eqref{eq:mu_quadratic_collected} is strictly quadratic in $\mu$!
+Completing the square:
+\begin{equation}
+\ln q_\mu^*(\mu) = -\frac{\lambda_N}{2} (\mu - \mu_N)^2 + \text{const},
+\end{equation}
+which proves that $q_\mu^*(\mu)$ is a \textbf{Gaussian distribution}:
+\begin{equation}
+\label{eq:q_mu_result}
+q_\mu^*(\mu) = \mathcal{N}\left( \mu \mid \mu_N, \lambda_N^{-1} \right),
+\end{equation}
+with updated precision and mean:
+\begin{align}
+\lambda_N &= \lambda_0 + N \mathbb{E}[\tau], \label{eq:lambda_N_update} \\
+\mu_N &= \frac{\lambda_0 \mu_0 + N \mathbb{E}[\tau] \bar{x}}{\lambda_N}. \label{eq:mu_N_update}
+\end{align}
+
+\subsection{Derivation of Optimal Factor \texorpdfstring{$q_\tau^*(\tau)$}{q\_tau*(tau)}}
+
+Now apply Theorem~\ref{thm:cavi_master} to the factor $q_\tau(\tau)$:
+\begin{equation}
+\label{eq:q_tau_cavi_start}
+\ln q_\tau^*(\tau) = \mathbb{E}_{q_\mu} [\ln p(\mathbf{x}, \mu, \tau)] + \text{const}.
+\end{equation}
+Collecting all terms in \eqref{eq:joint_log_gauss_gamma} that depend on $\tau$:
+\begin{equation}
+\ln p(\mathbf{x}, \mu, \tau) = \frac{N}{2}\ln \tau - \frac{\tau}{2}\sum_{i=1}^N (x_i - \mu)^2 + (a_0 - 1)\ln \tau - b_0 \tau + \text{const}(\tau).
+\end{equation}
+Taking the expectation with respect to $q_\mu(\mu)$:
+\begin{align}
+\mathbb{E}_{q_\mu} [\ln p(\mathbf{x}, \mu, \tau)] &= \left( a_0 + \frac{N}{2} - 1 \right) \ln \tau - \tau \left( b_0 + \frac{1}{2}\sum_{i=1}^N \mathbb{E}_{q_\mu}[(x_i - \mu)^2] \right) + \text{const}.
+\label{eq:tau_terms_collected}
+\end{align}
+Notice that the log-density has the exact form of a \textbf{Gamma distribution}:
+\begin{equation}
+\ln q_\tau^*(\tau) = (a_N - 1)\ln \tau - b_N \tau + \text{const} \implies q_\tau^*(\tau) = \text{Gamma}\left( \tau \mid a_N, b_N \right),
+\end{equation}
+with updated shape and rate parameters:
+\begin{align}
+a_N &= a_0 + \frac{N}{2}, \label{eq:a_N_update} \\
+b_N &= b_0 + \frac{1}{2}\sum_{i=1}^N \mathbb{E}_{q_\mu}\left[(x_i - \mu)^2\right]. \label{eq:b_N_update}
+\end{align}
+To evaluate the expectation in $b_N$, expand the quadratic term:
+\begin{align}
+\mathbb{E}_{q_\mu}\left[(x_i - \mu)^2\right] &= \mathbb{E}_{q_\mu}\left[ (x_i - \mu_N + \mu_N - \mu)^2 \right] \nonumber \\
+&= (x_i - \mu_N)^2 + 2(x_i - \mu_N)\mathbb{E}[\mu_N - \mu] + \mathbb{E}[(\mu - \mu_N)^2] \nonumber \\
+&= (x_i - \mu_N)^2 + \frac{1}{\lambda_N}.
+\end{align}
+Summing over all $N$ data points:
+\begin{equation}
+\label{eq:b_N_explicit}
+b_N = b_0 + \frac{1}{2}\sum_{i=1}^N (x_i - \mu_N)^2 + \frac{N}{2 \lambda_N}.
+\end{equation}
+
+\subsection{Coupled CAVI Fixed-Point Equations}
+
+We examine the mutual coupling between the two optimal distributions:
+\begin{itemize}
+    \item Updating $q_\mu$ requires the expectation $\mathbb{E}_{q_\tau}[\tau]$.
+    For a Gamma distribution $\tau \sim \text{Gamma}(a_N, b_N)$:
+    \begin{equation}
+    \label{eq:expected_tau}
+    \mathbb{E}_{q_\tau}[\tau] = \frac{a_N}{b_N}.
+    \end{equation}
+    \item Updating $q_\tau$ requires the expectation $\mathbb{E}_{q_\mu}[(\mu - x_i)^2]$, which depends on $\mu_N$ and $\lambda_N^{-1}$.
+\end{itemize}
+Thus, CAVI alternates between updating $(\mu_N, \lambda_N)$ via \eqref{eq:lambda_N_update}--\eqref{eq:mu_N_update} and updating $b_N$ via \eqref{eq:b_N_explicit}.
+This is the exact Bayesian analogue of the Weiss self-consistency cycle!
+
+\section{Analytical Exercises with Full Solutions}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Exact Variance Shrinkage in Correlated Bivariate Gaussian]
+Consider a zero-mean bivariate Gaussian distribution $\mathbf{z} = (z_1, z_2)^\top \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma})$ with covariance matrix:
+\begin{equation}
+\boldsymbol{\Sigma} = \begin{pmatrix} 1 & \rho \\ \rho & 1 \end{pmatrix}, \quad \text{where } |\rho| < 1.
+\end{equation}
+We approximate $p(\mathbf{z})$ using a factorized mean-field variational distribution $q(\mathbf{z}) = q_1(z_1) q_2(z_2)$.
+\begin{enumerate}
+    \item Derive the optimal distributions $q_1^*(z_1)$ and $q_2^*(z_2)$ using CAVI.
+    \item Compute the variational variances $\sigma_1^2 \triangleq \operatorname{Var}_{q_1}(z_1)$ and $\sigma_2^2 \triangleq \operatorname{Var}_{q_2}(z_2)$.
+    \item Prove rigorously that the variational variances are strictly smaller than the true marginal variances by an exact factor of $(1 - \rho^2)$, demonstrating variance shrinkage.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Target Distribution and Precision Matrix:}\quad
+The target density is $p(z_1, z_2) \propto \exp\left( -\frac{1}{2} \mathbf{z}^\top \boldsymbol{\Sigma}^{-1} \mathbf{z} \right)$.
+The determinant is $\det(\boldsymbol{\Sigma}) = 1 - \rho^2 > 0$.
+The precision matrix is:
+\begin{equation}
+\boldsymbol{\Lambda} \triangleq \boldsymbol{\Sigma}^{-1} = \frac{1}{1 - \rho^2} \begin{pmatrix} 1 & -\rho \\ -\rho & 1 \end{pmatrix}.
+\end{equation}
+The log-target density is:
+\begin{equation}
+\ln p(z_1, z_2) = -\frac{1}{2(1 - \rho^2)} \left( z_1^2 - 2\rho z_1 z_2 + z_2^2 \right) + \text{const}.
+\end{equation}
+
+\noindent\textbf{2. CAVI Update for $q_1(z_1)$:}\quad
+By Theorem~\ref{thm:cavi_master}:
+\begin{align}
+\ln q_1^*(z_1) &= \mathbb{E}_{q_2} [\ln p(z_1, z_2)] + \text{const} \nonumber \\
+&= -\frac{1}{2(1 - \rho^2)} \left( z_1^2 - 2\rho z_1 \mathbb{E}_{q_2}[z_2] + \mathbb{E}_{q_2}[z_2^2] \right) + \text{const} \nonumber \\
+&= -\frac{1}{2(1 - \rho^2)} z_1^2 + \frac{\rho \mathbb{E}_{q_2}[z_2]}{1 - \rho^2} z_1 + \text{const}.
+\end{align}
+This is a univariate Gaussian distribution $q_1^*(z_1) = \mathcal{N}(m_1, \sigma_1^2)$ with:
+\begin{equation}
+\sigma_1^2 = 1 - \rho^2, \quad m_1 = \rho \mathbb{E}_{q_2}[z_2].
+\end{equation}
+
+\noindent\textbf{3. CAVI Update for $q_2(z_2)$:}\quad
+By exact symmetry between indices 1 and 2:
+\begin{equation}
+\sigma_2^2 = 1 - \rho^2, \quad m_2 = \rho \mathbb{E}_{q_1}[z_1].
+\end{equation}
+
+\noindent\textbf{4. Fixed-Point Analysis:}\quad
+Since $m_1 = \mathbb{E}_{q_1}[z_1]$ and $m_2 = \mathbb{E}_{q_2}[z_2]$, we obtain the linear system:
+\begin{equation}
+m_1 = \rho m_2, \quad m_2 = \rho m_1 \implies m_1 = \rho^2 m_1.
+\end{equation}
+Since $|\rho| < 1$, $\rho^2 < 1$, which forces the unique solution $m_1 = m_2 = 0$.
+Therefore:
+\begin{equation}
+q_1^*(z_1) = \mathcal{N}\left( 0, 1 - \rho^2 \right), \quad q_2^*(z_2) = \mathcal{N}\left( 0, 1 - \rho^2 \right).
+\end{equation}
+
+\noindent\textbf{5. Proof of Variance Shrinkage:}\quad
+The true marginal distribution of $z_1$ is obtained by marginalizing over $z_2$:
+\begin{equation}
+p(z_1) = \int_{-\infty}^\infty p(z_1, z_2) dz_2 = \mathcal{N}(0, \Sigma_{11}) = \mathcal{N}(0, 1).
+\end{equation}
+Thus, the true marginal variance is $\operatorname{Var}_p(z_1) = 1$.
+The variational variance is:
+\begin{equation}
+\operatorname{Var}_{q_1}(z_1) = 1 - \rho^2.
+\end{equation}
+Since $|\rho| \in (0, 1)$, we have $1 - \rho^2 < 1$.
+Specifically:
+\begin{equation}
+\frac{\operatorname{Var}_{q_1}(z_1)}{\operatorname{Var}_p(z_1)} = 1 - \rho^2 < 1.
+\end{equation}
+As correlation $|\rho| \to 1$, the variational variance collapses to zero ($\sigma_1^2 \to 0$) even though the true marginal variance remains exactly 1!
+This proves that reverse KL optimization under factorized constraints violently shrinks variance along correlated axes.
+\end{proof}
+
+\begin{exercise}[Spontaneous Symmetry Breaking in the Curie-Weiss Model]
+Consider the fully connected Curie-Weiss model of $M$ spins with Hamiltonian $\mathcal{H}(\mathbf{s}) = -\frac{J}{2M} \sum_{i=1}^M \sum_{j=1}^M s_i s_j - h \sum_{i=1}^M s_i$, where $s_i \in \{-1, +1\}$.
+\begin{enumerate}
+    \item Formulate the mean-field variational trial distribution $q(\mathbf{s}) = \prod_{i=1}^M q_i(s_i)$ with independent mean parameters $m_i \triangleq \langle s_i \rangle_q \in [-1, 1]$.
+    \item Derive the variational free energy per spin $f(m) \triangleq -\frac{1}{M} \mathcal{L}(q)$ in the symmetric ansatz $m_i = m$.
+    \item In the absence of an external field ($h = 0$), perform a Landau Taylor expansion of $f(m)$ around $m = 0$ up to order $m^4$.
+    \item Determine the critical temperature $T_c$ below which spontaneous magnetization ($m \neq 0$) emerges, and prove the pitchfork bifurcation.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Mean-Field Variational Family:}\quad
+Each factor $q_i(s_i)$ over discrete spin $s_i \in \{-1, +1\}$ is parameterized by $m_i \in [-1, 1]$:
+\begin{equation}
+q_i(s_i) = \frac{1 + m_i s_i}{2} \implies q_i(+1) = \frac{1+m_i}{2}, \quad q_i(-1) = \frac{1-m_i}{2}.
+\end{equation}
+The expected spin is $\mathbb{E}_{q_i}[s_i] = (+1)\frac{1+m_i}{2} + (-1)\frac{1-m_i}{2} = m_i$.
+Because spins are independent under $q$:
+\begin{equation}
+\mathbb{E}_q[s_i s_j] = \mathbb{E}_{q_i}[s_i] \mathbb{E}_{q_j}[s_j] = m_i m_j \quad (i \neq j), \quad \mathbb{E}_q[s_i^2] = 1.
+\end{equation}
+
+\noindent\textbf{2. Deriving the Free Energy Functional:}\quad
+The ELBO is $\mathcal{L}(q) = \mathbb{E}_q[-\beta \mathcal{H}(\mathbf{s})] + \mathcal{H}[q]$.
+The expected energy is:
+\begin{equation}
+\mathbb{E}_q[-\beta \mathcal{H}(\mathbf{s})] = \frac{\beta J}{2M} \sum_{i=1}^M \sum_{j=1}^M m_i m_j + \beta h \sum_{i=1}^M m_i + \mathcal{O}(1).
+\end{equation}
+Under the homogeneous ansatz $m_i = m$ for all $i$:
+\begin{equation}
+\mathbb{E}_q[-\beta \mathcal{H}(\mathbf{s})] = \frac{\beta J}{2M} M^2 m^2 + \beta h M m = M \left( \frac{\beta J}{2} m^2 + \beta h m \right).
+\end{equation}
+The entropy is the sum of independent binary entropies:
+\begin{equation}
+\mathcal{H}[q] = -M \left[ \left(\frac{1+m}{2}\right) \ln\left(\frac{1+m}{2}\right) + \left(\frac{1-m}{2}\right) \ln\left(\frac{1-m}{2}\right) \right].
+\end{equation}
+The dimensionless free energy per spin $f(m) \triangleq -\frac{1}{M \beta} \mathcal{L}(q)$ is:
+\begin{equation}
+f(m) = -\frac{J}{2} m^2 - h m + \frac{k_B T}{2} \left[ (1+m)\ln(1+m) + (1-m)\ln(1-m) - 2\ln 2 \right].
+\end{equation}
+
+\noindent\textbf{3. Landau Expansion around $m=0$:}\quad
+For $h = 0$, expand $\ln(1 \pm m) = \pm m - \frac{m^2}{2} \pm \frac{m^3}{3} - \frac{m^4}{4} + \mathcal{O}(m^5)$:
+\begin{align}
+(1+m)\ln(1+m) + (1-m)\ln(1-m) &= (1+m)\left(m - \frac{m^2}{2} + \frac{m^3}{3} - \frac{m^4}{4}\right) \nonumber \\
+&\quad + (1-m)\left(-m - \frac{m^2}{2} - \frac{m^3}{3} - \frac{m^4}{4}\right) \nonumber \\
+&= m^2 + \frac{1}{6} m^4 + \mathcal{O}(m^6).
+\end{align}
+Substituting this expansion into $f(m)$ (ignoring the constant $-k_B T \ln 2$):
+\begin{equation}
+f(m) = \frac{1}{2}\left( k_B T - J \right) m^2 + \frac{k_B T}{12} m^4 + \mathcal{O}(m^6).
+\end{equation}
+
+\noindent\textbf{4. Critical Temperature and Bifurcation:}\quad
+Define the coefficient of $m^2$:
+\begin{equation}
+a(T) \triangleq k_B T - J.
+\end{equation}
+The stationary points of $f(m)$ satisfy $\frac{\partial f}{\partial m} = a(T) m + \frac{k_B T}{3} m^3 = m \left( a(T) + \frac{k_B T}{3} m^2 \right) = 0$:
+\begin{itemize}
+    \item \textbf{High Temperature ($T > T_c \triangleq \frac{J}{k_B}$):}\quad
+    Here $a(T) > 0$.
+    The only real solution is $m^* = 0$.
+    The second derivative $f''(0) = a(T) > 0$, so $m=0$ is a stable global minimum (paramagnetic phase).
+    \item \textbf{Low Temperature ($T < T_c \triangleq \frac{J}{k_B}$):}\quad
+    Here $a(T) < 0$.
+    The state $m=0$ becomes an unstable local maximum ($f''(0) < 0$).
+    Two new symmetric stable minima emerge:
+    \begin{equation}
+    m^* = \pm \sqrt{\frac{3(J - k_B T)}{k_B T}} = \pm \sqrt{\frac{3(T_c - T)}{T}}.
+    \end{equation}
+\end{itemize}
+This is the textbook \textbf{supercritical pitchfork bifurcation}.
+Below $T_c$, the system undergoes spontaneous symmetry breaking: the true posterior distribution is bimodal with peaks at $\pm m^*$, and the mean-field algorithm spontaneously collapses into one of the two modes, confirming the zero-forcing mode-collapse property.
+\end{proof}
+
+\section{The Thouless-Anderson-Palmer (TAP) Equations and the Onsager Reaction Field}
+\label{sec:tap_equations}
+
+In systems with disordered or heterogeneous interactions---such as the Sherrington-Kirkpatrick (SK) model of spin glasses or dense Bayesian neural networks---standard Weiss mean-field theory fails catastrophically, predicting phase transitions and ordering at temperatures where none exist physically.
+The breakthrough that resolved this breakdown was formulated by David Thouless, Philip Anderson, and Richard Palmer (TAP, 1977).
+
+\subsection{The Onsager Reaction Field in Disordered Media}
+
+Consider the Hamiltonian of a disordered spin system with random couplings $J_{ij}$:
+\begin{equation}
+\label{eq:sk_hamiltonian}
+\mathcal{H}(\mathbf{s}) = -\sum_{i < j} J_{ij} s_i s_j - h \sum_{i=1}^M s_i,
+\end{equation}
+where $J_{ij}$ are independent Gaussian random variables with mean zero and variance $\operatorname{Var}(J_{ij}) = \frac{J^2}{M}$.
+In standard Weiss mean-field, the effective field acting on spin $s_i$ is $B_{\text{eff}, i} = h + \sum_{j \neq i} J_{ij} m_j$.
+However, Lars Onsager (1936) noted a fundamental physical inconsistency in dipolar fluids and disordered magnets:
+\begin{quote}
+\textit{Spin $s_i$ polarizes its neighbor $s_j$.
+This induced polarization in $s_j$ in turn produces a feedback field acting back on $s_i$.
+Because a physical spin cannot exert a net self-force on itself, this 'reaction field' must be subtracted from the effective cavity field.}
+\end{quote}
+To calculate this \textbf{Onsager reaction term}, consider the linear response of neighbor $m_j$ to a virtual infinitesimal variation in spin $s_i$:
+\begin{equation}
+\label{eq:linear_response_spin}
+\frac{\partial m_j}{\partial s_i} = \beta J_{ij} \chi_j = \beta J_{ij} (1 - m_j^2),
+\end{equation}
+where $\chi_j = 1 - m_j^2$ is the isothermal local magnetic susceptibility of spin $s_j$ at unit coupling.
+When spin $s_i$ takes the value $s_i$, the induced change in $m_j$ is $\Delta m_j \approx \beta J_{ij} (1 - m_j^2) s_i$.
+This induced dipole in $s_j$ acts back on site $i$ through the interaction $J_{ij}$, producing the back-reaction field:
+\begin{equation}
+\label{eq:onsager_field_derivation}
+B_{\text{react}, i} = \sum_{j \neq i} J_{ij} \Delta m_j = \sum_{j \neq i} J_{ij} \left( \beta J_{ij} (1 - m_j^2) s_i \right) = \beta s_i \sum_{j \neq i} J_{ij}^2 (1 - m_j^2).
+\end{equation}
+In the thermodynamic limit $M \to \infty$, by the Law of Large Numbers, $\sum_{j \neq i} J_{ij}^2 \to M \cdot \frac{J^2}{M} = J^2$.
+Replacing $s_i$ by its expectation $m_i$ and assuming uniform average susceptibility $q_{\text{EA}} \triangleq \frac{1}{M}\sum_j m_j^2$ (the Edwards-Anderson spin glass order parameter):
+\begin{equation}
+\label{eq:onsager_reaction_term}
+B_{\text{Onsager}, i} = \beta J^2 (1 - q_{\text{EA}}) m_i.
+\end{equation}
+Subtracting this self-polarization field from the naive Weiss field yields the \textbf{TAP effective cavity field}:
+\begin{equation}
+\label{eq:tap_effective_field}
+B_{\text{TAP}, i} = h + \sum_{j \neq i} J_{ij} m_j - \beta J^2 (1 - q_{\text{EA}}) m_i.
+\end{equation}
+The self-consistent \textbf{TAP equations} are therefore:
+\begin{equation}
+\label{eq:tap_equations_final}
+m_i = \tanh\left( \beta \left[ h + \sum_{j \neq i} J_{ij} m_j - \beta J^2 (1 - q_{\text{EA}}) m_i \right] \right).
+\end{equation}
+\begin{remark}[Connection to Advanced Machine Learning Inference]
+The TAP Onsager reaction term is the physical progenitor of \textbf{Expectation Propagation (EP)} (Minka, 2001) and \textbf{Adaptive TAP} (Opper \& Winther, 2005).
+In EP, cavity distributions are formed by dividing out the site approximation from the marginal, explicitly removing self-coupling and eliminating the variance shrinkage pathology that cripples naive mean-field!
+\end{remark}
+
+\section{Structured (Block) Mean-Field for Dynamical Models}
+\label{sec:structured_mean_field}
+
+When latent variables exhibit strong internal temporal or spatial chain structure---such as in continuous State-Space Models (SSMs), switching linear dynamical systems, or Factorial Hidden Markov Models---naive scalar mean-field $q(\mathbf{z}) = \prod_{t=1}^T q_t(z_t)$ destroys all dynamical coherence, treating adjacent time points as completely independent.
+
+\subsection{The Block-Factorized Variational Ansatz}
+
+Consider a system with $K$ interacting latent temporal chains $\mathbf{z}_t = (z_{t,1}, \dots, z_{t,K})^\top$ for $t \in \{1, \dots, T\}$.
+The true joint distribution is:
+\begin{equation}
+\label{eq:factorial_hmm_joint}
+p(\mathbf{X}, \mathbf{Z}) = \left( \prod_{k=1}^K p(z_{1,k}) \prod_{t=2}^T p(z_{t,k} \mid z_{t-1,k}) \right) \prod_{t=1}^T p(\mathbf{x}_t \mid z_{t,1}, \dots, z_{t,K}).
+\end{equation}
+The observations $\mathbf{x}_t$ couple all $K$ chains at each time step $t$, rendering exact forward-backward inference exponential in the number of chains: $\mathcal{O}(T |\mathcal{S}|^K)$.
+Instead of factorizing completely over all time steps, \textbf{Structured Mean-Field} partitions the latent universe into $K$ decoupled whole-trajectory blocks:
+\begin{equation}
+\label{eq:structured_mf_ansatz}
+q(\mathbf{Z}) = \prod_{k=1}^K q_k(\mathbf{z}_{1:T, k}),
+\end{equation}
+where each factor $q_k(\mathbf{z}_{1:T, k})$ is a joint distribution over the entire time trajectory of chain $k$.
+
+\subsection{CAVI Updates for Trajectory Blocks}
+
+Applying Theorem~\ref{thm:cavi_master} to the trajectory block $q_k(\mathbf{z}_{1:T, k})$:
+\begin{equation}
+\label{eq:block_cavi_log}
+\ln q_k^*(\mathbf{z}_{1:T, k}) = \mathbb{E}_{q_{-k}} [\ln p(\mathbf{X}, \mathbf{Z})] + \text{const}.
+\end{equation}
+Expanding the joint log-likelihood:
+\begin{align}
+\ln q_k^*(\mathbf{z}_{1:T, k}) &= \ln p(z_{1,k}) + \sum_{t=2}^T \ln p(z_{t,k} \mid z_{t-1,k}) \nonumber \\
+&\quad + \sum_{t=1}^T \mathbb{E}_{q_{-k}} \left[ \ln p(\mathbf{x}_t \mid z_{t,k}, \{z_{t,j}\}_{j \neq k}) \right] + \text{const}.
+\label{eq:block_hmm_structure}
+\end{align}
+Examine the structure of \eqref{eq:block_hmm_structure}:
+\begin{enumerate}
+    \item The transition log-probabilities $\ln p(z_{t,k} \mid z_{t-1,k})$ are strictly preserved intact!
+    \item The effective emission log-potential for chain $k$ at time $t$ is:
+    \begin{equation}
+    \label{eq:effective_emission_block}
+    \ln \tilde{b}_{t,k}(z_{t,k}) \triangleq \mathbb{E}_{q_{-k}} \left[ \ln p(\mathbf{x}_t \mid z_{t,k}, \{z_{t,j}\}_{j \neq k}) \right].
+    \end{equation}
+\end{enumerate}
+Therefore, $q_k^*(\mathbf{z}_{1:T, k})$ is identically a \textbf{standard Hidden Markov Model} on chain $k$ with modified emission distributions $\tilde{b}_{t,k}(z_{t,k})$!
+The optimal marginals and pairwise transitions $q(z_{t,k}, z_{t-1,k})$ are evaluated in linear time $\mathcal{O}(T |\mathcal{S}|^2)$ using the exact forward-backward algorithm derived in Lecture 5.1.
+Structured mean-field completely retains temporal correlations, mitigating variance shrinkage along the time dimension while reducing complexity from $\mathcal{O}(T |\mathcal{S}|^K)$ to $\mathcal{O}(K T |\mathcal{S}|^2)$.
+
+\section{Exact Numerical Tracking of the ELBO Objective}
+\label{sec:elbo_tracking_computation}
+
+A paramount advantage of Coordinate Ascent Variational Inference over heuristic optimization is that the ELBO $\mathcal{L}(q)$ is guaranteed by Theorem~\ref{thm:cavi_master} to \textbf{increase monotonically after every coordinate update}:
+\begin{equation}
+\label{eq:elbo_monotonicity}
+\mathcal{L}(q_1^{(t+1)}, q_2^{(t)}, \dots) \ge \mathcal{L}(q_1^{(t)}, q_2^{(t)}, \dots).
+\end{equation}
+Monitoring $\mathcal{L}(q)$ at every step provides an ironclad debugging guarantee: any decrease in the ELBO indicates an analytical derivation error or numerical bug in code.
+
+\subsection{Analytical Decomposition of the Gaussian-Gamma ELBO}
+
+For the Gaussian-Gamma model derived in Section~\ref{sec:gaussian_gamma_derivation}, we decompose the total ELBO into five tractable expectation terms:
+\begin{align}
+\mathcal{L}(q) &= \mathbb{E}_q [\ln p(\mathbf{x} \mid \mu, \tau)] + \mathbb{E}_q [\ln p(\mu)] + \mathbb{E}_q [\ln p(\tau)] \nonumber \\
+&\quad - \mathbb{E}_{q_\mu} [\ln q_\mu(\mu)] - \mathbb{E}_{q_\tau} [\ln q_\tau(\tau)].
+\label{eq:elbo_5_terms}
+\end{align}
+To evaluate these expectations in closed form, we require standard information-theoretic identities for Gaussian and Gamma distributions:
+\begin{enumerate}
+    \item \textbf{Expected Logarithm of Gamma Variable:}\quad
+    If $\tau \sim \text{Gamma}(a, b)$ with density $p(\tau) = \frac{b^a}{\Gamma(a)} \tau^{a-1} e^{-b \tau}$, then:
+    \begin{equation}
+    \label{eq:expected_ln_tau_gamma}
+    \mathbb{E}[\ln \tau] = \int_0^\infty (\ln \tau) \frac{b^a}{\Gamma(a)} \tau^{a-1} e^{-b \tau} d\tau = \psi(a) - \ln b,
+    \end{equation}
+    where $\psi(a) \triangleq \frac{d}{da}\ln\Gamma(a) = \frac{\Gamma'(a)}{\Gamma(a)}$ is the \textbf{digamma function}.
+    \item \textbf{Differential Entropy of Gaussian Variable:}\quad
+    For $q_\mu(\mu) = \mathcal{N}(\mu_N, \lambda_N^{-1})$:
+    \begin{equation}
+    \label{eq:entropy_gaussian}
+    \mathcal{H}[q_\mu] = -\mathbb{E}_{q_\mu}[\ln q_\mu(\mu)] = \frac{1}{2}\ln\left( 2\pi e \lambda_N^{-1} \right) = \frac{1}{2}\left( 1 + \ln(2\pi) - \ln \lambda_N \right).
+    \end{equation}
+    \item \textbf{Differential Entropy of Gamma Variable:}\quad
+    For $q_\tau(\tau) = \text{Gamma}(a_N, b_N)$:
+    \begin{equation}
+    \label{eq:entropy_gamma}
+    \mathcal{H}[q_\tau] = -\mathbb{E}_{q_\tau}[\ln q_\tau(\tau)] = a_N - \ln b_N + \ln\Gamma(a_N) + (1 - a_N)\psi(a_N).
+    \end{equation}
+\end{enumerate}
+Substituting these identities into \eqref{eq:elbo_5_terms}:
+\begin{align}
+\mathbb{E}_q [\ln p(\mathbf{x} \mid \mu, \tau)] &= \frac{N}{2}\left( \psi(a_N) - \ln b_N - \ln(2\pi) \right) \nonumber \\
+&\quad - \frac{a_N}{2 b_N} \left[ \sum_{i=1}^N (x_i - \mu_N)^2 + \frac{N}{\lambda_N} \right], \label{eq:expected_lik_evaluated} \\
+\mathbb{E}_q [\ln p(\mu)] &= \frac{1}{2}\ln \lambda_0 - \frac{1}{2}\ln(2\pi) - \frac{\lambda_0}{2}\left( (\mu_N - \mu_0)^2 + \frac{1}{\lambda_N} \right), \label{eq:expected_p_mu_evaluated} \\
+\mathbb{E}_q [\ln p(\tau)] &= a_0 \ln b_0 - \ln\Gamma(a_0) + (a_0 - 1)\left( \psi(a_N) - \ln b_N \right) - b_0 \frac{a_N}{b_N}. \label{eq:expected_p_tau_evaluated}
+\end{align}
+Summing \eqref{eq:expected_lik_evaluated}, \eqref{eq:expected_p_mu_evaluated}, \eqref{eq:expected_p_tau_evaluated} and adding the entropies $\mathcal{H}[q_\mu] + \mathcal{H}[q_\tau]$ yields the exact closed-form numerical value of the ELBO at every coordinate step.
+
+\section{Summary and Conceptual Trajectory}
+\label{sec:summary}
+
+In this lecture, we developed the complete theoretical foundation of Mean-Field Variational Inference:
+\begin{itemize}
+    \item \textbf{Physical Grounding:} MFVI is isomorphic to the Weiss molecular field theory of ferromagnetism, replacing fluctuating neighbor interactions with an effective cavity potential.
+    \item \textbf{CAVI Master Equation:} Functional optimization on factorized distributions proves that $\ln q_j^*(z_j) = \mathbb{E}_{q_{-j}}[\ln p(\mathbf{x}, \mathbf{z})] + \text{const}$.
+    \item \textbf{Markov Blanket Locality:} Updating $q_j$ requires expectations only from its Markov Blanket $\operatorname{pa}(z_j) \cup \operatorname{ch}(z_j) \cup \operatorname{copa}(z_j)$.
+    \item \textbf{Reverse KL Pathologies:} Zero-forcing dynamics cause mode collapse on multimodal landscapes and systematic variance shrinkage along correlated axes.
+\end{itemize}
+
+In the next lecture, \textbf{Lecture 5.3: The Evidence Lower Bound, Variational Duality, \& Dissipation}, we connect the ELBO to non-equilibrium statistical mechanics, deriving the Jarzynski equality, Fenchel-Legendre information duality, and the Gibbs-Bogoliubov-Feynman variational theorem.
+
+\end{document}

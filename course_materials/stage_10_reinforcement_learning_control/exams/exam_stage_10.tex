@@ -1,0 +1,194 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Comprehensive Doctoral Qualifying Examination}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{\textbf{Time Allowed: 3 Hours} \quad | \quad \textbf{Total Marks: 100 Points}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This qualifying examination tests doctoral-level mastery of reinforcement learning, Markov decision processes, Banach space contraction theory, temporal difference learning, policy gradient manifolds, and continuous-time optimal control. Topics include discrete dissipative dynamical systems and spectral resolvents; Bellman optimality contractions and computational complexity bounds; policy gradient theorems, Riemannian information geometry, and PPO dynamics; and continuous Hamilton-Jacobi-Bellman partial differential equations, viscosity solutions, continuous Algebraic Riccati Equations, and Feynman-Kac path integral optimal control. Full mathematical rigor and first-principles derivations are required.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Instructions to Candidates}
+\begin{itemize}
+    \item Answer \textbf{all four questions}. Each question carries 25 points. Total available marks: 100 points.
+    \item State clearly all physical scaffolds, regularity conditions, and mathematical lemmas.
+    \item Justify every step in derivations. Unsupported assertions or skipped algebra will receive zero credit.
+\end{itemize}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 1: Discrete Dissipative Dynamical Systems \& Spectral Resolvents [25 Points Total]}
+
+Consider a stationary Markov Decision Process $(\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$ with discrete time step $\Delta t > 0$, continuous discount rate $\rho > 0$ such that $\gamma = e^{-\rho \Delta t} \in [0, 1)$, and closed-loop Markov transition matrix $\mathbf{P}_\pi \in \mathbb{R}^{S \times S}$ under stationary policy $\pi$.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[8 Points]} \textbf{Dissipation and Neumann Resolvent Analysis:}
+    \begin{enumerate}[label=(\roman*)]
+        \item Explain the physical interpretation of the discount factor $\gamma = e^{-\rho \Delta t}$ as both a viscous energy dissipation rate and a Poisson particle survival probability.
+        \item Prove that the resolvent operator $(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}$ exists on the Banach space $(\mathbb{R}^S, \|\cdot\|_\infty)$ and can be expanded as the absolutely convergent Neumann series:
+        \begin{equation}
+        (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} = \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k.
+        \end{equation}
+        Prove that the spectral radius satisfies $\rho(\gamma \mathbf{P}_\pi) \le \gamma < 1$, and establish the Green's function representation of the value function: $v_\pi(s) = \sum_{s'} G(s, s') r_\pi(s')$.
+    \end{enumerate}
+
+    \item \textbf{[9 Points]} \textbf{Discrete Lyapunov Matrix Equation for a Damped Oscillator:}
+    Consider a discrete-time stochastic linear physical system representing a damped harmonic oscillator:
+    \begin{equation}
+    \mathbf{x}_{t+1} = \mathbf{A} \mathbf{x}_t + \mathbf{B} \mathbf{u}_t + \mathbf{w}_t,
+    \end{equation}
+    where $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}_{\mathbf{w}})$ is white Gaussian noise. Let the agent apply a linear feedback policy $\mathbf{u}_t = -\mathbf{K} \mathbf{x}_t$, yielding closed-loop dynamics $\mathbf{x}_{t+1} = \mathbf{A}_{\text{cl}} \mathbf{x}_t + \mathbf{w}_t$, where $\mathbf{A}_{\text{cl}} = \mathbf{A} - \mathbf{B}\mathbf{K}$.
+    The immediate cost is quadratic: $c(\mathbf{x}, \mathbf{u}) = \mathbf{x}^\top \mathbf{Q} \mathbf{x} + \mathbf{u}^\top \mathbf{R} \mathbf{u} = \mathbf{x}^\top (\mathbf{Q} + \mathbf{K}^\top \mathbf{R} \mathbf{K}) \mathbf{x} \equiv \mathbf{x}^\top \mathbf{Q}_{\text{cl}} \mathbf{x}$.
+    Prove that the expected discounted cost-to-go is quadratic: $V(\mathbf{x}) = \mathbf{x}^\top \mathbf{M} \mathbf{x} + c_0$, where $\mathbf{M} \in \mathbb{R}^{D \times D}$ is the unique symmetric positive definite solution to the \textbf{Discrete Discounted Lyapunov Matrix Equation}:
+    \begin{equation}
+    \mathbf{M} = \mathbf{Q}_{\text{cl}} + \gamma \mathbf{A}_{\text{cl}}^\top \mathbf{M} \mathbf{A}_{\text{cl}},
+    \end{equation}
+    and evaluate the scalar noise offset $c_0$ in terms of $\operatorname{tr}(\mathbf{M}\boldsymbol{\Sigma}_{\mathbf{w}})$.
+
+    \item \textbf{[8 Points]} \textbf{Duality Theory: Kolmogorov Backward vs. Fokker-Planck Forward PDEs:}
+    In continuous space, let $\mathcal{A}_{\mathbf{u}} v \equiv \mathbf{f}(\mathbf{x}, \mathbf{u})^\top \nabla v + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 v)$ denote the Kolmogorov backward infinitesimal generator, and let $\mathcal{A}_{\mathbf{u}}^* \rho \equiv -\nabla \cdot (\rho \mathbf{f}) + \frac{1}{2}\sum_{i,j}\partial_{ij}^2 ((\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top)_{ij} \rho)$ denote its formal adjoint (Fokker-Planck operator).
+    Prove that the value function equation $(\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}) v = r$ and the discounted stationary occupancy density equation $(\rho \mathbf{I} - \mathcal{A}_{\mathbf{u}}^*) \rho_d = \rho p_0$ are dual in the $L^2$ Hilbert space:
+    \begin{equation}
+    \langle p_0, v \rangle_{L^2} = \frac{1}{\rho} \langle \rho_d, r \rangle_{L^2}.
+    \end{equation}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 2: Bellman Optimality, Banach Contractions \& Complexity Bounds [25 Points Total]}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[8 Points]} \textbf{Banach Contraction Mapping Proof:}
+    Define the non-linear Bellman Optimality Operator $\mathcal{T}^*: \mathcal{B}(\mathcal{S}) \to \mathcal{B}(\mathcal{S})$ on bounded functions by:
+    \begin{equation}
+    (\mathcal{T}^* v)(s) \equiv \max_{a \in \mathcal{A}} \left[ \mathcal{R}(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s') \right].
+    \end{equation}
+    Prove from first principles that $\mathcal{T}^*$ satisfies Blackwell's conditions (monotonicity and discounting), and deduce that:
+    \begin{equation}
+    \|\mathcal{T}^* u - \mathcal{T}^* v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in \mathcal{B}(\mathcal{S}).
+    \end{equation}
+    Invoke the Banach Fixed-Point Theorem to establish the existence and uniqueness of $v^*$, and derive the geometric error bound $\|v_k - v^*\|_\infty \le \frac{\gamma^k}{1-\gamma}\|v_1 - v_0\|_\infty$.
+
+    \item \textbf{[8 Points]} \textbf{$\epsilon$-Optimality Stopping Criterion:}
+    Suppose value iteration terminates when successive iterates satisfy $\|v_{k+1} - v_k\|_\infty < \delta$.
+    Let $\pi_k$ be the policy extracted greedily with respect to $v_k$: $\pi_k(s) = \arg\max_a [\mathcal{R}(s, a) + \gamma \sum_{s'} \mathcal{P}(s' \mid s, a) v_k(s')]$.
+    Prove that:
+    \begin{equation}
+    \|v^{\pi_k} - v^*\|_\infty \le \frac{2\gamma}{1 - \gamma} \|v_{k+1} - v_k\|_\infty.
+    \end{equation}
+    Deduce that choosing $\delta = \frac{\epsilon(1 - \gamma)}{2\gamma}$ guarantees that the greedy policy $\pi_k$ is $\epsilon$-optimal: $\|v^{\pi_k} - v^*\|_\infty \le \epsilon$.
+
+    \item \textbf{[9 Points]} \textbf{Policy Improvement Theorem \& Yinyu Ye's Strongly Polynomial Bound:}
+    \begin{enumerate}[label=(\roman*)]
+        \item Let $\pi$ be a stationary policy and let $\pi'$ be a policy satisfying $q_\pi(s, \pi'(s)) \ge v_\pi(s)$ for all $s \in \mathcal{S}$.
+        Prove the Policy Improvement Theorem: $v_{\pi'}(s) \ge v_\pi(s)$ for all $s \in \mathcal{S}$.
+        \item In Howard's Policy Iteration, policies are updated greedily until convergence. State Yinyu Ye's (2011) theorem regarding the strongly polynomial iteration complexity of Policy Iteration for fixed discount factor $\gamma$, and contrast this against the weakly polynomial complexity of linear programming and value iteration.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 3: Policy Gradient Theorems, Information Geometry \& PPO Dynamics [25 Points Total]}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[8 Points]} \textbf{First-Principles Proof of the Policy Gradient Theorem:}
+    Let $\pi_{\boldsymbol{\theta}}(a \mid s)$ parameterize a differentiable stochastic policy with $\boldsymbol{\theta} \in \mathbb{R}^P$.
+    The performance objective is $J(\boldsymbol{\theta}) = \mathbb{E}_{S_0 \sim p_0}[v_{\pi_{\boldsymbol{\theta}}}(S_0)]$.
+    Prove that:
+    \begin{equation}
+    \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \sum_{s \in \mathcal{S}} d^{\pi_{\boldsymbol{\theta}}}(s) \sum_{a \in \mathcal{A}} \nabla_{\boldsymbol{\theta}} \pi_{\boldsymbol{\theta}}(a \mid s) q_{\pi_{\boldsymbol{\theta}}}(s, a),
+    \end{equation}
+    where $d^\pi(s) = \sum_{t=0}^\infty \gamma^t \mathbb{P}(S_t = s \mid S_0 \sim p_0)$ is the unnormalized state occupancy measure.
+    Highlight explicitly why environmental transition derivatives $\nabla_{\boldsymbol{\theta}} \mathcal{P}(s' \mid s, a)$ vanish identically.
+
+    \item \textbf{[9 Points]} \textbf{Riemannian Information Geometry and Natural Policy Gradients:}
+    \begin{enumerate}[label=(\roman*)]
+        \item Show that second-order Taylor expansion of the average KL divergence $D_{\boldsymbol{\theta}}(\mathbf{d}\boldsymbol{\theta}) = \mathbb{E}_{s \sim d^\pi}[\mathbb{D}_{\text{KL}}(\pi_{\boldsymbol{\theta}}(\cdot \mid s) \parallel \pi_{\boldsymbol{\theta}+\mathbf{d}\boldsymbol{\theta}}(\cdot \mid s))]$ yields the Fisher Information Matrix $\mathbf{F}(\boldsymbol{\theta})$ as the Riemannian metric tensor: $d s^2 = \mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta}) \mathbf{d}\boldsymbol{\theta}$.
+        \item Solve the constrained steepest ascent problem:
+        \begin{equation}
+        \max_{\mathbf{d}\boldsymbol{\theta}} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta})^\top \mathbf{d}\boldsymbol{\theta} \quad \text{subject to} \quad \frac{1}{2}\mathbf{d}\boldsymbol{\theta}^\top \mathbf{F}(\boldsymbol{\theta})\mathbf{d}\boldsymbol{\theta} \le \epsilon,
+        \end{equation}
+        and prove that the Natural Policy Gradient $\widetilde{\nabla}_{\boldsymbol{\theta}} J \equiv \mathbf{F}(\boldsymbol{\theta})^{-1}\nabla_{\boldsymbol{\theta}} J$ is completely invariant under arbitrary smooth, invertible parameter reparameterizations $\boldsymbol{\phi} = \mathbf{g}(\boldsymbol{\theta})$.
+    \end{enumerate}
+
+    \item \textbf{[8 Points]} \textbf{Performance Difference Lemma and PPO Clipping Dynamics:}
+    \begin{enumerate}[label=(\roman*)]
+        \item Prove the Kakade-Langford Performance Difference Lemma: for any two policies $\pi$ and $\pi'$,
+        \begin{equation}
+        J(\pi') - J(\pi) = \sum_{s \in \mathcal{S}} d^{\pi'}(s) \sum_{a \in \mathcal{A}} \pi'(a \mid s) A_\pi(s, a).
+        \end{equation}
+        \item In Proximal Policy Optimization (PPO), the objective uses the probability ratio $r_t(\boldsymbol{\theta}) = \frac{\pi_{\boldsymbol{\theta}}(A_t \mid S_t)}{\pi_{\boldsymbol{\theta}_{\text{old}}}(A_t \mid S_t)}$ and defines:
+        \begin{equation}
+        L^{\text{CLIP}}(\boldsymbol{\theta}) = \hat{\mathbb{E}}_t \left[ \min\left( r_t(\boldsymbol{\theta})\hat{A}_t, \, \operatorname{clip}(r_t(\boldsymbol{\theta}), 1-\epsilon, 1+\epsilon)\hat{A}_t \right) \right].
+        \end{equation}
+        Analyze the gradient $\nabla_{\boldsymbol{\theta}} L^{\text{CLIP}}$ in all four regions of the $(r_t, \hat{A}_t)$ plane, and explain how the clipping pessimism creates a thermodynamic safety barrier against policy collapse.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{2.0em}
+\hrule
+\vspace{2.0em}
+
+\section*{Question 4: Continuous Optimal Control: HJB, ARE \& Path Integrals [25 Points Total]}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[8 Points]} \textbf{Continuum Limit and Classical Mechanical Isomorphism:}
+    \begin{enumerate}[label=(\roman*)]
+        \item Starting from Bellman's principle of optimality across time increment $\Delta t$, derive the continuous-time stationary Hamilton-Jacobi-Bellman (HJB) PDE for infinite horizons with discount rate $\rho > 0$:
+        \begin{equation}
+        \rho V(\mathbf{x}) = \max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x})^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right].
+        \end{equation}
+        \item Formulate the exact mathematical isomorphism between the HJB equation and the classical Hamilton-Jacobi equation in analytical mechanics. Identify the optimal costate $\mathbf{p} = \nabla_{\mathbf{x}} V$ with canonical momentum, and prove that Pontryagin's Maximum Principle corresponds to Hamilton's canonical equations with viscous discount damping $\rho \mathbf{p}$.
+    \end{enumerate}
+
+    \item \textbf{[9 Points]} \textbf{Linear Quadratic Regulator (LQR) and Algebraic Riccati Equation:}
+    Consider a double-integrator (unit-mass inertial particle) in 1D space: $\ddot{x} = u$, with state vector $\mathbf{x} = (x, v)^\top \in \mathbb{R}^2$ ($v = \dot{x}$). The matrices are:
+    \begin{equation}
+    \mathbf{A} = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix}, \quad \mathbf{B} = \begin{pmatrix} 0 \\ 1 \end{pmatrix}, \quad \mathbf{Q} = \begin{pmatrix} q & 0 \\ 0 & 0 \end{pmatrix}, \quad R = r > 0, \quad (q > 0).
+    \end{equation}
+    \begin{enumerate}[label=(\roman*)]
+        \item Write down the Continuous Algebraic Riccati Equation (ARE): $\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \mathbf{P} \mathbf{B} R^{-1} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} = \mathbf{0}$.
+        \item Solve the ARE analytically for the entries of the symmetric positive definite matrix $\mathbf{P} = \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix}$ in closed radical form.
+        \item Compute the optimal feedback gain $\mathbf{K} = R^{-1}\mathbf{B}^\top \mathbf{P}$ and prove that the closed-loop damped oscillator $\ddot{x} + 2\zeta \omega_n \dot{x} + \omega_n^2 x = 0$ universally possesses a Butterworth damping ratio of $\zeta = 1/\sqrt{2}$.
+    \end{enumerate}
+
+    \item \textbf{[8 Points]} \textbf{Stochastic HJB, Cole-Hopf Linearization \& Feynman Path Integrals:}
+    Consider a non-linear control-affine SDE: $d\mathbf{x} = \mathbf{f}_0(\mathbf{x}) dt + \mathbf{B}(\mathbf{x})(\mathbf{u} dt + \boldsymbol{\sigma} d\mathbf{W}_t)$ with running cost $\ell(\mathbf{x}, \mathbf{u}) = q(\mathbf{x}) + \frac{1}{2}\mathbf{u}^\top \mathbf{R} \mathbf{u}$.
+    \begin{enumerate}[label=(\roman*)]
+        \item Write down the non-linear stochastic HJB equation and show that the non-linearity is quadratic in the momentum gradient: $-\frac{1}{2}\nabla V^\top \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top \nabla V$.
+        \item Apply the Cole-Hopf transformation $\psi(\mathbf{x}) = \exp(-V(\mathbf{x})/\lambda)$. Prove that under Emanuel Todorov's noise-control matching condition $\boldsymbol{\sigma}\boldsymbol{\sigma}^\top = \lambda \mathbf{R}^{-1}$, the non-linear terms cancel out identically, linearizing HJB into a stationary Schr\"odinger diffusion PDE.
+        \item Use the Feynman-Kac theorem to express the optimal control $\mathbf{u}^*(\mathbf{x})$ as a Boltzmann-weighted path integral over uncontrolled Brownian trajectories, and identify the value function $V(\mathbf{x})$ with thermodynamic Helmholtz free energy.
+    \end{enumerate}
+\end{enumerate}
+
+\end{document}

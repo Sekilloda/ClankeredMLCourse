@@ -1,0 +1,182 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\
+\Large Problem Set 10: Resolvents, Soft Contractions, Equivalence Theorems \& Path Integral Control}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Instructions}
+This problem set tests your mathematical mastery of discrete and continuous dynamic programming, Banach space contraction theory, temporal-difference equivalence proofs, stability criteria under function approximation, and stochastic optimal control via path integrals. Complete, rigorous derivations from first principles are required for all parts.
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 1: Resolvent Neumann Series, Spectral Gap \& Value Variance Bounds [25 Points]}
+
+Consider a finite, ergodic Markov Decision Process $(\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$ with state space size $|\mathcal{S}| = S$, discount factor $\gamma \in [0, 1)$, and stationary policy $\pi$. Let $\mathbf{P}_\pi \in \mathbb{R}^{S \times S}$ denote the policy transition probability matrix and $\mathbf{r}_\pi \in \mathbb{R}^S$ denote the expected immediate reward vector.
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[7 Points]} \textbf{Neumann Resolvent Operator:} Prove that the matrix operator $(\mathbf{I} - \gamma \mathbf{P}_\pi)$ is invertible on the Banach space $(\mathbb{R}^S, \|\cdot\|_\infty)$, and that the resolvent can be expanded as an absolutely convergent Neumann series:
+    \begin{equation}
+    (\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1} = \sum_{k=0}^\infty (\gamma \mathbf{P}_\pi)^k.
+    \end{equation}
+    Show that the spectral radius satisfies $\rho(\gamma \mathbf{P}_\pi) \le \gamma < 1$, and deduce the tight operator norm bound $\|(\mathbf{I} - \gamma \mathbf{P}_\pi)^{-1}\|_\infty \le \frac{1}{1 - \gamma}$.
+
+    \item \textbf{[10 Points]} \textbf{Bellman Equation for Return Variance:} Define the discounted return random variable $G_t \equiv \sum_{k=0}^\infty \gamma^k R_{t+k+1}$. Let $v_\pi(s) \equiv \mathbb{E}_\pi[G_t \mid S_t = s]$ and $W_\pi(s) \equiv \operatorname{Var}_\pi(G_t \mid S_t = s)$ denote the state-dependent variance of the return.
+    \begin{enumerate}[label=(\roman*)]
+        \item Using the law of total variance $\operatorname{Var}(Y) = \mathbb{E}[\operatorname{Var}(Y \mid X)] + \operatorname{Var}(\mathbb{E}[Y \mid X])$, prove from first principles that the variance vector $\mathbf{W}_\pi \in \mathbb{R}^S$ satisfies the linear matrix Bellman equation:
+        \begin{equation}
+        \mathbf{W}_\pi = \mathbf{s}_\pi + \gamma^2 \mathbf{P}_\pi \mathbf{W}_\pi,
+        \end{equation}
+        where the localized variance source vector is $\mathbf{s}_\pi = \mathbf{v}_\pi^{(2)} - (\mathbf{r}_\pi + \gamma \mathbf{P}_\pi \mathbf{v}_\pi)^{\odot 2} + \gamma^2 \left( \mathbf{P}_\pi (\mathbf{v}_\pi^{\odot 2}) - (\mathbf{P}_\pi \mathbf{v}_\pi)^{\odot 2} \right)$, with $\odot 2$ denoting element-wise squaring.
+        \item Solve for $\mathbf{W}_\pi$ in closed form using the second-order resolvent $(\mathbf{I} - \gamma^2 \mathbf{P}_\pi)^{-1}$ and show that the variance is bounded by $\|\mathbf{W}_\pi\|_\infty \le \frac{R_{\max}^2}{(1 - \gamma)^2 (1 - \gamma^2)}$.
+    \end{enumerate}
+
+    \item \textbf{[8 Points]} \textbf{Spectral Gap and Dirichlet Energy:} Suppose $\mathbf{P}_\pi$ is reversible with respect to its stationary distribution $\mathbf{d}_\pi$ ($\mathbf{D}_\pi \mathbf{P}_\pi = \mathbf{P}_\pi^\top \mathbf{D}_\pi$, where $\mathbf{D}_\pi = \operatorname{diag}(\mathbf{d}_\pi)$). Let $\lambda_1 = 1 > \lambda_2 \ge \dots \ge \lambda_S > -1$ be the real eigenvalues of $\mathbf{P}_\pi$, with spectral gap $\Delta_\pi \equiv 1 - \lambda_2$.
+    Using the discrete Dirichlet form $\mathcal{E}(f, f) = \frac{1}{2}\sum_{s, s'} d_\pi(s) P_\pi(s' \mid s) (f(s) - f(s'))^2$, prove the discrete Poincar\'e inequality:
+    \begin{equation}
+    \operatorname{Var}_{\mathbf{d}_\pi}(f) \le \frac{1}{\Delta_\pi} \mathcal{E}(f, f), \quad \forall f \in \mathbb{R}^S.
+    \end{equation}
+    Explain physically how the spectral relaxation time $\tau_{\text{rel}} = \frac{1}{\Delta_\pi}$ governs the geometric convergence rate of asynchronous policy evaluation.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 2: Contraction Modulus \& Statistical Physics of Soft Bellman Operators [25 Points]}
+
+In Maximum Entropy Reinforcement Learning, the policy objective incorporates an entropic temperature $\tau > 0$ to encourage stochastic exploration. The \textbf{Soft Bellman Optimality Operator} $\mathcal{T}_{\text{soft}}^*: \mathbb{R}^S \to \mathbb{R}^S$ is defined component-wise by:
+\begin{equation}
+(\mathcal{T}_{\text{soft}}^* v)(s) \equiv \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{r(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s')}{\tau} \right).
+\end{equation}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[9 Points]} \textbf{Strict Contraction Mapping:} Prove from first principles that $\mathcal{T}_{\text{soft}}^*$ is a strict $\gamma$-contraction mapping on the Banach space $(\mathbb{R}^S, \|\cdot\|_\infty)$:
+    \begin{equation}
+    \|\mathcal{T}_{\text{soft}}^* u - \mathcal{T}_{\text{soft}}^* v\|_\infty \le \gamma \|u - v\|_\infty, \quad \forall u, v \in \mathbb{R}^S.
+    \end{equation}
+    \textit{Hint: For any two vectors $\mathbf{x}, \mathbf{y} \in \mathbb{R}^A$, prove the Log-Sum-Exp non-expansiveness lemma: $|\tau \ln \sum_i e^{x_i/\tau} - \tau \ln \sum_i e^{y_i/\tau}| \le \|\mathbf{x} - \mathbf{y}\|_\infty$.}
+
+    \item \textbf{[8 Points]} \textbf{Free Energy \& Boltzmann Optimal Policy:} Show that the soft Bellman operator arises as the Legendre-Fenchel convex conjugate of the negative Shannon entropy $\mathcal{H}(\pi) = -\sum_a \pi(a) \ln \pi(a)$. Specifically, prove:
+    \begin{equation}
+    \max_{\pi \in \Delta(\mathcal{A})} \left\{ \sum_{a \in \mathcal{A}} \pi(a) q(s, a) + \tau \mathcal{H}(\pi) \right\} = \tau \ln \sum_{a \in \mathcal{A}} \exp\left( \frac{q(s, a)}{\tau} \right).
+    \end{equation}
+    Deduce that the unique maximizing distribution is the Boltzmann Gibbs distribution:
+    \begin{equation}
+    \pi^*(a \mid s) = \frac{\exp(q(s, a)/\tau)}{\sum_{a'} \exp(q(s, a')/\tau)},
+    \end{equation}
+    and identify $(\mathcal{T}_{\text{soft}}^* v)(s)$ with the negative Helmholtz free energy $-F = \tau \ln Z$ of a canonical physical ensemble at temperature $T = \tau / k_B$.
+
+    \item \textbf{[8 Points]} \textbf{Zero-Temperature Limit:} Prove that as the temperature parameter approaches absolute zero ($\tau \to 0^+$), the soft Bellman operator converges uniformly to the classical hard Bellman optimality operator:
+    \begin{equation}
+    \lim_{\tau \to 0^+} (\mathcal{T}_{\text{soft}}^* v)(s) = (\mathcal{T}^* v)(s) = \max_{a \in \mathcal{A}} \left[ r(s, a) + \gamma \sum_{s' \in \mathcal{S}} \mathcal{P}(s' \mid s, a) v(s') \right].
+    \end{equation}
+    Provide an explicit two-sided bound on the difference $|(\mathcal{T}_{\text{soft}}^* v)(s) - (\mathcal{T}^* v)(s)|$ in terms of $\tau$ and the action cardinality $|\mathcal{A}|$.
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 3: Exact Offline Equivalence of TD($\lambda$) \& The Deadly Triad [25 Points]}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[12 Points]} \textbf{The Exact Offline Equivalence Theorem:} Consider a trajectory $\tau = (S_0, A_0, R_1, \dots, S_T)$ generated by policy $\pi$. Let $V_{\mathbf{w}}(s) = \mathbf{w}^\top \mathbf{x}(s)$ be a linear value function parameterization.
+    Define the $n$-step return:
+    \begin{equation}
+    G_{t:t+n} \equiv \sum_{l=0}^{n-1} \gamma^l R_{t+l+1} + \gamma^n V_{\mathbf{w}}(S_{t+n}),
+    \end{equation}
+    and the forward compound $\lambda$-return $G_t^\lambda \equiv (1 - \lambda)\sum_{n=1}^{T-t-1} \lambda^{n-1} G_{t:t+n} + \lambda^{T-t-1} G_t$.
+    Define the backward accumulating eligibility trace with $\mathbf{z}_{-1} = \mathbf{0}$:
+    \begin{equation}
+    \mathbf{z}_t = \gamma \lambda \mathbf{z}_{t-1} + \mathbf{x}(S_t), \quad \delta_t = R_{t+1} + \gamma V_{\mathbf{w}_0}(S_{t+1}) - V_{\mathbf{w}_0}(S_t).
+    \end{equation}
+    Prove by induction and algebraic telescoping that the sum of offline backward updates with fixed weights $\mathbf{w}_0$ matches the sum of forward $\lambda$-return updates identically:
+    \begin{equation}
+    \sum_{t=0}^{T-1} \delta_t \mathbf{z}_t = \sum_{t=0}^{T-1} \left( G_t^\lambda - V_{\mathbf{w}_0}(S_t) \right) \mathbf{x}(S_t).
+    \end{equation}
+
+    \item \textbf{[13 Points]} \textbf{The Deadly Triad on Baird's Counterexample:} Leemon Baird (1995) designed a 7-state MDP that causes linear off-policy temporal-difference learning to diverge exponentially.
+    Let the state space be $\mathcal{S} = \{1, 2, 3, 4, 5, 6, 7\}$. There are two actions:
+    \begin{itemize}
+        \item Solid action: transitions deterministically to state 7.
+        \item Dashed action: transitions uniformly at random to states $\{1, 2, 3, 4, 5, 6\}$.
+    \end{itemize}
+    All rewards are zero ($R_t = 0$). The discount factor is $\gamma = 0.99$.
+    The target policy $\pi$ always selects the solid action ($\pi(\text{solid} \mid s) = 1$).
+    The behavior policy $b$ chooses the dashed action with probability $5/6$ and solid action with probability $1/6$.
+    The value function is linearly parameterized: $V_{\boldsymbol{\theta}}(s) = \boldsymbol{\theta}^\top \mathbf{x}(s)$ with weights $\boldsymbol{\theta} \in \mathbb{R}^8$, where:
+    \begin{equation}
+    \mathbf{x}(s) = \begin{pmatrix} 2 \mathbf{e}_s \\ 1 \end{pmatrix} \text{ for } s \in \{1, \dots, 6\}, \quad \mathbf{x}(7) = \begin{pmatrix} \mathbf{0} \\ 2 \end{pmatrix}.
+    \end{equation}
+    \begin{enumerate}[label=(\roman*)]
+        \item Write down the feature matrix $\mathbf{X} \in \mathbb{R}^{7 \times 8}$ and the target transition probability matrix $\mathbf{P}_\pi \in \mathbb{R}^{7 \times 7}$.
+        \item Under semi-gradient off-policy TD(0), the expected parameter update is $\mathbb{E}[\Delta \boldsymbol{\theta}] = \alpha \mathbf{A} \boldsymbol{\theta}$, where $\mathbf{A} = \mathbf{X}^\top \mathbf{D} (\gamma \mathbf{P}_\pi - \mathbf{I}) \mathbf{X}$, and $\mathbf{D} = \operatorname{diag}(b(s))$.
+        Compute $\mathbf{A}$ and find an explicit eigenvector $\mathbf{v}$ with real positive eigenvalue $\lambda > 0$, proving that the system $\dot{\boldsymbol{\theta}} = \mathbf{A} \boldsymbol{\theta}$ is unstable and the weights diverge exponentially: $\|\boldsymbol{\theta}_t\| \to \infty$.
+    \end{enumerate}
+\end{enumerate}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section*{Problem 4: Stochastic HJB, Cole-Hopf \& Feynman Path Integral Control [25 Points]}
+
+Consider a 1D Brownian particle of unit mass in a non-linear double-well potential $q(x) = \frac{1}{4}(x^2 - 1)^2$.
+The physical dynamics are described by the controlled SDE:
+\begin{equation}
+dx(t) = \left( u(t) - x(t) \right) dt + \sigma \, dW_t,
+\end{equation}
+where $u(t) \in \mathbb{R}$ is external control force, $-x$ is a linear restoring drift, and $\sigma > 0$ is noise intensity.
+The infinite-horizon cost functional is:
+\begin{equation}
+J[u] = \mathbb{E}\left[ \int_0^\infty \left( q(x(t)) + \frac{1}{2} r u(t)^2 \right) dt \right], \quad r > 0.
+\end{equation}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{[6 Points]} \textbf{Stochastic HJB Formulation:} Write down the stationary stochastic Hamilton-Jacobi-Bellman equation for the optimal cost-to-go function $V(x)$ (with zero discounting $\rho = 0$). Perform the analytical pointwise minimization over control $u$, express the optimal control $u^*(x)$ in terms of $V'(x)$, and obtain the resulting non-linear second-order ordinary differential equation for $V(x)$.
+
+    \item \textbf{[8 Points]} \textbf{Cole-Hopf Linearization:} Apply the logarithmic Cole-Hopf transformation:
+    \begin{equation}
+    \psi(x) \equiv \exp\left( -\frac{1}{\lambda} V(x) \right).
+    \end{equation}
+    Determine the unique value of the temperature parameter $\lambda$ in terms of $\sigma$ and $r$ that cancels the non-linear term $(V'(x))^2$, reducing the non-linear ODE for $V(x)$ to a linear stationary Schr\"odinger-type ODE:
+    \begin{equation}
+    \frac{1}{2}\sigma^2 \psi''(x) - x \psi'(x) - \frac{q(x)}{\lambda} \psi(x) = 0.
+    \end{equation}
+
+    \item \textbf{[6 Points]} \textbf{Feynman-Kac Path Integral Control:} By invoking the Feynman-Kac formula, express the optimal control policy $u^*(x)$ as a Boltzmann-weighted path integral over sample paths of the uncontrolled passive physical process $dx = -x \, dt + \sigma \, dW_t$:
+    \begin{equation}
+    u^*(x) = \lim_{K \to \infty} \sum_{k=1}^K w(\tau^{(k)}) u_{\text{sample}}(\tau^{(k)}).
+    \end{equation}
+    Explicitly write down the formula for the path action $S[\tau]$ and trajectory weights $w(\tau)$.
+
+    \item \textbf{[5 Points]} \textbf{Curse of Dimensionality Analysis:} Compare the computational scaling of solving the HJB equation in $D$ spatial dimensions via:
+    \begin{enumerate}[label=(\roman*)]
+        \item Grid-based finite difference PDE discretization with $N$ grid points per dimension.
+        \item Monte Carlo Path Integral control with $K$ sampled trajectories.
+    \end{enumerate}
+    Explain why Path Integral control breaks Bellman's Curse of Dimensionality for real-time robotic trajectory optimization.
+\end{enumerate}
+
+\end{document}

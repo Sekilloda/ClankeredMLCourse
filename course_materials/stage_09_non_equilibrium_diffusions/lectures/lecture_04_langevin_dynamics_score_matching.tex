@@ -1,0 +1,614 @@
+\documentclass[11pt,twoside]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{cite}
+
+% Theorem environments
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=red!70!black
+}
+
+\title{\textbf{Stage 9: Non-Equilibrium Generative Modeling \& Diffusion SDEs} \\
+\Large Lecture 04: Langevin Dynamics, Score Matching, and the Stein Score}
+\author{\textbf{Doctoral Machine Learning Curriculum for Theoretical Physicists}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This lecture develops the rigorous mathematical foundations of Score-Based Generative Modeling, built upon the physical concepts of thermodynamic force fields, colloidal Brownian motion, and the Stein score function. We begin by examining the spatial gradient of the log-probability density, $\mathbf{s}(\mathbf{x}) \equiv \nabla_{\mathbf{x}} \ln p(\mathbf{x})$, establishing the fundamental cancellation theorem: because the intractable configuration partition function $Z = \int \tilde{p}(\mathbf{x}) d\mathbf{x}$ is spatially constant ($\nabla_{\mathbf{x}} Z \equiv \mathbf{0}$), the score function depends exclusively on unnormalized densities, bypassing normalization integrals entirely. We provide an unabridged derivation of Aapo Hyv\"{a}rinen's 2005 Explicit Score Matching theorem via multi-dimensional integration by parts, demonstrating that Fisher divergence minimization can be evaluated using only expectations over empirical data. We analyze the computational curse of Hyv\"{a}rinen's Hessian trace $\operatorname{tr}(\nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}})$ and formulate its modern scalable resolutions: Pascal Vincent's Denoising Score Matching (DSM) via Gaussian noise perturbation kernels, and Yang Song's Sliced Score Matching (SSM) via random 1D projections and Pearlmutter's $\mathcal{R}$-operator. Finally, we dissect the manifold hypothesis, proving why single-scale score matching fails in low-density voids, and derive the physical mechanics of Noise-Conditional Score Networks (NCSN) and Annealed Langevin Dynamics, bridging score estimation directly with continuous-time non-equilibrium diffusion thermodynamics.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: Force Fields and the Vanishing Partition Function}
+
+In classical statistical mechanics, consider a microscopic colloidal particle suspended in a fluid at thermal equilibrium. The particle experiences conservative external forces derived from a scalar potential field $V(\mathbf{x})$:
+\begin{equation}
+\mathbf{F}_{\text{cons}}(\mathbf{x}) = -\nabla V(\mathbf{x}).
+\end{equation}
+Under thermal equilibrium at temperature $T$ (with $\beta = (k_B T)^{-1}$), the spatial probability density of finding the particle at microstate coordinate $\mathbf{x} \in \mathbb{R}^D$ is governed by the Gibbs-Boltzmann distribution:
+\begin{equation}
+p(\mathbf{x}) = \frac{1}{Z} \exp\left( -\beta V(\mathbf{x}) \right), \quad \text{where} \quad Z = \int_{\mathbb{R}^D} \exp\left( -\beta V(\mathbf{x}) \right) d\mathbf{x}.
+\end{equation}
+
+Now, consider the vector field obtained by taking the gradient of the log-probability density with respect to the spatial coordinates $\mathbf{x}$:
+\begin{equation}
+\nabla_{\mathbf{x}} \ln p(\mathbf{x}) = \nabla_{\mathbf{x}} \left( -\beta V(\mathbf{x}) - \ln Z \right) = -\beta \nabla V(\mathbf{x}) - \underbrace{\nabla_{\mathbf{x}} \ln Z}_{\mathbf{0}}.
+\end{equation}
+Notice a profound, universal mathematical truth:
+\begin{equation}
+\nabla_{\mathbf{x}} \ln p(\mathbf{x}) = \beta \, \mathbf{F}_{\text{cons}}(\mathbf{x}).
+\end{equation}
+The spatial gradient of the log-probability density is \textbf{strictly proportional to the physical conservative force field} acting on the system!
+
+In mathematical statistics and information geometry, this vector field is called the \textbf{Stein Score Function}:
+\begin{equation}
+\mathbf{s}(\mathbf{x}) \equiv \nabla_{\mathbf{x}} \ln p(\mathbf{x}).
+\end{equation}
+
+\begin{theorem}[The Vanishing Partition Function Theorem]
+Let $p(\mathbf{x}) = \frac{\tilde{p}(\mathbf{x})}{Z}$ be any normalizable probability density on $\mathbb{R}^D$, where $\tilde{p}(\mathbf{x}) \ge 0$ is an unnormalized density and $Z = \int_{\mathbb{R}^D} \tilde{p}(\mathbf{x}) d\mathbf{x} \in (0, \infty)$ is the partition function. Then the score function satisfies:
+\begin{equation}
+\mathbf{s}(\mathbf{x}) \equiv \nabla_{\mathbf{x}} \ln p(\mathbf{x}) = \nabla_{\mathbf{x}} \ln \tilde{p}(\mathbf{x}).
+\end{equation}
+The partition function $Z$ completely vanishes from the score field.
+\end{theorem}
+
+\begin{proof}
+By elementary properties of logarithms:
+\begin{equation}
+\ln p(\mathbf{x}) = \ln \left( \frac{\tilde{p}(\mathbf{x})}{Z} \right) = \ln \tilde{p}(\mathbf{x}) - \ln Z.
+\end{equation}
+Taking the gradient with respect to $\mathbf{x}$:
+\begin{equation}
+\nabla_{\mathbf{x}} \ln p(\mathbf{x}) = \nabla_{\mathbf{x}} \ln \tilde{p}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln Z.
+\end{equation}
+Because the partition function $Z = \int \tilde{p}(\mathbf{x}') d\mathbf{x}'$ is a definite integral evaluated across the entire configuration space, it is a constant scalar independent of the local evaluation coordinate $\mathbf{x}$. Therefore, its spatial derivative is identically zero: $\nabla_{\mathbf{x}} \ln Z = \mathbf{0}$.
+\end{proof}
+
+This theorem is one of the most powerful insights in modern generative modeling. In Lecture 01, we saw that Maximum Likelihood learning of Energy-Based Models is severely bottlenecked by the requirement to evaluate or approximate the parameter derivative of the partition function $\nabla_{\boldsymbol{\theta}} \ln Z(\boldsymbol{\theta}) = -\mathbb{E}_{p_{\boldsymbol{\theta}}}[\nabla_{\boldsymbol{\theta}} E]$. 
+
+By shifting our modeling target from the \textbf{scalar density} $p(\mathbf{x})$ to the \textbf{vector score field} $\mathbf{s}(\mathbf{x}) = \nabla_{\mathbf{x}} \ln p(\mathbf{x})$, the partition function disappears entirely!
+
+\newpage
+\section{Explicit Score Matching: Hyv\"{a}rinen's Theorem}
+
+If our goal is to model an unknown data distribution $p_{\text{data}}(\mathbf{x})$, we can parameterize a neural network vector field $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}): \mathbb{R}^D \to \mathbb{R}^D$ and train it to approximate the true data score $\nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x})$.
+
+\subsection{The Fisher Divergence Objective}
+
+The natural metric to quantify the error between two vector force fields is the expected squared $L_2$ error, known in mathematical statistics as the \textbf{Fisher Divergence}:
+
+\begin{definition}[Fisher Divergence]
+The Fisher Divergence between a model score function $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})$ and the true data score $\nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x})$ is:
+\begin{equation}
+\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta}) \equiv \frac{1}{2} \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x}) \right\|_2^2 \right] = \frac{1}{2} \int_{\mathbb{R}^D} p_{\text{data}}(\mathbf{x}) \left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x}) \right\|_2^2 d\mathbf{x}.
+\end{equation}
+This objective is called \textbf{Explicit Score Matching (ESM)}.
+\end{definition}
+
+At first glance, optimizing $\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta})$ appears completely impossible: we are given only discrete empirical observations $\mathbf{x}_i \sim p_{\text{data}}$, while the ground-truth data score $\nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x})$ is unknown!
+
+In 2005, Finnish computer scientist and neuroscientist Aapo Hyv\"{a}rinen proved a celebrated theorem demonstrating that through multi-dimensional integration by parts, the ground-truth score can be completely eliminated.
+
+\subsection{Unabridged Derivation of Hyv\"{a}rinen's Score Matching Identity}
+
+\begin{theorem}[Hyv\"{a}rinen's Score Matching Theorem (2005)]
+Assume that $p_{\text{data}}(\mathbf{x})$ and $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})$ are continuously differentiable, and satisfy the mild boundary condition:
+\begin{equation}
+\lim_{\|\mathbf{x}\| \to \infty} p_{\text{data}}(\mathbf{x}) \, \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) = \mathbf{0}.
+\end{equation}
+Then the Explicit Score Matching objective $\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta})$ equals:
+\begin{equation}
+\mathcal{J}_{\text{SM}}(\boldsymbol{\theta}) = \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \frac{1}{2} \left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right\|_2^2 + \operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) \right] + C,
+\end{equation}
+where $C = \frac{1}{2} \mathbb{E}_{p_{\text{data}}}[\|\nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x})\|^2]$ is a constant independent of $\boldsymbol{\theta}$, and:
+\begin{equation}
+\operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) = \sum_{j=1}^D \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} = \nabla_{\mathbf{x}} \cdot \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})
+\end{equation}
+is the divergence of the model score vector field.
+\end{theorem}
+
+\begin{proof}
+Expand the squared $L_2$ norm inside the definition of $\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta})$:
+\begin{align}
+\left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) - \nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x}) \right\|_2^2 &= \sum_{j=1}^D \left( s_{\boldsymbol{\theta}, j}(\mathbf{x}) - \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} \right)^2 \nonumber \\
+&= \sum_{j=1}^D \left[ s_{\boldsymbol{\theta}, j}(\mathbf{x})^2 - 2 s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} + \left( \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} \right)^2 \right].
+\end{align}
+Multiplying by $\frac{1}{2}$ and taking the expectation over $\mathbf{x} \sim p_{\text{data}}$:
+\begin{equation}
+\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta}) = \int p_{\text{data}}(\mathbf{x}) \left( \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 \right) d\mathbf{x} - \sum_{j=1}^D \int p_{\text{data}}(\mathbf{x}) s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} d\mathbf{x} + C,
+\end{equation}
+where $C = \frac{1}{2} \int p_{\text{data}}(\mathbf{x}) \|\nabla_{\mathbf{x}} \ln p_{\text{data}}(\mathbf{x})\|_2^2 d\mathbf{x}$ has no dependence on $\boldsymbol{\theta}$.
+
+We now analyze the cross-term for an arbitrary coordinate $j \in \{1, 2, \dots, D\}$:
+\begin{equation}
+I_j \equiv \int_{\mathbb{R}^D} p_{\text{data}}(\mathbf{x}) s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} d\mathbf{x}.
+\end{equation}
+Using the identity $\frac{\partial \ln p}{\partial x_j} = \frac{1}{p} \frac{\partial p}{\partial x_j}$:
+\begin{equation}
+p_{\text{data}}(\mathbf{x}) \frac{\partial \ln p_{\text{data}}(\mathbf{x})}{\partial x_j} = p_{\text{data}}(\mathbf{x}) \left( \frac{1}{p_{\text{data}}(\mathbf{x})} \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} \right) = \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j}.
+\end{equation}
+Substituting this simplification into $I_j$:
+\begin{equation}
+I_j = \int_{\mathbb{R}^D} s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} d\mathbf{x}.
+\end{equation}
+We now decompose the $D$-dimensional volume integral into an iterated integral, isolating the integration along the $j$-th coordinate $x_j \in (-\infty, \infty)$:
+\begin{equation}
+I_j = \int_{\mathbb{R}^{D-1}} \left( \int_{-\infty}^\infty s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} dx_j \right) d\mathbf{x}_{-j},
+\end{equation}
+where $\mathbf{x}_{-j} = (x_1, \dots, x_{j-1}, x_{j+1}, \dots, x_D)$.
+
+Now apply standard \textbf{integration by parts} to the inner 1D integral with respect to $x_j$, with $u = s_{\boldsymbol{\theta}, j}(\mathbf{x})$ and $dv = \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} dx_j$:
+\begin{equation}
+\int_{-\infty}^\infty s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} dx_j = \underbrace{\left[ s_{\boldsymbol{\theta}, j}(\mathbf{x}) p_{\text{data}}(\mathbf{x}) \right]_{x_j = -\infty}^{x_j = \infty}}_{\text{Boundary Term}} - \int_{-\infty}^\infty \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} p_{\text{data}}(\mathbf{x}) dx_j.
+\end{equation}
+By the regularity boundary condition, the probability density $p_{\text{data}}(\mathbf{x})$ decays to zero faster than the score grows as $\|\mathbf{x}\| \to \infty$. Thus, the boundary term vanishes identically:
+\begin{equation}
+\lim_{x_j \to \pm\infty} s_{\boldsymbol{\theta}, j}(\mathbf{x}) p_{\text{data}}(\mathbf{x}) = 0.
+\end{equation}
+Therefore:
+\begin{equation}
+\int_{-\infty}^\infty s_{\boldsymbol{\theta}, j}(\mathbf{x}) \frac{\partial p_{\text{data}}(\mathbf{x})}{\partial x_j} dx_j = -\int_{-\infty}^\infty p_{\text{data}}(\mathbf{x}) \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} dx_j.
+\end{equation}
+Reintegrating over all other dimensions $\mathbf{x}_{-j}$:
+\begin{equation}
+I_j = -\int_{\mathbb{R}^D} p_{\text{data}}(\mathbf{x}) \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} d\mathbf{x} = -\mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} \right].
+\end{equation}
+Summing over all dimensions $j = 1, 2, \dots, D$:
+\begin{equation}
+\sum_{j=1}^D I_j = -\mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \sum_{j=1}^D \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j} \right] = -\mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) \right].
+\end{equation}
+Substituting this back into the expansion of $\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta})$:
+\begin{align}
+\mathcal{J}_{\text{ESM}}(\boldsymbol{\theta}) &= \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 \right] - \left( -\mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) \right] \right) + C \nonumber \\
+&= \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_2^2 + \operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) \right] + C.
+\end{align}
+Because $C$ is independent of $\boldsymbol{\theta}$, differentiating with respect to $\boldsymbol{\theta}$ gives $\nabla_{\boldsymbol{\theta}} \mathcal{J}_{\text{ESM}}(\boldsymbol{\theta}) \equiv \nabla_{\boldsymbol{\theta}} \mathcal{J}_{\text{SM}}(\boldsymbol{\theta})$. This completes the unabridged proof.
+\end{proof}
+
+\subsection{Physical and Geometric Intuition of the Hyv\"{a}rinen Objective}
+
+The Hyv\"{a}rinen objective $\mathcal{J}_{\text{SM}}(\boldsymbol{\theta}) = \mathbb{E}_{p_{\text{data}}} [ \frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}\|^2 + \nabla \cdot \mathbf{s}_{\boldsymbol{\theta}} ]$ exhibits an intuitive physical mechanism:
+\begin{enumerate}
+    \item \textbf{The Kinetic Energy Penalty $\frac{1}{2}\|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|^2$:} Prevents the learned force field from exploding in magnitude, penalizing excessively steep energy gradients.
+    \item \textbf{The Divergence Penalty $\nabla \cdot \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) = \sum_j \frac{\partial s_j}{\partial x_j}$:} In vector calculus, the divergence measures whether a point acts as a source ($\nabla \cdot \mathbf{s} > 0$) or a sink ($\nabla \cdot \mathbf{s} < 0$). Minimizing $\nabla \cdot \mathbf{s}$ forces the score vector field to have \textbf{negative divergence} at empirical data points $\mathbf{x} \sim p_{\text{data}}$:
+    \begin{equation}
+    \nabla \cdot \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) < 0 \quad (\text{Sink Condition}).
+    \end{equation}
+    A negative divergence creates an attractive gravitational sink, pulling surrounding phase space trajectories toward data observations!
+\end{enumerate}
+
+\subsection{The Computational Curse of the Hessian Trace}
+
+Despite its theoretical brilliance, Hyv\"{a}rinen's score matching objective is \textbf{computationally intractable for high-dimensional data}.
+
+Notice the second term:
+\begin{equation}
+\operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) = \sum_{j=1}^D \frac{\partial s_{\boldsymbol{\theta}, j}(\mathbf{x})}{\partial x_j}.
+\end{equation}
+If the score function is parameterized as the gradient of an energy function $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) = -\nabla_{\mathbf{x}} E_{\boldsymbol{\theta}}(\mathbf{x})$, the term becomes the \textbf{Laplacian of the energy}:
+\begin{equation}
+\operatorname{tr}\left( \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right) = -\sum_{j=1}^D \frac{\partial^2 E_{\boldsymbol{\theta}}(\mathbf{x})}{\partial x_j^2} = -\Delta E_{\boldsymbol{\theta}}(\mathbf{x}).
+\end{equation}
+Evaluating all $D$ diagonal second derivatives $\frac{\partial^2 E_{\boldsymbol{\theta}}}{\partial x_j^2}$ requires evaluating $D$ separate backward autodiff passes per sample! For high-dimensional data (e.g., $D = 10^5$), computing $\nabla_{\boldsymbol{\theta}} \mathcal{J}_{\text{SM}}$ is completely prohibitive.
+
+\newpage
+\section{Scalable Score Matching: Denoising and Sliced Formulations}
+
+To deploy score matching to high-dimensional datasets, two groundbreaking scalable formulations were invented: \textbf{Denoising Score Matching} and \textbf{Sliced Score Matching}.
+
+\subsection{Denoising Score Matching (Pascal Vincent, 2011)}
+
+In 2011, Pascal Vincent bypassed the second-derivative bottleneck by perturbing data samples with a known noise distribution.
+
+Let $\mathbf{x} \sim p_{\text{data}}(\mathbf{x})$ be a clean data point. We inject Gaussian noise to create a perturbed sample $\tilde{\mathbf{x}}$:
+\begin{equation}
+q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = \mathcal{N}\left( \tilde{\mathbf{x}}; \mathbf{x}, \sigma^2 \mathbf{I}_D \right) = \frac{1}{(2\pi \sigma^2)^{D/2}} \exp\left( -\frac{\|\tilde{\mathbf{x}} - \mathbf{x}\|_2^2}{2\sigma^2} \right).
+\end{equation}
+The marginal perturbed distribution is the continuous convolution:
+\begin{equation}
+q_\sigma(\tilde{\mathbf{x}}) = \int_{\mathbb{R}^D} p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x}.
+\end{equation}
+
+Notice a remarkable property: the \textbf{conditional score} $\nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x})$ has an exact analytical closed form!
+\begin{equation}
+\nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = \nabla_{\tilde{\mathbf{x}}} \left( -\frac{\|\tilde{\mathbf{x}} - \mathbf{x}\|_2^2}{2\sigma^2} - \frac{D}{2}\ln(2\pi \sigma^2) \right) = -\frac{\tilde{\mathbf{x}} - \mathbf{x}}{\sigma^2}.
+\end{equation}
+
+\begin{theorem}[Vincent's Denoising Score Matching Theorem (2011)]
+The Fisher divergence between a parameterized score model $\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})$ and the marginal perturbed score $\nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}})$:
+\begin{equation}
+\mathcal{J}_{\text{DSM}}(\boldsymbol{\theta}) \equiv \frac{1}{2} \mathbb{E}_{\tilde{\mathbf{x}} \sim q_\sigma(\tilde{\mathbf{x}})} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}}) \right\|_2^2 \right]
+\end{equation}
+is mathematically equivalent (up to an additive constant independent of $\boldsymbol{\theta}$) to the expected Fisher divergence against the analytical conditional score:
+\begin{equation}
+\mathcal{L}_{\text{DSM}}(\boldsymbol{\theta}) = \frac{1}{2} \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}, \tilde{\mathbf{x}} \sim q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x})} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \right\|_2^2 \right] = \frac{1}{2} \mathbb{E}_{\mathbf{x}, \tilde{\mathbf{x}}} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) + \frac{\tilde{\mathbf{x}} - \mathbf{x}}{\sigma^2} \right\|_2^2 \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Expand the objective $\mathcal{J}_{\text{DSM}}(\boldsymbol{\theta})$:
+\begin{equation}
+\mathcal{J}_{\text{DSM}}(\boldsymbol{\theta}) = \int q_\sigma(\tilde{\mathbf{x}}) \left[ \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|_2^2 - \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}}) \right] d\tilde{\mathbf{x}} + C_1.
+\end{equation}
+Examine the cross-term:
+\begin{align}
+\int q_\sigma(\tilde{\mathbf{x}}) \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}}) d\tilde{\mathbf{x}} &= \int \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}}) d\tilde{\mathbf{x}} \nonumber \\
+&= \int \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \left( \int p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} \right) d\tilde{\mathbf{x}} \nonumber \\
+&= \iint p_{\text{data}}(\mathbf{x}) \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} d\tilde{\mathbf{x}} \nonumber \\
+&= \iint p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \left( \frac{\nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x})}{q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x})} \right) d\mathbf{x} d\tilde{\mathbf{x}} \nonumber \\
+&= \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}, \tilde{\mathbf{x}} \sim q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x})} \left[ \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \right].
+\end{align}
+Notice that the first term $\frac{1}{2}\mathbb{E}_{q_\sigma(\tilde{\mathbf{x}})}[\|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|^2]$ can also be rewritten over the joint distribution:
+\begin{equation}
+\int q_\sigma(\tilde{\mathbf{x}}) \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|_2^2 d\tilde{\mathbf{x}} = \iint p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|_2^2 d\mathbf{x} d\tilde{\mathbf{x}}.
+\end{equation}
+Therefore:
+\begin{align}
+\mathcal{J}_{\text{DSM}}(\boldsymbol{\theta}) &= \iint p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \left[ \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})\|_2^2 - \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}})^\top \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \right] d\mathbf{x} d\tilde{\mathbf{x}} + C_1 \nonumber \\
+&= \frac{1}{2} \mathbb{E}_{\mathbf{x}, \tilde{\mathbf{x}}} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) - \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \right\|_2^2 \right] + C_2.
+\end{align}
+Substituting the Gaussian score $\nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = -\frac{\tilde{\mathbf{x}} - \mathbf{x}}{\sigma^2}$ establishes the result.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.92\textwidth}{
+\textbf{The Revolutionary Impact of Denoising Score Matching} \\
+\vspace{0.5em}
+Notice what just happened:
+\begin{enumerate}
+    \item The second derivative $\operatorname{tr}(\nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}})$ has \textbf{completely disappeared}.
+    \item The objective is simply a standard Mean Squared Error (MSE) loss predicting the added noise vector:
+    \begin{equation}
+    \tilde{\mathbf{x}} = \mathbf{x} + \sigma \boldsymbol{\epsilon}, \quad \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}) \implies \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}) \approx -\frac{\boldsymbol{\epsilon}}{\sigma}.
+    \end{equation}
+    \item Training requires only a \textbf{single forward pass} per iteration!
+\end{enumerate}
+}}
+\caption{Denoising Score Matching converts score estimation into analytical regression.}
+\end{figure}
+
+\subsection{Sliced Score Matching (Yang Song et al., 2020)}
+
+If one wishes to evaluate the score of uncorrupted data without noise injection ($\sigma = 0$), Yang Song et al. (2020) introduced \textbf{Sliced Score Matching (SSM)}.
+
+Instead of computing the full trace of the $D \times D$ Jacobian, Sliced Score Matching projects the score vector onto random 1D directions $\mathbf{v} \in \mathbb{R}^D$ sampled from a sphere $\mathbb{S}^{D-1}$ or a Rademacher distribution ($v_i \in \{-1, +1\}$):
+
+\begin{theorem}[Sliced Score Matching Objective]
+Let $\mathbf{v} \sim p_{\mathbf{v}}$ such that $\mathbb{E}[\mathbf{v}] = \mathbf{0}$ and $\mathbb{E}[\mathbf{v} \mathbf{v}^\top] = \mathbf{I}_D$. Then the expected 1D projected score matching objective:
+\begin{equation}
+\mathcal{J}_{\text{SSM}}(\boldsymbol{\theta}) = \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}, \mathbf{v} \sim p_{\mathbf{v}}} \left[ \mathbf{v}^\top \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \mathbf{v} + \frac{1}{2} \left( \mathbf{v}^\top \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \right)^2 \right]
+\end{equation}
+shares the identical optimal parameter set $\boldsymbol{\theta}^* = \arg\min \mathcal{J}_{\text{SM}}(\boldsymbol{\theta})$.
+\end{theorem}
+
+Evaluating $\mathbf{v}^\top \nabla_{\mathbf{x}} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}) \mathbf{v}$ is a Hessian-vector product, computed in $\mathcal{O}(1)$ autodiff passes via Pearlmutter's $\mathcal{R}$-operator without matrix materialization!
+
+\subsection{Denoising Autoencoders as Score Estimators: The Alain-Bengio Theorem}
+
+The equivalence between Denoising Score Matching and regression against noise residuals exposes a deep connection with classical unsupervised representation learning: \textbf{Denoising Autoencoders (DAEs)}.
+
+Consider a standard autoencoder consisting of an encoder and decoder, whose composition is denoted by a reconstruction function $\mathbf{R}_{\boldsymbol{\theta}}: \mathbb{R}^D \to \mathbb{R}^D$. A Denoising Autoencoder (Vincent et al., 2008) is trained to reconstruct clean data vectors $\mathbf{x} \sim p_{\text{data}}$ from stochastically corrupted inputs $\tilde{\mathbf{x}} = \mathbf{x} + \sigma \boldsymbol{\epsilon}$, where $\boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$:
+\begin{equation}
+\mathcal{L}_{\text{DAE}}(\boldsymbol{\theta}) = \frac{1}{2} \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}, \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})} \left[ \left\| \mathbf{R}_{\boldsymbol{\theta}}(\mathbf{x} + \sigma \boldsymbol{\epsilon}) - \mathbf{x} \right\|_2^2 \right].
+\end{equation}
+
+In 2014, Guillaume Alain and Yoshua Bengio proved a foundational theorem connecting non-parametric DAE reconstruction vectors directly to the Stein score field:
+
+\begin{theorem}[Alain-Bengio Score Identity for Denoising Autoencoders (2014)]
+Let $\mathbf{R}^*(\tilde{\mathbf{x}})$ be the Bayes-optimal non-parametric reconstruction function minimizing the expected MSE loss:
+\begin{equation}
+\mathbf{R}^*(\tilde{\mathbf{x}}) = \arg\min_{\mathbf{R}} \mathbb{E}_{\mathbf{x}, \tilde{\mathbf{x}}} \left[ \|\mathbf{R}(\tilde{\mathbf{x}}) - \mathbf{x}\|_2^2 \right] = \mathbb{E}_{q(\mathbf{x} \mid \tilde{\mathbf{x}})} \left[ \mathbf{x} \mid \tilde{\mathbf{x}} \right].
+\end{equation}
+Then, in the limit of small noise variance $\sigma^2 \to 0$, the optimal reconstruction vector satisfies the asymptotic expansion:
+\begin{equation}
+\mathbf{R}^*(\tilde{\mathbf{x}}) = \tilde{\mathbf{x}} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}}) + \mathcal{O}(\sigma^4).
+\end{equation}
+Equivalently, the normalized reconstruction displacement vector is an asymptotically exact estimator of the score function:
+\begin{equation}
+\lim_{\sigma \to 0} \frac{\mathbf{R}^*(\tilde{\mathbf{x}}) - \tilde{\mathbf{x}}}{\sigma^2} = \nabla_{\tilde{\mathbf{x}}} \ln p_{\text{data}}(\tilde{\mathbf{x}}).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the standard property of conditional expectations, the minimum mean squared error estimator of $\mathbf{x}$ given $\tilde{\mathbf{x}}$ is the posterior mean:
+\begin{equation}
+\mathbf{R}^*(\tilde{\mathbf{x}}) = \int_{\mathbb{R}^D} \mathbf{x} \, q_\sigma(\mathbf{x} \mid \tilde{\mathbf{x}}) \, d\mathbf{x} = \frac{\int \mathbf{x} \, p_{\text{data}}(\mathbf{x}) \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \, d\mathbf{x}}{\int p_{\text{data}}(\mathbf{x}') \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}') \, d\mathbf{x}'} = \frac{\int \mathbf{x} \, p_{\text{data}}(\mathbf{x}) \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \, d\mathbf{x}}{q_\sigma(\tilde{\mathbf{x}})}.
+\end{equation}
+Recall that for Gaussian perturbation noise:
+\begin{equation}
+q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = \frac{1}{(2\pi \sigma^2)^{D/2}} \exp\left( -\frac{\|\tilde{\mathbf{x}} - \mathbf{x}\|_2^2}{2\sigma^2} \right).
+\end{equation}
+Notice that the spatial derivative with respect to $\tilde{\mathbf{x}}$ satisfies:
+\begin{equation}
+\nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = -\frac{\tilde{\mathbf{x}} - \mathbf{x}}{\sigma^2} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \implies \mathbf{x} \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) = \tilde{\mathbf{x}} \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) + \sigma^2 \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}).
+\end{equation}
+Substitute this identity into the numerator of $\mathbf{R}^*(\tilde{\mathbf{x}})$:
+\begin{align}
+\int \mathbf{x} \, p_{\text{data}}(\mathbf{x}) \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \, d\mathbf{x} &= \int p_{\text{data}}(\mathbf{x}) \left( \tilde{\mathbf{x}} \, q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) + \sigma^2 \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) \right) d\mathbf{x} \nonumber \\
+&= \tilde{\mathbf{x}} \int p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \int p_{\text{data}}(\mathbf{x}) q_\sigma(\tilde{\mathbf{x}} \mid \mathbf{x}) d\mathbf{x} \nonumber \\
+&= \tilde{\mathbf{x}} \, q_\sigma(\tilde{\mathbf{x}}) + \sigma^2 \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}}).
+\end{align}
+Dividing both sides by the marginal density $q_\sigma(\tilde{\mathbf{x}})$:
+\begin{equation}
+\mathbf{R}^*(\tilde{\mathbf{x}}) = \frac{\tilde{\mathbf{x}} \, q_\sigma(\tilde{\mathbf{x}}) + \sigma^2 \nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}})}{q_\sigma(\tilde{\mathbf{x}})} = \tilde{\mathbf{x}} + \sigma^2 \frac{\nabla_{\tilde{\mathbf{x}}} q_\sigma(\tilde{\mathbf{x}})}{q_\sigma(\tilde{\mathbf{x}})} = \tilde{\mathbf{x}} + \sigma^2 \nabla_{\tilde{\mathbf{x}}} \ln q_\sigma(\tilde{\mathbf{x}}).
+\end{equation}
+Taking $\sigma \to 0$, $q_\sigma \to p_{\text{data}}$, yielding the exact score formula.
+\end{proof}
+
+This theorem provides an intuitive physical interpretation: \textbf{a denoising autoencoder is a vector field pointing from corrupted noisy states back toward the high-density ridges of the data distribution}. The denoising vector $\mathbf{R}(\tilde{\mathbf{x}}) - \tilde{\mathbf{x}}$ is literally the score force field scaled by $\sigma^2$!
+
+\subsection{Score Matching on Riemannian Manifolds}
+
+When the underlying data resides on a curved Riemannian manifold $(\mathcal{M}, g)$ (e.g., spherical angles in molecular modeling $SO(3)$, hyperbolic spaces in hierarchical data, or toroidal angles in robotics $\mathbb{T}^D$), standard Euclidean gradients fail.
+
+Let $g_{ij}(\mathbf{x})$ denote the metric tensor on $\mathcal{M}$, with inverse $g^{ij}(\mathbf{x})$ and metric determinant $|g| = \det(g_{ij})$.
+
+\begin{definition}[Riemannian Score Function]
+The intrinsic score of a probability density $p(\mathbf{x})$ on a Riemannian manifold $(\mathcal{M}, g)$ is the Riemannian gradient vector field:
+\begin{equation}
+\mathbf{s}_{\mathcal{M}}(\mathbf{x}) \equiv \operatorname{grad}_{\mathcal{M}} \ln p(\mathbf{x}) = g^{ij}(\mathbf{x}) \frac{\partial \ln p(\mathbf{x})}{\partial x^j} \frac{\partial}{\partial x^i}.
+\end{equation}
+\end{definition}
+
+On a curved manifold, the divergence of a vector field $\mathbf{V} = V^i \frac{\partial}{\partial x^i}$ involves the metric determinant:
+\begin{equation}
+\operatorname{div}_{\mathcal{M}}(\mathbf{V}) = \frac{1}{\sqrt{|g|}} \frac{\partial}{\partial x^i} \left( \sqrt{|g|} \, V^i \right).
+\end{equation}
+
+\begin{theorem}[Intrinsic Manifold Score Matching]
+Under compact boundary conditions, the Riemannian Fisher divergence minimizes the intrinsic objective:
+\begin{equation}
+\mathcal{J}_{\mathcal{M}}(\boldsymbol{\theta}) = \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} \left[ \frac{1}{2} \|\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})\|_g^2 + \operatorname{div}_{\mathcal{M}}(\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})) \right],
+\end{equation}
+where $\|\mathbf{s}\|_g^2 = g_{ij} s^i s^j$ is the Riemannian metric norm.
+\end{theorem}
+
+\newpage
+\section{The Manifold Hypothesis and Annealed Langevin Dynamics}
+
+\subsection{The Pitfall of Single-Scale Score Matching}
+
+Why can't we simply train a score network using Denoising Score Matching at an infinitesimal noise level $\sigma \to 0$ and sample from it via Langevin dynamics?
+
+In high dimensions, real-world data satisfies the \textbf{Manifold Hypothesis}: natural data does not fill the ambient space $\mathbb{R}^D$, but concentrates on a low-dimensional manifold $\mathcal{M}$ of intrinsic dimension $d \ll D$ (e.g., natural images occupy a low-dimensional curved manifold embedded in $\mathbb{R}^{10^6}$).
+
+This creates two fatal failure modes for single-scale score matching:
+
+\begin{enumerate}
+    \item \textbf{Undefined Score in Low-Density Voids:}
+    Because training samples $\mathbf{x} \sim p_{\text{data}}$ reside exclusively on $\mathcal{M}$, the objective $\mathbb{E}_{\mathbf{x} \sim p_{\text{data}}} [ \dots ]$ provides training gradients \textbf{only in the immediate neighborhood of $\mathcal{M}$}. 
+    In the vast, empty void regions of $\mathbb{R}^D \setminus \mathcal{M}$, the neural network $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x})$ is never trained. Its output in these void regions is arbitrary, chaotic junk!
+
+    \item \textbf{Langevin Sampling Collapse:}
+    When sampling from a score model, Langevin dynamics is initialized at an arbitrary point in ambient space: $\mathbf{x}_0 \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$.
+    Because $\mathbf{x}_0$ almost certainly lands in a void region where $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_0)$ is unconstrained, the Langevin trajectory drifts chaotically and cannot find the narrow data manifold.
+
+    \item \textbf{Metastable Mode Trapping:}
+    Even if $\mathbf{x}_0$ lands near a data mode, if $p_{\text{data}}$ consists of multiple disconnected clusters, the score points purely toward the nearest local mode. The probability of crossing the void to reach other modes is zero, causing catastrophic mode collapse.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.92\textwidth}{
+\textbf{The Manifold Dilemma:} \\
+\textit{At small noise $\sigma \ll 1$, the score is accurate on the manifold, but completely undefined in the voids.} \\
+\textit{At large noise $\sigma \gg 1$, the score is defined everywhere across ambient space, but fine geometric details are washed out into a blurry Gaussian!}
+}}
+\caption{The fundamental tension of single-scale score matching.}
+\end{figure}
+
+\subsection{Noise-Conditional Score Networks (NCSN)}
+
+In 2019, Yang Song and Stefano Ermon resolved this dilemma by introducing \textbf{Noise-Conditional Score Networks (NCSN)}.
+
+Rather than choosing a single noise level, we define a geometric progression of $L$ noise scales:
+\begin{equation}
+\sigma_1 > \sigma_2 > \sigma_3 > \dots > \sigma_L, \quad \frac{\sigma_1}{\sigma_2} = \frac{\sigma_2}{\sigma_3} = \dots = \gamma > 1.
+\end{equation}
+\begin{itemize}
+    \item The maximum noise scale $\sigma_1$ is chosen to be comparable to the diameter of the configuration space ($\sigma_1 \sim \operatorname{diam}(\mathcal{X})$), ensuring that $q_{\sigma_1}(\tilde{\mathbf{x}})$ fills the entire ambient space and eliminates all void regions.
+    \item The minimum noise scale $\sigma_L$ is chosen to be smaller than the smallest physical data feature ($\sigma_L \ll 1$).
+\end{itemize}
+
+A single unified deep neural network $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, \sigma)$ is trained to simultaneously estimate the score across all noise scales by minimizing the composite loss:
+\begin{equation}
+\mathcal{L}_{\text{NCSN}}(\boldsymbol{\theta}) = \frac{1}{L} \sum_{l=1}^L \lambda(\sigma_l) \, \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}, \boldsymbol{\epsilon} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})} \left[ \left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x} + \sigma_l \boldsymbol{\epsilon}, \sigma_l) + \frac{\boldsymbol{\epsilon}}{\sigma_l} \right\|_2^2 \right].
+\end{equation}
+By setting the loss weighting coefficient to $\lambda(\sigma_l) = \sigma_l^2$, the scaled loss term becomes:
+\begin{equation}
+\sigma_l^2 \left\| \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x} + \sigma_l \boldsymbol{\epsilon}, \sigma_l) + \frac{\boldsymbol{\epsilon}}{\sigma_l} \right\|_2^2 = \left\| \sigma_l \, \mathbf{s}_{\boldsymbol{\theta}}(\tilde{\mathbf{x}}, \sigma_l) + \boldsymbol{\epsilon} \right\|_2^2.
+\end{equation}
+The target norm $\|\boldsymbol{\epsilon}\|_2^2 \approx D$ becomes completely scale-invariant across all $L$ noise levels!
+
+\newpage
+\subsection{Annealed Langevin Dynamics}
+
+Given a trained Noise-Conditional Score Network $\mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}, \sigma)$, we generate new samples via \textbf{Annealed Langevin Dynamics} (Algorithm 1).
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.95\textwidth}{
+\textbf{Algorithm: Annealed Langevin Dynamics (Song \& Ermon, 2019)}
+\begin{enumerate}
+    \item Initialize $\mathbf{x}_0 \sim \mathcal{U}(\mathcal{X})$ (arbitrary uniform or Gaussian noise).
+    \item Choose an initial step size parameter $\epsilon > 0$.
+    \item For noise level $l = 1$ to $L$:
+    \begin{itemize}
+        \item Compute scale-adapted step size: $\alpha_l = \epsilon \cdot \frac{\sigma_l^2}{\sigma_L^2}$.
+        \item For step $t = 1$ to $T$:
+        \begin{itemize}
+            \item Sample thermal noise: $\mathbf{z}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_D)$.
+            \item Update state:
+            \begin{equation}
+            \mathbf{x}_t = \mathbf{x}_{t-1} + \frac{\alpha_l}{2} \mathbf{s}_{\boldsymbol{\theta}}(\mathbf{x}_{t-1}, \sigma_l) + \sqrt{\alpha_l} \, \mathbf{z}_t.
+            \end{equation}
+        \end{itemize}
+        \item Set $\mathbf{x}_0 = \mathbf{x}_T$ for the next noise level.
+    \end{itemize}
+    \item Return final sample $\mathbf{x}_T$.
+\end{enumerate}
+}}
+\caption{Sampling via Annealed Langevin Dynamics.}
+\end{figure}
+
+The physical elegance of Annealed Langevin Dynamics is profound:
+\begin{enumerate}
+    \item At the hottest temperature $\sigma_1$, energy barriers between disconnected data modes are smoothed away. The Langevin particles explore the global phase space freely, eliminating mode collapse.
+    \item As the noise level is incrementally cooled ($\sigma_l \to \sigma_{l+1}$), the particles are gently guided down the score force fields, converging into the valleys of the true data manifold.
+    \item At the coldest temperature $\sigma_L$, the dynamics execute microscopic thermal fluctuations, carving out razor-sharp high-frequency details.
+\end{enumerate}
+
+\newpage
+\section{Pedagogical Case Study: Analytical Score of a 1D Gaussian Mixture}
+
+To observe the score function and Denoising Score Matching analytically, we solve a 1D Gaussian Mixture Model.
+
+\subsection{System Specification}
+Let $p_{\text{data}}(x)$ be an equal mixture of two 1D Gaussians centered at $\pm \mu$:
+\begin{equation}
+p_{\text{data}}(x) = \frac{1}{2} \mathcal{N}(x; -\mu, \sigma_0^2) + \frac{1}{2} \mathcal{N}(x; \mu, \sigma_0^2).
+\end{equation}
+
+\subsection{Analytical Score Field}
+The exact score function is:
+\begin{equation}
+s_{\text{true}}(x) = \frac{d \ln p_{\text{data}}(x)}{dx} = \frac{p'_{\text{data}}(x)}{p_{\text{data}}(x)}.
+\end{equation}
+Evaluating the derivative:
+\begin{align}
+p'_{\text{data}}(x) &= \frac{1}{2} \left( -\frac{x + \mu}{\sigma_0^2} \right) \mathcal{N}(x; -\mu, \sigma_0^2) + \frac{1}{2} \left( -\frac{x - \mu}{\sigma_0^2} \right) \mathcal{N}(x; \mu, \sigma_0^2) \nonumber \\
+&= -\frac{x}{\sigma_0^2} p_{\text{data}}(x) - \frac{\mu}{2\sigma_0^2} \left( \mathcal{N}(x; -\mu, \sigma_0^2) - \mathcal{N}(x; \mu, \sigma_0^2) \right).
+\end{align}
+Dividing by $p_{\text{data}}(x)$:
+\begin{equation}
+s_{\text{true}}(x) = -\frac{x}{\sigma_0^2} + \frac{\mu}{\sigma_0^2} \left( \frac{\mathcal{N}(x; \mu, \sigma_0^2) - \mathcal{N}(x; -\mu, \sigma_0^2)}{\mathcal{N}(x; \mu, \sigma_0^2) + \mathcal{N}(x; -\mu, \sigma_0^2)} \right).
+\end{equation}
+Notice that the ratio of Gaussian differences is the hyperbolic tangent:
+\begin{equation}
+\frac{e^{-\frac{(x - \mu)^2}{2\sigma_0^2}} - e^{-\frac{(x + \mu)^2}{2\sigma_0^2}}}{e^{-\frac{(x - \mu)^2}{2\sigma_0^2}} + e^{-\frac{(x + \mu)^2}{2\sigma_0^2}}} = \tanh\left( \frac{\mu x}{\sigma_0^2} \right).
+\end{equation}
+Therefore, the exact score function is:
+\begin{equation}
+s_{\text{true}}(x) = -\frac{x}{\sigma_0^2} + \frac{\mu}{\sigma_0^2} \tanh\left( \frac{\mu x}{\sigma_0^2} \right).
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox{0.92\textwidth}{
+\textbf{Asymptotic Behavior of the Score Force Field:}
+\begin{itemize}
+    \item Near the origin ($x \approx 0$): Using $\tanh(u) \approx u$, we find:
+    \begin{equation}
+    s(x) \approx -\frac{x}{\sigma_0^2} + \frac{\mu^2 x}{\sigma_0^4} = x \left( \frac{\mu^2 - \sigma_0^2}{\sigma_0^4} \right).
+    \end{equation}
+    If $\mu > \sigma_0$ (separated bimodal mixture), the slope at the origin is \textbf{strictly positive} ($\frac{ds}{dx} > 0$). A positive slope means the force pushes particles \textbf{away} from the origin: $x = 0$ is an unstable repeller saddle!
+    \item At the mode centers ($x = \pm \mu$): $\tanh(\mu^2 / \sigma_0^2) \approx 1$, so $s(\mu) \approx -\frac{\mu}{\sigma_0^2} + \frac{\mu}{\sigma_0^2} = 0$. The score vanishes, and the slope is negative, forming stable attractive sinks.
+    \item Far outside ($|x| \gg \mu$): $\tanh \to \pm 1$, so $s(x) \approx -\frac{x \mp \mu}{\sigma_0^2}$, pulling particles linearly back toward the data distribution.
+\end{itemize}
+}}
+\caption{Analysis of the score force field for a bimodal mixture.}
+\end{figure}
+
+\newpage
+\section{Summary and Conceptual Roadmap}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Objective} & \textbf{Loss Formula} & \textbf{Autodiff Cost} & \textbf{Key Advantage} \\
+\midrule
+\textbf{Explicit SM} & $\frac{1}{2}\|\mathbf{s} - \nabla \ln p_{\text{data}}\|^2$ & Non-evaluable & Theoretical ideal \\
+\textbf{Hyv\"{a}rinen SM} & $\frac{1}{2}\|\mathbf{s}\|^2 + \operatorname{tr}(\nabla_{\mathbf{x}} \mathbf{s})$ & $\mathcal{O}(D)$ backward passes & Exact uncorrupted data score \\
+\textbf{Denoising SM} & $\frac{1}{2}\|\mathbf{s}(\tilde{\mathbf{x}}) + \frac{\tilde{\mathbf{x}}-\mathbf{x}}{\sigma^2}\|^2$ & $\mathcal{O}(1)$ single pass & Scalable to massive images \\
+\textbf{Sliced SM} & $\mathbf{v}^\top \nabla \mathbf{s} \mathbf{v} + \frac{1}{2}(\mathbf{v}^\top \mathbf{s})^2$ & $\mathcal{O}(1)$ HVP passes & Clean score with random slices \\
+\textbf{NCSN} & Multi-scale $\sum \sigma_l^2 \mathcal{L}_{\text{DSM}}(\sigma_l)$ & Scalable unified net & Eliminates void manifold collapse \\
+\bottomrule
+\end{tabular}
+\caption{Taxonomy of Score Matching algorithms and computational costs.}
+\end{table}
+
+\subsection{Key Takeaways}
+\begin{enumerate}
+    \item \textbf{The Vanishing Partition Function:} Spatial differentiation removes partition functions: $\nabla_{\mathbf{x}} \ln(\tilde{p}/Z) = \nabla_{\mathbf{x}} \ln \tilde{p}$, converting density estimation into force-field regression.
+    \item \textbf{Hyv\"{a}rinen's Identity:} Integration by parts converts the unknown data score into the divergence of the model score: $\mathcal{J}_{\text{SM}} = \mathbb{E}[\frac{1}{2}\|\mathbf{s}\|^2 + \nabla \cdot \mathbf{s}]$.
+    \item \textbf{Denoising Scalability:} Pascal Vincent's Denoising Score Matching replaces the expensive $\mathcal{O}(D)$ Hessian trace with analytical Gaussian noise residual prediction, evaluating in a single forward pass.
+    \item \textbf{The Manifold Dilemma:} In high dimensions, data concentrates on low-dimensional submanifolds $\mathcal{M}$, causing scores in empty voids to be chaotic and undefined.
+    \item \textbf{Annealed Annealing:} Noise-Conditional Score Networks (NCSN) train across a multi-scale geometric noise schedule $\sigma_1 > \dots > \sigma_L$, enabling Annealed Langevin Dynamics to explore globally at high temperatures and resolve fine details at low temperatures.
+\end{enumerate}
+
+In \textbf{Lecture 05}, we take the continuous-time limit of noise annealing, uncovering \textbf{Reverse-Time Stochastic Differential Equations, Anderson's Theorem, and the Fokker-Planck Duality}.
+
+\newpage
+\begin{thebibliography}{99}
+\bibitem{hyvarinen2005estimation}
+A.~Hyv{\"a}rinen.
+\newblock Estimation of non-normalized statistical models by score matching.
+\newblock {\em Journal of Machine Learning Research}, 6:695--708, 2005.
+
+\bibitem{vincent2011connection}
+P.~Vincent.
+\newblock A connection between score matching and denoising autoencoders.
+\newblock {\em Neural Computation}, 23(7):1661--1674, 2011.
+
+\bibitem{song2019sliced}
+Y.~Song, S.~Garg, J.~Shi, and S.~Ermon.
+\newblock Sliced score matching: A scalable approach to density and score estimation.
+\newblock In {\em Conference on Uncertainty in Artificial Intelligence (UAI)}, pages 574--584, 2020.
+
+\bibitem{song2019generative}
+Y.~Song and S.~Ermon.
+\newblock Generative modeling by estimating gradients of the data distribution.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~32, pages 11895--11907, 2019.
+
+\bibitem{song2020improved}
+Y.~Song and S.~Ermon.
+\newblock Improved techniques for training score-based generative models.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)}, volume~33, pages 12438--12448, 2020.
+
+\bibitem{stein1972bound}
+C.~M. Stein.
+\newblock A bound for the error in the normal approximation to the distribution of a sum of dependent random variables.
+\newblock In {\em Proceedings of the Sixth Berkeley Symposium on Mathematical Statistics and Probability}, volume~2, pages 583--602, 1972.
+
+\bibitem{tanaka2021deep}
+A.~Tanaka, A.~Tomiya, and K.~Hashimoto.
+\newblock {\em Deep Learning and Physics}.
+\newblock Springer, 2021.
+
+\bibitem{bishop2023deep}
+C.~M. Bishop and H.~Bishop.
+\newblock {\em Deep Learning: Foundations and Concepts}.
+\newblock Springer, 2023.
+
+\end{thebibliography}
+
+\end{document}

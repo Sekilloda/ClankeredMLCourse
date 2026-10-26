@@ -1,0 +1,868 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{fillbetween}
+\usetikzlibrary{intersections}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Lecture 4.2: The Fisher Information Metric, Cramér-Rao Bounds, and Amari Natural Gradients}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture develops the differential and Riemannian geometry of statistical manifolds, formulating the Fisher Information Matrix (FIM) as an intrinsic Riemannian metric tensor. We motivate this structure through equilibrium fluctuation thermodynamics (the Weinhold and Ruppeiner metrics) and establish the classical analogue of the Heisenberg uncertainty principle: the multi-dimensional Cramér-Rao lower bound. We prove the fundamental score identities, demonstrate that the Fisher metric is the leading-order local expansion of the Kullback-Leibler divergence, and cite Chentsov's theorem on the geometric uniqueness of the Fisher-Rao metric. We then demonstrate why standard Euclidean gradient descent is fundamentally unphysical, violating diffeomorphism invariance on parametric manifolds. By posing steepest descent as a constrained variational problem bounded by Riemannian distance, we derive Amari's Natural Gradient, prove its coordinate invariance, and illustrate its geodesic trajectories on the hyperbolic half-plane of the Gaussian family and on canonical exponential families. Finally, we critique the empirical Fisher approximation and connect the framework to modern deep learning and reinforcement learning algorithms.
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Thermodynamic Geometries and Statistical Uncertainty}
+\label{sec:physical_scaffolding}
+
+In classical physics, physical laws must be manifestly independent of the coordinate system chosen by an observer.
+Whether one describes the trajectory of a celestial body using Cartesian coordinates $(x, y, z)$, spherical polar coordinates $(r, \theta, \phi)$, or arbitrary curvilinear generalized coordinates $q^\mu$, the physical motion follows geodesics determined by an intrinsic spacetime metric tensor $g_{\mu\nu}$:
+\begin{equation}
+\label{eq:spacetime_metric}
+ds^2 = g_{\mu\nu}(q) \, dq^\mu dq^\nu.
+\end{equation}
+Any operational optimization or dynamic trajectory that depends on the choice of coordinates is unphysical.
+
+\subsection{Fluctuation Thermodynamics: The Weinhold and Ruppeiner Metrics}
+
+A remarkable parallel arises in equilibrium thermodynamics.
+Consider a macroscopic system whose state is specified by extensive variables $\mathbf{X} = (U, V, N_1, \dots, N_k)$ representing internal energy, volume, and mole numbers.
+In 1975, Frank Weinhold introduced an intrinsic Riemannian metric on the space of thermodynamic states by taking the Hessian of the internal energy with respect to extensive entropy and volume:
+\begin{equation}
+\label{eq:weinhold_metric}
+g_{ij}^W \triangleq \frac{\partial^2 U}{\partial X^i \partial X^j}.
+\end{equation}
+Because the internal energy is a convex function of extensive variables at stable equilibrium, $g_{ij}^W$ is positive semi-definite, defining a Riemannian metric space.
+
+In 1979, George Ruppeiner modified this construction to ground it in Einstein's theory of thermodynamic fluctuations.
+According to Einstein's inversion formula, the probability density $P(\Delta \mathbf{X})$ of observing a spontaneous fluctuation $\Delta \mathbf{X}$ away from the mean equilibrium state $\mathbf{X}_0$ is proportional to the exponential of the entropy deviation:
+\begin{equation}
+\label{eq:einstein_fluctuation}
+P(\Delta \mathbf{X}) \propto \exp\left( \frac{\Delta S}{k_B} \right).
+\end{equation}
+Expanding the entropy $S(\mathbf{X})$ in a Taylor series about the equilibrium maximum $\mathbf{X}_0$ (where $\nabla S = \mathbf{0}$):
+\begin{equation}
+\label{eq:ruppeiner_taylor}
+S(\mathbf{X}) \approx S(\mathbf{X}_0) + \frac{1}{2} \sum_{i,j} \left. \frac{\partial^2 S}{\partial X^i \partial X^j} \right|_{\mathbf{X}_0} \Delta X^i \Delta X^j.
+\end{equation}
+Ruppeiner defined the thermodynamic metric tensor as the negative Hessian of entropy:
+\begin{equation}
+\label{eq:ruppeiner_metric}
+g_{ij}^R \triangleq -\frac{1}{k_B} \frac{\partial^2 S}{\partial X^i \partial X^j}.
+\end{equation}
+Under this definition, the fluctuation probability becomes a Gaussian measure whose covariance is the inverse Riemannian metric:
+\begin{equation}
+\label{eq:fluctuation_gaussian}
+P(\Delta \mathbf{X}) \propto \exp\left( -\frac{1}{2} g_{ij}^R \Delta X^i \Delta X^j \right) \implies \langle \Delta X^i \Delta X^j \rangle = (g^R)^{ij}.
+\end{equation}
+The distance between two thermodynamic states in the Ruppeiner geometry measures the improbability of transitioning between them via spontaneous thermal fluctuations.
+For an ideal gas, the Ruppeiner metric yields a flat Euclidean space ($R = 0$).
+Near second-order phase transitions (critical points), the scalar curvature $R$ diverges, signaling long-range microscopic correlation lengths $\xi \sim \sqrt{|R|}$.
+
+\subsection{The Classical Uncertainty Relation: Cramér-Rao as a Generalized Uncertainty Principle}
+
+In quantum mechanics, Heisenberg's uncertainty principle asserts that non-commuting observables cannot be measured simultaneously with arbitrary precision:
+\begin{equation}
+\label{eq:heisenberg_uncertainty}
+\Delta x \, \Delta p \ge \frac{\hbar}{2}.
+\end{equation}
+The uncertainty principle is an intrinsic geometric feature of the non-commutative Hilbert space algebra of operators.
+
+In statistical parameter estimation, an analogous fundamental uncertainty relation limits how accurately one can determine the parameters $\boldsymbol{\theta}$ of a probability distribution $p(\mathbf{x} \mid \boldsymbol{\theta})$ from empirical observations.
+The \textbf{Cramér-Rao inequality} states that for any unbiased estimator $\hat{\boldsymbol{\theta}}(\mathbf{x})$:
+\begin{equation}
+\label{eq:cramer_rao_preview}
+\operatorname{Cov}[\hat{\boldsymbol{\theta}}] \succeq \mathbf{I}(\boldsymbol{\theta})^{-1},
+\end{equation}
+where $\mathbf{I}(\boldsymbol{\theta})$ is the \textbf{Fisher Information Matrix}.
+Here, $\mathbf{I}(\boldsymbol{\theta})$ plays the precise role of an intrinsic Riemannian metric tensor on the manifold of probability distributions.
+Just as one cannot bypass quantum fluctuations below $\hbar$, an experimenter cannot bypass statistical fluctuations below the inverse Fisher metric $\mathbf{I}(\boldsymbol{\theta})^{-1}$.
+
+\section{The Score Function and the Fisher Information Matrix}
+\label{sec:score_and_fisher}
+
+\subsection{The Statistical Manifold}
+
+Let $(\mathcal{X}, \mathcal{F}, \nu)$ be a measure space.
+A \textbf{parametric statistical manifold} $\mathcal{S}$ is a family of probability density functions parameterized smoothly by an open parameter space $\Theta \subseteq \mathbb{R}^D$:
+\begin{equation}
+\label{eq:stat_manifold_def}
+\mathcal{S} \triangleq \left\{ p_{\boldsymbol{\theta}} = p(\cdot \mid \boldsymbol{\theta}) \;\middle|\; \boldsymbol{\theta} \in \Theta \right\}, \quad p(\mathbf{x} \mid \boldsymbol{\theta}) > 0, \quad \int_{\mathcal{X}} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = 1.
+\end{equation}
+Every point $\boldsymbol{\theta} \in \Theta$ corresponds to a unique probability distribution $p_{\boldsymbol{\theta}}$.
+The parameter vector $\boldsymbol{\theta} = (\theta^1, \dots, \theta^D)^\top$ serves as a local coordinate chart for the manifold $\mathcal{S}$.
+
+\subsection{The Score Function}
+
+\begin{definition}[Score Function]
+The \textbf{score vector} (or score function) $\mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \in \mathbb{R}^D$ is the gradient of the log-likelihood function with respect to the parameter vector:
+\begin{equation}
+\label{eq:score_def}
+\mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \triangleq \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \left( \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^1}, \dots, \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^D} \right)^\top.
+\end{equation}
+\end{definition}
+
+In physics, the score function represents the microscopic generalized force that drives parameter updates.
+When $\mathbf{x}$ is observed, $\mathbf{s}(\mathbf{x}; \boldsymbol{\theta})$ points in the direction along which the likelihood of observing $\mathbf{x}$ increases most rapidly.
+
+\begin{theorem}[First Fundamental Score Identity: Mean Zero]
+\label{thm:score_zero_mean}
+Under standard regularity conditions permitting differentiation under the integral sign, the expectation of the score function under $p(\mathbf{x} \mid \boldsymbol{\theta})$ is identically zero:
+\begin{equation}
+\label{eq:score_zero_mean}
+\mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \right] = \int_{\mathcal{X}} \left( \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \right) p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \mathbf{0}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the chain rule of differentiation:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \frac{\nabla_{\boldsymbol{\theta}} p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x} \mid \boldsymbol{\theta})}.
+\end{equation}
+Multiplying by $p(\mathbf{x} \mid \boldsymbol{\theta})$ and integrating over the entire sample space $\mathcal{X}$:
+\begin{align}
+\mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \right] &= \int_{\mathcal{X}} \frac{\nabla_{\boldsymbol{\theta}} p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x} \mid \boldsymbol{\theta})} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) \nonumber \\
+&= \int_{\mathcal{X}} \nabla_{\boldsymbol{\theta}} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}).
+\end{align}
+Invoking the Dominated Convergence Theorem to exchange the gradient and the integral:
+\begin{equation}
+\int_{\mathcal{X}} \nabla_{\boldsymbol{\theta}} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \nabla_{\boldsymbol{\theta}} \int_{\mathcal{X}} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \nabla_{\boldsymbol{\theta}} (1) = \mathbf{0}.
+\end{equation}
+\end{proof}
+
+\subsection{The Fisher Information Matrix (FIM)}
+
+Because the score vector has zero mean, its covariance matrix is identically equal to its uncentered second moment:
+\begin{equation}
+\operatorname{Cov}\left[ \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \right] = \mathbb{E}\left[ \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \mathbf{s}(\mathbf{x}; \boldsymbol{\theta})^\top \right] - \mathbb{E}[\mathbf{s}] \mathbb{E}[\mathbf{s}]^\top = \mathbb{E}\left[ \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \mathbf{s}(\mathbf{x}; \boldsymbol{\theta})^\top \right].
+\end{equation}
+
+\begin{definition}[Fisher Information Matrix]
+\label{def:fim}
+The \textbf{Fisher Information Matrix} $\mathbf{I}(\boldsymbol{\theta}) \in \mathbb{R}^{D \times D}$ of the parametric statistical family $p(\mathbf{x} \mid \boldsymbol{\theta})$ is the expected outer product of the score vector:
+\begin{equation}
+\label{eq:fim_outer_def}
+\mathbf{I}(\boldsymbol{\theta}) \triangleq \mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \left( \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \right)^\top \right].
+\end{equation}
+In component form:
+\begin{equation}
+I_{ij}(\boldsymbol{\theta}) \triangleq \int_{\mathcal{X}} \left( \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} \right) \left( \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} \right) p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}).
+\end{equation}
+\end{definition}
+
+\begin{theorem}[Second Fundamental Identity: Negative Expected Hessian]
+\label{thm:fisher_hessian_equivalence}
+Assume twice continuously differentiable densities $p(\mathbf{x} \mid \boldsymbol{\theta})$ satisfying regularity conditions permitting two differentiations under the integral.
+Then the Fisher Information Matrix is identically the negative expected Hessian of the log-likelihood:
+\begin{equation}
+\label{eq:fim_neg_hessian}
+\mathbf{I}(\boldsymbol{\theta}) = -\mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \nabla_{\boldsymbol{\theta}}^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We differentiate the first score identity component-wise with respect to $\theta^j$:
+\begin{equation}
+\frac{\partial}{\partial \theta^j} \int_{\mathcal{X}} \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \frac{\partial}{\partial \theta^j} (0) = 0.
+\end{equation}
+Applying Leibniz's rule to differentiate inside the integral:
+\begin{equation}
+\int_{\mathcal{X}} \frac{\partial}{\partial \theta^j} \left( \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} p(\mathbf{x} \mid \boldsymbol{\theta}) \right) d\nu(\mathbf{x}) = 0.
+\end{equation}
+Applying the product rule of differentiation:
+\begin{equation}
+\int_{\mathcal{X}} \left[ \frac{\partial^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j \partial \theta^i} p(\mathbf{x} \mid \boldsymbol{\theta}) + \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} \frac{\partial p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} \right] d\nu(\mathbf{x}) = 0.
+\end{equation}
+Rewriting $\frac{\partial p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} = p(\mathbf{x} \mid \boldsymbol{\theta}) \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j}$:
+\begin{equation}
+\int_{\mathcal{X}} \frac{\partial^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j \partial \theta^i} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) + \int_{\mathcal{X}} \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = 0.
+\end{equation}
+Rearranging terms yields:
+\begin{equation}
+\mathbb{E}\left[ \frac{\partial \ln p}{\partial \theta^i} \frac{\partial \ln p}{\partial \theta^j} \right] = -\mathbb{E}\left[ \frac{\partial^2 \ln p}{\partial \theta^i \partial \theta^j} \right],
+\end{equation}
+which proves~\eqref{eq:fim_neg_hessian}.
+\end{proof}
+
+\begin{corollary}[Positive Semi-Definiteness]
+The Fisher information matrix $\mathbf{I}(\boldsymbol{\theta})$ is positive semi-definite ($\mathbf{I}(\boldsymbol{\theta}) \succeq \mathbf{0}$).
+Moreover, if the score components are linearly independent $\nu$-almost everywhere (identifiability of the model parameters), $\mathbf{I}(\boldsymbol{\theta})$ is strictly positive definite ($\mathbf{I}(\boldsymbol{\theta}) \succ \mathbf{0}$).
+\end{corollary}
+
+\begin{proof}
+For any non-zero vector $\mathbf{v} \in \mathbb{R}^D$:
+\begin{align}
+\mathbf{v}^\top \mathbf{I}(\boldsymbol{\theta}) \mathbf{v} &= \mathbf{v}^\top \mathbb{E}\left[ \mathbf{s} \mathbf{s}^\top \right] \mathbf{v} = \mathbb{E}\left[ \mathbf{v}^\top \mathbf{s} \mathbf{s}^\top \mathbf{v} \right] \nonumber \\
+&= \mathbb{E}\left[ (\mathbf{v}^\top \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}))^2 \right] \ge 0.
+\end{align}
+The expectation of a squared scalar is strictly non-negative.
+Equality holds if and only if $\mathbf{v}^\top \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) = 0$ almost everywhere, which is ruled out by minimal identifiability.
+\end{proof}
+
+\section{Information Geometry: The Fisher-Rao Metric on Statistical Manifolds}
+\label{sec:fisher_rao_metric}
+
+\subsection{Transformation under Coordinate Diffeomorphisms}
+
+Let $\boldsymbol{\phi} = \mathbf{g}(\boldsymbol{\theta})$ be an invertible smooth change of coordinates (a diffeomorphism) between two parameter charts on $\mathcal{S}$, with invertible Jacobian matrix $\mathbf{J} \in \mathbb{R}^{D \times D}$:
+\begin{equation}
+J^a{}_i \triangleq \frac{\partial \phi^a}{\partial \theta^i}.
+\end{equation}
+By the chain rule:
+\begin{equation}
+\frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} = \sum_{a=1}^D \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\phi})}{\partial \phi^a} \frac{\partial \phi^a}{\partial \theta^i} = \sum_{a=1}^D J^a{}_i \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\phi})}{\partial \phi^a}.
+\end{equation}
+Substituting into the definition of the Fisher information matrix:
+\begin{align}
+I_{ij}^{(\boldsymbol{\theta})}(\boldsymbol{\theta}) &= \mathbb{E}\left[ \left( \sum_{a} J^a{}_i \frac{\partial \ln p}{\partial \phi^a} \right) \left( \sum_{b} J^b{}_j \frac{\partial \ln p}{\partial \phi^b} \right) \right] \nonumber \\
+&= \sum_{a,b} J^a{}_i J^b{}_j \mathbb{E}\left[ \frac{\partial \ln p}{\partial \phi^a} \frac{\partial \ln p}{\partial \phi^b} \right] = \sum_{a,b} \frac{\partial \phi^a}{\partial \theta^i} \frac{\partial \phi^b}{\partial \theta^j} I_{ab}^{(\boldsymbol{\phi})}(\boldsymbol{\phi}).
+\end{align}
+In matrix notation:
+\begin{equation}
+\label{eq:fim_tensor_transformation}
+\mathbf{I}^{(\boldsymbol{\theta})}(\boldsymbol{\theta}) = \mathbf{J}^\top \mathbf{I}^{(\boldsymbol{\phi})}(\boldsymbol{\phi}) \mathbf{J}.
+\end{equation}
+Identity~\eqref{eq:fim_tensor_transformation} is precisely the transformation law of a covariant rank-2 tensor field ($g_{ij}$) under coordinate charts in differential geometry.
+Therefore, the Fisher Information Matrix defines a Riemannian metric tensor on the statistical manifold $\mathcal{S}$, termed the \textbf{Fisher-Rao metric}.
+
+\subsection{The Riemannian Line Element and Kullback-Leibler Divergence}
+
+On a Riemannian manifold equipped with metric tensor $g_{ij}$, the infinitesimal distance $ds$ between two neighboring points $\boldsymbol{\theta}$ and $\boldsymbol{\theta} + d\boldsymbol{\theta}$ is:
+\begin{equation}
+\label{eq:fisher_line_element}
+ds^2 = \sum_{i,j=1}^D I_{ij}(\boldsymbol{\theta}) \, d\theta^i d\theta^j = d\boldsymbol{\theta}^\top \mathbf{I}(\boldsymbol{\theta}) \, d\boldsymbol{\theta}.
+\end{equation}
+
+We now prove that this Riemannian line element is the intrinsic second-order approximation of the Kullback-Leibler (KL) divergence between infinitesimally separated probability distributions.
+
+\begin{theorem}[Local Geometric Expansion of KL Divergence]
+\label{thm:kl_second_order_fisher}
+Let $p_{\boldsymbol{\theta}}$ and $p_{\boldsymbol{\theta} + d\boldsymbol{\theta}}$ be two distributions in $\mathcal{S}$ separated by an infinitesimal parameter displacement $d\boldsymbol{\theta}$.
+Then:
+\begin{equation}
+\label{eq:kl_second_order_expansion}
+D_{\mathrm{KL}}\left( p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + d\boldsymbol{\theta}} \right) = \frac{1}{2} d\boldsymbol{\theta}^\top \mathbf{I}(\boldsymbol{\theta}) \, d\boldsymbol{\theta} + \mathcal{O}\left( \|d\boldsymbol{\theta}\|^3 \right).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Recall the definition of the KL divergence:
+\begin{equation}
+D_{\mathrm{KL}}\left( p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + d\boldsymbol{\theta}} \right) = \int_{\mathcal{X}} p(\mathbf{x} \mid \boldsymbol{\theta}) \ln \left( \frac{p(\mathbf{x} \mid \boldsymbol{\theta})}{p(\mathbf{x} \mid \boldsymbol{\theta} + d\boldsymbol{\theta})} \right) d\nu(\mathbf{x}).
+\end{equation}
+Define the function $f(\boldsymbol{\theta}') \triangleq D_{\mathrm{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta}'})$ for $\boldsymbol{\theta}'$ in a neighborhood of $\boldsymbol{\theta}$.
+We expand $f(\boldsymbol{\theta} + d\boldsymbol{\theta})$ in a Taylor series about $\boldsymbol{\theta}$:
+\begin{equation}
+f(\boldsymbol{\theta} + d\boldsymbol{\theta}) = f(\boldsymbol{\theta}) + \sum_i \left. \frac{\partial f}{\partial \theta'^i} \right|_{\boldsymbol{\theta}' = \boldsymbol{\theta}} d\theta^i + \frac{1}{2} \sum_{i,j} \left. \frac{\partial^2 f}{\partial \theta'^i \partial \theta'^j} \right|_{\boldsymbol{\theta}' = \boldsymbol{\theta}} d\theta^i d\theta^j + \mathcal{O}(\|d\boldsymbol{\theta}\|^3).
+\end{equation}
+We evaluate each term:
+\begin{enumerate}
+    \item \textbf{Zeroth Order:} $f(\boldsymbol{\theta}) = D_{\mathrm{KL}}(p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta}}) = 0$.
+    \item \textbf{First Order:}
+    \begin{equation}
+    \frac{\partial f(\boldsymbol{\theta}')}{\partial \theta'^i} = \frac{\partial}{\partial \theta'^i} \int p(\mathbf{x} \mid \boldsymbol{\theta}) \left[ \ln p(\mathbf{x} \mid \boldsymbol{\theta}) - \ln p(\mathbf{x} \mid \boldsymbol{\theta}') \right] d\nu(\mathbf{x}) = -\int p(\mathbf{x} \mid \boldsymbol{\theta}) \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta}')}{\partial \theta'^i} d\nu(\mathbf{x}).
+    \end{equation}
+    Evaluating at $\boldsymbol{\theta}' = \boldsymbol{\theta}$:
+    \begin{equation}
+    \left. \frac{\partial f}{\partial \theta'^i} \right|_{\boldsymbol{\theta}' = \boldsymbol{\theta}} = -\mathbb{E}_{p_{\boldsymbol{\theta}}}\left[ \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i} \right] = 0,
+    \end{equation}
+    by Theorem~\ref{thm:score_zero_mean}.
+    \item \textbf{Second Order:}
+    Differentiating again with respect to $\theta'^j$:
+    \begin{equation}
+    \frac{\partial^2 f(\boldsymbol{\theta}')}{\partial \theta'^i \partial \theta'^j} = -\int p(\mathbf{x} \mid \boldsymbol{\theta}) \frac{\partial^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta}')}{\partial \theta'^i \partial \theta'^j} d\nu(\mathbf{x}).
+    \end{equation}
+    Evaluating at $\boldsymbol{\theta}' = \boldsymbol{\theta}$:
+    \begin{equation}
+    \left. \frac{\partial^2 f}{\partial \theta'^i \partial \theta'^j} \right|_{\boldsymbol{\theta}' = \boldsymbol{\theta}} = -\mathbb{E}_{p_{\boldsymbol{\theta}}}\left[ \frac{\partial^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^i \partial \theta^j} \right] = I_{ij}(\boldsymbol{\theta}),
+    \end{equation}
+    by Theorem~\ref{thm:fisher_hessian_equivalence}.
+\end{enumerate}
+Substituting these terms into the Taylor expansion yields~\eqref{eq:kl_second_order_expansion}.
+\end{proof}
+
+\subsection{Chentsov's Uniqueness Theorem}
+
+Why must we use the Fisher information matrix rather than any arbitrary positive definite metric tensor on $\Theta$?
+The answer is given by Nikolai Chentsov's foundational theorem (1982).
+
+\begin{theorem}[Chentsov's Characterization Theorem (1982)]
+Let $\mathcal{S}_n$ be the space of strictly positive probability distributions on a finite state space $\{1, \dots, n\}$.
+Up to a positive multiplicative constant, the \textbf{Fisher-Rao metric is the unique Riemannian metric} on $\mathcal{S}_n$ that is invariant under congruent Markov embeddings (Markov morphisms / stochastic maps).
+\end{theorem}
+
+In physical terms, Chentsov's theorem guarantees that if microscopic physical states undergo a coarse-graining or non-invertible stochastic transition that preserves sufficient statistics, the Riemannian distance between distinguishable distributions remains strictly conserved.
+Any other choice of metric creates artificial distances that fluctuate under harmless data processing.
+
+\section{The Cramér-Rao Lower Bound and Geometric Uncertainty}
+\label{sec:cramer_rao_bound}
+
+We now prove the classical uncertainty principle: that the inverse Fisher information matrix defines an impenetrable precision floor for unbiased estimation.
+
+\subsection{Multivariate Formulation and Proof}
+
+Let $\mathbf{x} \sim p(\mathbf{x} \mid \boldsymbol{\theta})$ be an observation, and let $\hat{\boldsymbol{\theta}}(\mathbf{x}) \in \mathbb{R}^D$ be any estimator of the unknown true parameter vector $\boldsymbol{\theta}$.
+The estimator is called \textbf{unbiased} if its expectation matches the true parameter for all $\boldsymbol{\theta} \in \Theta$:
+\begin{equation}
+\label{eq:unbiased_condition}
+\mathbb{E}_{p(\cdot \mid \boldsymbol{\theta})}\left[ \hat{\boldsymbol{\theta}}(\mathbf{x}) \right] = \int_{\mathcal{X}} \hat{\boldsymbol{\theta}}(\mathbf{x}) p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \boldsymbol{\theta}.
+\end{equation}
+
+\begin{theorem}[Multivariate Cramér-Rao Inequality]
+\label{thm:cramer_rao}
+Let $\hat{\boldsymbol{\theta}}(\mathbf{x})$ be an unbiased estimator of $\boldsymbol{\theta} \in \mathbb{R}^D$, and let $\mathbf{I}(\boldsymbol{\theta})$ be the Fisher information matrix, assumed strictly positive definite.
+Then the covariance matrix of $\hat{\boldsymbol{\theta}}$ satisfies:
+\begin{equation}
+\label{eq:cramer_rao_matrix}
+\operatorname{Cov}\left[ \hat{\boldsymbol{\theta}}(\mathbf{x}) \right] \succeq \mathbf{I}(\boldsymbol{\theta})^{-1},
+\end{equation}
+meaning that the difference $\operatorname{Cov}[\hat{\boldsymbol{\theta}}] - \mathbf{I}(\boldsymbol{\theta})^{-1}$ is a positive semi-definite matrix.
+In particular, for any individual component $\theta^i$:
+\begin{equation}
+\label{eq:cramer_rao_scalar}
+\operatorname{Var}\left[ \hat{\theta}^i \right] \ge [\mathbf{I}(\boldsymbol{\theta})^{-1}]_{ii}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiating both sides of the unbiasedness condition~\eqref{eq:unbiased_condition} with respect to $\theta^j$:
+\begin{equation}
+\frac{\partial}{\partial \theta^j} \int_{\mathcal{X}} \hat{\theta}^i(\mathbf{x}) p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \frac{\partial \theta^i}{\partial \theta^j} = \delta_j^i.
+\end{equation}
+Differentiating under the integral sign:
+\begin{equation}
+\int_{\mathcal{X}} \hat{\theta}^i(\mathbf{x}) \frac{\partial p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} \, d\nu(\mathbf{x}) = \int_{\mathcal{X}} \hat{\theta}^i(\mathbf{x}) \left( \frac{\partial \ln p(\mathbf{x} \mid \boldsymbol{\theta})}{\partial \theta^j} \right) p(\mathbf{x} \mid \boldsymbol{\theta}) \, d\nu(\mathbf{x}) = \delta_j^i.
+\end{equation}
+In vector notation:
+\begin{equation}
+\mathbb{E}\left[ \hat{\boldsymbol{\theta}}(\mathbf{x}) \mathbf{s}(\mathbf{x}; \boldsymbol{\theta})^\top \right] = \mathbf{I}_{D \times D},
+\end{equation}
+where $\mathbf{I}_{D \times D}$ is the $D \times D$ identity matrix.
+Now recall that $\mathbb{E}[\mathbf{s}(\mathbf{x}; \boldsymbol{\theta})] = \mathbf{0}$, which implies:
+\begin{equation}
+\mathbb{E}\left[ \boldsymbol{\theta} \mathbf{s}(\mathbf{x}; \boldsymbol{\theta})^\top \right] = \boldsymbol{\theta} \mathbb{E}[\mathbf{s}(\mathbf{x}; \boldsymbol{\theta})]^\top = \mathbf{0}.
+\end{equation}
+Subtracting this from the cross-moment gives the exact cross-covariance between the estimator error $\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}$ and the score vector:
+\begin{equation}
+\label{eq:cross_cov_identity}
+\operatorname{Cov}\left( \hat{\boldsymbol{\theta}}, \mathbf{s} \right) = \mathbb{E}\left[ (\hat{\boldsymbol{\theta}}(\mathbf{x}) - \boldsymbol{\theta}) \mathbf{s}(\mathbf{x}; \boldsymbol{\theta})^\top \right] = \mathbf{I}_{D \times D}.
+\end{equation}
+
+Now consider the joint random vector formed by concatenating the estimation error and a linear transformation of the score vector:
+\begin{equation}
+\mathbf{z} \triangleq (\hat{\boldsymbol{\theta}}(\mathbf{x}) - \boldsymbol{\theta}) - \mathbf{I}(\boldsymbol{\theta})^{-1} \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}).
+\end{equation}
+Notice that $\mathbb{E}[\mathbf{z}] = \mathbf{0}$.
+Let us compute the covariance matrix of $\mathbf{z}$, which must be positive semi-definite:
+\begin{align}
+\operatorname{Cov}[\mathbf{z}] &= \mathbb{E}\left[ \mathbf{z} \mathbf{z}^\top \right] \nonumber \\
+&= \mathbb{E}\left[ \left( (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) - \mathbf{I}^{-1} \mathbf{s} \right) \left( (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) - \mathbf{I}^{-1} \mathbf{s} \right)^\top \right] \nonumber \\
+&= \mathbb{E}\left[ (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^\top \right] - \mathbb{E}\left[ (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) \mathbf{s}^\top \right] \mathbf{I}^{-1} - \mathbf{I}^{-1} \mathbb{E}\left[ \mathbf{s} (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^\top \right] + \mathbf{I}^{-1} \mathbb{E}\left[ \mathbf{s} \mathbf{s}^\top \right] \mathbf{I}^{-1}.
+\end{align}
+Substitute the identities:
+\begin{enumerate}
+    \item $\mathbb{E}[(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^\top] = \operatorname{Cov}[\hat{\boldsymbol{\theta}}]$,
+    \item $\mathbb{E}[(\hat{\boldsymbol{\theta}} - \boldsymbol{\theta}) \mathbf{s}^\top] = \mathbf{I}_{D \times D}$,
+    \item $\mathbb{E}[\mathbf{s} (\hat{\boldsymbol{\theta}} - \boldsymbol{\theta})^\top] = \mathbf{I}_{D \times D}^\top = \mathbf{I}_{D \times D}$,
+    \item $\mathbb{E}[\mathbf{s} \mathbf{s}^\top] = \mathbf{I}(\boldsymbol{\theta})$.
+\end{enumerate}
+Carrying out the matrix algebra:
+\begin{align}
+\operatorname{Cov}[\mathbf{z}] &= \operatorname{Cov}[\hat{\boldsymbol{\theta}}] - \mathbf{I}_{D \times D} \mathbf{I}^{-1} - \mathbf{I}^{-1} \mathbf{I}_{D \times D} + \mathbf{I}^{-1} \mathbf{I}(\boldsymbol{\theta}) \mathbf{I}^{-1} \nonumber \\
+&= \operatorname{Cov}[\hat{\boldsymbol{\theta}}] - \mathbf{I}^{-1} - \mathbf{I}^{-1} + \mathbf{I}^{-1} \nonumber \\
+&= \operatorname{Cov}[\hat{\boldsymbol{\theta}}] - \mathbf{I}(\boldsymbol{\theta})^{-1}.
+\end{align}
+Since $\operatorname{Cov}[\mathbf{z}]$ is a covariance matrix, it is unconditionally positive semi-definite:
+\begin{equation}
+\operatorname{Cov}[\mathbf{z}] \succeq \mathbf{0} \implies \operatorname{Cov}[\hat{\boldsymbol{\theta}}] - \mathbf{I}(\boldsymbol{\theta})^{-1} \succeq \mathbf{0},
+\end{equation}
+which proves the theorem.
+\end{proof}
+
+\subsection{Efficiency and Exponential Families}
+
+An estimator that achieves the Cramér-Rao lower bound with equality ($\operatorname{Cov}[\hat{\boldsymbol{\theta}}] = \mathbf{I}(\boldsymbol{\theta})^{-1}$) is called an \textbf{efficient estimator}.
+Under what conditions does an efficient estimator exist?
+
+From our proof, equality holds if and only if:
+\begin{equation}
+\operatorname{Cov}[\mathbf{z}] = \mathbf{0} \iff \mathbf{z} = \mathbf{0} \quad \text{almost everywhere}.
+\end{equation}
+This requires:
+\begin{equation}
+\label{eq:efficiency_condition}
+\hat{\boldsymbol{\theta}}(\mathbf{x}) - \boldsymbol{\theta} = \mathbf{I}(\boldsymbol{\theta})^{-1} \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) \iff \mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) = \mathbf{I}(\boldsymbol{\theta}) (\hat{\boldsymbol{\theta}}(\mathbf{x}) - \boldsymbol{\theta}).
+\end{equation}
+Integrating this differential equation with respect to $\boldsymbol{\theta}$ demonstrates that $p(\mathbf{x} \mid \boldsymbol{\theta})$ must be of the form:
+\begin{equation}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) + \ln h(\mathbf{x}),
+\end{equation}
+with $\hat{\boldsymbol{\theta}}(\mathbf{x}) = \mathbf{u}(\mathbf{x})$.
+This yields the celebrated structural theorem:
+\textbf{An unbiased estimator attains the Cramér-Rao bound if and only if the underlying model belongs to the Exponential Family.}
+
+\section{Fisher Information in Canonical Exponential Families}
+\label{sec:fisher_exponential_families}
+
+In Lecture 4.1, we defined canonical exponential families:
+\begin{equation}
+\label{eq:exp_family_recap}
+p(\mathbf{x} \mid \boldsymbol{\theta}) = h(\mathbf{x}) \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right).
+\end{equation}
+What is the Fisher Information Matrix of an exponential family?
+
+\subsection{Equivalence to the Log-Partition Hessian}
+
+Taking the logarithm of~\eqref{eq:exp_family_recap}:
+\begin{equation}
+\ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \ln h(\mathbf{x}) + \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}).
+\end{equation}
+The score function is:
+\begin{equation}
+\label{eq:exp_fam_score}
+\mathbf{s}(\mathbf{x}; \boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = \mathbf{u}(\mathbf{x}) - \nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}) = \mathbf{u}(\mathbf{x}) - \boldsymbol{\mu}(\boldsymbol{\theta}),
+\end{equation}
+where $\boldsymbol{\mu}(\boldsymbol{\theta}) \triangleq \mathbb{E}[\mathbf{u}(\mathbf{x})]$ is the expectation parameter.
+The Hessian of the log-density is:
+\begin{equation}
+\label{eq:exp_fam_hessian}
+\nabla_{\boldsymbol{\theta}}^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta}) = -\nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}).
+\end{equation}
+Notice that the observation $\mathbf{x}$ completely disappears from the Hessian!
+Applying Theorem~\ref{thm:fisher_hessian_equivalence}:
+\begin{equation}
+\label{eq:fim_exp_fam_identity}
+\mathbf{I}(\boldsymbol{\theta}) = -\mathbb{E}\left[ \nabla_{\boldsymbol{\theta}}^2 \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \right] = \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = \operatorname{Cov}_{p_{\boldsymbol{\theta}}}\left[ \mathbf{u}(\mathbf{x}) \right].
+\end{equation}
+
+\begin{theorem}[Geometric Identity of Exponential Families]
+For any canonical exponential family, the Fisher Information Matrix is identically equal to the Hessian of the log-partition function $A(\boldsymbol{\theta})$, which in turn equals the covariance matrix of the sufficient statistics:
+\begin{equation}
+\mathbf{I}(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = \operatorname{Cov}[\mathbf{u}(\mathbf{x})].
+\end{equation}
+\end{theorem}
+
+This establishes a profound link:
+The log-partition function $A(\boldsymbol{\theta})$ is the \textbf{Kähler-like potential} of the statistical manifold.
+All geometric metrics are obtained by differentiating $A(\boldsymbol{\theta})$.
+
+\subsection{Dual Metric in Expectation Coordinates}
+
+Recall from Lecture 4.1 that the Legendre-Fenchel conjugate of $A(\boldsymbol{\theta})$ is the negative Shannon entropy:
+\begin{equation}
+A^*(\boldsymbol{\mu}) = \sup_{\boldsymbol{\theta} \in \Theta} \left( \boldsymbol{\theta}^\top \boldsymbol{\mu} - A(\boldsymbol{\theta}) \right) = -H[p_{\boldsymbol{\theta}(\boldsymbol{\mu})}].
+\end{equation}
+The dual coordinate mapping is:
+\begin{equation}
+\boldsymbol{\mu} = \nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}), \quad \boldsymbol{\theta} = \nabla_{\boldsymbol{\mu}} A^*(\boldsymbol{\mu}).
+\end{equation}
+By the inverse function theorem, the Jacobian of the map $\boldsymbol{\theta} \mapsto \boldsymbol{\mu}$ is:
+\begin{equation}
+\frac{\partial \boldsymbol{\mu}}{\partial \boldsymbol{\theta}} = \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) = \mathbf{I}(\boldsymbol{\theta}).
+\end{equation}
+Therefore, the Hessian of the dual potential $A^*(\boldsymbol{\mu})$ is the inverse metric tensor:
+\begin{equation}
+\label{eq:dual_fisher_metric}
+\nabla_{\boldsymbol{\mu}}^2 A^*(\boldsymbol{\mu}) = \left( \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta}) \right)^{-1} = \mathbf{I}(\boldsymbol{\theta})^{-1} = \mathbf{I}^*(\boldsymbol{\mu}).
+\end{equation}
+In Amari's information geometry, the natural parameters $\boldsymbol{\theta}$ and expectation parameters $\boldsymbol{\mu}$ form a pair of \textbf{dually flat coordinate systems} connected by the Legendre transform, where the Riemannian metric in one coordinate chart is the inverse of the metric in the dual chart.
+
+\section{The Pathology of Euclidean Gradient Descent}
+\label{sec:pathology_euclidean_gd}
+
+Let $\mathcal{L}(\boldsymbol{\theta})$ denote an objective function (e.g., negative log-likelihood or training loss) to be minimized over a parametric family $\{ p_{\boldsymbol{\theta}} \}$.
+
+\subsection{Why Standard Gradient Descent is Unphysical}
+
+Standard gradient descent updates the parameter vector according to:
+\begin{equation}
+\label{eq:euclidean_gd}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t - \eta \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}_t).
+\end{equation}
+What is the mathematical justification for~\eqref{eq:euclidean_gd}?
+In Euclidean geometry, the gradient $\nabla \mathcal{L}$ is derived as the direction of steepest descent within an infinitesimal Euclidean ball:
+\begin{equation}
+\label{eq:euclidean_steepest}
+\Delta \boldsymbol{\theta}^* = \arg\min_{\Delta \boldsymbol{\theta}} \left\{ \mathcal{L}(\boldsymbol{\theta} + \Delta \boldsymbol{\theta}) \;\middle|\; \|\Delta \boldsymbol{\theta}\|_2^2 \le \epsilon^2 \right\}.
+\end{equation}
+Using a first-order Taylor expansion $\mathcal{L}(\boldsymbol{\theta} + \Delta \boldsymbol{\theta}) \approx \mathcal{L}(\boldsymbol{\theta}) + \nabla \mathcal{L}^\top \Delta \boldsymbol{\theta}$:
+\begin{equation}
+\Delta \boldsymbol{\theta}^* = -\epsilon \frac{\nabla_{\boldsymbol{\theta}} \mathcal{L}}{\|\nabla_{\boldsymbol{\theta}} \mathcal{L}\|_2}.
+\end{equation}
+
+The fatal flaw in this logic is the definition of the constraint $\|\Delta \boldsymbol{\theta}\|_2^2 = \sum_{i=1}^D (\Delta \theta^i)^2$.
+This assumes that the parameter space $\Theta$ is a flat Euclidean space where all coordinate axes possess the same physical units and scale.
+In statistical models, this assumption is violently false.
+
+\begin{example}[The Scale Sensitivity of Euclidean Descent]
+Consider a 1D Gaussian distribution $\mathcal{N}(\mu, \sigma^2)$.
+Suppose we change the physical units of length from meters to millimeters:
+\begin{equation}
+\mu_{\text{mm}} = 1000 \, \mu_{\text{m}}, \quad \sigma_{\text{mm}} = 1000 \, \sigma_{\text{m}}.
+\end{equation}
+Under this change of variables, the Euclidean distance between two parameter vectors changes by a factor of $10^6$:
+\begin{equation}
+\|\Delta \boldsymbol{\theta}_{\text{mm}}\|^2 = 10^6 \|\Delta \boldsymbol{\theta}_{\text{m}}\|^2.
+\end{equation}
+Yet the two probability distributions are physically identical!
+As a direct consequence, Euclidean gradient descent:
+\begin{enumerate}
+    \item Takes microscopic, frozen steps along directions with large numerical coordinates.
+    \item Takes giant, unstable, oscillating steps along directions with small numerical coordinates.
+    \item Follows entirely different trajectories through the space of probability distributions depending on arbitrary coordinate reparameterizations.
+\end{enumerate}
+\end{example}
+
+\section{Amari's Natural Gradient Descent}
+\label{sec:amari_natural_gradient}
+
+In 1998, Shun-ichi Amari resolved this pathology by formulating steepest descent directly on the Riemannian statistical manifold $\mathcal{S}$.
+
+\subsection{Variational Derivation of the Natural Gradient}
+
+Instead of constraining the Euclidean norm $\|\Delta \boldsymbol{\theta}\|_2$, we constrain the step size using the intrinsic Riemannian distance defined by the Fisher-Rao metric:
+\begin{equation}
+\label{eq:riemannian_constraint}
+ds^2 = \Delta \boldsymbol{\theta}^\top \mathbf{I}(\boldsymbol{\theta}) \Delta \boldsymbol{\theta} \le \epsilon^2.
+\end{equation}
+By Theorem~\ref{thm:kl_second_order_fisher}, this is equivalent to bounding the change in the probability distribution itself:
+\begin{equation}
+2 D_{\mathrm{KL}}\left( p_{\boldsymbol{\theta}} \parallel p_{\boldsymbol{\theta} + \Delta \boldsymbol{\theta}} \right) \le \epsilon^2.
+\end{equation}
+
+\begin{theorem}[Amari's Natural Gradient Update]
+\label{thm:natural_gradient_derivation}
+The direction of steepest descent of a loss function $\mathcal{L}(\boldsymbol{\theta})$ on the Riemannian statistical manifold $(\mathcal{S}, \mathbf{I})$ is given by the \textbf{natural gradient}:
+\begin{equation}
+\label{eq:natural_gradient_vector}
+\tilde{\nabla}_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) \triangleq \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}).
+\end{equation}
+The resulting continuous-time trajectory and discrete update are:
+\begin{equation}
+\label{eq:natural_gradient_update}
+\frac{d\boldsymbol{\theta}}{dt} = -\mathbf{I}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}), \quad \boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t - \eta \, \mathbf{I}(\boldsymbol{\theta}_t)^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}_t).
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+We formulate the constrained optimization problem:
+\begin{equation}
+\label{eq:nat_grad_opt_problem}
+\min_{\Delta \boldsymbol{\theta} \in \mathbb{R}^D} \mathcal{L}(\boldsymbol{\theta} + \Delta \boldsymbol{\theta}) \quad \text{subject to} \quad \Delta \boldsymbol{\theta}^\top \mathbf{I}(\boldsymbol{\theta}) \Delta \boldsymbol{\theta} = \epsilon^2.
+\end{equation}
+Linearizing the objective $\mathcal{L}(\boldsymbol{\theta} + \Delta \boldsymbol{\theta}) \approx \mathcal{L}(\boldsymbol{\theta}) + \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})^\top \Delta \boldsymbol{\theta}$, we construct the Lagrangian:
+\begin{equation}
+\label{eq:nat_grad_lagrangian}
+\mathcal{L}_{\mathrm{Lag}}(\Delta \boldsymbol{\theta}, \lambda) = \mathcal{L}(\boldsymbol{\theta}) + \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta})^\top \Delta \boldsymbol{\theta} + \lambda \left( \Delta \boldsymbol{\theta}^\top \mathbf{I}(\boldsymbol{\theta}) \Delta \boldsymbol{\theta} - \epsilon^2 \right),
+\end{equation}
+where $\lambda > 0$ is a Lagrange multiplier enforcing the boundary constraint.
+Differentiating with respect to $\Delta \boldsymbol{\theta}$ and setting the derivative to zero:
+\begin{equation}
+\nabla_{\Delta \boldsymbol{\theta}} \mathcal{L}_{\mathrm{Lag}} = \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) + 2\lambda \mathbf{I}(\boldsymbol{\theta}) \Delta \boldsymbol{\theta} = \mathbf{0}.
+\end{equation}
+Because $\mathbf{I}(\boldsymbol{\theta})$ is positive definite, it is invertible.
+Solving for $\Delta \boldsymbol{\theta}$:
+\begin{equation}
+\label{eq:delta_theta_sol}
+\Delta \boldsymbol{\theta} = -\frac{1}{2\lambda} \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}).
+\end{equation}
+To determine $\lambda$, we substitute~\eqref{eq:delta_theta_sol} into the constraint $\Delta \boldsymbol{\theta}^\top \mathbf{I} \Delta \boldsymbol{\theta} = \epsilon^2$:
+\begin{align}
+\left( -\frac{1}{2\lambda} \mathbf{I}^{-1} \nabla \mathcal{L} \right)^\top \mathbf{I} \left( -\frac{1}{2\lambda} \mathbf{I}^{-1} \nabla \mathcal{L} \right) &= \epsilon^2 \nonumber \\
+\frac{1}{4\lambda^2} \nabla \mathcal{L}^\top \mathbf{I}^{-1} \mathbf{I} \mathbf{I}^{-1} \nabla \mathcal{L} &= \epsilon^2 \nonumber \\
+\frac{1}{4\lambda^2} \nabla \mathcal{L}^\top \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla \mathcal{L} &= \epsilon^2 \implies \frac{1}{2\lambda} = \frac{\epsilon}{\sqrt{\nabla \mathcal{L}^\top \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla \mathcal{L}}}.
+\end{align}
+Substituting this back yields the optimal displacement:
+\begin{equation}
+\Delta \boldsymbol{\theta}^* = -\epsilon \frac{\mathbf{I}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}}{\sqrt{\nabla \mathcal{L}^\top \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla \mathcal{L}}}.
+\end{equation}
+Setting the step length $\eta \triangleq \frac{1}{2\lambda}$ yields the Amari natural gradient update~\eqref{eq:natural_gradient_update}.
+\end{proof}
+
+\subsection{Proof of Invariance under Reparameterization}
+
+We now prove the central operational triumph of the natural gradient: it is completely invariant to any smooth change of coordinates.
+
+\begin{theorem}[Diffeomorphism Invariance of Natural Gradient]
+Let $\boldsymbol{\phi} = \mathbf{g}(\boldsymbol{\theta})$ be an arbitrary smooth invertible change of coordinates with Jacobian matrix $\mathbf{J} = \frac{\partial \boldsymbol{\phi}}{\partial \boldsymbol{\theta}}$.
+Then the trajectory of probability distributions generated by the natural gradient update is identical in both coordinate systems:
+\begin{equation}
+\tilde{\nabla}_{\boldsymbol{\theta}} \mathcal{L} = \mathbf{J}^{-1} \tilde{\nabla}_{\boldsymbol{\phi}} \mathcal{L}.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By the chain rule of multivariable calculus, the Euclidean gradients transform covariantly:
+\begin{equation}
+\nabla_{\boldsymbol{\theta}} \mathcal{L} = \left( \frac{\partial \boldsymbol{\phi}}{\partial \boldsymbol{\theta}} \right)^\top \nabla_{\boldsymbol{\phi}} \mathcal{L} = \mathbf{J}^\top \nabla_{\boldsymbol{\phi}} \mathcal{L}.
+\end{equation}
+From equation~\eqref{eq:fim_tensor_transformation}, the Fisher Information Matrix transforms as:
+\begin{equation}
+\mathbf{I}_{\boldsymbol{\theta}}(\boldsymbol{\theta}) = \mathbf{J}^\top \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi}) \mathbf{J}.
+\end{equation}
+Inverting both sides:
+\begin{equation}
+\mathbf{I}_{\boldsymbol{\theta}}(\boldsymbol{\theta})^{-1} = \left( \mathbf{J}^\top \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi}) \mathbf{J} \right)^{-1} = \mathbf{J}^{-1} \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi})^{-1} (\mathbf{J}^\top)^{-1}.
+\end{equation}
+Now compute the natural gradient in the $\boldsymbol{\theta}$ chart:
+\begin{align}
+\tilde{\nabla}_{\boldsymbol{\theta}} \mathcal{L} &= \mathbf{I}_{\boldsymbol{\theta}}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L} \nonumber \\
+&= \left[ \mathbf{J}^{-1} \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi})^{-1} (\mathbf{J}^\top)^{-1} \right] \left[ \mathbf{J}^\top \nabla_{\boldsymbol{\phi}} \mathcal{L} \right] \nonumber \\
+&= \mathbf{J}^{-1} \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi})^{-1} \left( (\mathbf{J}^\top)^{-1} \mathbf{J}^\top \right) \nabla_{\boldsymbol{\phi}} \mathcal{L} \nonumber \\
+&= \mathbf{J}^{-1} \mathbf{I}_{\boldsymbol{\phi}}(\boldsymbol{\phi})^{-1} \nabla_{\boldsymbol{\phi}} \mathcal{L} \nonumber \\
+&= \mathbf{J}^{-1} \tilde{\nabla}_{\boldsymbol{\phi}} \mathcal{L}.
+\end{align}
+Multiplying both sides by the infinitesimal time step $dt$:
+\begin{equation}
+d\boldsymbol{\theta} = \mathbf{J}^{-1} d\boldsymbol{\phi} \iff d\boldsymbol{\phi} = \mathbf{J} \, d\boldsymbol{\theta} = \frac{\partial \boldsymbol{\phi}}{\partial \boldsymbol{\theta}} d\boldsymbol{\theta}.
+\end{equation}
+This confirms that the natural gradient generates an invariant geometric vector field (a contravariant vector field / section of the tangent bundle $T\mathcal{S}$) on the statistical manifold.
+\end{proof}
+
+\section{Exact Computations of Fisher Metrics and Natural Gradients}
+\label{sec:exact_computations}
+
+\subsection{The Univariate Gaussian Manifold: Poincaré Upper Half-Plane}
+
+Consider the two-parameter family of univariate Gaussian distributions $\mathcal{S} = \{ \mathcal{N}(\mu, \sigma^2) \mid \mu \in \mathbb{R}, \sigma > 0 \}$.
+The density is:
+\begin{equation}
+p(x \mid \mu, \sigma) = \frac{1}{\sqrt{2\pi}\sigma} \exp\left( -\frac{(x - \mu)^2}{2\sigma^2} \right).
+\end{equation}
+The log-likelihood is:
+\begin{equation}
+\ln p(x \mid \mu, \sigma) = -\frac{1}{2} \ln(2\pi) - \ln \sigma - \frac{(x - \mu)^2}{2\sigma^2}.
+\end{equation}
+Let us compute the components of the score vector $\mathbf{s} = (\frac{\partial \ln p}{\partial \mu}, \frac{\partial \ln p}{\partial \sigma})^\top$:
+\begin{align}
+\frac{\partial \ln p}{\partial \mu} &= \frac{x - \mu}{\sigma^2}, \\
+\frac{\partial \ln p}{\partial \sigma} &= -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3}.
+\end{align}
+Now evaluate the Fisher Information Matrix components:
+\begin{enumerate}
+    \item $I_{\mu\mu} = \mathbb{E}\left[ \left( \frac{x - \mu}{\sigma^2} \right)^2 \right] = \frac{\mathbb{E}[(x - \mu)^2]}{\sigma^4} = \frac{\sigma^2}{\sigma^4} = \frac{1}{\sigma^2}$.
+    \item $I_{\sigma\sigma} = \mathbb{E}\left[ \left( -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3} \right)^2 \right] = \frac{1}{\sigma^2} - \frac{2}{\sigma^4}\mathbb{E}[(x - \mu)^2] + \frac{\mathbb{E}[(x - \mu)^4]}{\sigma^6}$. \\
+    Using $\mathbb{E}[(x - \mu)^4] = 3\sigma^4$:
+    \begin{equation}
+    I_{\sigma\sigma} = \frac{1}{\sigma^2} - \frac{2}{\sigma^2} + \frac{3}{\sigma^2} = \frac{2}{\sigma^2}.
+    \end{equation}
+    \item $I_{\mu\sigma} = \mathbb{E}\left[ \left( \frac{x - \mu}{\sigma^2} \right) \left( -\frac{1}{\sigma} + \frac{(x - \mu)^2}{\sigma^3} \right) \right] = -\frac{\mathbb{E}[x - \mu]}{\sigma^3} + \frac{\mathbb{E}[(x - \mu)^3]}{\sigma^5} = 0$, by symmetry of the Gaussian about $\mu$.
+\end{enumerate}
+
+Thus, the Fisher Information Matrix of the univariate Gaussian is:
+\begin{equation}
+\label{eq:gaussian_fim_matrix}
+\mathbf{I}(\mu, \sigma) = \begin{pmatrix} \frac{1}{\sigma^2} & 0 \\ 0 & \frac{2}{\sigma^2} \end{pmatrix}.
+\end{equation}
+The Riemannian line element is:
+\begin{equation}
+\label{eq:poincare_line_element}
+ds^2 = \frac{d\mu^2 + 2 d\sigma^2}{\sigma^2}.
+\end{equation}
+
+\begin{remark}[Hyperbolic Geometry of the Gaussian Family]
+Making the coordinate substitution $y \triangleq \sigma / \sqrt{2}$, the metric becomes:
+\begin{equation}
+ds^2 = \frac{d\mu^2 + dy^2}{2 y^2}.
+\end{equation}
+Up to an overall scaling factor, this is identically the metric of the \textbf{Poincaré upper half-plane} $\mathbb{H}^2 = \{ (\mu, y) \in \mathbb{R}^2 \mid y > 0 \}$, the canonical model of two-dimensional non-Euclidean hyperbolic geometry with constant negative Gaussian curvature $K = -1/2$.
+Geodesics (paths of shortest information distance) are not straight lines, but semicircles orthogonal to the horizontal boundary $\sigma = 0$.
+\end{remark}
+
+\subsection{Natural Gradient for Exponential Family Maximum Likelihood}
+
+Now consider optimizing the parameters of an exponential family model $p(\mathbf{x} \mid \boldsymbol{\theta}) = h(\mathbf{x}) e^{\boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta})}$ to fit a dataset $\mathcal{D} = \{\mathbf{x}_1, \dots, \mathbf{x}_N\}$.
+The negative log-likelihood loss per sample is:
+\begin{equation}
+\mathcal{L}(\boldsymbol{\theta}) = -\frac{1}{N} \sum_{i=1}^N \ln p(\mathbf{x}_i \mid \boldsymbol{\theta}) = A(\boldsymbol{\theta}) - \boldsymbol{\theta}^\top \hat{\boldsymbol{\mu}} - \frac{1}{N} \sum_{i=1}^N \ln h(\mathbf{x}_i),
+\end{equation}
+where $\hat{\boldsymbol{\mu}} = \frac{1}{N} \sum_{i=1}^N \mathbf{u}(\mathbf{x}_i)$ is the empirical mean of the sufficient statistics.
+
+The Euclidean gradient of the loss is:
+\begin{equation}
+\label{eq:loss_euclidean_grad}
+\nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta}) - \hat{\boldsymbol{\mu}} = \boldsymbol{\mu}(\boldsymbol{\theta}) - \hat{\boldsymbol{\mu}}.
+\end{equation}
+From Section~\ref{sec:fisher_exponential_families}, the Fisher information matrix is $\mathbf{I}(\boldsymbol{\theta}) = \nabla^2 A(\boldsymbol{\theta})$.
+The natural gradient is therefore:
+\begin{equation}
+\label{eq:exp_fam_nat_grad}
+\tilde{\nabla}_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) = \mathbf{I}(\boldsymbol{\theta})^{-1} \nabla_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}) = \left( \nabla^2 A(\boldsymbol{\theta}) \right)^{-1} \left( \boldsymbol{\mu}(\boldsymbol{\theta}) - \hat{\boldsymbol{\mu}} \right).
+\end{equation}
+
+Notice what happens if we write the update in expectation parameters $\boldsymbol{\mu}$!
+Since $d\boldsymbol{\mu} = \mathbf{I}(\boldsymbol{\theta}) d\boldsymbol{\theta}$, multiplying~\eqref{eq:exp_fam_nat_grad} by $\mathbf{I}(\boldsymbol{\theta})$ gives:
+\begin{equation}
+\label{eq:nat_grad_in_mu}
+\frac{d\boldsymbol{\mu}}{dt} = -\left( \boldsymbol{\mu}(t) - \hat{\boldsymbol{\mu}} \right).
+\end{equation}
+The continuous natural gradient flow in expectation space is an exact, uncoupled linear relaxation:
+\begin{equation}
+\boldsymbol{\mu}(t) - \hat{\boldsymbol{\mu}} = e^{-t} \left( \boldsymbol{\mu}(0) - \hat{\boldsymbol{\mu}} \right).
+\end{equation}
+With learning rate $\eta = 1$, the discrete natural gradient step is:
+\begin{equation}
+\boldsymbol{\mu}_{t+1} = \boldsymbol{\mu}_t - 1 \cdot (\boldsymbol{\mu}_t - \hat{\boldsymbol{\mu}}) = \hat{\boldsymbol{\mu}}.
+\end{equation}
+\textbf{The natural gradient with unit step size converges to the exact Maximum Likelihood Estimate in a single step!}
+This proves that the natural gradient eliminates all geometric curvature and ill-conditioning inherent in non-linear coordinate parameterizations.
+
+\section{Modern Practical Considerations and Algorithms}
+\label{sec:modern_considerations}
+
+\subsection{True Fisher vs. The Empirical Fisher Fallacy}
+
+In machine learning practice, computing the true Fisher Information Matrix~\eqref{eq:fim_outer_def} requires taking an expectation over the model distribution:
+\begin{equation}
+\label{eq:true_fisher_expectation}
+\mathbf{F}(\boldsymbol{\theta}) = \mathbb{E}_{\mathbf{x} \sim p_{\boldsymbol{\theta}}}\left[ \nabla \ln p(\mathbf{x} \mid \boldsymbol{\theta}) \nabla \ln p(\mathbf{x} \mid \boldsymbol{\theta})^\top \right].
+\end{equation}
+Because sampling from $p_{\boldsymbol{\theta}}$ and evaluating the expectation can be computationally expensive, practitioners frequently substitute the \textbf{Empirical Fisher Matrix}:
+\begin{equation}
+\label{eq:empirical_fisher_def}
+\bar{\mathbf{F}}(\boldsymbol{\theta}) \triangleq \frac{1}{N} \sum_{i=1}^N \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i \mid \boldsymbol{\theta}) \left( \nabla_{\boldsymbol{\theta}} \ln p(\mathbf{x}_i \mid \boldsymbol{\theta}) \right)^\top, \quad \mathbf{x}_i \sim p_{\mathrm{data}}.
+\end{equation}
+
+\begin{remark}[The Empirical Fisher Fallacy (Kunstner et al., 2019)]
+The empirical Fisher $\bar{\mathbf{F}}(\boldsymbol{\theta})$ is \textbf{not} a valid approximation to the Fisher information matrix unless the model is already perfectly fitted to the data generating distribution ($p_{\boldsymbol{\theta}} \equiv p_{\mathrm{data}}$).
+Crucially:
+\begin{enumerate}
+    \item The expectation in $\bar{\mathbf{F}}$ is over the empirical data distribution $p_{\mathrm{data}}$, not the model distribution $p_{\boldsymbol{\theta}}$.
+    \item Consequently, $\mathbb{E}_{p_{\mathrm{data}}}[\nabla \ln p(\mathbf{x} \mid \boldsymbol{\theta})] \neq \mathbf{0}$.
+    \item As a result, $\bar{\mathbf{F}}(\boldsymbol{\theta})$ does \textbf{not} equal the negative expected Hessian of the loss, and does \textbf{not} define an invariant Riemannian metric.
+    \item In overparameterized models, $\bar{\mathbf{F}}$ has rank at most $N$ (the sample size), leaving it severely singular and prone to pathological amplification of gradient noise along unconstrained directions.
+\end{enumerate}
+\end{remark}
+
+\subsection{Scalable Approximations: K-FAC}
+
+For a deep neural network with $M = 10^8$ weights, the Fisher matrix is of size $10^8 \times 10^8$, requiring $10^{16}$ floats ($\sim 40$ petabytes of memory) to store, rendering direct inversion ($\mathcal{O}(M^3)$) physically impossible.
+
+In 2015, James Martens and Roger Grosse introduced \textbf{K-FAC} (Kronecker-factored Approximate Curvature).
+For a fully connected layer with weights $\mathbf{W} \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$, the gradient with respect to $\mathbf{W}$ factors as the outer product of the output activation gradient $\mathbf{g}_l$ and the input activation $\mathbf{a}_{l-1}$:
+\begin{equation}
+\nabla_{\mathbf{W}_l} \ln p = \mathbf{g}_l \, \mathbf{a}_{l-1}^\top.
+\end{equation}
+The Fisher block for layer $l$ is the expectation of the Kronecker product:
+\begin{equation}
+\mathbf{F}_l = \mathbb{E}\left[ (\mathbf{a}_{l-1} \mathbf{a}_{l-1}^\top) \otimes (\mathbf{g}_l \mathbf{g}_l^\top) \right].
+\end{equation}
+K-FAC makes the variational approximation of factorizing the expectation of the Kronecker product into the Kronecker product of expectations:
+\begin{equation}
+\label{eq:kfac_approx}
+\mathbf{F}_l \approx \mathbb{E}\left[ \mathbf{a}_{l-1} \mathbf{a}_{l-1}^\top \right] \otimes \mathbb{E}\left[ \mathbf{g}_l \mathbf{g}_l^\top \right] \triangleq \mathbf{A}_{l-1} \otimes \mathbf{G}_l.
+\end{equation}
+Using the Kronecker algebra identity $(\mathbf{A} \otimes \mathbf{B})^{-1} = \mathbf{A}^{-1} \otimes \mathbf{B}^{-1}$, the inverse Fisher block is evaluated in $\mathcal{O}(d_{\text{in}}^3 + d_{\text{out}}^3)$ operations instead of $\mathcal{O}((d_{\text{in}} d_{\text{out}})^3)$, making natural gradient optimization feasible for deep architectures.
+
+\subsection{Natural Policy Gradients and TRPO in Reinforcement Learning}
+
+In policy gradient reinforcement learning, an agent parameters a stochastic policy $\pi_{\boldsymbol{\theta}}(a \mid s)$.
+Standard policy gradients $\nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}) = \mathbb{E}[\nabla \ln \pi_{\boldsymbol{\theta}}(a \mid s) Q(s, a)]$ suffer from catastrophic policy collapse when taking a step that inadvertently shifts policy probabilities onto fatal actions.
+
+Sham Kakade (2002) introduced the \textbf{Natural Policy Gradient (NPG)}:
+\begin{equation}
+\label{eq:npg_update}
+\boldsymbol{\theta}_{t+1} = \boldsymbol{\theta}_t + \eta \, \mathbf{F}(\boldsymbol{\theta}_t)^{-1} \nabla_{\boldsymbol{\theta}} J(\boldsymbol{\theta}_t),
+\end{equation}
+where $\mathbf{F}(\boldsymbol{\theta})$ is the average Fisher Information Matrix over state visitations:
+\begin{equation}
+\mathbf{F}(\boldsymbol{\theta}) = \mathbb{E}_{s \sim \rho_\pi}\left[ \mathbb{E}_{a \sim \pi_{\boldsymbol{\theta}}(\cdot \mid s)}\left[ \nabla \ln \pi_{\boldsymbol{\theta}}(a \mid s) \nabla \ln \pi_{\boldsymbol{\theta}}(a \mid s)^\top \right] \right].
+\end{equation}
+John Schulman et al. (2015) transformed this into \textbf{Trust Region Policy Optimization (TRPO)}, solving the constrained KL trust region subproblem directly using conjugate gradient iterations and backtracking line search to ensure monotonic policy improvement.
+
+\section{Analytical Exercises and Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Fisher Information of the Multivariate Gaussian with Known Covariance]
+Let $\mathbf{x} \sim \mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$ where $\mathbf{\Sigma} \in \mathbb{R}^{d \times d}$ is a known, symmetric positive definite covariance matrix, and $\boldsymbol{\mu} \in \mathbb{R}^d$ is the unknown parameter vector.
+\begin{enumerate}
+    \item Compute the score function $\mathbf{s}(\mathbf{x}; \boldsymbol{\mu}) = \nabla_{\boldsymbol{\mu}} \ln p(\mathbf{x} \mid \boldsymbol{\mu})$.
+    \item Evaluate the Fisher Information Matrix $\mathbf{I}(\boldsymbol{\mu})$ directly from the definition.
+    \item Derive the natural gradient update for minimizing a generic smooth loss $\mathcal{L}(\boldsymbol{\mu})$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Information Geometry of the Multinomial Simplex]
+Consider a categorical random variable $x \in \{1, \dots, K\}$ with probabilities $\mathbf{p} = (p_1, \dots, p_K)^\top$ satisfying $p_k > 0$ and $\sum_{k=1}^K p_k = 1$.
+\begin{enumerate}
+    \item Compute the Fisher Information Matrix components $I_{jk}(\mathbf{p})$.
+    \item Show that under the coordinate transformation $\xi_k \triangleq 2 \sqrt{p_k}$, the probability simplex maps to the positive orthant of the $(K-1)$-sphere $S^{K-1}$:
+    \begin{equation}
+    \sum_{k=1}^K \xi_k^2 = 4.
+    \end{equation}
+    \item Prove that the Fisher-Rao line element $ds^2$ transforms into the standard round Euclidean spherical metric $ds^2 = \sum_{k=1}^K d\xi_k^2$.
+\end{enumerate}
+\end{exercise}
+
+\begin{exercise}[Cramér-Rao Bound for Scale Parameters]
+Let $x \sim \operatorname{Exp}(\lambda)$ follow an exponential distribution $p(x \mid \lambda) = \lambda e^{-\lambda x}$ for $x \ge 0$.
+Given an i.i.d. sample $\mathcal{D} = \{x_1, \dots, x_N\}$:
+\begin{enumerate}
+    \item Compute the Fisher information of the sample $I_N(\lambda)$.
+    \item Consider the estimator $\hat{\lambda} \triangleq \frac{N-1}{\sum_{i=1}^N x_i}$.
+    Prove that $\hat{\lambda}$ is unbiased for $\lambda$.
+    \item Compute the variance $\operatorname{Var}[\hat{\lambda}]$ and compare it to the Cramér-Rao lower bound $I_N(\lambda)^{-1}$.
+    Does $\hat{\lambda}$ achieve the bound for finite $N$? What happens as $N \to \infty$?
+\end{enumerate}
+\end{exercise}
+
+\section{Corpus Grounding and Cross-References}
+\label{sec:corpus_grounding}
+
+\begin{itemize}
+    \item \textbf{Amari, Shun-ichi} (\textit{Natural Gradient Works Efficiently in Learning}), Neural Computation 1998:
+    \begin{itemize}
+        \item The foundational paper formulating natural gradient descent on Riemannian statistical manifolds.
+    \end{itemize}
+    \item \textbf{Amari, Shun-ichi} (\textit{Information Geometry and Its Applications}), Springer 2016:
+    \begin{itemize}
+        \item Chapters 1--4: Dual connections, dually flat Riemannian geometries, and Chentsov's theorem.
+    \end{itemize}
+    \item \textbf{Calin, Ovidiu} (\textit{Deep Learning Architectures: A Mathematical Approach}), Springer 2020:
+    \begin{itemize}
+        \item Chapter 13.1 (\textit{Natural Gradient Descent on Statistical Manifolds}), pp. 480--485 (\texttt{springer\_series\_in\_the\_data\_sciences\_ovidiu\_calin\_\_p0480\_001}).
+    \end{itemize}
+    \item \textbf{Tanaka, Akinori et al.} (\textit{Deep Learning and Physics}), Springer 2021:
+    \begin{itemize}
+        \item Chapter 2.3 (\textit{Information Geometry and Natural Gradients}), pp. 35--42 (\texttt{deep\_learning\_and\_physics\_2021}). Connecting information geometry to path integrals and statistical field theory.
+    \end{itemize}
+    \item \textbf{Ruppeiner, George} (\textit{Riemannian Geometry in Thermodynamic Fluctuation Theory}), Reviews of Modern Physics 1995:
+    \begin{itemize}
+        \item Foundational treatise establishing the Ruppeiner metric and its divergence at phase transitions.
+    \end{itemize}
+    \item \textbf{Kunstner, Frederik; Hennig, Philipp; Balles, Lukas} (\textit{Limitations of the Empirical Fisher Approximation for Natural Gradient Descent}), NeurIPS 2019:
+    \begin{itemize}
+        \item Rigorous mathematical demonstration that the empirical Fisher is not a valid metric tensor.
+    \end{itemize}
+\end{itemize}
+
+\end{document}

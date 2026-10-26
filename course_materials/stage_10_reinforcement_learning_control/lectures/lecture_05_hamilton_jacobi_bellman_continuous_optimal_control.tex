@@ -1,0 +1,766 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}{Remark}[section]
+\newtheorem{example}{Example}[section]
+
+\title{\textbf{Stage 10: Reinforcement Learning \& Continuous Optimal Control} \\ 
+\large \textbf{Lecture 10.5: Hamilton-Jacobi-Bellman Equations, Viscosity Solutions \& Feynman Path Integral Control}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This treatise unifies reinforcement learning with continuous optimal control, analytical mechanics, and non-equilibrium statistical physics. By taking the infinitesimal continuous-time limit $\Delta t \to 0$ of the discrete Bellman optimality operator, we derive the non-linear Hamilton-Jacobi-Bellman (HJB) partial differential equation. We establish the formal isomorphism between the HJB equation and the classical Hamilton-Jacobi equation of analytical mechanics, showing that the value function acts as Hamilton's principal function and the optimal costate acts as canonical momentum. We resolve the breakdown of classical $C^1$ solutions by introducing the Crandall-Lions theory of viscosity solutions. We derive the continuous Linear Quadratic Regulator (LQR) and solve the continuous Algebraic Riccati Equation (ARE) in closed form. Extending the framework to stochastic differential equations via It\^o calculus, we reveal how diffusion laplacians act as physical viscosity. Finally, we apply the Cole-Hopf logarithmic transformation to linearize the non-linear HJB equation into a Schr\"odinger-type diffusion PDE, yielding Emanuel Todorov's linearly solvable MDPs and Feynman-Kac path integral optimal control, where optimal control policies emerge as Boltzmann-weighted path integrals over uncontrolled Brownian trajectories.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction: From Discrete Time to Continuous Spacetime Control}
+
+Throughout Lectures 10.1 through 10.4, our theoretical framework operated in discrete time steps $t \in \{0, 1, 2, \dots\}$. At each discrete integer instant, an agent observed a state $S_t$, selected an action $A_t$, received a reward $R_{t+1}$, and transitioned to state $S_{t+1}$. 
+However, the fundamental laws of classical physics, fluid mechanics, astrophysics, and quantum electrodynamics are formulated in continuous spacetime:
+\begin{equation}
+t \in [0, T] \subset \mathbb{R}, \quad \mathbf{x}(t) \in \mathcal{M} \subseteq \mathbb{R}^D, \quad \mathbf{u}(t) \in \mathcal{U} \subseteq \mathbb{R}^M.
+\end{equation}
+Discrete-time formulations applied to continuous physical systems suffer from three crippling pathologies:
+\begin{enumerate}
+    \item \textbf{Sampling Rate Artifacts:} Discrete updates depend strongly on the arbitrarily chosen discretization step $\Delta t$. As the control frequency increases ($\Delta t \to 0$), the discrete discount factor $\gamma = e^{-\rho \Delta t} \to 1^-$, causing value iteration error bounds $\frac{\gamma}{1-\gamma} \to \infty$ to explode.
+    \item \textbf{Loss of Geometric Invariants:} Naive discrete difference schemes break the symplectic geometry, conservation of energy, and Noether symmetries of mechanical phase flows (as established in Stage 0, Lecture 0.4, and Stage 6, Lecture 6.4).
+    \item \textbf{Differential Inaccessibility:} In continuous time, derivatives $\dot{\mathbf{x}} = \frac{d\mathbf{x}}{dt}$ and continuous gradient flows provide exact analytical tools (Lie derivatives, Poisson brackets, Hamiltonian flows) that have no exact discrete counterparts.
+\end{enumerate}
+
+In this fifth and culminating treatise of Stage 10, we bridge reinforcement learning with the continuous calculus of variations and analytical mechanics. By taking the continuous-time limit $\Delta t \to 0$, we transform Bellman's discrete dynamic programming recursion into a non-linear partial differential equation: the \textbf{Hamilton-Jacobi-Bellman (HJB) Equation}.
+
+---
+
+\section{The Continuous-Time Limit and Derivation of the Deterministic HJB Equation}
+
+\subsection{Continuous Dynamical Systems and Performance Functionals}
+
+Consider a deterministic physical system whose state $\mathbf{x}(t) \in \mathbb{R}^D$ evolves continuously in time according to a system of non-linear ordinary differential equations:
+\begin{equation}
+\dot{\mathbf{x}}(t) \equiv \frac{d\mathbf{x}(t)}{dt} = \mathbf{f}(\mathbf{x}(t), \mathbf{u}(t)), \quad \mathbf{x}(t_0) = \mathbf{x}_0,
+\end{equation}
+where $\mathbf{u}(t) \in \mathcal{U} \subseteq \mathbb{R}^M$ is a continuous control vector (e.g., motor torques, rocket thrust, electromagnetic fields).
+
+The agent seeks a feedback control policy $\mathbf{u}: [t_0, T] \to \mathcal{U}$ that maximizes a continuous discounted performance functional:
+\begin{equation}
+J[\mathbf{u}] \equiv \int_{t_0}^T e^{-\rho (t - t_0)} r(\mathbf{x}(t), \mathbf{u}(t)) \, dt + e^{-\rho (T - t_0)} g(\mathbf{x}(T)),
+\end{equation}
+where:
+\begin{itemize}
+    \item $\rho > 0$ is the continuous discounting rate (related to the discrete discount factor by $\gamma = e^{-\rho \Delta t}$).
+    \item $r(\mathbf{x}, \mathbf{u}): \mathbb{R}^D \times \mathcal{U} \to \mathbb{R}$ is the continuous reward rate. In classical optimal control, one typically minimizes cost $\ell(\mathbf{x}, \mathbf{u}) = -r(\mathbf{x}, \mathbf{u})$.
+    \item $g(\mathbf{x}): \mathbb{R}^D \to \mathbb{R}$ is the terminal boundary reward at time $T$.
+\end{itemize}
+
+\begin{definition}[Continuous Value Function]
+For any starting spacetime event $(t, \mathbf{x}) \in [0, T] \times \mathbb{R}^D$, the \textbf{optimal value function} (or cost-to-go) is defined as:
+\begin{equation}
+V(\mathbf{x}, t) \equiv \sup_{\mathbf{u}_{[t, T]}} \left\{ \int_t^T e^{-\rho (\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau + e^{-\rho (T - t)} g(\mathbf{x}(T)) \right\},
+\end{equation}
+subject to the physical dynamics $\dot{\mathbf{x}}(\tau) = \mathbf{f}(\mathbf{x}(\tau), \mathbf{u}(\tau))$ with initial condition $\mathbf{x}(t) = \mathbf{x}$.
+\end{definition}
+
+\subsection{First-Principles Derivation of the HJB PDE}
+
+We derive the continuous governing equation by applying Bellman's Principle of Optimality across an infinitesimal time increment $\Delta t > 0$.
+
+\begin{theorem}[Deterministic Hamilton-Jacobi-Bellman Equation]
+Assume the optimal value function $V(\mathbf{x}, t)$ is continuously differentiable: $V \in C^1(\mathbb{R}^D \times [0, T])$. Then $V(\mathbf{x}, t)$ satisfies the non-linear partial differential equation:
+\begin{equation}
+\rho V(\mathbf{x}, t) - \frac{\partial V(\mathbf{x}, t)}{\partial t} = \max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x}, t)^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right],
+\end{equation}
+subject to the terminal boundary condition:
+\begin{equation}
+V(\mathbf{x}, T) = g(\mathbf{x}), \quad \forall \mathbf{x} \in \mathbb{R}^D.
+\end{equation}
+For infinite-horizon stationary systems ($T \to \infty, \frac{\partial V}{\partial t} = 0$), the equation reduces to the stationary HJB PDE:
+\begin{equation}
+\rho V(\mathbf{x}) = \max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x})^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Split the integral in the definition of $V(\mathbf{x}, t)$ into two disjoint temporal segments: the immediate infinitesimal interval $[t, t + \Delta t]$ and the remaining future $[t + \Delta t, T]$:
+\begin{align}
+V(\mathbf{x}, t) &= \sup_{\mathbf{u}_{[t, T]}} \left\{ \int_t^{t+\Delta t} e^{-\rho(\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau \right. \nonumber \\
+&\qquad\qquad \left. + e^{-\rho \Delta t} \left[ \int_{t+\Delta t}^T e^{-\rho(\tau - (t+\Delta t))} r(\mathbf{x}, \mathbf{u}) \, d\tau + e^{-\rho(T - (t+\Delta t))} g(\mathbf{x}(T)) \right] \right\}.
+\end{align}
+Applying Bellman's Principle of Optimality: the supremum over $\mathbf{u}_{[t, T]}$ factors into the choice of control over $[t, t + \Delta t]$ followed by optimal control from state $\mathbf{x}(t + \Delta t)$ at time $t + \Delta t$:
+\begin{equation}
+V(\mathbf{x}, t) = \sup_{\mathbf{u}_{[t, t+\Delta t]}} \left\{ \int_t^{t+\Delta t} e^{-\rho(\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau + e^{-\rho \Delta t} V(\mathbf{x}(t + \Delta t), t + \Delta t) \right\}.
+\end{equation}
+
+Now perform a Taylor expansion of each constituent term in powers of $\Delta t \ll 1$:
+\begin{enumerate}
+    \item \textbf{Immediate Reward Integral:} By the Mean Value Theorem for integrals:
+    \begin{equation}
+    \int_t^{t+\Delta t} e^{-\rho(\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau = r(\mathbf{x}(t), \mathbf{u}(t)) \Delta t + \mathcal{O}(\Delta t^2).
+    \end{equation}
+    \item \textbf{Discount Factor:}
+    \begin{equation}
+    e^{-\rho \Delta t} = 1 - \rho \Delta t + \mathcal{O}(\Delta t^2).
+    \end{equation}
+    \item \textbf{State Displacement:} Under dynamics $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x}, \mathbf{u})$:
+    \begin{equation}
+    \mathbf{x}(t + \Delta t) = \mathbf{x}(t) + \mathbf{f}(\mathbf{x}(t), \mathbf{u}(t)) \Delta t + \mathcal{O}(\Delta t^2).
+    \end{equation}
+    \item \textbf{Future Value Function:} By multivariate Taylor expansion of $V(\mathbf{x} + \Delta \mathbf{x}, t + \Delta t)$:
+    \begin{align}
+    V(\mathbf{x}(t + \Delta t), t + \Delta t) &= V(\mathbf{x}, t) + \frac{\partial V(\mathbf{x}, t)}{\partial t} \Delta t + \nabla_{\mathbf{x}} V(\mathbf{x}, t)^\top \Delta \mathbf{x} + \mathcal{O}(\Delta t^2) \nonumber \\
+    &= V(\mathbf{x}, t) + \frac{\partial V(\mathbf{x}, t)}{\partial t} \Delta t + \nabla_{\mathbf{x}} V(\mathbf{x}, t)^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \Delta t + \mathcal{O}(\Delta t^2).
+    \end{align}
+\end{enumerate}
+
+Multiply the discount factor by the future value expansion:
+\begin{align}
+e^{-\rho \Delta t} V(\mathbf{x}(t+\Delta t), t+\Delta t) &= (1 - \rho \Delta t) \left[ V + \left( \frac{\partial V}{\partial t} + \nabla_{\mathbf{x}} V^\top \mathbf{f} \right) \Delta t \right] + \mathcal{O}(\Delta t^2) \nonumber \\
+&= V(\mathbf{x}, t) - \rho V(\mathbf{x}, t) \Delta t + \left( \frac{\partial V}{\partial t} + \nabla_{\mathbf{x}} V^\top \mathbf{f} \right) \Delta t + \mathcal{O}(\Delta t^2).
+\end{align}
+
+Substitute this back into the dynamic programming equation:
+\begin{equation}
+V(\mathbf{x}, t) = \sup_{\mathbf{u}} \left\{ r(\mathbf{x}, \mathbf{u}) \Delta t + V(\mathbf{x}, t) + \left( \frac{\partial V}{\partial t} - \rho V + \nabla_{\mathbf{x}} V^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right) \Delta t \right\} + \mathcal{O}(\Delta t^2).
+\end{equation}
+Subtract $V(\mathbf{x}, t)$ from both sides:
+\begin{equation}
+0 = \sup_{\mathbf{u}} \left\{ r(\mathbf{x}, \mathbf{u}) \Delta t + \left( \frac{\partial V}{\partial t} - \rho V + \nabla_{\mathbf{x}} V^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right) \Delta t \right\} + \mathcal{O}(\Delta t^2).
+\end{equation}
+Notice that the terms $\frac{\partial V}{\partial t} - \rho V$ do not depend on the control vector $\mathbf{u}$. Pulling them outside the supremum:
+\begin{equation}
+0 = \left( \frac{\partial V(\mathbf{x}, t)}{\partial t} - \rho V(\mathbf{x}, t) \right) \Delta t + \sup_{\mathbf{u} \in \mathcal{U}} \left\{ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x}, t)^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right\} \Delta t + \mathcal{O}(\Delta t^2).
+\end{equation}
+Divide the entire equation by $\Delta t > 0$:
+\begin{equation}
+\rho V(\mathbf{x}, t) - \frac{\partial V(\mathbf{x}, t)}{\partial t} = \sup_{\mathbf{u} \in \mathcal{U}} \left\{ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V(\mathbf{x}, t)^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right\} + \mathcal{O}(\Delta t).
+\end{equation}
+Taking the rigorous continuous limit $\Delta t \to 0$ causes the residual $\mathcal{O}(\Delta t)$ to vanish identically, yielding the exact HJB partial differential equation.
+\end{proof}
+
+\subsection{The Control Hamiltonian Operator}
+
+In complete analogy to analytical mechanics, we define the \textbf{Generalized Control Hamiltonian} $\mathcal{H}: \mathbb{R}^D \times \mathbb{R}^D \times \mathcal{U} \to \mathbb{R}$:
+\begin{equation}
+\mathcal{H}(\mathbf{x}, \mathbf{p}, \mathbf{u}) \equiv r(\mathbf{x}, \mathbf{u}) + \mathbf{p}^\top \mathbf{f}(\mathbf{x}, \mathbf{u}),
+\end{equation}
+where $\mathbf{p} \equiv \nabla_{\mathbf{x}} V(\mathbf{x}, t) \in \mathbb{R}^D$ is the \textbf{costate vector} (canonical generalized momentum).
+Maximizing over control actions yields the \textbf{Maximized Hamiltonian}:
+\begin{equation}
+\mathcal{H}^*(\mathbf{x}, \mathbf{p}) \equiv \max_{\mathbf{u} \in \mathcal{U}} \mathcal{H}(\mathbf{x}, \mathbf{p}, \mathbf{u}) = \max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}, \mathbf{u}) + \mathbf{p}^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) \right].
+\end{equation}
+The HJB equation takes the compact, geometrically transparent form:
+\begin{equation}
+\rho V(\mathbf{x}, t) - \frac{\partial V}{\partial t} = \mathcal{H}^*(\mathbf{x}, \nabla_{\mathbf{x}} V).
+\end{equation}
+
+---
+
+\section{The Isomorphism to Classical Analytical Mechanics}
+
+The correspondence between the Hamilton-Jacobi-Bellman equation of dynamic optimal control and the Hamilton-Jacobi equation of classical physics is not a superficial metaphor; it is an exact mathematical isomorphism.
+
+\subsection{Hamilton's Principal Function and the Classical Hamilton-Jacobi Equation}
+
+Recall from Stage 0 (Lecture 0.4) that in Lagrangian mechanics, a physical particle moves along trajectories that minimize the classical action:
+\begin{equation}
+S[\mathbf{q}] = \int_{t_0}^t \mathcal{L}(\mathbf{q}(\tau), \dot{\mathbf{q}}(\tau), \tau) \, d\tau.
+\end{equation}
+When treated as a function of the upper limit coordinates and time, $S(\mathbf{q}, t)$ is \textbf{Hamilton's Principal Function}.
+The canonical conjugate momentum is given by:
+\begin{equation}
+p_i \equiv \frac{\partial \mathcal{L}}{\partial \dot{q}^i} = \frac{\partial S}{\partial q^i} \implies \mathbf{p} = \nabla_{\mathbf{q}} S.
+\end{equation}
+William Rowan Hamilton proved that $S(\mathbf{q}, t)$ satisfies the first-order non-linear PDE:
+\begin{equation}
+\frac{\partial S(\mathbf{q}, t)}{\partial t} + H\left( \mathbf{q}, \nabla_{\mathbf{q}} S(\mathbf{q}, t), t \right) = 0,
+\end{equation}
+where $H(\mathbf{q}, \mathbf{p}) = \mathbf{p}^\top \dot{\mathbf{q}} - \mathcal{L}$ is the classical physical Hamiltonian (total energy).
+
+\begin{table}[ht]
+\centering
+\caption{The Formal Mathematical Isomorphism Between Classical Mechanics and Optimal Control}
+\label{tab:mechanics_control_isomorphism}
+\begin{tabular}{lll}
+\toprule
+\textbf{Concept} & \textbf{Classical Analytical Mechanics} & \textbf{Continuous Optimal Control / RL} \\
+\midrule
+Configuration Variable & Generalized coordinate $\mathbf{q}(t)$ & State vector $\mathbf{x}(t)$ \\
+Dynamic Choice & Velocity $\dot{\mathbf{q}}(t)$ & Control input $\mathbf{u}(t)$ \\
+Running Integrand & Lagrangian $\mathcal{L}(\mathbf{q}, \dot{\mathbf{q}})$ & Reward rate $r(\mathbf{x}, \mathbf{u}) = -\ell(\mathbf{x}, \mathbf{u})$ \\
+Cumulative Objective & Action functional $S = \int \mathcal{L} \, dt$ & Value function $V = \int e^{-\rho t} r \, dt$ \\
+Conjugate Momentum & $\mathbf{p} = \nabla_{\mathbf{q}} S$ & Costate $\mathbf{p} = \nabla_{\mathbf{x}} V$ \\
+Optimization Principle & Least Action $\delta S = 0$ & Bellman Optimality $\max_{\mathbf{u}} J[\mathbf{u}]$ \\
+Fundamental PDE & Hamilton-Jacobi: $\partial_t S + H = 0$ & HJB: $-\partial_t V + \rho V = \max_{\mathbf{u}} \mathcal{H}$ \\
+Trajectory Equations & Hamilton's Canonical Equations & Pontryagin's Maximum Principle (PMP) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Pontryagin's Maximum Principle as Hamilton's Canonical Equations}
+
+In analytical mechanics, the method of characteristics applied to the Hamilton-Jacobi PDE yields Hamilton's Canonical Equations of Motion:
+\begin{equation}
+\dot{\mathbf{q}} = \frac{\partial H}{\partial \mathbf{p}}, \quad \dot{\mathbf{p}} = -\frac{\partial H}{\partial \mathbf{q}}.
+\end{equation}
+Applying the method of characteristics to the HJB equation yields Lev Pontryagin's celebrated \textbf{Maximum Principle (PMP)} (1956).
+
+\begin{theorem}[Pontryagin's Maximum Principle from HJB Characteristics]
+Let $\mathbf{x}^*(t)$ be an optimal state trajectory and $\mathbf{u}^*(t)$ be an optimal control trajectory. Define the costate trajectory $\mathbf{p}(t) \equiv \nabla_{\mathbf{x}} V(\mathbf{x}^*(t), t)$.
+Then $(\mathbf{x}^*(t), \mathbf{p}(t))$ satisfy the coupled canonical Hamiltonian equations:
+\begin{align}
+\dot{\mathbf{x}}^*(t) &= \nabla_{\mathbf{p}} \mathcal{H}^*(\mathbf{x}^*, \mathbf{p}) = \mathbf{f}(\mathbf{x}^*, \mathbf{u}^*), \\
+\dot{\mathbf{p}}(t) &= -\nabla_{\mathbf{x}} \mathcal{H}^*(\mathbf{x}^*, \mathbf{p}) + \rho \mathbf{p} = -\nabla_{\mathbf{x}} r(\mathbf{x}^*, \mathbf{u}^*) - \left[ \frac{\partial \mathbf{f}}{\partial \mathbf{x}} \right]^\top \mathbf{p} + \rho \mathbf{p},
+\end{align}
+where the optimal control at every instant satisfies the pointwise static maximization:
+\begin{equation}
+\mathbf{u}^*(t) = \arg\max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}^*(t), \mathbf{u}) + \mathbf{p}(t)^\top \mathbf{f}(\mathbf{x}^*(t), \mathbf{u}) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Differentiate the costate definition $\mathbf{p}(t) = \nabla_{\mathbf{x}} V(\mathbf{x}^*(t), t)$ with respect to time $t$:
+\begin{equation}
+\dot{\mathbf{p}}(t) = \frac{d}{dt}\left( \nabla_{\mathbf{x}} V(\mathbf{x}^*(t), t) \right) = \nabla_{\mathbf{x}} \left( \frac{\partial V}{\partial t} \right) + \nabla_{\mathbf{x}}^2 V(\mathbf{x}^*(t), t) \dot{\mathbf{x}}^*(t).
+\end{equation}
+From the HJB equation: $\frac{\partial V}{\partial t} = \rho V - \mathcal{H}^*(\mathbf{x}, \nabla_{\mathbf{x}} V)$.
+Taking the spatial gradient $\nabla_{\mathbf{x}}$ of both sides:
+\begin{align}
+\nabla_{\mathbf{x}} \left( \frac{\partial V}{\partial t} \right) &= \rho \nabla_{\mathbf{x}} V - \nabla_{\mathbf{x}} \left( \mathcal{H}^*(\mathbf{x}, \nabla_{\mathbf{x}} V) \right) \nonumber \\
+&= \rho \mathbf{p} - \left( \left. \nabla_{\mathbf{x}} \mathcal{H}^* \right|_{\mathbf{p}} + \nabla_{\mathbf{x}}^2 V \left. \nabla_{\mathbf{p}} \mathcal{H}^* \right|_{\mathbf{x}} \right).
+\end{align}
+Substitute this into the expression for $\dot{\mathbf{p}}(t)$:
+\begin{align}
+\dot{\mathbf{p}}(t) &= \rho \mathbf{p} - \nabla_{\mathbf{x}} \mathcal{H}^* - \nabla_{\mathbf{x}}^2 V \nabla_{\mathbf{p}} \mathcal{H}^* + \nabla_{\mathbf{x}}^2 V \dot{\mathbf{x}}^*(t) \nonumber \\
+&= \rho \mathbf{p} - \nabla_{\mathbf{x}} \mathcal{H}^* + \nabla_{\mathbf{x}}^2 V \left( \dot{\mathbf{x}}^*(t) - \nabla_{\mathbf{p}} \mathcal{H}^* \right).
+\end{align}
+Because $\dot{\mathbf{x}}^*(t) = \mathbf{f}(\mathbf{x}^*, \mathbf{u}^*) = \nabla_{\mathbf{p}} \mathcal{H}^*$, the second-order Hessian terms $\nabla_{\mathbf{x}}^2 V$ cancel out completely!
+We are left with:
+\begin{equation}
+\dot{\mathbf{p}}(t) = -\nabla_{\mathbf{x}} \mathcal{H}^*(\mathbf{x}^*, \mathbf{p}) + \rho \mathbf{p}.
+\end{equation}
+This completes the proof.
+\end{proof}
+
+The term $\rho \mathbf{p}$ acts as a viscous damping force on the costate momentum! When the discount rate vanishes ($\rho \to 0$), the costate dynamics become strictly symplectic, preserving the canonical 2-form $\omega = d\mathbf{p} \wedge d\mathbf{x}$ in phase space.
+
+---
+
+\section{Viscosity Solutions to the Non-Linear HJB Equation}
+
+\subsection{The Breakdown of Classical Solutions: Kinks, Shocks, and Caustics}
+
+In the derivation of the HJB equation, we made the strong regularity assumption that the optimal value function $V(\mathbf{x}, t)$ is continuously differentiable ($V \in C^1$).
+In realistic physical control problems, \textbf{this assumption is almost universally false!}
+
+Consider the simple 1D optimal control problem of stopping an inertial mass at the origin in minimum time ($\dot{x} = u, u \in [-1, 1]$). The optimal control is bang-bang:
+\begin{equation}
+u^*(x) = -\operatorname{sgn}(x).
+\end{equation}
+The optimal value function (minimum time) is $V(x) = |x|$.
+At the origin $x = 0$, the function $V(x)$ has a sharp corner (a kink):
+\begin{equation}
+\lim_{x \to 0^+} \frac{dV}{dx} = +1, \quad \lim_{x \to 0^-} \frac{dV}{dx} = -1.
+\end{equation}
+The spatial gradient $\nabla_{\mathbf{x}} V$ does not exist at $x = 0$! Consequently, the classical HJB PDE cannot be satisfied in the standard pointwise sense.
+Worse, if one seeks generalized weak solutions that satisfy the PDE almost everywhere, there are typically \textbf{infinitely many spurious weak solutions}, leading to non-uniqueness.
+
+\subsection{Crandall-Lions Viscosity Solutions}
+
+To restore mathematical rigor and guarantee existence and uniqueness of the physical value function, Michael Crandall and Pierre-Louis Lions (1983) introduced the revolutionary concept of \textbf{Viscosity Solutions}.
+
+The core insight is to test the non-differentiable value function $V(\mathbf{x})$ against smooth $C^2$ test functions that touch $V(\mathbf{x})$ locally from above and below, transferring derivatives onto the smooth test functions.
+
+\begin{definition}[Viscosity Subsolution and Supersolution]
+Let $\Omega \subseteq \mathbb{R}^D$ be an open domain, and consider the stationary non-linear PDE:
+\begin{equation}
+F(\mathbf{x}, V(\mathbf{x}), \nabla V(\mathbf{x})) = 0, \quad \text{where } F(\mathbf{x}, v, \mathbf{p}) \equiv \rho v - \mathcal{H}^*(\mathbf{x}, \mathbf{p}).
+\end{equation}
+Let $V: \Omega \to \mathbb{R}$ be a continuous function ($V \in C^0(\Omega)$).
+\begin{enumerate}
+    \item \textbf{Viscosity Subsolution:} $V$ is a viscosity subsolution if for every $\mathbf{x}_0 \in \Omega$ and every smooth test function $\phi \in C^2(\Omega)$ such that $V - \phi$ has a local maximum at $\mathbf{x}_0$:
+    \begin{equation}
+    F(\mathbf{x}_0, V(\mathbf{x}_0), \nabla \phi(\mathbf{x}_0)) \le 0.
+    \end{equation}
+    \item \textbf{Viscosity Supersolution:} $V$ is a viscosity supersolution if for every $\mathbf{x}_0 \in \Omega$ and every smooth test function $\psi \in C^2(\Omega)$ such that $V - \psi$ has a local minimum at $\mathbf{x}_0$:
+    \begin{equation}
+    F(\mathbf{x}_0, V(\mathbf{x}_0), \nabla \psi(\mathbf{x}_0)) \ge 0.
+    \end{equation}
+    \item \textbf{Viscosity Solution:} $V$ is a \textbf{viscosity solution} if it is simultaneously a viscosity subsolution and a viscosity supersolution.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Crandall-Lions Existence and Uniqueness Theorem]
+Under mild Lipschitz continuity and boundedness conditions on the physical drift $\mathbf{f}(\mathbf{x}, \mathbf{u})$ and reward rate $r(\mathbf{x}, \mathbf{u})$, the optimal value function $V(\mathbf{x})$ defined by the dynamic programming supremum is the \textbf{unique viscosity solution} to the Hamilton-Jacobi-Bellman equation.
+\end{theorem}
+
+\begin{remark}[Why is it called ``Viscosity''?]
+The terminology originates from fluid dynamics. Consider adding an artificial vanishing Laplacian diffusion term to the HJB PDE:
+\begin{equation}
+\rho V^\epsilon(\mathbf{x}) - \mathcal{H}^*(\mathbf{x}, \nabla V^\epsilon) = \frac{\epsilon}{2} \Delta V^\epsilon(\mathbf{x}), \quad \epsilon > 0.
+\end{equation}
+The term $\frac{\epsilon}{2} \Delta V^\epsilon$ represents physical kinematic viscosity (diffusion). By standard parabolic PDE theory, this viscous equation admits a unique, perfectly smooth $C^\infty$ solution $V^\epsilon$.
+As the viscosity vanishes ($\epsilon \to 0^+$), the sequence $V^\epsilon$ converges uniformly on compact sets to the unique Crandall-Lions viscosity solution:
+\begin{equation}
+\lim_{\epsilon \to 0^+} V^\epsilon(\mathbf{x}) = V(\mathbf{x}).
+\end{equation}
+Physical viscosity naturally selects the correct entropy solution, suppressing non-physical shock caustics!
+\end{remark}
+
+---
+
+\section{The Linear Quadratic Regulator (LQR) and Algebraic Riccati Equation}
+
+The most important exact analytical benchmark in all of optimal control theory is the \textbf{Linear Quadratic Regulator (LQR)}. It serves as the harmonic oscillator of continuous control: nearly every physical system can be linearized around an equilibrium point into an LQR problem.
+
+\subsection{Mathematical Formulation of LQR}
+
+Consider a linear continuous-time physical dynamical system:
+\begin{equation}
+\dot{\mathbf{x}}(t) = \mathbf{A} \mathbf{x}(t) + \mathbf{B} \mathbf{u}(t), \quad \mathbf{x}(0) = \mathbf{x}_0,
+\end{equation}
+where $\mathbf{x} \in \mathbb{R}^D$, $\mathbf{u} \in \mathbb{R}^M$, $\mathbf{A} \in \mathbb{R}^{D \times D}$ is the drift matrix, and $\mathbf{B} \in \mathbb{R}^{D \times M}$ is the control actuation matrix.
+
+The infinite-horizon objective is to minimize a quadratic performance cost with zero discounting ($\rho = 0$):
+\begin{equation}
+J[\mathbf{u}] = \frac{1}{2} \int_0^\infty \left[ \mathbf{x}(t)^\top \mathbf{Q} \mathbf{x}(t) + \mathbf{u}(t)^\top \mathbf{R} \mathbf{u}(t) \right] \, dt,
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{Q} \in \mathbb{R}^{D \times D}$ is a symmetric positive semi-definite state penalty matrix ($\mathbf{Q} \succeq \mathbf{0}$).
+    \item $\mathbf{R} \in \mathbb{R}^{M \times M}$ is a symmetric positive definite control effort penalty matrix ($\mathbf{R} \succ \mathbf{0}$).
+\end{itemize}
+In our reward notation: $r(\mathbf{x}, \mathbf{u}) = -\frac{1}{2} \left( \mathbf{x}^\top \mathbf{Q} \mathbf{x} + \mathbf{u}^\top \mathbf{R} \mathbf{u} \right)$.
+The agent seeks to minimize cost, which corresponds to setting $V(\mathbf{x}) = -\text{Cost}(\mathbf{x})$. Working directly with the positive cost-to-go function $J^*(\mathbf{x}) = -V(\mathbf{x}) \ge 0$, the HJB minimization PDE becomes:
+\begin{equation}
+0 = \min_{\mathbf{u} \in \mathbb{R}^M} \left\{ \frac{1}{2} \mathbf{x}^\top \mathbf{Q} \mathbf{x} + \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u} + \nabla_{\mathbf{x}} J^*(\mathbf{x})^\top (\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}) \right\}.
+\end{equation}
+
+\subsection{Analytical Derivation of the Continuous Algebraic Riccati Equation (ARE)}
+
+\begin{theorem}[LQR Closed-Form Solution and Continuous ARE]
+Assume the pair $(\mathbf{A}, \mathbf{B})$ is controllable and $(\mathbf{A}, \mathbf{Q}^{1/2})$ is observable.
+Then:
+\begin{enumerate}
+    \item The optimal cost-to-go is a quadratic form:
+    \begin{equation}
+    J^*(\mathbf{x}) = \frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{x},
+    \end{equation}
+    where $\mathbf{P} \in \mathbb{R}^{D \times D}$ is a symmetric positive definite matrix ($\mathbf{P} = \mathbf{P}^\top \succ \mathbf{0}$).
+    \item The matrix $\mathbf{P}$ is the unique positive definite solution to the \textbf{Continuous Algebraic Riccati Equation (ARE)}:
+    \begin{equation}
+    \mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} = \mathbf{0}.
+    \end{equation}
+    \item The optimal continuous feedback policy is linear in the state:
+    \begin{equation}
+    \mathbf{u}^*(\mathbf{x}) = -\mathbf{K} \mathbf{x}, \quad \text{where } \mathbf{K} \equiv \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P}.
+    \end{equation}
+    \item The closed-loop dynamical matrix $\mathbf{A}_{\text{cl}} \equiv \mathbf{A} - \mathbf{B}\mathbf{K}$ is Hurwitz: all its eigenvalues lie strictly in the open left-half complex plane: $\operatorname{Re}(\lambda_i(\mathbf{A}_{\text{cl}})) < 0$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+We hypothesize the quadratic ansatz $J^*(\mathbf{x}) = \frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{x}$ with $\mathbf{P} = \mathbf{P}^\top \succ \mathbf{0}$.
+The spatial gradient is:
+\begin{equation}
+\nabla_{\mathbf{x}} J^*(\mathbf{x}) = \mathbf{P} \mathbf{x}.
+\end{equation}
+Substitute the ansatz into the HJB minimization operator:
+\begin{equation}
+0 = \min_{\mathbf{u}} \left\{ \frac{1}{2} \mathbf{x}^\top \mathbf{Q} \mathbf{x} + \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u} + (\mathbf{P}\mathbf{x})^\top (\mathbf{A}\mathbf{x} + \mathbf{B}\mathbf{u}) \right\}.
+\end{equation}
+Notice that the expression inside the braces is strictly convex and quadratic in the control vector $\mathbf{u}$.
+Differentiating with respect to $\mathbf{u}$ and setting the gradient to zero:
+\begin{equation}
+\nabla_{\mathbf{u}} \left\{ \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u} + \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{u} \right\} = \mathbf{R} \mathbf{u} + \mathbf{B}^\top \mathbf{P} \mathbf{x} = \mathbf{0}.
+\end{equation}
+Because $\mathbf{R} \succ \mathbf{0}$, it is invertible. Solving for the optimal control $\mathbf{u}^*$:
+\begin{equation}
+\mathbf{u}^*(\mathbf{x}) = -\mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x} \equiv -\mathbf{K} \mathbf{x}.
+\end{equation}
+
+Now substitute this optimal control back into the HJB equation:
+\begin{align}
+0 &= \frac{1}{2} \mathbf{x}^\top \mathbf{Q} \mathbf{x} + \frac{1}{2} (-\mathbf{R}^{-1}\mathbf{B}^\top\mathbf{P}\mathbf{x})^\top \mathbf{R} (-\mathbf{R}^{-1}\mathbf{B}^\top\mathbf{P}\mathbf{x}) \nonumber \\
+&\qquad + \mathbf{x}^\top \mathbf{P} \mathbf{A} \mathbf{x} + \mathbf{x}^\top \mathbf{P} \mathbf{B} (-\mathbf{R}^{-1}\mathbf{B}^\top\mathbf{P}\mathbf{x}).
+\end{align}
+Simplify each term:
+\begin{itemize}
+    \item The control penalty term evaluates to:
+    \begin{equation}
+    \frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{R} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x} = \frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x}.
+    \end{equation}
+    \item The dynamic coupling term evaluates to:
+    \begin{equation}
+    -\mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x}.
+    \end{equation}
+    \item Combining the two:
+    \begin{equation}
+    \frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x} - \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x} = -\frac{1}{2} \mathbf{x}^\top \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \mathbf{x}.
+    \end{equation}
+    \item Symmetrizing the drift term $\mathbf{x}^\top \mathbf{P} \mathbf{A} \mathbf{x}$:
+    \begin{equation}
+    \mathbf{x}^\top \mathbf{P} \mathbf{A} \mathbf{x} = \frac{1}{2} \mathbf{x}^\top \left( \mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} \right) \mathbf{x}.
+    \end{equation}
+\end{itemize}
+Grouping all quadratic terms in $\mathbf{x}$:
+\begin{equation}
+\frac{1}{2} \mathbf{x}^\top \left[ \mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} \right] \mathbf{x} = 0.
+\end{equation}
+Because this scalar equation must hold identically for all state vectors $\mathbf{x} \in \mathbb{R}^D$, the bracketed symmetric matrix must be identically zero:
+\begin{equation}
+\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} = \mathbf{0}.
+\end{equation}
+This is precisely the Continuous Algebraic Riccati Equation.
+\end{proof}
+
+\subsection{Lyapunov Stability of the Closed-Loop System}
+
+We prove that the LQR controller asymptotically stabilizes the physical system by using the optimal value function $J^*(\mathbf{x}) = \frac{1}{2}\mathbf{x}^\top \mathbf{P} \mathbf{x}$ as a \textbf{Lyapunov function}.
+
+Differentiating $J^*(\mathbf{x}(t))$ along the closed-loop trajectories $\dot{\mathbf{x}} = (\mathbf{A} - \mathbf{B}\mathbf{K})\mathbf{x} = \mathbf{A}_{\text{cl}}\mathbf{x}$:
+\begin{equation}
+\frac{d}{dt} J^*(\mathbf{x}(t)) = \frac{1}{2} \dot{\mathbf{x}}^\top \mathbf{P} \mathbf{x} + \frac{1}{2} \mathbf{x}^\top \mathbf{P} \dot{\mathbf{x}} = \frac{1}{2} \mathbf{x}^\top \left( \mathbf{A}_{\text{cl}}^\top \mathbf{P} + \mathbf{P} \mathbf{A}_{\text{cl}} \right) \mathbf{x}.
+\end{equation}
+Substitute $\mathbf{A}_{\text{cl}} = \mathbf{A} - \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top\mathbf{P}$:
+\begin{align}
+\mathbf{A}_{\text{cl}}^\top \mathbf{P} + \mathbf{P} \mathbf{A}_{\text{cl}} &= \left( \mathbf{A}^\top - \mathbf{P}\mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top \right) \mathbf{P} + \mathbf{P} \left( \mathbf{A} - \mathbf{B}\mathbf{R}^{-1}\mathbf{B}^\top\mathbf{P} \right) \nonumber \\
+&= \mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - 2 \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P}.
+\end{align}
+Using the Riccati equation $\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} = \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} - \mathbf{Q}$:
+\begin{align}
+\mathbf{A}_{\text{cl}}^\top \mathbf{P} + \mathbf{P} \mathbf{A}_{\text{cl}} &= \left( \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} - \mathbf{Q} \right) - 2 \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} \nonumber \\
+&= -\mathbf{Q} - \mathbf{P} \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \mathbf{P} = -\left( \mathbf{Q} + \mathbf{K}^\top \mathbf{R} \mathbf{K} \right).
+\end{align}
+Therefore:
+\begin{equation}
+\frac{d}{dt} J^*(\mathbf{x}(t)) = -\frac{1}{2} \mathbf{x}^\top \left( \mathbf{Q} + \mathbf{K}^\top \mathbf{R} \mathbf{K} \right) \mathbf{x} < 0, \quad \forall \mathbf{x} \neq \mathbf{0}.
+\end{equation}
+Because $J^*(\mathbf{x}) > 0$ and $\dot{J}^*(\mathbf{x}) < 0$, Lyapunov's direct method guarantees that the closed-loop system is globally asymptotically stable. The system bleeds energy until it comes to rest at the origin $\mathbf{x} = \mathbf{0}$.
+
+---
+
+\section{Stochastic HJB and It\^o Calculus}
+
+In realistic physical systems, dynamics are subject to thermal noise, atmospheric turbulence, or quantum fluctuations.
+
+\subsection{Controlled Stochastic Differential Equations (SDEs)}
+
+We model continuous stochastic physical dynamics via an It\^o Stochastic Differential Equation (SDE):
+\begin{equation}
+d\mathbf{x}(t) = \mathbf{f}(\mathbf{x}(t), \mathbf{u}(t)) \, dt + \boldsymbol{\Sigma}(\mathbf{x}(t)) \, d\mathbf{W}_t,
+\end{equation}
+where $\mathbf{W}_t \in \mathbb{R}^K$ is a standard $K$-dimensional Brownian motion (Wiener process) with independent increments $d\mathbf{W}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{I} \, dt)$, and $\boldsymbol{\Sigma}(\mathbf{x}) \in \mathbb{R}^{D \times K}$ is the diffusion matrix.
+
+The expected discounted performance functional is:
+\begin{equation}
+V(\mathbf{x}, t) = \sup_{\mathbf{u}} \mathbb{E}\left[ \int_t^T e^{-\rho(\tau - t)} r(\mathbf{x}(\tau), \mathbf{u}(\tau)) \, d\tau + e^{-\rho(T - t)} g(\mathbf{x}(T)) \;\middle|\; \mathbf{x}(t) = \mathbf{x} \right].
+\end{equation}
+
+\subsection{Derivation of the Stochastic HJB Equation via It\^o's Lemma}
+
+\begin{theorem}[Stochastic Hamilton-Jacobi-Bellman Equation]
+Assume $V \in C^2(\mathbb{R}^D \times [0, T])$. Then the stochastic optimal value function satisfies the non-linear parabolic PDE:
+\begin{equation}
+\rho V(\mathbf{x}, t) - \frac{\partial V}{\partial t} = \max_{\mathbf{u} \in \mathcal{U}} \left[ r(\mathbf{x}, \mathbf{u}) + \nabla_{\mathbf{x}} V^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) + \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}(\mathbf{x}) \boldsymbol{\Sigma}(\mathbf{x})^\top \nabla_{\mathbf{x}}^2 V(\mathbf{x}, t) \right) \right].
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+By It\^o's Lemma (Stage 9, Lecture 9.1), the differential of $V(\mathbf{x}(t), t)$ along the SDE path includes the second-order diffusion term:
+\begin{equation}
+dV = \left( \frac{\partial V}{\partial t} + \nabla_{\mathbf{x}} V^\top \mathbf{f}(\mathbf{x}, \mathbf{u}) + \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma} \boldsymbol{\Sigma}^\top \nabla_{\mathbf{x}}^2 V \right) \right) dt + \nabla_{\mathbf{x}} V^\top \boldsymbol{\Sigma} \, d\mathbf{W}_t.
+\end{equation}
+Taking the conditional expectation $\mathbb{E}[dV \mid \mathbf{x}(t) = \mathbf{x}]$, the Brownian martingale term vanishes:
+\begin{equation}
+\mathbb{E}\left[ \nabla_{\mathbf{x}} V^\top \boldsymbol{\Sigma} \, d\mathbf{W}_t \right] = \mathbf{0}.
+\end{equation}
+Repeating the dynamic programming Taylor expansion as in Section 2 with It\^o's differential directly yields the stochastic HJB equation.
+\end{proof}
+
+The operator $\mathcal{A}_{\mathbf{u}} V \equiv \mathbf{f}(\mathbf{x}, \mathbf{u})^\top \nabla V + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 V)$ is the \textbf{infinitesimal generator} of the controlled diffusion process (the Kolmogorov backward operator).
+Notice the deep physical result: thermal noise adds the viscosity Laplacian $\frac{1}{2}\operatorname{tr}(\mathbf{D} \nabla^2 V)$ where $\mathbf{D} = \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top$ is the physical diffusion tensor! Stochastic noise acts as nature's viscosity, transforming the first-order hyperbolic HJB PDE into a well-posed second-order parabolic PDE.
+
+---
+
+\section{Linearization via Cole-Hopf \& Linearly Solvable MDPs}
+
+The fundamental bottleneck in solving continuous HJB equations is the non-linear $\max_{\mathbf{u}}$ operator, which couples the control optimization to the spatial gradients $\nabla V$.
+In 2007, Emanuel Todorov and Hilbert Kappen proved that for a special class of physical systems, the non-linear HJB PDE can be linearized into a linear diffusion PDE using the classical \textbf{Cole-Hopf logarithmic transformation}!
+
+\subsection{The Control-Cost Duality}
+
+Consider a control-affine stochastic dynamical system where controls directly actuate the noise channels:
+\begin{equation}
+d\mathbf{x}(t) = \mathbf{f}_0(\mathbf{x}) \, dt + \mathbf{B}(\mathbf{x}) \left( \mathbf{u}(t) \, dt + \boldsymbol{\sigma} \, d\mathbf{W}_t \right),
+\end{equation}
+where $\mathbf{B}(\mathbf{x}) \in \mathbb{R}^{D \times M}$ and $\boldsymbol{\sigma} \in \mathbb{R}^{M \times M}$.
+The diffusion tensor is $\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top = \mathbf{B} \boldsymbol{\sigma} \boldsymbol{\sigma}^\top \mathbf{B}^\top$.
+
+We specify a running cost $\ell(\mathbf{x}, \mathbf{u}) = q(\mathbf{x}) + \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u}$, where $q(\mathbf{x}) \ge 0$ is a state cost, and $\mathbf{R} \succ \mathbf{0}$ penalizes control exertion.
+The stochastic HJB equation for the optimal cost-to-go $V(\mathbf{x}, t)$ (minimizing cost with $\rho = 0$) is:
+\begin{equation}
+-\frac{\partial V}{\partial t} = q(\mathbf{x}) + \nabla V^\top \mathbf{f}_0(\mathbf{x}) + \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 V \right) + \min_{\mathbf{u}} \left\{ \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u} + \nabla V^\top \mathbf{B} \mathbf{u} \right\}.
+\end{equation}
+Minimizing over $\mathbf{u}$ analytically:
+\begin{equation}
+\mathbf{u}^* = -\mathbf{R}^{-1} \mathbf{B}^\top \nabla V.
+\end{equation}
+Substituting $\mathbf{u}^*$ back into the quadratic control penalty:
+\begin{equation}
+\min_{\mathbf{u}} \left\{ \frac{1}{2} \mathbf{u}^\top \mathbf{R} \mathbf{u} + \nabla V^\top \mathbf{B} \mathbf{u} \right\} = -\frac{1}{2} \nabla V^\top \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \nabla V.
+\end{equation}
+Thus, the exact stochastic HJB equation is:
+\begin{equation}
+-\frac{\partial V}{\partial t} = q(\mathbf{x}) + \nabla V^\top \mathbf{f}_0(\mathbf{x}) + \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 V \right) - \frac{1}{2} \nabla V^\top \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \nabla V.
+\end{equation}
+The non-linearity is purely quadratic in the momentum gradient: $-\frac{1}{2} \nabla V^\top \mathbf{M} \nabla V$, where $\mathbf{M} = \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top$.
+
+\subsection{The Cole-Hopf Transformation}
+
+We introduce the \textbf{Cole-Hopf logarithmic transformation} (Stage 9, Lecture 9.1):
+\begin{equation}
+\psi(\mathbf{x}, t) \equiv \exp\left( -\frac{1}{\lambda} V(\mathbf{x}, t) \right) \iff V(\mathbf{x}, t) = -\lambda \ln \psi(\mathbf{x}, t),
+\end{equation}
+where $\lambda > 0$ is a temperature-like scaling parameter.
+
+Differentiating $V = -\lambda \ln \psi$ with respect to time and space:
+\begin{align}
+\frac{\partial V}{\partial t} &= -\frac{\lambda}{\psi} \frac{\partial \psi}{\partial t}, \\
+\nabla_{\mathbf{x}} V &= -\frac{\lambda}{\psi} \nabla_{\mathbf{x}} \psi, \\
+\nabla_{\mathbf{x}}^2 V &= -\frac{\lambda}{\psi} \nabla_{\mathbf{x}}^2 \psi + \frac{\lambda}{\psi^2} (\nabla_{\mathbf{x}} \psi)(\nabla_{\mathbf{x}} \psi)^\top.
+\end{align}
+
+Now substitute these derivatives into the non-linear stochastic HJB equation:
+\begin{align}
+\frac{\lambda}{\psi} \frac{\partial \psi}{\partial t} &= q(\mathbf{x}) - \frac{\lambda}{\psi} \mathbf{f}_0^\top \nabla \psi + \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \left[ -\frac{\lambda}{\psi} \nabla^2 \psi + \frac{\lambda}{\psi^2} (\nabla \psi)(\nabla \psi)^\top \right] \right) \nonumber \\
+&\qquad - \frac{1}{2} \left( -\frac{\lambda}{\psi} \nabla \psi \right)^\top \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \left( -\frac{\lambda}{\psi} \nabla \psi \right).
+\end{align}
+Multiply the entire equation by $\frac{\psi}{\lambda}$:
+\begin{align}
+\frac{\partial \psi}{\partial t} &= \frac{q(\mathbf{x})}{\lambda} \psi - \mathbf{f}_0^\top \nabla \psi - \frac{1}{2} \operatorname{tr}\left( \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 \psi \right) \nonumber \\
+&\qquad + \frac{1}{2\psi} (\nabla \psi)^\top \left[ \boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top - \lambda \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top \right] \nabla \psi.
+\end{align}
+
+Notice the mathematical miracle! The non-linear quadratic gradient term is multiplied by the matrix:
+\begin{equation}
+\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top - \lambda \mathbf{B} \mathbf{R}^{-1} \mathbf{B}^\top.
+\end{equation}
+
+\begin{theorem}[Todorov's Noise-Control Matching Condition]
+If the physical diffusion covariance matches the control metric:
+\begin{equation}
+\boldsymbol{\Sigma}(\mathbf{x}) \boldsymbol{\Sigma}(\mathbf{x})^\top = \lambda \mathbf{B}(\mathbf{x}) \mathbf{R}^{-1} \mathbf{B}(\mathbf{x})^\top \iff \boldsymbol{\sigma} \boldsymbol{\sigma}^\top = \lambda \mathbf{R}^{-1},
+\end{equation}
+then the non-linear quadratic gradient terms cancel out identically!
+The non-linear HJB equation linearizes into the linear parabolic PDE:
+\begin{equation}
+\frac{\partial \psi}{\partial t} = -\mathcal{L}_{\text{free}} \psi + \frac{q(\mathbf{x})}{\lambda} \psi,
+\end{equation}
+where $\mathcal{L}_{\text{free}} \psi \equiv \mathbf{f}_0^\top \nabla \psi + \frac{1}{2}\operatorname{tr}(\boldsymbol{\Sigma}\boldsymbol{\Sigma}^\top \nabla^2 \psi)$ is the uncontrolled backward diffusion operator.
+\end{theorem}
+
+This is a linear heat equation with potential $q(\mathbf{x})/\lambda$, mathematically isomorphic to the \textbf{imaginary-time Schr\"odinger equation} in quantum mechanics!
+
+---
+
+\section{Feynman-Kac Theorem and Path Integral Optimal Control}
+
+Because the transformed HJB PDE is strictly linear, we can invoke the celebrated \textbf{Feynman-Kac Theorem} to write its exact analytical solution without solving non-linear PDEs or running value iteration!
+
+\subsection{The Feynman-Kac Formula}
+
+Consider the linear diffusion PDE with terminal boundary condition $\psi(\mathbf{x}, T) = \exp(-g(\mathbf{x})/\lambda)$:
+\begin{equation}
+\frac{\partial \psi}{\partial t} + \mathcal{L}_{\text{free}} \psi - \frac{q(\mathbf{x})}{\lambda} \psi = 0.
+\end{equation}
+By the Feynman-Kac theorem, the solution $\psi(\mathbf{x}, t)$ is given by the conditional expectation over trajectories generated by the \textbf{uncontrolled passive physical dynamics} ($d\mathbf{x} = \mathbf{f}_0 dt + \boldsymbol{\Sigma} d\mathbf{W}$):
+\begin{equation}
+\psi(\mathbf{x}, t) = \mathbb{E}_{\text{passive}} \left[ \exp\left( -\frac{1}{\lambda} \left[ \int_t^T q(\mathbf{x}(\tau)) \, d\tau + g(\mathbf{x}(T)) \right] \right) \;\middle|\; \mathbf{x}(t) = \mathbf{x} \right].
+\end{equation}
+
+\subsection{Optimal Value Function as Thermodynamic Free Energy}
+
+Inverting the Cole-Hopf transformation $V(\mathbf{x}, t) = -\lambda \ln \psi(\mathbf{x}, t)$:
+\begin{equation}
+V(\mathbf{x}, t) = -\lambda \ln \mathbb{E}_{\text{passive}} \left[ \exp\left( -\frac{1}{\lambda} S_{\text{state}}[\tau] \right) \;\middle|\; \mathbf{x}(t) = \mathbf{x} \right],
+\end{equation}
+where $S_{\text{state}}[\tau] = \int_t^T q(\mathbf{x}(\tau)) d\tau + g(\mathbf{x}(T))$ is the uncontrolled state action!
+Notice the profound physical equivalence:
+\begin{itemize}
+    \item The expectation $\mathbb{E}_{\text{passive}}[\exp(-S/\lambda)]$ is the \textbf{Gibbs Partition Function} $\mathcal{Z}$.
+    \item The optimal value function $V(\mathbf{x}, t)$ is precisely the \textbf{Helmholtz Free Energy}:
+    \begin{equation}
+    V = -k_B T \ln \mathcal{Z}.
+    \end{equation}
+\end{itemize}
+
+\subsection{The Path Integral Control Formula}
+
+How does the agent compute the optimal control $\mathbf{u}^*(\mathbf{x}, t)$?
+Recall that $\mathbf{u}^* = -\mathbf{R}^{-1} \mathbf{B}^\top \nabla_{\mathbf{x}} V = \lambda \mathbf{R}^{-1} \mathbf{B}^\top \frac{\nabla_{\mathbf{x}} \psi}{\psi}$.
+Applying Girsanov's theorem and Malliavin calculus to differentiate the path integral expectation yields the \textbf{Path Integral Control Theorem} (Kappen, 2005; Theodorou, Buchli, Schaal, 2010).
+
+\begin{theorem}[Path Integral Optimal Control]
+Let $\{\tau^{(k)}\}_{k=1}^K$ be $K$ independent stochastic trajectories sampled from the passive (uncontrolled) physical dynamics forward in time from $\mathbf{x}(t) = \mathbf{x}$, driven by Brownian noise realizations $d\mathbf{W}_t^{(k)}$.
+The optimal continuous control action is the Boltzmann-weighted expectation:
+\begin{equation}
+\mathbf{u}^*(\mathbf{x}, t) = \lim_{K \to \infty} \sum_{k=1}^K w(\tau^{(k)}) \mathbf{u}_{\text{sample}}(\tau^{(k)}),
+\end{equation}
+where the trajectory weights $w(\tau^{(k)})$ are normalized Boltzmann probabilities:
+\begin{equation}
+w(\tau^{(k)}) = \frac{\exp\left( -\frac{1}{\lambda} S[\tau^{(k)}] \right)}{\sum_{j=1}^K \exp\left( -\frac{1}{\lambda} S[\tau^{(j)}] \right)},
+\end{equation}
+and $\mathbf{u}_{\text{sample}}(\tau^{(k)}) = \boldsymbol{\sigma} \frac{d\mathbf{W}_t^{(k)}}{dt}$.
+\end{theorem}
+
+\begin{remark}[RL Without Value Functions or Neural Networks]
+This theorem is monumental. It proves that continuous optimal control in arbitrary non-linear potential landscapes $q(\mathbf{x})$ can be computed \textbf{without ever approximating a value function, training a neural network, or performing dynamic programming!}
+The agent simply simulates thousands of forward stochastic trajectories on GPUs in parallel, evaluates their physical costs, computes their Boltzmann weights $w(\tau)$, and executes the weighted average control vector. This constitutes the foundation of modern Model Predictive Path Integral (MPPI) control used in autonomous racing, humanoid robotics, and aerospace guidance.
+\end{remark}
+
+---
+
+\section{Pedagogical Case Study: The Double-Integrator (Inertial Particle)}
+
+To ground the entire mathematical theory in an exact mechanical calculation, we solve the optimal control of a unit-mass particle in 1D space ($m=1$).
+
+\subsection{Physical Equations of Motion}
+
+By Newton's second law: $\ddot{x} = u$, where $x$ is position and $u$ is external force.
+In state-space form, let $\mathbf{x} = (x, v)^\top \in \mathbb{R}^2$, where $v = \dot{x}$:
+\begin{equation}
+\dot{\mathbf{x}} = \begin{pmatrix} \dot{x} \\ \dot{v} \end{pmatrix} = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix} \begin{pmatrix} x \\ v \end{pmatrix} + \begin{pmatrix} 0 \\ 1 \end{pmatrix} u.
+\end{equation}
+Thus:
+\begin{equation}
+\mathbf{A} = \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix}, \quad \mathbf{B} = \begin{pmatrix} 0 \\ 1 \end{pmatrix}.
+\end{equation}
+
+We specify the performance cost: penalize positional deflection with weight $q > 0$ and control effort with weight $r > 0$:
+\begin{equation}
+\mathbf{Q} = \begin{pmatrix} q & 0 \\ 0 & 0 \end{pmatrix}, \quad R = r > 0.
+\end{equation}
+
+\subsection{Closed-Form Radical Solution of the Algebraic Riccati Equation}
+
+Let the symmetric positive definite Riccati matrix be:
+\begin{equation}
+\mathbf{P} = \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix}.
+\end{equation}
+We evaluate each term in the continuous ARE: $\mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} - \mathbf{P} \mathbf{B} R^{-1} \mathbf{B}^\top \mathbf{P} + \mathbf{Q} = \mathbf{0}$.
+\begin{enumerate}
+    \item \textbf{Drift Coupling Matrix $\mathbf{P} \mathbf{A}$:}
+    \begin{equation}
+    \mathbf{P} \mathbf{A} = \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix} \begin{pmatrix} 0 & 1 \\ 0 & 0 \end{pmatrix} = \begin{pmatrix} 0 & P_{11} \\ 0 & P_{12} \end{pmatrix}.
+    \end{equation}
+    Adding its transpose:
+    \begin{equation}
+    \mathbf{A}^\top \mathbf{P} + \mathbf{P} \mathbf{A} = \begin{pmatrix} 0 & 0 \\ P_{11} & P_{12} \end{pmatrix} + \begin{pmatrix} 0 & P_{11} \\ 0 & P_{12} \end{pmatrix} = \begin{pmatrix} 0 & P_{11} \\ P_{11} & 2 P_{12} \end{pmatrix}.
+    \end{equation}
+    \item \textbf{Control Actuation Term $\mathbf{P} \mathbf{B} R^{-1} \mathbf{B}^\top \mathbf{P}$:}
+    \begin{equation}
+    \mathbf{P} \mathbf{B} = \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix} \begin{pmatrix} 0 \\ 1 \end{pmatrix} = \begin{pmatrix} P_{12} \\ P_{22} \end{pmatrix}.
+    \end{equation}
+    Multiplying by $R^{-1} = \frac{1}{r}$ and $(\mathbf{P}\mathbf{B})^\top$:
+    \begin{equation}
+    \mathbf{P} \mathbf{B} R^{-1} \mathbf{B}^\top \mathbf{P} = \frac{1}{r} \begin{pmatrix} P_{12} \\ P_{22} \end{pmatrix} \begin{pmatrix} P_{12} & P_{22} \end{pmatrix} = \frac{1}{r} \begin{pmatrix} P_{12}^2 & P_{12} P_{22} \\ P_{12} P_{22} & P_{22}^2 \end{pmatrix}.
+    \end{equation}
+\end{enumerate}
+
+Now assemble the Riccati equation element by element:
+\begin{align}
+(1, 1) \text{ entry:} \quad & 0 - \frac{1}{r} P_{12}^2 + q = 0 \implies P_{12}^2 = q r \implies P_{12} = \sqrt{q r}. \\
+(1, 2) \text{ entry:} \quad & P_{11} - \frac{1}{r} P_{12} P_{22} = 0 \implies P_{11} = \frac{1}{r} P_{12} P_{22} = \sqrt{\frac{q}{r}} P_{22}. \\
+(2, 2) \text{ entry:} \quad & 2 P_{12} - \frac{1}{r} P_{22}^2 = 0 \implies P_{22}^2 = 2 r P_{12} = 2 r \sqrt{q r} = 2 \sqrt{q r^3}.
+\end{align}
+Taking the positive square root for $P_{22}$:
+\begin{equation}
+P_{22} = \left( 2 \sqrt{q r^3} \right)^{1/2} = \sqrt{2} q^{1/4} r^{3/4}.
+\end{equation}
+Now determine $P_{11}$:
+\begin{equation}
+P_{11} = \sqrt{\frac{q}{r}} \left( \sqrt{2} q^{1/4} r^{3/4} \right) = \sqrt{2} q^{3/4} r^{1/4}.
+\end{equation}
+
+Thus, the exact analytical Riccati matrix is:
+\begin{equation}
+\mathbf{P} = \begin{pmatrix} \sqrt{2} q^{3/4} r^{1/4} & \sqrt{q r} \\ \sqrt{q r} & \sqrt{2} q^{1/4} r^{3/4} \end{pmatrix}.
+\end{equation}
+
+\subsection{Optimal Feedback Gain and Closed-Loop Damping}
+
+The optimal continuous feedback gain vector $\mathbf{K} = R^{-1} \mathbf{B}^\top \mathbf{P}$ is:
+\begin{equation}
+\mathbf{K} = \frac{1}{r} \begin{pmatrix} 0 & 1 \end{pmatrix} \begin{pmatrix} P_{11} & P_{12} \\ P_{12} & P_{22} \end{pmatrix} = \frac{1}{r} \begin{pmatrix} P_{12} & P_{22} \end{pmatrix} = \begin{pmatrix} \frac{\sqrt{q r}}{r} & \frac{\sqrt{2} q^{1/4} r^{3/4}}{r} \end{pmatrix} = \begin{pmatrix} \sqrt{\frac{q}{r}} & \sqrt{2 \sqrt{\frac{q}{r}}} \end{pmatrix}.
+\end{equation}
+Defining the characteristic frequency $\omega_n \equiv \left( \frac{q}{r} \right)^{1/4}$:
+\begin{equation}
+\mathbf{K} = \begin{pmatrix} \omega_n^2 & \sqrt{2} \omega_n \end{pmatrix}.
+\end{equation}
+The optimal feedback control law is:
+\begin{equation}
+u^*(x, v) = -\mathbf{K} \mathbf{x} = -\omega_n^2 x - \sqrt{2} \omega_n v.
+\end{equation}
+
+Substitute $u^*(x, v)$ back into Newton's second law $\ddot{x} = u$:
+\begin{equation}
+\ddot{x} + \sqrt{2} \omega_n \dot{x} + \omega_n^2 x = 0.
+\end{equation}
+Compare this to the standard second-order damped harmonic oscillator:
+\begin{equation}
+\ddot{x} + 2 \zeta \omega_n \dot{x} + \omega_n^2 x = 0.
+\end{equation}
+The damping ratio $\zeta$ is:
+\begin{equation}
+2 \zeta \omega_n = \sqrt{2} \omega_n \implies \zeta = \frac{1}{\sqrt{2}} \approx 0.7071!
+\end{equation}
+
+\begin{remark}[The Universal Damping Ratio of LQR]
+This is an astonishing universal result in mathematical physics. For any double-integrator system, regardless of the numerical values of the state penalty $q$ or control penalty $r$, the optimal continuous LQR controller \textbf{always chooses a damping ratio of $\zeta = 1/\sqrt{2}$}!
+In engineering and acoustics, $\zeta = 1/\sqrt{2}$ is known as the \textbf{Butterworth filter damping}: it achieves maximally flat frequency response in the passband with the fastest possible rise time and zero resonant peaking. The HJB equation derived this optimal physical damping directly from first principles!
+\end{remark}
+
+---
+
+\section{Summary \& Complete Stage 10 Capstone Synthesis}
+
+In this fifth and culminating treatise of Stage 10, we have achieved a complete synthesis of continuous optimal control, analytical mechanics, and reinforcement learning:
+\begin{enumerate}
+    \item We took the infinitesimal continuous-time limit $\Delta t \to 0$ of Bellman's optimality principle, deriving the continuous \textbf{Hamilton-Jacobi-Bellman (HJB) Equation}.
+    \item We established the formal mathematical isomorphism to \textbf{classical analytical mechanics}, identifying the value function with Hamilton's principal function and the optimal costate with canonical momentum, and showing that Pontryagin's Maximum Principle corresponds to Hamilton's canonical equations with viscous discount damping.
+    \item We addressed non-differentiability and caustics using the \textbf{Crandall-Lions theory of Viscosity Solutions}, proving that physical vanishing viscosity selects the unique entropy solution.
+    \item We solved the \textbf{Linear Quadratic Regulator (LQR)} in closed form, deriving the Continuous Algebraic Riccati Equation (ARE) and proving that LQR optimal control universally enforces a Butterworth damping ratio of $\zeta = 1/\sqrt{2}$.
+    \item We extended HJB to stochastic systems via \textbf{It\^o calculus}, showing that Brownian thermal noise acts as physical viscosity smoothing the value landscape.
+    \item We linearized the non-linear HJB equation via the \textbf{Cole-Hopf transformation}, establishing Emanuel Todorov's linearly solvable MDPs.
+    \item We formulated \textbf{Feynman-Kac Path Integral Optimal Control}, proving that optimal continuous control policies can be computed without neural networks or value iteration via Boltzmann-weighted path integrals over forward Brownian trajectories.
+\end{enumerate}
+
+With the completion of Lecture 10.5, the theoretical lecture sequence of the entire 11-stage curriculum (Stages 0 through 10) is fully established!
+
+\end{document}

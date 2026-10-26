@@ -1,0 +1,140 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumerate}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 4: Probabilistic Graphical Models \& Information Geometry} \\ 
+\large \textbf{Analytical Problem Set 4: Exponential Families, d-Separation, and Exact Inference}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This problem set tests theoretical mastery of exponential families, information geometry, directed separation (d-separation), undirected Markov Random Fields, the Hammersley-Clifford theorem, and exact message-passing inference. Problems emphasize rigorous derivations from first principles, thermodynamic analogies, and geometric coordinate invariance.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{problem}[The Dirichlet Distribution in Canonical Form and Trigamma Geometry]
+The Dirichlet distribution $\operatorname{Dir}(\boldsymbol{\alpha})$ on the probability simplex $\Delta^{K-1} = \{ \mathbf{x} \in \mathbb{R}^K \mid x_k > 0, \; \sum_{k=1}^K x_k = 1 \}$ has probability density:
+\begin{equation}
+p(\mathbf{x} \mid \boldsymbol{\alpha}) = \frac{\Gamma\left( \sum_{k=1}^K \alpha_k \right)}{\prod_{k=1}^K \Gamma(\alpha_k)} \prod_{k=1}^K x_k^{\alpha_k - 1}, \quad \alpha_k > 0.
+\end{equation}
+\begin{enumerate}[(a)]
+    \item Express $p(\mathbf{x} \mid \boldsymbol{\alpha})$ in the canonical exponential family form:
+    \begin{equation}
+    p(\mathbf{x} \mid \boldsymbol{\theta}) = \exp\left( \boldsymbol{\theta}^\top \mathbf{u}(\mathbf{x}) - A(\boldsymbol{\theta}) \right),
+    \end{equation}
+    with respect to base measure $d\nu(\mathbf{x}) = \delta(1 - \sum x_k) \prod_{k=1}^K \frac{dx_k}{x_k}$.
+    Identify the natural parameter vector $\boldsymbol{\theta}$, sufficient statistics $\mathbf{u}(\mathbf{x})$, and the log-partition function $A(\boldsymbol{\theta})$.
+    \item Using the digamma function $\psi(z) \triangleq \frac{d}{dz} \ln \Gamma(z)$, compute the gradient $\nabla_{\boldsymbol{\theta}} A(\boldsymbol{\theta})$ and deduce the exact formula for the expected sufficient statistics $\mathbb{E}[\ln x_k]$.
+    \item Compute the Fisher Information Matrix $\mathbf{I}(\boldsymbol{\theta}) = \nabla_{\boldsymbol{\theta}}^2 A(\boldsymbol{\theta})$ in terms of the trigamma function $\psi_1(z) \triangleq \frac{d^2}{dz^2} \ln \Gamma(z)$.
+    Show that the off-diagonal entries are strictly negative, and prove that $\mathbf{I}(\boldsymbol{\theta})$ is strictly positive definite.
+    \item Formulate the Legendre-Fenchel conjugate $A^*(\boldsymbol{\mu})$ and verify that it equals the negative Shannon-Boltzmann entropy up to base measure constants.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Cramér-Rao Uncertainty and Invariant Natural Gradients]
+Consider parameter estimation on a $d$-dimensional multivariate Gaussian $\mathcal{N}(\boldsymbol{\mu}, \mathbf{\Sigma})$ where covariance $\mathbf{\Sigma} \succ \mathbf{0}$ is known, but mean $\boldsymbol{\mu} \in \mathbb{R}^d$ is unknown.
+\begin{enumerate}[(a)]
+    \item Compute the score function $\mathbf{s}(\mathbf{x}; \boldsymbol{\mu})$ and prove that the Fisher Information Matrix is $\mathbf{I}(\boldsymbol{\mu}) = \mathbf{\Sigma}^{-1}$.
+    \item Let $\hat{\boldsymbol{\mu}}(\mathbf{x}_1, \dots, \mathbf{x}_N) = \frac{1}{N} \sum_{i=1}^N \mathbf{x}_i$ be the empirical sample mean.
+    Compute the covariance matrix $\operatorname{Cov}[\hat{\boldsymbol{\mu}}]$ and prove that $\hat{\boldsymbol{\mu}}$ achieves the multi-sample Cramér-Rao lower bound with exact equality for all sample sizes $N \ge 1$.
+    \item Suppose we minimize a quadratic loss $\mathcal{L}(\boldsymbol{\mu}) = \frac{1}{2} (\boldsymbol{\mu} - \mathbf{y})^\top \mathbf{W} (\boldsymbol{\mu} - \mathbf{y})$ where $\mathbf{W} \succ \mathbf{0}$.
+    Write down the standard Euclidean gradient descent update with step size $\eta$.
+    Then, write down Amari's natural gradient update.
+    \item Let $\mathbf{A} \in \mathbb{R}^{d \times d}$ be an invertible matrix, and define new coordinates $\boldsymbol{\phi} \triangleq \mathbf{A} \boldsymbol{\mu}$.
+    Show explicitly that Euclidean gradient descent in $\boldsymbol{\phi}$-space generates a trajectory that is physically different from the $\boldsymbol{\mu}$-space trajectory, whereas the natural gradient trajectory is strictly invariant under $\mathbf{A}$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[d-Separation, Moralization, and Causal Identifiability]
+Consider a Directed Acyclic Graph $G = (V, E)$ over six random variables $V = \{Z_1, Z_2, X, M, Y, U\}$:
+\begin{equation}
+Z_1 \longrightarrow X, \quad Z_1 \longrightarrow Z_2 \longrightarrow Y, \quad X \longrightarrow M \longrightarrow Y, \quad U \longrightarrow X, \quad U \longrightarrow Y,
+\end{equation}
+where $U$ is an unobserved latent variable.
+\begin{enumerate}[(a)]
+    \item Draw the DAG $G$.
+    Write out the joint probability factorization $p(z_1, z_2, x, m, y, u)$.
+    \item For each of the following conditional independence statements, determine whether it holds using the d-separation criterion:
+    \begin{enumerate}[(i)]
+        \item $Z_1 \perp Y \mid \emptyset$
+        \item $Z_1 \perp Y \mid \{X, Z_2\}$
+        \item $X \perp Y \mid \{M, Z_2\}$
+        \item $Z_1 \perp U \mid X$
+    \end{enumerate}
+    \item Construct the ancestral subgraph $G_{\operatorname{An}(S)}$ for $S = \{X, Y, Z_1, Z_2\}$ and moralize it into $G_{\operatorname{An}(S)}^m$.
+    Verify Theorem~\ref{thm:lauritzen_spiegelhalter} by confirming that graph separation in $G_{\operatorname{An}(S)}^m$ yields the exact same independencies as d-separation in $G$.
+    \item We seek to evaluate the causal effect of $X$ on $Y$, denoted $p(y \mid \operatorname{do}(X = x))$.
+    Does the set $\{Z_1, Z_2\}$ satisfy the Backdoor Criterion relative to $(X, Y)$? Explain why or why not.
+    Does the variable $M$ satisfy the Frontdoor Criterion?
+    Derive the exact adjustment formula that computes $p(y \mid \operatorname{do}(x))$ purely from observational data.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[The Grimmett Counterexample to Hammersley-Clifford without Positivity]
+Consider the 4-cycle graph $C_4$ on four binary variables $x_1, x_2, x_3, x_4 \in \{0, 1\}$ with edges:
+\begin{equation}
+E = \{ \{1, 2\}, \{2, 3\}, \{3, 4\}, \{4, 1\} \}.
+\end{equation}
+Let $p(\mathbf{x})$ assign probability $1/8$ to the 8 configurations:
+\begin{align}
+\mathcal{S} = \Big\{ &(0, 0, 0, 0), \; (1, 0, 0, 0), \; (1, 1, 0, 0), \; (1, 1, 1, 0), \nonumber \\
+&(0, 0, 0, 1), \; (0, 0, 1, 1), \; (0, 1, 1, 1), \; (1, 1, 1, 1) \Big\},
+\end{align}
+and probability 0 to all other 8 configurations.
+\begin{enumerate}[(a)]
+    \item Verify that $p(\mathbf{x})$ satisfies the Pairwise Markov property:
+    \begin{equation}
+    x_1 \perp x_3 \mid (x_2, x_4) \quad \text{and} \quad x_2 \perp x_4 \mid (x_1, x_3).
+    \end{equation}
+    \item Assume for contradiction that $p(\mathbf{x})$ factorizes over the maximal cliques (edges) of $C_4$:
+    \begin{equation}
+    p(\mathbf{x}) = \psi_{12}(x_1, x_2) \, \psi_{23}(x_2, x_3) \, \psi_{34}(x_3, x_4) \, \psi_{41}(x_4, x_1).
+    \end{equation}
+    Evaluate the ratio $\frac{p(1, 0, 0, 0) p(0, 1, 0, 0)}{p(0, 0, 0, 0) p(1, 1, 0, 0)}$ and deduce a contradiction showing that no such clique potentials exist.
+    \item In the language of statistical physics, interpret why deterministic hard-core constraints ($p(\mathbf{x}) = 0$) create infinite energy barriers that prevent global energy functions from decomposing into sum-of-clique interactions.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Exact Message Passing and Junction Tree on the Diamond Graph]
+Consider an undirected Markov Random Field on four binary variables $x_1, x_2, x_3, x_4 \in \{0, 1\}$ with diamond topology:
+\begin{equation}
+E = \{ \{1, 2\}, \{1, 3\}, \{2, 4\}, \{3, 4\} \}.
+\end{equation}
+Let the pairwise potential functions be given by symmetric ferromagnetic Ising bonds:
+\begin{equation}
+\psi_{ij}(x_i, x_j) = \exp\left( J (2x_i - 1)(2x_j - 1) \right), \quad \forall \{i, j\} \in E.
+\end{equation}
+\begin{enumerate}[(a)]
+    \item Explain why the standard Sum-Product algorithm cannot be applied directly to this graph without approximation.
+    \item Triangulate the graph by adding chord $\{2, 3\}$.
+    Identify all maximal cliques $\mathcal{C}$ of the triangulated graph and compute its treewidth.
+    \item Construct the Junction Tree $\mathcal{T}$ and write down the separator potential.
+    \item Formulate the two-pass Hugin message passing updates on the Junction Tree to evaluate the exact marginal $p(x_4)$.
+    Compare your result with exact variable elimination summing out $x_1, x_2, x_3$ sequentially.
+\end{enumerate}
+\end{problem}
+
+\end{document}

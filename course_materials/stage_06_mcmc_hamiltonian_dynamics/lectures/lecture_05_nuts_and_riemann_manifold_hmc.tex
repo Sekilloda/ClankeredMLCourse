@@ -1,0 +1,750 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{exercise}[theorem]{Analytical Exercise}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Stage 6: Markov Chain Monte Carlo \& Symplectic Phase Space Dynamics} \\ 
+\large \textbf{Lecture 6.5: The No-U-Turn Sampler (NUTS) and Riemann Manifold HMC}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This lecture provides an exhaustive, mathematically rigorous exposition of modern automated Hamiltonian Monte Carlo, focusing on adaptive trajectory termination and non-Euclidean phase space geometry. We resolve the two fundamental operational bottlenecks of standard HMC: manual tuning of trajectory length $L$ and failure on manifolds with spatially varying curvature. We formalize the U-turn pathology, where over-integration leads to destructive interference and looping orbits, and derive the No-U-Turn Sampler (NUTS) (Hoffman \& Gelman, 2011). We prove how recursive binary tree construction with random forward/backward time integration satisfies detailed balance and time-reversibility under multinomial trajectory sampling. We formalize step size adaptation via Nesterov's primal-dual subgradient dual averaging. We then generalize Hamiltonian mechanics to Riemannian manifolds, establishing Riemann Manifold Hamiltonian Monte Carlo (RMHMC) (Girolami \& Calderhead, 2011) equipped with the expected Fisher information metric $\mathbf{G}(\mathbf{q})$. We derive the resulting non-separable Hamiltonian, establish the implicit generalized leapfrog integrator, analyze fixed-point Picard convergence, and formalize modern geometric diagnostics: symplectic divergence detection and the Energy Bayesian Fraction of Missing Information (E-BFMI).
+\end{abstract}
+
+\tableofcontents
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Physical Scaffolding: Harmonic Orbits and the U-Turn Dilemma}
+\label{sec:physical_scaffolding}
+
+In classical mechanics, the solution to a conservative system with bounded potential energy $U(\mathbf{q})$ consists of closed or quasi-periodic orbits on a compact energy hypersurface $\mathcal{S}_E \subset \mathbb{R}^{2D}$.
+Consider the 1D harmonic oscillator analyzed in Lecture~6.3:
+\begin{equation}
+\label{eq:harmonic_orbit_review}
+q(t) = q_0 \cos(\omega t) + \frac{p_0}{m\omega} \sin(\omega t), \quad p(t) = -m\omega q_0 \sin(\omega t) + p_0 \cos(\omega t).
+\end{equation}
+The distance of the particle from its initial position $q_0$ at time $t$ is:
+\begin{equation}
+\label{eq:distance_harmonic}
+D^2(t) \triangleq (q(t) - q_0)^2.
+\end{equation}
+Differentiating $D^2(t)$ with respect to time:
+\begin{equation}
+\label{eq:distance_derivative}
+\frac{d}{dt} D^2(t) = 2 (q(t) - q_0) \dot{q}(t) = 2 (q(t) - q_0) \frac{p(t)}{m}.
+\end{equation}
+
+Notice the physical behavior across a full oscillation cycle of period $T = \frac{2\pi}{\omega}$:
+\begin{enumerate}
+    \item For $t \in \left(0, \frac{\pi}{\omega}\right)$, $\frac{d}{dt} D^2(t) > 0$: the particle is moving away from its initial position, exploring fresh regions of phase space.
+    \item At $t = \frac{\pi}{\omega}$ (the half-period), the particle reaches maximum displacement, and the velocity reverses: $\dot{q} = 0 \implies \frac{d}{dt} D^2(t) = 0$.
+    \item For $t \in \left(\frac{\pi}{\omega}, \frac{2\pi}{\omega}\right)$, $\frac{d}{dt} D^2(t) < 0$: the particle executes a \textbf{U-Turn}, moving \textit{back toward} its starting position $q_0$!
+    \item At $t = \frac{2\pi}{\omega}$, $q(t) = q_0$: the particle returns exactly to where it started.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.1]
+    % Trajectory ellipse
+    \draw[thick, gray!60] (0, 0) ellipse (3.0cm and 1.8cm);
+
+    % Forward phase (exploration)
+    \draw[->, very thick, blue!80] (-3.0, 0) arc (180:90:3.0cm and 1.8cm);
+    \draw[->, very thick, blue!80] (0, 1.8) arc (90:0:3.0cm and 1.8cm);
+    \node[blue!80] at (0, 2.2) {\textbf{Exploration Phase ($\frac{d}{dt}\|\mathbf{q} - \mathbf{q}_0\|^2 > 0$)}};
+
+    % U-turn point
+    \filldraw[red!80] (3.0, 0) circle (2.5pt);
+    \node[red!80, right] at (3.1, 0) {\textbf{U-Turn Point ($t = \pi/\omega$)}};
+
+    % Return phase (wasted work)
+    \draw[->, very thick, red!80, dashed] (3.0, 0) arc (0:-90:3.0cm and 1.8cm);
+    \draw[->, very thick, red!80, dashed] (0, -1.8) arc (-90:-180:3.0cm and 1.8cm);
+    \node[red!80] at (0, -2.2) {\textbf{Wasted U-Turn Phase ($\frac{d}{dt}\|\mathbf{q} - \mathbf{q}_0\|^2 < 0$)}};
+
+    % Starting point
+    \filldraw[black] (-3.0, 0) circle (2.5pt) node[left] {$\mathbf{q}_0$};
+\end{tikzpicture}
+\caption{The U-turn dilemma in Hamiltonian dynamics. Forward integration initially explores new regions (blue). Once the trajectory passes the half-period (red dot), the distance between endpoints begins contracting, wasting computational effort and driving the particle back to its origin.}
+\label{fig:u_turn_dilemma}
+\end{figure}
+
+This exposes the fundamental tuning flaw of standard HMC:
+If the trajectory length $L$ (or simulation time $\tau = \epsilon L$) is chosen too short, the sampler moves diffusively; if $L$ is chosen too long, the particle completes full orbits, wasting hundreds of costly gradient evaluations only to propose a state nearly identical to the initial state!
+In complex multi-dimensional models with heterogeneous normal mode frequencies $\omega_1 \neq \omega_2 \neq \dots \neq \omega_D$, \textbf{no fixed single trajectory length $L$ can be optimal for all dimensions simultaneously}.
+
+---
+
+\section{The No-U-Turn Sampler (NUTS)}
+\label{sec:nuts_algorithm}
+
+In 2011, Matthew Hoffman and Andrew Gelman introduced the \textbf{No-U-Turn Sampler (NUTS)}, which automates the choice of trajectory length by dynamically terminating the simulation the moment the particle begins turning back on itself.
+
+\subsection{The Continuous-Time U-Turn Stopping Criterion}
+
+Let $\mathbf{q}(t)$ be a Hamiltonian trajectory initialized at $\mathbf{q}(0) = \mathbf{q}_0$.
+The squared Euclidean distance from the origin is $D^2(t) = \|\mathbf{q}(t) - \mathbf{q}_0\|^2$.
+The distance begins contracting when its time derivative becomes negative:
+\begin{equation}
+\label{eq:continuous_uturn_criterion}
+\frac{d}{dt} \|\mathbf{q}(t) - \mathbf{q}_0\|^2 < 0 \iff 2 \left( \mathbf{q}(t) - \mathbf{q}_0 \right)^\top \dot{\mathbf{q}}(t) < 0.
+\end{equation}
+Substituting Hamilton's equation $\dot{\mathbf{q}}(t) = \mathbf{M}^{-1} \mathbf{p}(t)$:
+\begin{equation}
+\label{eq:uturn_momentum_condition}
+\left( \mathbf{q}(t) - \mathbf{q}_0 \right)^\top \mathbf{M}^{-1} \mathbf{p}(t) < 0.
+\end{equation}
+For an isotropic mass matrix $\mathbf{M} = \mathbf{I}$, this simplifies to the elegant geometric condition:
+\begin{equation}
+\label{eq:uturn_vector_dot}
+(\mathbf{q}(t) - \mathbf{q}_0) \cdot \mathbf{p}(t) < 0.
+\end{equation}
+Physical interpretation: The velocity vector $\dot{\mathbf{q}}$ has a negative projection onto the displacement vector $(\mathbf{q}(t) - \mathbf{q}_0)$; the particle has begun folding back toward its starting position.
+
+\subsection{The Challenge of Time-Reversibility and Detailed Balance}
+
+A naive implementation might simply run leapfrog forward in time until condition~\eqref{eq:uturn_vector_dot} is satisfied, and then stop.
+However, \textbf{this destroys detailed balance}!
+If the forward stopping time is $L_f$ steps, running backward from the terminal point might satisfy the stopping criterion in a different number of steps $L_b \neq L_f$, violating time-reversibility.
+
+To preserve microscopic reversibility, NUTS employs a \textbf{Recursive Binary Tree Construction} that grows trajectories both forward and backward in time.
+
+\subsection{Recursive Binary Tree Architecture}
+
+At iteration $t$, NUTS maintains a continuous trajectory segment bounded by a leftmost state $\mathbf{z}^- = (\mathbf{q}^-, \mathbf{p}^-)$ and a rightmost state $\mathbf{z}^+ = (\mathbf{q}^+, \mathbf{p}^+)$.
+Initially, the tree has height $j = 0$ containing a single state: $\mathbf{z}^- = \mathbf{z}^+ = (\mathbf{q}^{(t)}, \mathbf{p}^{(t)})$.
+
+At each recursive doubling level $j \in \{0, 1, 2, \dots\}$:
+\begin{enumerate}
+    \item Choose a direction $v \in \{-1, +1\}$ uniformly at random:
+    \begin{itemize}
+        \item If $v = +1$, grow a new subtree of size $2^j$ forward in time from $\mathbf{z}^+$.
+        \item If $v = -1$, grow a new subtree of size $2^j$ backward in time from $\mathbf{z}^-$.
+    \end{itemize}
+    \item Evaluate the U-turn stopping criterion:
+    The trajectory halts if the endpoints of the global tree or any of its subtrees satisfy the U-turn condition:
+    \begin{equation}
+    \label{eq:nuts_global_uturn}
+    (\mathbf{q}^+ - \mathbf{q}^-) \cdot \mathbf{p}^+ < 0 \quad \text{or} \quad (\mathbf{q}^+ - \mathbf{q}^-) \cdot \mathbf{p}^- < 0.
+    \end{equation}
+    \item If the stopping condition is triggered, or if a numerical divergence occurs, terminate tree growth and sample a state from the generated trajectory.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9, >=latex]
+    % Level 0
+    \filldraw (0, 0) circle (2pt) node[below] {$z_0$};
+    
+    % Level 1
+    \draw[thick, ->] (0, 0) -- (1.5, 0.5) node[right] {$z_1$ ($v=+1$)};
+    
+    % Level 2
+    \draw[thick, ->] (0, 0) -- (-1.5, 0.5) node[left] {$z_{-1}$ ($v=-1$)};
+    \draw[thick, ->] (-1.5, 0.5) -- (-3.0, 0.2) node[left] {$z_{-2}$};
+    
+    % Level 3
+    \draw[thick, dashed, ->] (1.5, 0.5) -- (3.0, 1.2) node[above] {$z_2$ ($v=+1$)};
+    \draw[thick, dashed, ->] (3.0, 1.2) -- (4.2, 1.8) node[above] {$z_3$};
+    \draw[thick, dashed, ->] (4.2, 1.8) -- (5.0, 1.2) node[right] {$z_4$ (\textbf{U-Turn})};
+    
+    % Stopping indicator
+    \draw[red!80, very thick] (4.6, 0.8) -- (5.4, 1.6);
+    \draw[red!80, very thick] (4.6, 1.6) -- (5.4, 0.8);
+    \node[red!80, below] at (5.0, 0.6) {\textbf{Halt: $(\mathbf{q}^+ - \mathbf{q}^-) \cdot \mathbf{p}^+ < 0$}};
+\end{tikzpicture}
+\caption{Recursive binary tree expansion in NUTS. Leapfrog trajectories double in size at each level ($2^j$), randomly extending forward or backward in time until the endpoints $\mathbf{q}^+$ and $\mathbf{q}^-$ begin moving toward each other.}
+\label{fig:nuts_binary_tree}
+\end{figure}
+
+\subsection{Multinomial Trajectory Sampling}
+
+In the original NUTS paper (Hoffman \& Gelman, 2011), candidate states were selected using a continuous slice-sampling variable $u \in [0, \exp(-H(\mathbf{q}_0, \mathbf{p}_0))]$.
+In contemporary probabilistic programming engines (Stan, PyMC, NumPyro), Betancourt (2017) generalized NUTS to \textbf{Multinomial Trajectory Sampling}, which significantly reduces variance.
+
+For every state $\mathbf{z}_i = (\mathbf{q}_i, \mathbf{p}_i)$ visited in the balanced binary tree, compute its unnormalized Gibbs weight:
+\begin{equation}
+\label{eq:multinomial_weight_nuts}
+w_i \triangleq \exp\left( -H(\mathbf{q}_i, \mathbf{p}_i) \right) = \exp\left( -\left[ U(\mathbf{q}_i) + \frac{1}{2}\mathbf{p}_i^\top \mathbf{M}^{-1}\mathbf{p}_i \right] \right).
+\end{equation}
+When merging two subtrees $\mathcal{T}_{\text{left}}$ and $\mathcal{T}_{\text{right}}$ with total weights $W_{\text{left}} = \sum_{i \in \mathcal{T}_{\text{left}}} w_i$ and $W_{\text{right}} = \sum_{j \in \mathcal{T}_{\text{right}}} w_j$, the candidate state $\mathbf{z}^*$ is chosen according to:
+\begin{equation}
+\label{eq:subtree_multinomial_choice}
+\mathbf{z}^* = \begin{cases}
+\mathbf{z}^*_{\text{left}}, & \text{with probability } \frac{W_{\text{left}}}{W_{\text{left}} + W_{\text{right}}}, \\
+\mathbf{z}^*_{\text{right}}, & \text{with probability } \frac{W_{\text{right}}}{W_{\text{left}} + W_{\text{right}}}.
+\end{cases}
+\end{equation}
+Because the selection probability along the trajectory is strictly proportional to $\exp(-H(\mathbf{z}))$, multinomial sampling identically satisfies detailed balance and completely eliminates the rejection step!
+
+---
+
+\section{Step Size Adaptation via Nesterov's Dual Averaging}
+\label{sec:dual_averaging}
+
+While NUTS automates the trajectory length $L$, the numerical step size $\epsilon$ must still be tuned.
+If $\epsilon$ is too small, integration is slow; if $\epsilon$ is too large, the integrator destabilizes.
+NUTS tunes $\epsilon$ during the warmup phase using \textbf{Nesterov's Primal-Dual Subgradient Method} (Dual Averaging) (Nesterov, 2009; Hoffman \& Gelman, 2011).
+
+\subsection{Dual Averaging Formulation}
+
+Let $\delta \in (0, 1)$ denote the desired target acceptance rate (typically $\delta = 0.80$).
+At MCMC iteration $m$, let $\bar{\alpha}_m$ be the average acceptance probability across all leapfrog steps generated in the binary tree:
+\begin{equation}
+\label{eq:mean_alpha_tree}
+\bar{\alpha}_m \triangleq \frac{1}{|\mathcal{T}_m|} \sum_{i \in \mathcal{T}_m} \min\left(1, \exp(-\Delta H_i)\right).
+\end{equation}
+We define the error statistic at step $m$:
+\begin{equation}
+\label{eq:dual_averaging_error}
+H_m \triangleq \delta - \bar{\alpha}_m.
+\end{equation}
+If $\bar{\alpha}_m < \delta$ (acceptance too low, steps too large), $H_m > 0$, signaling that $\epsilon$ must decrease.
+If $\bar{\alpha}_m > \delta$ (acceptance too high, steps too small), $H_m < 0$, signaling that $\epsilon$ can increase.
+
+The log-step-size update equations are:
+\begin{align}
+\bar{H}_m &= \left( 1 - \frac{1}{m + t_0} \right) \bar{H}_{m-1} + \frac{1}{m + t_0} (\delta - \bar{\alpha}_m), \label{eq:running_error_da} \\
+\ln \epsilon_{m+1} &= \mu - \frac{\sqrt{m}}{\gamma} \bar{H}_m, \label{eq:log_epsilon_update} \\
+\ln \bar{\epsilon}_{m+1} &= m^{-\kappa} \ln \epsilon_{m+1} + (1 - m^{-\kappa}) \ln \bar{\epsilon}_m, \label{eq:running_avg_epsilon}
+\end{align}
+where hyper-parameters are conventionally set to:
+\begin{equation}
+\mu \triangleq \ln(10 \epsilon_0), \quad \gamma = 0.05, \quad t_0 = 10, \quad \kappa = 0.75.
+\end{equation}
+
+\begin{proposition}[Convergence of Dual Averaging]
+As warmup iterations $m \to \infty$, the running smoothed estimate $\bar{\epsilon}_m$ converges almost surely to the unique optimal step size $\epsilon^*$ satisfying:
+\begin{equation}
+\label{eq:da_convergence_limit}
+\mathbb{E}\left[ \bar{\alpha}(\epsilon^*) \right] = \delta.
+\end{equation}
+\end{proposition}
+At the conclusion of the warmup phase, adaptation is frozen, and $\bar{\epsilon}$ is held fixed for all subsequent stationary sampling.
+
+---
+
+\section{Riemann Manifold Hamiltonian Monte Carlo (RMHMC)}
+\label{sec:rmhmc}
+
+In models where target curvature varies widely across the state space (such as Neal's Funnel, hierarchical models, or deep neural networks), any uniform, position-independent mass matrix $\mathbf{M}$ is fundamentally inadequate.
+Mark Girolami and Ben Calderhead (2011) resolved this by reformulating Hamiltonian Monte Carlo on a \textbf{Riemannian Manifold}.
+
+\subsection{Differential Geometry and the Metric Tensor}
+
+Let the configuration space $\mathcal{M} = \mathbb{R}^D$ be equipped with a smooth, position-dependent \textbf{Riemannian Metric Tensor} $\mathbf{G}(\mathbf{q}) \succ \mathbf{0}$, which defines the local infinitesimal distance element:
+\begin{equation}
+\label{eq:riemannian_line_element}
+ds^2 = d\mathbf{q}^\top \mathbf{G}(\mathbf{q}) \, d\mathbf{q} = \sum_{i=1}^D \sum_{j=1}^D G_{ij}(\mathbf{q}) \, dq_i \, dq_j.
+\end{equation}
+In information geometry (Amari, 2000), the natural invariant metric on probability distributions is the \textbf{Fisher-Rao Information Metric}.
+For a Bayesian model with likelihood $p(\mathcal{D} \mid \mathbf{q})$ and Gaussian prior $\mathcal{N}(\mathbf{0}, \boldsymbol{\Sigma}_0)$:
+\begin{equation}
+\label{eq:fisher_metric_tensor}
+\mathbf{G}(\mathbf{q}) \triangleq \mathbf{I}_{\text{Fisher}}(\mathbf{q}) + \boldsymbol{\Sigma}_0^{-1} = -\mathbb{E}_{\mathcal{D} \mid \mathbf{q}}\left[ \nabla_{\mathbf{q}}^2 \ln p(\mathcal{D} \mid \mathbf{q}) \right] + \boldsymbol{\Sigma}_0^{-1}.
+\end{equation}
+The metric tensor $\mathbf{G}(\mathbf{q})$ locally stretches coordinates in directions of low curvature and compresses coordinates in directions of high curvature, effectively \textbf{rendering the geometry locally isotropic everywhere}!
+
+\subsection{The Non-Separable Riemannian Hamiltonian}
+
+On a Riemannian manifold, the differential volume element is:
+\begin{equation}
+\label{eq:riemann_volume_element}
+d\mu(\mathbf{q}) = \sqrt{\det \mathbf{G}(\mathbf{q})} \, d\mathbf{q}.
+\end{equation}
+The target probability density with respect to the Lebesgue measure is:
+\begin{equation}
+\label{eq:target_riemann_density}
+p(\mathbf{q}) \propto \exp\left( -U(\mathbf{q}) \right).
+\end{equation}
+We now define the auxiliary momentum distribution conditioned on position:
+\begin{equation}
+\label{eq:momentum_cond_riemann}
+\mathbf{p} \mid \mathbf{q} \sim \mathcal{N}\left( \mathbf{0}, \; \mathbf{G}(\mathbf{q}) \right) \implies p(\mathbf{p} \mid \mathbf{q}) = \frac{1}{(2\pi)^{D/2} \sqrt{\det \mathbf{G}(\mathbf{q})}} \exp\left( -\frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \mathbf{p} \right).
+\end{equation}
+The joint phase space probability density is:
+\begin{align}
+p(\mathbf{q}, \mathbf{p}) &= p(\mathbf{q}) \, p(\mathbf{p} \mid \mathbf{q}) \nonumber \\
+&\propto \exp(-U(\mathbf{q})) \cdot \frac{1}{\sqrt{\det \mathbf{G}(\mathbf{q})}} \exp\left( -\frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \mathbf{p} \right) \nonumber \\
+&= \exp\left( -\left[ U(\mathbf{q}) + \frac{1}{2} \ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \mathbf{p} \right] \right). \label{eq:rmhmc_joint_density}
+\end{align}
+
+\begin{definition}[Riemannian Hamiltonian]
+The total Hamiltonian for RMHMC is:
+\begin{equation}
+\label{eq:riemann_hamiltonian_def}
+H(\mathbf{q}, \mathbf{p}) \triangleq U(\mathbf{q}) + \frac{1}{2} \ln \det \mathbf{G}(\mathbf{q}) + \frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \mathbf{p} \triangleq U_{\text{eff}}(\mathbf{q}) + K(\mathbf{q}, \mathbf{p}).
+\end{equation}
+\end{definition}
+
+Notice the critical distinction from Euclidean HMC:
+The kinetic energy $K(\mathbf{q}, \mathbf{p}) = \frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{q})^{-1} \mathbf{p}$ is \textbf{non-separable}—it depends explicitly on position $\mathbf{q}$!
+Geometrically, the particle is moving along \textbf{geodesics} of the curved manifold $(\mathcal{M}, \mathbf{G}(\mathbf{q}))$, with equations of motion governed by the \textbf{Christoffel symbols of the second kind}:
+\begin{equation}
+\label{eq:christoffel_symbols}
+\Gamma_{jk}^i \triangleq \frac{1}{2} \sum_{l=1}^D G^{il} \left( \frac{\partial G_{jl}}{\partial q_k} + \frac{\partial G_{kl}}{\partial q_j} - \frac{\partial G_{jk}}{\partial q_l} \right).
+\end{equation}
+
+---
+
+\section{Symplectic Integration of Non-Separable Hamiltonians}
+\label{sec:implicit_integrator}
+
+Because the Hamiltonian $H(\mathbf{q}, \mathbf{p})$ is non-separable, standard explicit Leapfrog fails completely:
+Updating $\mathbf{p}$ requires $\nabla_{\mathbf{q}} K(\mathbf{q}, \mathbf{p})$, which depends on $\mathbf{p}$; updating $\mathbf{q}$ requires $\nabla_{\mathbf{p}} K(\mathbf{q}, \mathbf{p})$, which depends on $\mathbf{q}$.
+
+To preserve symplecticity and time-reversibility, RMHMC requires the \textbf{Generalized Leapfrog Integrator} (an implicit midpoint symplectic method).
+
+\subsection{The Generalized Leapfrog Algorithm}
+
+Each step of the Generalized Leapfrog integrator solves implicit, coupled algebraic equations:
+
+\begin{align}
+\mathbf{p}\left(t + \frac{\epsilon}{2}\right) &= \mathbf{p}(t) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right) \right), \label{eq:implicit_kick_1} \\
+\mathbf{q}(t + \epsilon) &= \mathbf{q}(t) + \frac{\epsilon}{2} \left[ \nabla_{\mathbf{p}} H\left(\mathbf{q}(t), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right)\right) + \nabla_{\mathbf{p}} H\left(\mathbf{q}(t + \epsilon), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right)\right) \right], \label{eq:implicit_drift} \\
+\mathbf{p}(t + \epsilon) &= \mathbf{p}\left(t + \frac{\epsilon}{2}\right) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t + \epsilon), \; \mathbf{p}\left(t + \frac{\epsilon}{2}\right) \right). \label{eq:implicit_kick_2}
+\end{align}
+
+\subsection{Fixed-Point Picard Iteration}
+
+Equations~\eqref{eq:implicit_kick_1} and \eqref{eq:implicit_drift} are implicit: the unknown variable appears on both the left and right sides.
+They are solved numerically via \textbf{Picard Fixed-Point Iteration}.
+For Equation~\eqref{eq:implicit_kick_1}:
+\begin{enumerate}
+    \item Initialize $\mathbf{p}^{(0)} = \mathbf{p}(t)$.
+    \item Iterate: $\mathbf{p}^{(k+1)} = \mathbf{p}(t) - \frac{\epsilon}{2} \nabla_{\mathbf{q}} H\left( \mathbf{q}(t), \mathbf{p}^{(k)} \right)$.
+    \item Halt when $\|\mathbf{p}^{(k+1)} - \mathbf{p}^{(k)}\|_\infty < \text{tol} \approx 10^{-12}$.
+\end{enumerate}
+By the Banach Fixed-Point Theorem, for sufficiently small $\epsilon$, the operator is a contraction mapping that converges exponentially fast to machine precision.
+Solving these implicit equations guarantees that Generalized Leapfrog is \textbf{strictly symplectic and time-reversible}, maintaining high acceptance rates even across pathological funnels!
+
+---
+
+\section{Modern Advanced MCMC Diagnostics}
+\label{sec:advanced_diagnostics}
+
+Contemporary Bayesian inference utilizes specialized geometric diagnostics to audit HMC and NUTS performance.
+
+\subsection{Symplectic Divergence Diagnostics}
+
+A \textbf{Divergence} occurs when the numerical leapfrog trajectory encounters a region of extreme curvature (such as the tip of Neal's Funnel) where the true flow is non-linear and $\epsilon$ exceeds the local stability limit $\frac{2}{\sqrt{\lambda_{\max}}}$.
+When this occurs:
+\begin{equation}
+\label{eq:divergence_condition_num}
+\Delta H = H(\mathbf{q}^*, \mathbf{p}^*) - H(\mathbf{q}, \mathbf{p}) > \Delta H_{\text{threshold}} \approx 1000.
+\end{equation}
+The numerical integrator violently de-orbits.
+In modern MCMC engines, every iteration where $\Delta H > 1000$ is flagged as a \textbf{divergent transition}.
+If even a single divergence occurs in stationary sampling, the chain is deemed invalid: the posterior estimates are biased because the sampler is systematically repelled from high-curvature regions.
+
+\subsection{The Energy Bayesian Fraction of Missing Information (E-BFMI)}
+
+Michael Betancourt (2016) introduced the \textbf{Energy Bayesian Fraction of Missing Information (E-BFMI)} to diagnose inadequate momentum thermalization.
+
+Let $E_i \triangleq H(\mathbf{q}_i, \mathbf{p}_i)$ be the total energy at MCMC sample $i$.
+The sample variance of energy measures the width of the marginal energy distribution:
+\begin{equation}
+\label{eq:energy_marginal_variance}
+\operatorname{Var}(E) = \frac{1}{N - 1} \sum_{i=1}^N \left( E_i - \bar{E} \right)^2.
+\end{equation}
+The sample variance of energy transitions measures how effectively momentum refreshment explores across energy levels:
+\begin{equation}
+\label{eq:energy_transition_variance}
+\operatorname{Var}(\Delta E) = \frac{1}{N - 1} \sum_{i=1}^{N-1} \left( E_{i+1} - E_i \right)^2.
+\end{equation}
+
+\begin{definition}[E-BFMI]
+The \textbf{Energy Bayesian Fraction of Missing Information} is defined as:
+\begin{equation}
+\label{eq:ebfmi_definition}
+\operatorname{E-BFMI} \triangleq \frac{\sum_{i=1}^{N-1} (E_{i+1} - E_i)^2}{2 \sum_{i=1}^N (E_i - \bar{E})^2} = \frac{\operatorname{Var}(\Delta E)}{2 \operatorname{Var}(E)}.
+\end{equation}
+\end{definition}
+
+\begin{proposition}[Diagnostic Interpretation of E-BFMI]
+\begin{itemize}
+    \item In well-behaved target distributions, $\operatorname{E-BFMI} \approx 1.0$, indicating that momentum refreshment fully re-thermalizes energy levels.
+    \item If $\mathbf{E-BFMI} < \mathbf{0.3}$, the momentum distribution cannot effectively bridge between different energy levels.
+    The chain is trapped in a narrow energy shell, signaling severe autocorrelation and incomplete exploration of heavy-tailed posteriors.
+\end{itemize}
+\end{proposition}
+
+---
+
+
+\section{Unabridged Theory of Recursive Binary Trees in NUTS}
+\label{sec:nuts_formal_theory}
+
+To establish why the No-U-Turn Sampler is mathematically exact, we formalize the recursive binary tree doubling algorithm and prove that it preserves the stationary canonical distribution $p(\mathbf{z}) \propto \exp(-H(\mathbf{z}))$.
+
+\subsection{Formal Subroutine Specifications: BuildTree and NUTS}
+
+The NUTS algorithm generates trajectories whose lengths are powers of two ($2^j$) by recursively calling a sub-procedure, \texttt{BuildTree}.
+Let $\mathbf{z} = (\mathbf{q}, \mathbf{p}) \in \mathbb{R}^{2D}$.
+The recursive function takes as inputs the current boundary state $\mathbf{z}$, integration direction $v \in \{-1, +1\}$, tree depth $j \ge 0$, step size $\epsilon$, and initial Hamiltonian $H_0 = H(\mathbf{q}_0, \mathbf{p}_0)$.
+
+\begin{center}
+\begin{minipage}{0.95\textwidth}
+\hrule \vspace{0.5em}
+\textbf{Subroutine: \texttt{BuildTree}$(\mathbf{z}, v, j, \epsilon, H_0)$}
+\vspace{0.5em} \hrule \vspace{0.5em}
+\textbf{Base Case ($j = 0$):}
+\begin{enumerate}
+    \item Execute a single leapfrog step in direction $v$:
+    $$\mathbf{z}^* = \Psi_{v \epsilon}(\mathbf{z}).$$
+    \item Compute energy difference: $\Delta H = H(\mathbf{z}^*) - H_0$.
+    \item Evaluate divergence condition: $s' = \mathbb{I}(\Delta H < \Delta_{\max} \approx 1000)$.
+    \item Evaluate zero-turn condition: $s = s' \cdot \mathbb{I}((\mathbf{q}^* - \mathbf{q}) \cdot \mathbf{p}^* \ge 0)$.
+    \item Return $\mathbf{z}^- = \mathbf{z}^*$, $\mathbf{z}^+ = \mathbf{z}^*$, candidate $\mathbf{z}' = \mathbf{z}^*$, weight $w = \exp(-H(\mathbf{z}^*))$, stopping flag $s$, and tree acceptance statistic $\alpha = \min(1, \exp(-\Delta H))$.
+\end{enumerate}
+
+\textbf{Recursive Step ($j > 0$):}
+\begin{enumerate}
+    \item Recursively build first half-tree:
+    $$(\mathbf{z}^-, \mathbf{z}^+, \mathbf{z}', w', s', \alpha', n') = \texttt{BuildTree}(\mathbf{z}, v, j-1, \epsilon, H_0).$$
+    \item If $s' == 1$ (no U-turn in first half):
+    \begin{itemize}
+        \item If $v == -1$, expand backward from $\mathbf{z}^-$:
+        $$(\mathbf{z}^{--}, \sim, \mathbf{z}'', w'', s'', \alpha'', n'') = \texttt{BuildTree}(\mathbf{z}^-, v, j-1, \epsilon, H_0), \quad \text{set } \mathbf{z}^- \leftarrow \mathbf{z}^{--}.$$
+        \item If $v == +1$, expand forward from $\mathbf{z}^+$:
+        $$(\sim, \mathbf{z}^{++}, \mathbf{z}'', w'', s'', \alpha'', n'') = \texttt{BuildTree}(\mathbf{z}^+, v, j-1, \epsilon, H_0), \quad \text{set } \mathbf{z}^+ \leftarrow \mathbf{z}^{++}.$$
+        \item Multinomial transition: with probability $\frac{w''}{w' + w''}$, set $\mathbf{z}' \leftarrow \mathbf{z}''$.
+        \item Evaluate cross-tree U-turn condition:
+        $$s = s' \cdot s'' \cdot \mathbb{I}\left( (\mathbf{q}^+ - \mathbf{q}^-) \cdot \mathbf{p}^+ \ge 0 \right) \cdot \mathbb{I}\left( (\mathbf{q}^+ - \mathbf{q}^-) \cdot \mathbf{p}^- \ge 0 \right).$$
+        \item Update total weight $w = w' + w''$ and accumulated statistics $\alpha = \alpha' + \alpha''$, $n = n' + n''$.
+    \end{itemize}
+    \item If $s' == 0$, set $s = 0$ and return early.
+    \item Return $(\mathbf{z}^-, \mathbf{z}^+, \mathbf{z}', w, s, \alpha, n)$.
+\end{enumerate}
+\vspace{0.5em} \hrule
+\end{minipage}
+\end{center}
+
+\subsection{Proof of Detailed Balance for Binary Tree Doubling}
+
+\begin{theorem}[Invariance of NUTS Trajectory Selection]
+\label{thm:nuts_invariance}
+Let $\mathcal{T}$ be a balanced binary tree of phase space states generated by NUTS.
+Sampling a state $\mathbf{z}^* \in \mathcal{T}$ according to the multinomial weights:
+\begin{equation}
+\label{eq:multinomial_prob_tree}
+\mathbb{P}(\mathbf{z}^* = \mathbf{z}_k) = \frac{\exp(-H(\mathbf{z}_k))}{\sum_{\mathbf{z}_i \in \mathcal{T}} \exp(-H(\mathbf{z}_i))}
+\end{equation}
+preserves the canonical Gibbs distribution $p(\mathbf{z}) \propto \exp(-H(\mathbf{z}))$ identically.
+\end{theorem}
+
+\begin{proof}
+Consider two arbitrary states $\mathbf{z}_A, \mathbf{z}_B \in \mathbb{R}^{2D}$.
+Because the leapfrog integrator is time-reversible and volume-preserving, if a trajectory initialized at $\mathbf{z}_A$ can generate tree $\mathcal{T}$ containing $\mathbf{z}_B$, then initializing the tree construction at $\mathbf{z}_B$ with inverted initial momentum produces the exact same geometric set of states $\mathcal{T}$ with identical probabilities!
+Let $\mathbb{P}(\mathcal{T} \mid \mathbf{z})$ denote the probability of constructing tree $\mathcal{T}$ given starting state $\mathbf{z}$.
+By symmetry of the random direction choices $v \sim \operatorname{Uniform}\{-1, +1\}$ at each doubling level:
+\begin{equation}
+\mathbb{P}(\mathcal{T} \mid \mathbf{z}_A) = \mathbb{P}(\mathcal{T} \mid \mathbf{z}_B) = \left(\frac{1}{2}\right)^J,
+\end{equation}
+where $J$ is the final tree depth.
+Now evaluate the probability flux from $\mathbf{z}_A$ to $\mathbf{z}_B$:
+\begin{align}
+p(\mathbf{z}_A) \, T(\mathbf{z}_A \to \mathbf{z}_B) &= \frac{e^{-H(\mathbf{z}_A)}}{Z_H} \sum_{\mathcal{T} \supset \{\mathbf{z}_A, \mathbf{z}_B\}} \mathbb{P}(\mathcal{T} \mid \mathbf{z}_A) \frac{e^{-H(\mathbf{z}_B)}}{\sum_{\mathbf{z}_i \in \mathcal{T}} e^{-H(\mathbf{z}_i)}} \nonumber \\
+&= \frac{1}{Z_H} \sum_{\mathcal{T} \supset \{\mathbf{z}_A, \mathbf{z}_B\}} \left(\frac{1}{2}\right)^J \frac{e^{-H(\mathbf{z}_A)} e^{-H(\mathbf{z}_B)}}{\sum_{\mathbf{z}_i \in \mathcal{T}} e^{-H(\mathbf{z}_i)}}. \label{eq:nuts_flux_ab}
+\end{align}
+Notice that the product $e^{-H(\mathbf{z}_A)} e^{-H(\mathbf{z}_B)}$ in the numerator of Equation~\eqref{eq:nuts_flux_ab} is completely symmetric under swapping $\mathbf{z}_A \leftrightarrow \mathbf{z}_B$.
+Therefore:
+\begin{equation}
+p(\mathbf{z}_A) \, T(\mathbf{z}_A \to \mathbf{z}_B) = p(\mathbf{z}_B) \, T(\mathbf{z}_B \to \mathbf{z}_A).
+\end{equation}
+Detailed balance holds unconditionally for all pairs of states.
+\end{proof}
+
+---
+
+\section{Information Geometry of RMHMC: Logistic Regression and Neural Networks}
+\label{sec:rmhmc_information_geometry}
+
+To ground Riemann Manifold HMC in practical machine learning, we derive the explicit geometric quantities for Bayesian Generalized Linear Models.
+
+\subsection{Bayesian Logistic Regression on a Riemannian Manifold}
+
+Consider binary classification data $\{(\mathbf{x}_n, y_n)\}_{n=1}^N$ where $\mathbf{x}_n \in \mathbb{R}^D$ and $y_n \in \{0, 1\}$.
+Let $\mathbf{w} \in \mathbb{R}^D$ be the weight vector with prior $\mathbf{w} \sim \mathcal{N}(\mathbf{0}, \alpha^{-1} \mathbf{I}_D)$.
+The likelihood is:
+\begin{equation}
+\label{eq:logistic_likelihood}
+p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}) = \prod_{n=1}^N \mu_n^{y_n} (1 - \mu_n)^{1 - y_n}, \quad \mu_n \triangleq \sigma(\mathbf{w}^\top \mathbf{x}_n) = \frac{1}{1 + e^{-\mathbf{w}^\top \mathbf{x}_n}}.
+\end{equation}
+
+\subsubsection{Derivation of the Fisher Information Metric}
+The negative log-posterior potential energy is:
+\begin{equation}
+\label{eq:logistic_potential}
+U(\mathbf{w}) = -\sum_{n=1}^N \left[ y_n \ln \mu_n + (1 - y_n) \ln(1 - \mu_n) \right] + \frac{\alpha}{2} \mathbf{w}^\top \mathbf{w}.
+\end{equation}
+The gradient and Hessian of the log-likelihood are:
+\begin{align}
+\nabla_{\mathbf{w}} \ln p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}) &= \sum_{n=1}^N (y_n - \mu_n) \mathbf{x}_n = \mathbf{X}^\top (\mathbf{y} - \boldsymbol{\mu}), \label{eq:logistic_grad} \\
+\nabla_{\mathbf{w}}^2 \ln p(\mathbf{y} \mid \mathbf{X}, \mathbf{w}) &= -\sum_{n=1}^N \mu_n (1 - \mu_n) \mathbf{x}_n \mathbf{x}_n^\top = -\mathbf{X}^\top \mathbf{W}(\mathbf{w}) \mathbf{X}, \label{eq:logistic_hessian}
+\end{align}
+where $\mathbf{W}(\mathbf{w}) \triangleq \operatorname{diag}\left( \mu_1(1 - \mu_1), \dots, \mu_N(1 - \mu_N) \right) \in \mathbb{R}^{N \times N}$.
+Because $\nabla_{\mathbf{w}}^2 \ln p$ is independent of the random labels $\mathbf{y}$, the observed and expected Fisher information coincide:
+\begin{equation}
+\label{eq:logistic_fisher_metric}
+\mathbf{G}(\mathbf{w}) = \mathbf{X}^\top \mathbf{W}(\mathbf{w}) \mathbf{X} + \alpha \mathbf{I}_D.
+\end{equation}
+
+\subsubsection{Derivation of Metric Derivatives and Christoffel Symbols}
+To evaluate the implicit Generalized Leapfrog equations, we must differentiate $\mathbf{G}(\mathbf{w})$ with respect to each coordinate $w_k$:
+\begin{equation}
+\label{eq:metric_partial_derivative}
+\frac{\partial \mathbf{G}(\mathbf{w})}{\partial w_k} = \mathbf{X}^\top \left( \frac{\partial \mathbf{W}}{\partial w_k} \right) \mathbf{X} = \sum_{n=1}^N x_{nk} \mu_n (1 - \mu_n) (1 - 2\mu_n) \mathbf{x}_n \mathbf{x}_n^\top.
+\end{equation}
+The partial derivative of the logarithmic determinant term in the effective potential is:
+\begin{equation}
+\label{eq:log_det_metric_derivative}
+\frac{\partial}{\partial w_k} \left( \frac{1}{2} \ln \det \mathbf{G}(\mathbf{w}) \right) = \frac{1}{2} \operatorname{Tr}\left( \mathbf{G}(\mathbf{w})^{-1} \frac{\partial \mathbf{G}(\mathbf{w})}{\partial w_k} \right).
+\end{equation}
+The partial derivative of the kinetic energy is:
+\begin{equation}
+\label{eq:kinetic_metric_derivative}
+\frac{\partial}{\partial w_k} \left( \frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{w})^{-1} \mathbf{p} \right) = -\frac{1}{2} \mathbf{p}^\top \mathbf{G}(\mathbf{w})^{-1} \left( \frac{\partial \mathbf{G}(\mathbf{w})}{\partial w_k} \right) \mathbf{G}(\mathbf{w})^{-1} \mathbf{p}.
+\end{equation}
+Equipped with these analytical tensors, the Generalized Leapfrog integrator automatically adapts its velocity along the principal axes of data variation:
+In saturated regions where $\mu_n \to 0$ or $1$, the variance $\mu_n(1-\mu_n) \to 0$, causing $\mathbf{G}(\mathbf{w}) \to \alpha \mathbf{I}_D$ to expand step sizes, while in the decision boundary region ($\mu_n \approx 0.5$), $\mathbf{G}(\mathbf{w})$ tightens step sizes to accurately resolve the posterior curvature!
+
+---
+
+\section{The SoftAbs Symplectic Metric for Non-Convex Curvatures}
+\label{sec:softabs_metric}
+
+While the Fisher information metric $\mathbf{G}(\mathbf{w})$ is guaranteed positive-definite for exponential families, in general deep learning models or non-linear inverse problems, the expected Fisher information is analytically intractable.
+One might attempt to use the negative Hessian of the log-posterior:
+\begin{equation}
+\mathbf{H}(\mathbf{q}) \triangleq \nabla^2 U(\mathbf{q}).
+\end{equation}
+However, in non-convex loss surfaces, the Hessian $\mathbf{H}(\mathbf{q})$ is frequently \textbf{indefinite}, possessing negative eigenvalues near saddle points and ridges!
+A matrix with negative eigenvalues cannot serve as a Riemannian metric tensor because kinetic energy $K(\mathbf{p}) = \frac{1}{2}\mathbf{p}^\top \mathbf{G}^{-1}\mathbf{p}$ would become negative, destroying the Gaussian momentum distribution.
+
+To solve this, Michael Betancourt (2013) introduced the \textbf{SoftAbs Metric}.
+
+\subsection{Definition of the SoftAbs Metric}
+
+Let the Hessian admit the spectral decomposition:
+\begin{equation}
+\label{eq:hessian_spectral_decomp}
+\mathbf{H}(\mathbf{q}) = \mathbf{Q} \boldsymbol{\Lambda} \mathbf{Q}^\top = \sum_{i=1}^D \lambda_i \, \mathbf{v}_i \mathbf{v}_i^\top.
+\end{equation}
+We define a smooth matrix regularization function $\rho_\alpha: \mathbb{R} \to \mathbb{R}^+$:
+\begin{equation}
+\label{eq:softabs_scalar_function}
+\rho_\alpha(\lambda) \triangleq \lambda \coth(\alpha \lambda) = \lambda \left( \frac{e^{\alpha \lambda} + e^{-\alpha \lambda}}{e^{\alpha \lambda} - e^{-\alpha \lambda}} \right), \quad \alpha > 0.
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1.0]
+\begin{axis}[
+    width=11cm, height=5.5cm,
+    xlabel={Hessian Eigenvalue $\lambda$},
+    ylabel={Metric Eigenvalue $\rho_\alpha(\lambda)$},
+    xmin=-4, xmax=4, ymin=0, ymax=4.2,
+    legend pos=north west,
+    grid=both, major grid style={line width=.2pt,draw=gray!30}
+]
+    % Absolute value
+    \addplot[domain=-4:4, samples=200, thick, gray!70, dashed] {abs(x)};
+    \addlegendentry{Exact Absolute Value $|\lambda|$};
+
+    % SoftAbs alpha = 1
+    \addplot[domain=-4:4, samples=200, thick, blue!80] {x * (exp(x) + exp(-x)) / (exp(x) - exp(-x))};
+    \addlegendentry{SoftAbs ($\alpha = 1.0$)};
+
+    % SoftAbs alpha = 5
+    \addplot[domain=-4:4, samples=200, very thick, red!80] {x * (exp(5*x) + exp(-5*x)) / (exp(5*x) - exp(-5*x))};
+    \addlegendentry{SoftAbs ($\alpha = 5.0$)};
+\end{axis}
+\end{tikzpicture}
+\caption{The SoftAbs regularization function $\rho_\alpha(\lambda) = \lambda \coth(\alpha \lambda)$. For large eigenvalues, $\rho_\alpha(\lambda) \to |\lambda|$; at zero eigenvalue ($\lambda = 0$), it smoothly approaches the minimum floor $\rho_\alpha(0) = 1/\alpha > 0$, guaranteeing positive-definiteness.}
+\label{fig:softabs_function}
+\end{figure}
+
+\begin{proposition}[Properties of SoftAbs Regularization]
+\begin{enumerate}
+    \item \textbf{Strict Positivity:} For all $\lambda \in \mathbb{R}$ and $\alpha > 0$, $\rho_\alpha(\lambda) \ge \frac{1}{\alpha} > 0$.
+    \item \textbf{Asymptotic Absolute Value:} $\lim_{\alpha \to \infty} \rho_\alpha(\lambda) = |\lambda|$.
+    \item \textbf{Smooth Differentiability:} The function is infinitely smooth ($C^\infty$) at $\lambda = 0$, with $\lim_{\lambda \to 0} \rho_\alpha(\lambda) = \frac{1}{\alpha}$.
+\end{enumerate}
+\end{proposition}
+
+The \textbf{SoftAbs Metric Tensor} is defined by applying $\rho_\alpha$ to the Hessian spectrum:
+\begin{equation}
+\label{eq:softabs_metric_tensor}
+\mathbf{G}_{\text{SoftAbs}}(\mathbf{q}) \triangleq \mathbf{Q} \operatorname{diag}\left( \rho_\alpha(\lambda_1), \; \dots, \; \rho_\alpha(\lambda_D) \right) \mathbf{Q}^\top.
+\end{equation}
+
+By construction, $\mathbf{G}_{\text{SoftAbs}}(\mathbf{q})$ is strictly positive-definite everywhere ($\lambda_{\min} \ge 1/\alpha$), smooth, and matches the true curvature $|\nabla^2 U|$ in all directions.
+RMHMC equipped with the SoftAbs metric enables exact, divergence-free symplectic sampling through non-convex saddle points, ridges, and complex multi-modal energy landscapes!
+
+---
+\section{Detailed Analytical Exercises with Complete Derivations}
+\label{sec:analytical_exercises}
+
+\begin{exercise}[Analytical Proof of the NUTS Stopping Criterion on a Harmonic Oscillator]
+Consider a 1D harmonic oscillator with potential $U(q) = \frac{1}{2} \omega^2 q^2$ and unit mass $m = 1$.
+The trajectory initialized at $(q_0, p_0)$ is:
+\begin{align}
+q(t) &= q_0 \cos(\omega t) + \frac{p_0}{\omega} \sin(\omega t), \\
+p(t) &= -q_0 \omega \sin(\omega t) + p_0 \cos(\omega t).
+\end{align}
+Evaluate the NUTS U-turn condition $(\mathbf{q}(t) - \mathbf{q}_0) \cdot \mathbf{p}(t) < 0$.
+\begin{enumerate}
+    \item Compute the dot product $S(t) \triangleq (q(t) - q_0) p(t)$ analytically as a function of $t$.
+    \item Assuming initial state at the mode $q_0 = 0$ with $p_0 > 0$, find the exact time $t^*$ at which NUTS halts.
+    \item Contrast $t^*$ with the optimal trajectory length $\tau^* = \frac{\pi}{2\omega}$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Evaluating the Dot Product:}\quad
+The displacement is:
+\begin{equation}
+q(t) - q_0 = q_0 (\cos(\omega t) - 1) + \frac{p_0}{\omega} \sin(\omega t).
+\end{equation}
+Multiplying by $p(t) = -q_0 \omega \sin(\omega t) + p_0 \cos(\omega t)$:
+\begin{align}
+S(t) &= \left[ q_0 (\cos(\omega t) - 1) + \frac{p_0}{\omega} \sin(\omega t) \right] \left[ -q_0 \omega \sin(\omega t) + p_0 \cos(\omega t) \right] \nonumber \\
+&= -q_0^2 \omega (\cos(\omega t) - 1) \sin(\omega t) + q_0 p_0 (\cos(\omega t) - 1) \cos(\omega t) \nonumber \\
+&\quad - p_0 q_0 \sin^2(\omega t) + \frac{p_0^2}{\omega} \sin(\omega t) \cos(\omega t).
+\end{align}
+
+\noindent\textbf{2. Halting Time for Mode Initialization ($q_0 = 0$):}\quad
+When $q_0 = 0$, all terms containing $q_0$ vanish:
+\begin{equation}
+S(t) = \frac{p_0^2}{\omega} \sin(\omega t) \cos(\omega t) = \frac{p_0^2}{2\omega} \sin(2\omega t).
+\end{equation}
+We examine the sign of $S(t)$:
+\begin{itemize}
+    \item For $t \in \left(0, \frac{\pi}{2\omega}\right)$, $2\omega t \in (0, \pi) \implies \sin(2\omega t) > 0 \implies S(t) > 0$. Tree expansion continues!
+    \item At $t = \frac{\pi}{2\omega}$, $2\omega t = \pi \implies \sin(\pi) = 0 \implies S(t) = 0$.
+    \item For $t \in \left(\frac{\pi}{2\omega}, \frac{\pi}{\omega}\right)$, $2\omega t \in (\pi, 2\pi) \implies \sin(2\omega t) < 0 \implies S(t) < 0$!
+\end{itemize}
+The moment $t$ exceeds $\frac{\pi}{2\omega}$, $S(t) < 0$, triggering the U-turn criterion!
+Thus:
+\begin{equation}
+t^* = \frac{\pi}{2\omega}.
+\end{equation}
+
+\noindent\textbf{3. Comparison with Optimal Trajectory Length:}\quad
+In Lecture~6.3, we proved that the displacement from the origin is maximized at precisely $\tau^* = \frac{\pi}{2\omega}$.
+The NUTS criterion halts the trajectory at the exact theoretical maximum of exploration, with zero wasted computation!
+\end{proof}
+
+\vspace{1em}
+
+\begin{exercise}[RMHMC Metric Tensor and Singularity Resolution on Neal's Funnel]
+Consider Neal's Funnel with 1D parameter $y \sim \mathcal{N}(0, \sigma_y^2)$ and $x \mid y \sim \mathcal{N}(0, \exp(y))$.
+\begin{equation}
+U(y, x) = \frac{y^2}{2\sigma_y^2} + \frac{1}{2} y + \frac{1}{2} e^{-y} x^2.
+\end{equation}
+\begin{enumerate}
+    \item Derive the expected Fisher Information Metric tensor $\mathbf{G}(y, x)$.
+    \item Compute the inverse metric $\mathbf{G}^{-1}(y, x)$ and the metric determinant $\det \mathbf{G}(y, x)$.
+    \item Write out the full RMHMC Hamiltonian $H(y, x, p_y, p_x)$.
+    \item Prove that the effective curvature along $x$ becomes constant, eliminating the numerical singularity as $y \to -\infty$.
+\end{enumerate}
+\end{exercise}
+
+\begin{proof}[Solution]
+\noindent\textbf{1. Computing the Fisher Information Metric:}\quad
+The negative log-likelihood of $x$ given $y$ is:
+\begin{equation}
+-\ln p(x \mid y) = \frac{1}{2} y + \frac{1}{2} e^{-y} x^2 + \frac{1}{2}\ln(2\pi).
+\end{equation}
+Computing second derivatives:
+\begin{align}
+\frac{\partial^2}{\partial x^2} [-\ln p(x \mid y)] &= e^{-y}, \\
+\frac{\partial^2}{\partial y^2} [-\ln p(x \mid y)] &= \frac{1}{2} e^{-y} x^2, \\
+\frac{\partial^2}{\partial x \partial y} [-\ln p(x \mid y)] &= -e^{-y} x.
+\end{align}
+Taking expectations with respect to $x \mid y \sim \mathcal{N}(0, e^y)$:
+\begin{align}
+\mathbb{E}\left[ \frac{\partial^2}{\partial x^2} [-\ln p] \right] &= e^{-y}, \\
+\mathbb{E}\left[ \frac{\partial^2}{\partial y^2} [-\ln p] \right] &= \frac{1}{2} e^{-y} \mathbb{E}[x^2] = \frac{1}{2} e^{-y} (e^y) = \frac{1}{2}, \\
+\mathbb{E}\left[ \frac{\partial^2}{\partial x \partial y} [-\ln p] \right] &= -e^{-y} \mathbb{E}[x] = 0.
+\end{align}
+Adding the prior precision of $y$ ($1/\sigma_y^2$):
+\begin{equation}
+\mathbf{G}(y, x) = \begin{pmatrix} G_{yy} & G_{yx} \\ G_{xy} & G_{xx} \end{pmatrix} = \begin{pmatrix} \frac{1}{\sigma_y^2} + \frac{1}{2} & 0 \\ 0 & e^{-y} \end{pmatrix}.
+\end{equation}
+The Fisher metric tensor is strictly diagonal!
+
+\noindent\textbf{2. Determinant and Inverse Metric:}\quad
+\begin{align}
+\det \mathbf{G}(y, x) &= \left( \frac{1}{\sigma_y^2} + \frac{1}{2} \right) e^{-y}, \\
+\mathbf{G}^{-1}(y, x) &= \begin{pmatrix} \left(\frac{1}{\sigma_y^2} + \frac{1}{2}\right)^{-1} & 0 \\ 0 & e^y \end{pmatrix}.
+\end{align}
+
+\noindent\textbf{3. RMHMC Hamiltonian:}\quad
+Substituting into Equation~\eqref{eq:riemann_hamiltonian_def}:
+\begin{align}
+H(y, x, p_y, p_x) &= U(y, x) + \frac{1}{2} \ln \det \mathbf{G} + \frac{1}{2} \mathbf{p}^\top \mathbf{G}^{-1} \mathbf{p} \nonumber \\
+&= \left[ \frac{y^2}{2\sigma_y^2} + \frac{1}{2} y + \frac{1}{2} e^{-y} x^2 \right] + \frac{1}{2} \left[ \ln\left( \frac{1}{\sigma_y^2} + \frac{1}{2} \right) - y \right] \nonumber \\
+&\quad + \frac{1}{2} \left[ \left(\frac{1}{\sigma_y^2} + \frac{1}{2}\right)^{-1} p_y^2 + e^y p_x^2 \right].
+\end{align}
+Notice the cancellation:
+The $+\frac{1}{2} y$ from the potential and the $-\frac{1}{2} y$ from $\frac{1}{2}\ln \det \mathbf{G}$ cancel identically!
+\begin{equation}
+H = \frac{y^2}{2\sigma_y^2} + \frac{1}{2} e^{-y} x^2 + \frac{1}{2}\left(\frac{1}{\sigma_y^2} + \frac{1}{2}\right)^{-1} p_y^2 + \frac{1}{2} e^y p_x^2 + \text{const}.
+\end{equation}
+
+\noindent\textbf{4. Singularity Resolution:}\quad
+Consider the velocity along $x$:
+\begin{equation}
+\dot{x} = \frac{\partial H}{\partial p_x} = e^y p_x.
+\end{equation}
+The acceleration along $x$ is:
+\begin{equation}
+\ddot{x} = \frac{d}{dt}\left( e^y p_x \right) = \dot{y} e^y p_x + e^y \dot{p}_x = \dot{y} \dot{x} + e^y \left( -\frac{\partial H}{\partial x} \right) = \dot{y} \dot{x} - e^y (e^{-y} x) = \dot{y} \dot{x} - x.
+\end{equation}
+In the narrow neck ($y \to -\infty$), the restoring force term is $-e^y(e^{-y} x) = -x$, which has effective frequency $\omega_x = 1$, completely independent of $y$!
+RMHMC transforms the exponentially exploding curvature $e^{-y} \to \infty$ into an isotropic harmonic well of constant frequency $\omega = 1$.
+The singularity is resolved, enabling seamless exploration through the deepest necks of hierarchical models!
+\end{proof}
+
+---
+
+\section{Historical and Literature Grounding}
+\label{sec:historical_grounding}
+
+The core literature underpinning this module includes:
+\begin{itemize}
+    \item \textbf{Hoffman \& Gelman (2011, 2014):} \textit{The No-U-Turn Sampler: Adaptively Setting Path Lengths in Hamiltonian Monte Carlo}, Journal of Machine Learning Research (JMLR). Formulated recursive binary tree expansion and dual averaging step size adaptation.
+    \item \textbf{Girolami \& Calderhead (2011):} \textit{Riemann Manifold Langevin and Hamiltonian Monte Carlo Methods}, Journal of the Royal Statistical Society: Series B. Introduced RMHMC and generalized leapfrog integrators on Riemannian manifolds.
+    \item \textbf{Betancourt (2016):} \textit{Diagnosing Compact Energy Distribution Pathologies with E-BFMI}, arXiv:1604.00695. Formalized the energy Bayesian fraction of missing information.
+    \item \textbf{Betancourt (2017):} \textit{A Conceptual Introduction to Hamiltonian Monte Carlo}, arXiv:1701.02434. Developed multinomial trajectory sampling and modern symplectic divergence geometry.
+    \item \textbf{Carpenter et al.\ (2017):} \textit{Stan: A Probabilistic Programming Language}, Journal of Statistical Software. Implemented NUTS with dual averaging as the core inference engine of Stan.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,167 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{geometry}
+\geometry{margin=1in}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{bm}
+\usepackage{booktabs}
+
+\newtheorem{problem}{Problem}
+
+\title{\textbf{Stage 7: Optimization Dynamics \& Loss Surface Topography} \\ 
+\large \textbf{Analytical Problem Set 7: Continuous Flows, Saddles, and Stochastic Diffusion}}
+\author{\textbf{Physics-Scaffolded Machine Learning Curriculum}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This problem set tests deep analytical competence in the physical and mathematical foundations of optimization theory in machine learning. Topics examined include: continuous-time gradient flows and phase space energy dissipation, spectral transfer matrix analysis and the quadratic speedup of Polyak heavy-ball momentum, Random Matrix Theory and escape dynamics from high-dimensional saddle points, the variational mechanics of Nesterov acceleration via the Bregman Lagrangian, and non-equilibrium Langevin thermodynamics of SGD including Kramers escape and PAC-Bayesian flatness bounds.
+\end{abstract}
+
+\vspace{1.5em}
+\hrule
+\vspace{1.5em}
+
+\begin{problem}[The Damped Harmonic Oscillator and Polyak Optimal Tuning]
+\label{prob:polyak_tuning}
+Consider the unconstrained minimization of a strongly convex quadratic objective function:
+\begin{equation}
+\mathcal{L}(\mathbf{w}) = \frac{1}{2} \mathbf{w}^\top \mathbf{A} \mathbf{w}, \quad \mathbf{w} \in \mathbb{R}^D,
+\end{equation}
+where $\mathbf{A} \in \mathbb{R}^{D \times D}$ is symmetric positive definite with spectrum $\operatorname{spec}(\mathbf{A}) \subset [\mu, L]$, where $0 < \mu \le L$.
+Polyak's Heavy-Ball method generates the discrete two-step recurrence:
+\begin{equation}
+\label{eq:polyak_recurrence_prob}
+\mathbf{w}_{k+1} = \mathbf{w}_k - \alpha \nabla \mathcal{L}(\mathbf{w}_k) + \beta (\mathbf{w}_k - \mathbf{w}_{k-1}), \quad k \ge 0,
+\end{equation}
+with initial points $\mathbf{w}_0, \mathbf{w}_{-1} \in \mathbb{R}^D$, step size $\alpha > 0$, and momentum parameter $\beta \in [0, 1)$.
+
+\begin{enumerate}
+    \item By projecting $\mathbf{w}_k$ onto an orthonormal eigenvector basis of $\mathbf{A}$, decouple the vector recurrence into $D$ independent scalar second-order recurrences:
+    \begin{equation}
+    u_{k+1} - (1 + \beta - \alpha \lambda) u_k + \beta u_{k-1} = 0, \quad \lambda \in [\mu, L].
+    \end{equation}
+    Formulate each scalar recurrence as a first-order dynamical system in phase space using the companion transfer matrix $\mathbf{T}_\lambda \in \mathbb{R}^{2 \times 2}$:
+    \begin{equation}
+    \begin{pmatrix} u_{k+1} \\ u_k \end{pmatrix} = \mathbf{T}_\lambda \begin{pmatrix} u_k \\ u_{k-1} \end{pmatrix}.
+    \end{equation}
+    
+    \item Derive the characteristic polynomial of $\mathbf{T}_\lambda$ and show that its eigenvalues are complex conjugate pairs whenever the discriminant satisfies $\Delta(\lambda) \triangleq (1 + \beta - \alpha \lambda)^2 - 4\beta \le 0$.
+    Prove that under this condition, the spectral radius $\rho(\mathbf{T}_\lambda) \triangleq \max(|z_1|, |z_2|)$ is strictly constant and equal to $\sqrt{\beta}$, independent of $\lambda$.
+    
+    \item We seek to minimize the worst-case spectral radius $\max_{\lambda \in [\mu, L]} \rho(\mathbf{T}_\lambda)$.
+    Prove from first principles that the minimax optimal hyperparameters are uniquely given by:
+    \begin{equation}
+    \alpha^* = \frac{4}{(\sqrt{L} + \sqrt{\mu})^2}, \quad \beta^* = \left( \frac{\sqrt{L} - \sqrt{\mu}}{\sqrt{L} + \sqrt{\mu}} \right)^2 = \left( \frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1} \right)^2,
+    \end{equation}
+    where $\kappa \triangleq L / \mu \ge 1$ is the condition number.
+    
+    \item Derive the continuous-time limit of Equation~\eqref{eq:polyak_recurrence_prob} as the time step $h = \sqrt{\alpha} \to 0$ with $1 - \beta = \gamma h$.
+    Compute the total mechanical energy Hamiltonian $\mathcal{E}(\mathbf{w}, \dot{\mathbf{w}}) = \frac{1}{2}\|\dot{\mathbf{w}}\|^2 + \mathcal{L}(\mathbf{w})$ and prove that the continuous energy dissipation rate is $\frac{d\mathcal{E}}{dt} = -\gamma \|\dot{\mathbf{w}}(t)\|^2 \le 0$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[High-Dimensional Saddles, Wigner Semicircles, and Escape Dynamics]
+\label{prob:saddles_escape}
+Let $\mathcal{L}: \mathbb{R}^D \to \mathbb{R}$ be a smooth non-convex objective function.
+Suppose $\mathbf{w}_c = \mathbf{0}$ is a non-degenerate critical point ($\nabla \mathcal{L}(\mathbf{0}) = \mathbf{0}$).
+
+\begin{enumerate}
+    \item Suppose the local Hessian $\mathbf{H} = \nabla^2 \mathcal{L}(\mathbf{0}) \in \mathbb{R}^{D \times D}$ is modeled as an empirical sample from the Gaussian Orthogonal Ensemble $\operatorname{GOE}(D)$ with variance scale $\sigma^2$.
+    Using the Wigner Semicircle Law $\rho_{\text{sc}}(\lambda) = \frac{1}{2\pi \sigma^2}\sqrt{4\sigma^2 - \lambda^2} \, \mathbf{1}_{[-2\sigma, 2\sigma]}(\lambda)$, compute:
+    \begin{itemize}
+        \item The asymptotic fraction of negative eigenvalues as $D \to \infty$.
+        \item The expected Morse index $\mathbb{E}[\operatorname{ind}(\mathbf{w}_c)]$.
+        \item The probability that $\mathbf{w}_c$ is a local minimum under independent eigenvalue sign heuristics, and explain why high-loss local minima are exponentially suppressed ($2^{-D}$).
+    \end{itemize}
+
+    \item Suppose $\mathbf{w}_c$ satisfies the strict saddle property with minimum eigenvalue $\lambda_{\min}(\mathbf{H}) = -\gamma < 0$ and associated unit eigenvector $\mathbf{u}_1$.
+    Consider Perturbed Gradient Descent (PGD):
+    \begin{equation}
+    \mathbf{w}_{k+1} = \mathbf{w}_k - \eta \nabla \mathcal{L}(\mathbf{w}_k), \quad \mathbf{w}_0 \sim \operatorname{Uniform}(\mathcal{B}_D(\mathbf{0}, r)).
+    \end{equation}
+    Linearizing the dynamics around $\mathbf{w}_c = \mathbf{0}$, write down the scalar recurrence for the coordinate projection $x_k \triangleq \langle \mathbf{w}_k, \mathbf{u}_1 \rangle$.
+    Prove that $x_k = (1 + \eta \gamma)^k x_0$.
+    
+    \item If the initial perturbation radius is $r > 0$, show that the projection onto $\mathbf{u}_1$ satisfies $|x_0| \ge \frac{r}{\sqrt{D}}$ with high probability.
+    Derive the number of iterations $T$ required for the trajectory to reach a macroscopic escape radius $R > 0$, and prove that the escape time scales logarithmically with dimension:
+    \begin{equation}
+    T = \mathcal{O}\left( \frac{1}{\eta \gamma} \ln\left( \frac{R \sqrt{D}}{r} \right) \right).
+    \end{equation}
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[The Variational Bregman Lagrangian and Symplectic Hamiltonian Flow]
+\label{prob:bregman_symplectic}
+Consider the continuous time-dependent Bregman Lagrangian on $\mathbb{R}^D$:
+\begin{equation}
+L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) \triangleq e^{\alpha_t + \gamma_t} \left( D_h(\mathbf{w} + e^{-\alpha_t}\dot{\mathbf{w}}, \, \mathbf{w}) - e^{\beta_t} \mathcal{L}(\mathbf{w}) \right),
+\end{equation}
+where $D_h(\mathbf{y}, \mathbf{x}) \triangleq h(\mathbf{y}) - h(\mathbf{x}) - \langle \nabla h(\mathbf{x}), \mathbf{y} - \mathbf{x} \rangle$ is the Bregman divergence generated by a strictly convex function $h$, and $\alpha_t, \beta_t, \gamma_t$ are smooth curves satisfying the ideal scaling conditions $\dot{\beta}_t \le e^{\alpha_t}$ and $\dot{\gamma}_t = e^{\alpha_t}$.
+
+\begin{enumerate}
+    \item Let $h(\mathbf{x}) = \frac{1}{2}\|\mathbf{x}\|^2$ be the Euclidean distance generator. Show that the Lagrangian simplifies to:
+    \begin{equation}
+    L_{\text{Breg}}(\mathbf{w}, \dot{\mathbf{w}}, t) = e^{\gamma_t - \alpha_t} \left( \frac{1}{2}\|\dot{\mathbf{w}}\|^2 - e^{\alpha_t + \beta_t} \mathcal{L}(\mathbf{w}) \right).
+    \end{equation}
+    
+    \item Derive the Euler-Lagrange equations of motion:
+    \begin{equation}
+    \frac{d}{dt}\left( \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}} \right) - \frac{\partial L_{\text{Breg}}}{\partial \mathbf{w}} = \mathbf{0},
+    \end{equation}
+    and show that setting $\alpha_t = \ln 2 - \ln t, \beta_t = 2\ln t - \ln 2$, and $\gamma_t = 2\ln t$ recovers the Su-Boyd-Cand\`es ODE:
+    \begin{equation}
+    \ddot{\mathbf{w}}(t) + \frac{3}{t} \dot{\mathbf{w}}(t) + \nabla \mathcal{L}(\mathbf{w}(t)) = \mathbf{0}.
+    \end{equation}
+    
+    \item Compute the canonical conjugate momentum $\mathbf{p} \triangleq \frac{\partial L_{\text{Breg}}}{\partial \dot{\mathbf{w}}}$ and derive the Hamiltonian $\mathcal{H}_{\text{Breg}}(\mathbf{w}, \mathbf{p}, t)$ via the Legendre transform.
+    Write down Hamilton's canonical equations of motion.
+    
+    \item Prove that the canonical Hamiltonian vector field $\mathbf{X}_H = \left(\frac{\partial \mathcal{H}}{\partial \mathbf{p}}, -\frac{\partial \mathcal{H}}{\partial \mathbf{w}}\right)^\top$ has identically zero phase space divergence:
+    \begin{equation}
+    \operatorname{div}(\mathbf{X}_H) = \sum_{i=1}^D \frac{\partial \dot{w}_i}{\partial w_i} + \sum_{i=1}^D \frac{\partial \dot{p}_i}{\partial p_i} = 0.
+    \end{equation}
+    Explain why this implies that the continuous accelerated flow strictly preserves symplectic area in canonical phase space coordinates $(\mathbf{w}, \mathbf{p})$.
+\end{enumerate}
+\end{problem}
+
+\vspace{1.5em}
+
+\begin{problem}[Langevin Diffusion, Kramers Escape, and Flat Minima Entropic Selection]
+\label{prob:langevin_kramers_flat}
+Consider Stochastic Gradient Descent (SGD) with learning rate $\eta$ and mini-batch size $B$ operating on an empirical risk function $\mathcal{L}(\mathbf{w}) = \frac{1}{N}\sum_{i=1}^N \ell_i(\mathbf{w})$.
+Assume the gradient noise has isotropic covariance $\mathbf{C}(\mathbf{w}) \approx \sigma^2 \mathbf{I}_D$.
+
+\begin{enumerate}
+    \item In the continuous limit $\eta \to 0$, write down the Overdamped Langevin SDE for $\mathbf{w}_t$ and identify the effective temperature $T_{\text{eff}}$ in terms of $\eta, B$, and $\sigma^2$.
+    
+    \item Formulate the corresponding Fokker-Planck partial differential equation for the probability distribution $p(\mathbf{w}, t)$.
+    Prove by direct substitution that the stationary solution is the Gibbs-Boltzmann distribution:
+    \begin{equation}
+    p_\infty(\mathbf{w}) = \frac{1}{\mathcal{Z}} \exp\left( -\frac{\mathcal{L}(\mathbf{w})}{T_{\text{eff}}} \right).
+    \end{equation}
+    
+    \item Let $\mathbf{w}_a$ and $\mathbf{w}_b$ be two local minima separated by an index-1 saddle point $\mathbf{w}_s$.
+    Let $\Delta V_a = \mathcal{L}(\mathbf{w}_s) - \mathcal{L}(\mathbf{w}_a) > 0$ and $\Delta V_b = \mathcal{L}(\mathbf{w}_s) - \mathcal{L}(\mathbf{w}_b) > 0$.
+    Using Kramers' escape rate formula $\Gamma \propto \exp(-\Delta V / T_{\text{eff}})$, derive the ratio of mean escape times $\frac{\tau_{\text{escape}}(b)}{\tau_{\text{escape}}(a)}$ as an explicit function of $\eta, B$, and barrier heights.
+    
+    \item Consider two distinct local minima: a ``sharp'' minimum $\mathbf{w}_{\text{sharp}}$ with Hessian $\mathbf{H}_{\text{sharp}} \succ \mathbf{0}$, and a ``flat'' minimum $\mathbf{w}_{\text{flat}}$ with Hessian $\mathbf{H}_{\text{flat}} \succ \mathbf{0}$.
+    Assume both basins have identical minimum training loss $\mathcal{L}(\mathbf{w}_{\text{sharp}}) = \mathcal{L}(\mathbf{w}_{\text{flat}}) = \mathcal{L}^*$.
+    By evaluating the Gaussian partition function $\mathcal{Z}_{\text{basin}} \approx \int_{\text{basin}} \exp(-\mathcal{L}(\mathbf{w})/T_{\text{eff}}) d\mathbf{w}$, derive the Helmholtz Free Energy $F = U - T_{\text{eff}} S$ of each basin.
+    Prove that the relative probability of SGD settling into the flat basin versus the sharp basin is:
+    \begin{equation}
+    \frac{\mathbb{P}(\text{Flat Basin})}{\mathbb{P}(\text{Sharp Basin})} = \sqrt{\frac{\det \mathbf{H}_{\text{sharp}}}{\det \mathbf{H}_{\text{flat}}}}.
+    \end{equation}
+    Explain why in high dimensions ($D \sim 10^7$), this entropic ratio drives SGD almost surely into flat minima.
+\end{enumerate}
+\end{problem}
+
+\end{document}
