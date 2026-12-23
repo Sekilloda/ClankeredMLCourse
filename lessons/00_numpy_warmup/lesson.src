@@ -1,0 +1,182 @@
+%%% md
+# NumPy warm-up
+
+Six small ideas that carry almost all the array code in this course. Each has a one- or two-line task. At the end we take apart the three lines from Lesson 1 that compute all distances at once.
+
+**The habit that helps most:** before writing an operation, say the *shape* of what goes in and the shape of what should come out.
+%%% code
+import numpy as np
+
+marks = np.array([[5., 7., 6., 2.],
+                  [9., 8., 7., 8.],
+                  [1., 4., 4., 3.]])
+print(marks.shape)     # 3 rows (students), 4 columns (exams)
+%%% md
+## 1. `axis`: the one you name disappears
+
+`np.sum`, `np.mean`, `np.min` and `np.argmin` all take `axis`. Starting from shape `(3, 4)`:
+
+| Call | Result shape | Meaning |
+|---|---|---|
+| `marks.mean()` | `()` | one number |
+| `marks.mean(axis=0)` | `(4,)` | axis 0 (the 3 rows) is averaged away: one mean per exam |
+| `marks.mean(axis=1)` | `(3,)` | axis 1 (the 4 columns) is averaged away: one mean per student |
+
+**Task 1.** Return the best mark of each student. For `marks`, the result has shape `(3,)`.
+%%% code
+def best_per_row(table):
+#@blank
+    return None   # your code here
+#@solution
+    return table.max(axis=1)
+#@end
+%%% code
+# Check 1
+out = best_per_row(marks)
+assert out is not None, "best_per_row still returns None: write Task 1 first."
+assert np.array_equal(out, [7, 9, 4]), f"Expected [7, 9, 4], got {out}. Which axis should disappear?"
+print("Task 1 is correct.")
+%%% md
+## 2. Broadcasting: a length of 1 stretches
+
+When two arrays meet in `+ - * /`, NumPy lines up their shapes **from the right**. In each position the lengths must be equal, or one of them must be 1. A length of 1 is stretched to match. A missing position on the left counts as 1.
+
+| Shapes | Result |
+|---|---|
+| `(3, 4)` and `(4,)` | `(4,)` counts as `(1, 4)`, result `(3, 4)`: the same row used for every row |
+| `(3, 4)` and `(3, 1)` | `(3, 4)`: the same column used for every column |
+| `(3, 4)` and `(3,)` | **error**: from the right, 4 meets 3 |
+
+So to use one number *per row*, you need shape `(3, 1)`, not `(3,)`. Two ways to get it: `x[:, None]` adds an axis of length 1, and `keepdims=True` keeps the one that would have disappeared.
+%%% code
+row_means = marks.mean(axis=1)
+print(row_means.shape, row_means[:, None].shape, marks.mean(axis=1, keepdims=True).shape)
+%%% md
+**Task 2.** Subtract from every mark that student's own mean. The result has the same shape as the input.
+%%% code
+def centre_rows(table):
+#@blank
+    return None   # your code here
+#@solution
+    return table - table.mean(axis=1, keepdims=True)
+#@end
+%%% code
+# Check 2
+square = np.array([[1., 3., 5.], [0., 0., 6.], [2., 2., 2.]])   # a square table hides mistakes, so we test one
+out = centre_rows(marks)
+assert out is not None, "centre_rows still returns None: write Task 2 first."
+assert out.shape == (3, 4), f"The shape should stay (3, 4), but yours is {out.shape}."
+assert np.allclose(centre_rows(square), [[-2, 0, 2], [-2, -2, 4], [0, 0, 0]]), "Wrong values on a square table: did you subtract a (3,) array? It is used as a row, not as a column."
+print("Task 2 is correct.")
+%%% md
+That check hides a real trap. With a *square* table, subtracting the `(3,)` array of row means raises no error. NumPy treats it as a row and gives a wrong answer silently.
+
+## 3. All pairs at once
+
+Give one array a length-1 axis on the right and the other a length-1 axis on the left: `(m, 1)` and `(1, n)`. Both stretch, and you get an `(m, n)` table with every pair.
+%%% code
+a = np.array([0., 10., 20.])
+b = np.array([1., 2.])
+print(a[:, None] + b[None, :])      # entry (i, j) is a[i] + b[j]
+%%% md
+**Task 3.** Given positions `a` with shape `(m,)` and `b` with shape `(n,)`, return the `(m, n)` table of distances $|a_i - b_j|$.
+%%% code
+def distance_table(a, b):
+#@blank
+    return None   # your code here
+#@solution
+    return np.abs(a[:, None] - b[None, :])
+#@end
+%%% code
+# Check 3
+out = distance_table(a, b)
+assert out is not None, "distance_table still returns None: write Task 3 first."
+assert out.shape == (3, 2), f"The shape should be (3, 2), but yours is {out.shape}."
+assert np.allclose(out, [[1, 2], [9, 8], [19, 18]]), "Right shape, wrong values."
+print("Task 3 is correct.")
+%%% md
+## 4. `argmin`, and indexing with an array
+
+`min` gives the smallest *value*, `argmin` gives its *position*. And if `names` is an array, `names[positions]` looks up many positions in one go: the result has the shape of `positions`.
+%%% code
+names = np.array(["zero", "one", "two"])
+print(names[np.array([2, 0, 2, 1])])
+%%% md
+**Task 4.** `table` has shape `(m, n)`: distances from $m$ points to $n$ landmarks. `names` has shape `(n,)`. Return, for each point, the name of its closest landmark: shape `(m,)`.
+%%% code
+def closest_name(table, names):
+#@blank
+    return None   # your code here
+#@solution
+    return names[table.argmin(axis=1)]
+#@end
+%%% code
+# Check 4
+out = closest_name(np.array([[3., 1., 2.], [0., 5., 5.]]), names)
+assert out is not None, "closest_name still returns None: write Task 4 first."
+assert list(out) == ["one", "zero"], f"Expected ['one', 'zero'], got {out}."
+print("Task 4 is correct.")
+%%% md
+This is the nearest-neighbour model of Lesson 1: a table of distances, `argmin` along each row, then a lookup.
+
+## 5. Masks: select by a condition
+
+`labels == 3` is an array of `True` and `False`. Used as an index, it keeps the rows where it is `True`. Its *mean* is the fraction of `True`, which is why `np.mean(predicted == true)` is an accuracy.
+
+**Task 5.** `x` has shape `(n, d)` and `labels` shape `(n,)`. Return the mean of the rows that carry label `c`: shape `(d,)`.
+%%% code
+def mean_of_class(x, labels, c):
+#@blank
+    return None   # your code here
+#@solution
+    return x[labels == c].mean(axis=0)
+#@end
+%%% code
+# Check 5
+x = np.array([[1., 10.], [3., 30.], [100., 100.]])
+out = mean_of_class(x, np.array([7, 7, 2]), 7)
+assert out is not None, "mean_of_class still returns None: write Task 5 first."
+assert np.allclose(out, [2, 20]), f"Expected [2, 20], got {out}."
+print("Task 5 is correct.")
+%%% md
+## 6. One entry from each row
+
+Lesson 2 needs this. `p` has shape `(n, 10)`, and from row $i$ we want the entry in column `labels[i]`. Give two index arrays, one for rows and one for columns. They are walked through together: `p[[0, 1, 2], [4, 0, 4]]` picks `p[0,4]`, `p[1,0]` and `p[2,4]`.
+
+**Task 6.** Return the picked entries, shape `(n,)`. `np.arange(n)` gives `0, 1, ..., n-1`.
+%%% code
+def pick(p, labels):
+#@blank
+    return None   # your code here
+#@solution
+    return p[np.arange(len(labels)), labels]
+#@end
+%%% code
+# Check 6
+p = np.array([[.1, .9], [.8, .2], [.3, .7]])
+out = pick(p, np.array([1, 0, 0]))
+assert out is not None, "pick still returns None: write Task 6 first."
+assert out.shape == (3,), f"The shape should be (3,), but yours is {out.shape}. p[:, labels] gives whole columns, not one entry per row."
+assert np.allclose(out, [.9, .8, .3]), f"Expected [0.9, 0.8, 0.3], got {out}."
+print("Task 6 is correct.")
+%%% md
+## 7. The three lines from Lesson 1, taken apart
+
+The goal: `A` has shape `(m, 64)`, `B` has shape `(n, 64)`, and we want the `(m, n)` table of $\lVert a_i\rVert^2 + \lVert b_j\rVert^2 - 2\,a_i\cdot b_j$.
+
+One new fact: in the matrix product `A @ B.T`, shape `(m, 64) @ (64, n)`, the 64s are summed away. Entry `(i, j)` is the dot product of row `i` of `A` with row `j` of `B`. It is a table of all pairs, like in part 3.
+%%% code
+rng = np.random.default_rng(0)
+A, B = rng.normal(size=(5, 64)), rng.normal(size=(7, 64))
+
+step1 = np.sum(A**2, axis=1);  print("sum over the pixels of A:   ", step1.shape)
+step2 = step1[:, None];        print("made into a column:         ", step2.shape)
+step3 = np.sum(B**2, axis=1)[None, :]; print("the same for B, as a row:   ", step3.shape)
+step4 = A @ B.T;               print("all dot products:           ", step4.shape)
+table = step2 + step3 - 2 * step4
+print("(5, 1) + (1, 7) - (5, 7) -> ", table.shape)
+
+i, j = 3, 6
+print("entry (3, 6):", round(table[i, j], 6), "  directly:", round(np.sum((A[i] - B[j])**2), 6))
+%%% md
+When an array line confuses you, do this: split it, print each shape, and check one entry by hand.

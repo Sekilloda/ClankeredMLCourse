@@ -1,0 +1,584 @@
+%%% md
+# Lesson 1. Fit, predict, check
+
+**The question:** what does it mean to say that a model has *learned* something?
+
+You will build two models that both score 100% on the data they were built from. One of them has learned to read handwritten digits. The other has learned nothing. By the end you will be able to tell them apart, say how sure you are, and find a case where the good one falls apart.
+
+**You need:** NumPy arrays, means and standard errors. No machine learning. If `axis`, `None` in an index, or broadcasting are hazy, do the [NumPy warm-up](../00_numpy_warmup/lesson.ipynb) first.
+
+**How to use this notebook**
+- Run the cells in order (Shift+Enter).
+- Four cells contain a **Task** with a few lines to write. A check follows each one. If you are stuck, open the solution underneath. Reading it after trying is fine.
+- When the text asks for a prediction, write it down *before* running the next cell. A wrong prediction is the useful kind.
+- Note your start time. The last cell asks how it went.
+%%% code
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+
+SEED = 0
+rng = np.random.default_rng(SEED)
+
+BLUE, ORANGE, GREY, INK = "#257de0", "#f47230", "#666666", "#191919"
+plt.rcParams.update({
+    "figure.dpi": 110, "font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.edgecolor": "#bbbbbb", "axes.labelcolor": GREY, "xtick.color": GREY, "ytick.color": GREY,
+    "axes.titlelocation": "left", "axes.titlesize": 11, "text.color": INK,
+})
+%%% md
+## 1. The problem
+
+Here are some handwritten digits, scanned and reduced to 8 by 8 pixels.
+%%% code
+digits = load_digits()
+images = digits.data            # shape (1797, 64): one row per image, 64 pixel values from 0 to 16
+labels = digits.target          # shape (1797,): the digit a person says it is
+
+def show(ax, image, title=""):
+    ax.imshow(image.reshape(8, 8), cmap="gray_r", vmin=0, vmax=16)
+    ax.set_title(title, loc="center", fontsize=9)
+    ax.set_xticks([]); ax.set_yticks([])
+    ax.spines[:].set_visible(False)
+
+fig, axes = plt.subplots(3, 10, figsize=(9, 3.1))
+for digit in range(10):
+    for row, i in enumerate(np.flatnonzero(labels == digit)[:3]):
+        show(axes[row, digit], images[i], str(digit) if row == 0 else "")
+plt.tight_layout(); plt.show()
+
+print("images:", images.shape, "  labels:", labels.shape)
+%%% md
+You can read most of these at a glance, even this small. Now try to write the rule: a function that takes 64 numbers and returns the digit. "A 7 has a horizontal bar on top" is easy to say, but look at the three 7s above. A slanted bar, a short bar and a crossed 7 each need another exception.
+
+In physics you would write down a law and fit its few parameters. Here nobody knows the law. Machine learning takes another route: **collect examples with known answers, and let a general procedure turn them into a rule.**
+
+Some words we will use from now on:
+
+| Word | Meaning | Here |
+|---|---|---|
+| **input** $x$ | what the model is given | 64 pixel values |
+| **label** $y$ | the right answer | a digit from 0 to 9 |
+| **model** $f$ | a function from input to predicted label | what we will build |
+| **training** or **fitting** | using examples to choose $f$ | |
+| **accuracy** | fraction of predictions that are right | |
+
+### Hold some data back
+
+Before building anything, we split the images at random into three groups:
+
+- **training set** (900): the model may use these images and their labels
+- **validation set** (400): for trying things out and comparing models
+- **test set** (497): sealed. We open it once, at the end. Section 7 explains why.
+%%% code
+order = rng.permutation(len(images))
+train, val, test = order[:900], order[900:1300], order[1300:]
+
+train_images, train_labels = images[train], labels[train]
+val_images,   val_labels   = images[val],   labels[val]
+
+print("training:", len(train), "  validation:", len(val), "  test (sealed):", len(test))
+%%% md
+## 2. Your predictions
+
+We will build two models.
+
+- **The lookup table** stores every training image with its label. Given an image, it searches for an *exactly* identical one and returns that label. If there is none, it guesses a digit at random.
+- **Nearest neighbour** stores the same images. Given an image, it finds the *most similar* training image and returns that label.
+
+Then we will spoil the data. We **shuffle** the training labels, so each image carries the label of some other random image, and build nearest neighbour again.
+
+Replace each `None` with the accuracy you expect, in percent.
+%%% code
+my_guesses = {
+#@blank
+    "lookup table, on its training images":        None,
+    "lookup table, on new images":                 None,
+    "nearest neighbour, on its training images":   None,
+    "nearest neighbour, on new images":            None,
+    "shuffled labels, on its training images":     None,
+    "shuffled labels, on new images":              None,
+#@solution nohint
+    # Example guesses, chosen to be plausible rather than right.
+    "lookup table, on its training images":        100,
+    "lookup table, on new images":                 10,
+    "nearest neighbour, on its training images":   95,
+    "nearest neighbour, on new images":            80,
+    "shuffled labels, on its training images":     10,
+    "shuffled labels, on new images":              10,
+#@end
+}
+
+results = {}
+def reveal(name, accuracy):
+    """Store a result and print it next to your guess."""
+    results[name] = 100 * accuracy
+    guess = my_guesses.get(name)
+    print(f"{name:45s} result {100*accuracy:5.1f}%   your guess: {'none' if guess is None else f'{guess}%'}")
+%%% md
+## 3. A model that memorizes
+
+The lookup table first. It is written for you.
+%%% code
+def accuracy(predicted, true):
+    return np.mean(predicted == true)
+
+table = {tuple(image): label for image, label in zip(train_images, train_labels)}
+
+def lookup_predict(new_images):
+    return np.array([table.get(tuple(image), rng.integers(10)) for image in new_images])
+
+reveal("lookup table, on its training images", accuracy(lookup_predict(train_images), train_labels))
+reveal("lookup table, on new images",          accuracy(lookup_predict(val_images), val_labels))
+%%% md
+Perfect on the images it was built from, and no better than guessing on new ones. So a perfect training score is possible with no learning at all.
+
+## 4. A model that generalizes
+
+Nearest neighbour needs a notion of "similar". We use the ordinary squared distance between two images seen as vectors in $\mathbb{R}^{64}$:
+
+$$ d(a,b)^2 = \sum_{j=1}^{64} (a_j - b_j)^2 . $$
+
+### Task 1. All distances at once
+
+Given `A` with shape $(m, 64)$ and `B` with shape $(n, 64)$, return the $(m, n)$ array whose entry $(i,j)$ is the squared distance between row $i$ of `A` and row $j$ of `B`.
+
+Two loops would work but would be slow. Expand the square instead: $\lVert a-b\rVert^2 = \lVert a\rVert^2 + \lVert b\rVert^2 - 2\,a\cdot b$. Each of the three terms can be computed for all pairs without a loop.
+%%% code
+def squared_distances(A, B):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    a2 = np.sum(A**2, axis=1)[:, None]     # shape (m, 1)
+    b2 = np.sum(B**2, axis=1)[None, :]     # shape (1, n)
+    return a2 + b2 - 2 * A @ B.T           # broadcasting gives (m, n)
+#@end
+%%% code
+# Check 1: compare with the slow, obvious version on a few images
+fast = squared_distances(val_images[:5], train_images[:7])
+assert fast is not None, "squared_distances still returns None: write Task 1 first."
+slow = np.array([[np.sum((a - b)**2) for b in train_images[:7]] for a in val_images[:5]])
+assert fast.shape == (5, 7), f"The shape should be (5, 7), but yours is {fast.shape}."
+assert np.allclose(fast, slow), "The shape is right, but the values differ from the direct calculation."
+print("Task 1 is correct.")
+%%% md
+### Task 2. Predict with the nearest neighbour
+
+For each new image, find the training image at the smallest distance and return its label. `np.argmin(..., axis=...)` gives the position of the smallest entry along an axis.
+%%% code
+def nearest_neighbour_predict(new_images, known_images, known_labels):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    d2 = squared_distances(new_images, known_images)   # one row per new image
+    closest = np.argmin(d2, axis=1)                    # for each row, the closest known image
+    return known_labels[closest]
+#@end
+%%% code
+# Check 2: a tiny case you can do by hand. Points at 0 and 10 are labelled 3 and 8.
+toy = nearest_neighbour_predict(np.array([[1.0], [9.0], [4.0]]), np.array([[0.0], [10.0]]), np.array([3, 8]))
+assert toy is not None, "nearest_neighbour_predict still returns None: write Task 2 first."
+assert np.array_equal(toy, [3, 8, 3]), f"Points 1, 9 and 4 should get labels 3, 8, 3. Yours gives {toy}."
+print("Task 2 is correct.")
+%%% code
+val_predictions = nearest_neighbour_predict(val_images, train_images, train_labels)
+
+reveal("nearest neighbour, on its training images",
+       accuracy(nearest_neighbour_predict(train_images, train_images, train_labels), train_labels))
+reveal("nearest neighbour, on new images", accuracy(val_predictions, val_labels))
+%%% md
+Both models store exactly the same 900 images. Both score 100% on them. On new images one is right about 10% of the time and the other about 99%.
+
+**The training score cannot tell them apart.** Nearest neighbour gets 100% there for a trivial reason: the closest training image to a training image is itself, at distance zero.
+
+What separates them is an *assumption*. The lookup table assumes nothing about images it has not seen. Nearest neighbour assumes that **images close together in $\mathbb{R}^{64}$ usually show the same digit**. The data did not supply that. We did, by choosing the method. It is called the model's **inductive bias**, and every model that works on new data has one.
+
+Here it is at work, including the cases it gets wrong.
+%%% code
+nearest = np.argmin(squared_distances(val_images, train_images), axis=1)
+right = np.flatnonzero(val_predictions == val_labels)[:4]
+wrong = np.flatnonzero(val_predictions != val_labels)[:4]
+chosen = np.concatenate([right, wrong])
+
+fig, axes = plt.subplots(2, len(chosen), figsize=(1.15*len(chosen), 3.2))
+for col, i in enumerate(chosen):
+    show(axes[0, col], val_images[i], f"new: {val_labels[i]}")
+    show(axes[1, col], train_images[nearest[i]], f"closest: {train_labels[nearest[i]]}")
+fig.suptitle(f"New images (top) and their closest training image (bottom). First {len(right)} are right, last {len(wrong)} are wrong.",
+             fontsize=10, x=0.01, ha="left")
+plt.tight_layout(); plt.show()
+print(f"{np.sum(val_predictions != val_labels)} mistakes in {len(val_labels)} validation images")
+%%% md
+## 5. Why the training score misleads, and what to use instead
+
+Write $p$ for the quantity we care about: the probability that our finished model $f$ is right on a fresh image drawn from the same source,
+
+$$ p = \Pr\big[f(x) = y\big]. $$
+
+We estimate it by averaging over $n$ images: $\hat p = \frac1n \sum_{i=1}^n \mathbf 1[f(x_i)=y_i]$. Whether this is a good estimate depends on *which* images.
+
+**On held-out images.** $f$ was fixed before these images entered, so $f$ and the pairs $(x_i,y_i)$ are independent. Each term is then a coin flip that lands "right" with probability $p$. You know the rest from statistics:
+
+$$ \mathbb E[\hat p] = p, \qquad \operatorname{sd}(\hat p) = \sqrt{\frac{p(1-p)}{n}} . $$
+
+**On training images.** $f$ was built *from* the pairs $(x_i,y_i)$, so they are not independent, and the first step of the argument fails. Nothing then ties $\hat p$ to $p$. The lookup table shows how far apart they can be: $\hat p = 1$ while $p \approx 0.1$.
+
+> **Useful picture: blind analysis.** Collaborations often fix their selection cuts before looking at the signal region, so that a fluctuation cannot steer the choices. Held-out data does the same job here.
+> *Where the picture stops:* blinding protects against the analyst's choices. Held-out data also protects against the *fitting procedure*, which would exploit every fluctuation in the training set even if no human ever looked.
+
+### Task 3. An accuracy with its error bar
+
+Return the pair (accuracy, standard error), using $\hat p$ in place of the unknown $p$.
+%%% code
+def accuracy_with_error(predicted, true):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    n = len(true)
+    p = np.mean(predicted == true)
+    return p, np.sqrt(p * (1 - p) / n)
+#@end
+%%% code
+# Check 3: 90 right out of 100 should give 0.90 with a standard error of 0.03
+out = accuracy_with_error(np.r_[np.ones(90), np.zeros(10)], np.ones(100))
+assert out is not None, "accuracy_with_error still returns None: write Task 3 first."
+assert np.isclose(out[0], 0.90), f"The accuracy should be 0.90, but yours is {out[0]}."
+assert np.isclose(out[1], 0.03), f"The standard error should be 0.03, but yours is {out[1]}."
+print("Task 3 is correct.")
+
+p_nn, se_nn = accuracy_with_error(val_predictions, val_labels)
+print(f"\nNearest neighbour on new images: {100*p_nn:.1f}% ± {100*se_nn:.1f}%")
+%%% md
+One caution: the formula uses $\hat p$ in place of $p$, which fails near 0% and 100%. With 400 right out of 400 it would claim an error of exactly zero. Lesson 5 gives a better interval for such cases.
+
+Away from the extremes, is the formula right? We can test it. Treat the 400 validation results as a stand-in for the whole world, draw many small samples of 50 from them, and compare the spread of the scores with the formula.
+%%% code
+was_right = (val_predictions == val_labels)
+scores = [np.mean(rng.choice(was_right, size=50)) for _ in range(20000)]
+
+print(f"spread of 20000 simulated scores: {np.std(scores):.4f}")
+print(f"formula sqrt(p(1-p)/50):          {np.sqrt(p_nn*(1-p_nn)/50):.4f}")
+%%% md
+The error bar covers one thing only: the luck of *which* images landed in the held-out set. It says nothing about how the score would change with different training data (Section 7) or with images from another source (Section 8). Both can matter far more.
+
+## 6. Take the assumption away
+
+Nearest neighbour works because close images tend to share a label. Shuffling the training labels destroys that link and changes nothing else. Look back at your last two predictions, then run this.
+%%% code
+shuffled_labels = rng.permutation(train_labels)
+
+reveal("shuffled labels, on its training images",
+       accuracy(nearest_neighbour_predict(train_images, train_images, shuffled_labels), shuffled_labels))
+reveal("shuffled labels, on new images",
+       accuracy(nearest_neighbour_predict(val_images, train_images, shuffled_labels), val_labels))
+%%% md
+The training score is still 100%. The model has "explained" pure noise perfectly. On new images it is back to roughly chance.
+
+Chance is not bad luck here, and it has nothing to do with nearest neighbour. Suppose the training labels carry no information about the images, and all ten digits are equally common in training. Average over all the ways the shuffle could have come out. The ten digits then play identical roles, so for a new image $x$ each is equally likely to be the prediction: $\Pr[f(x)=c] = \tfrac1{10}$, whatever the true label is. (We assume the method does not favour some digit by design.) So
+
+$$ \Pr[f(x)=y] = \sum_{c=0}^{9} \Pr[f(x)=c]\,\Pr[y=c \mid x] = \frac1{10}\sum_{c=0}^{9}\Pr[y=c\mid x] = \frac1{10}. $$
+
+This is an average over shuffles: any single shuffle can land above or below 10%.
+
+The point is general. Where labels have no relation to inputs, there is nothing to learn. Learning needs a pattern in the data *and* a model whose assumption matches it.
+
+Here are your guesses against the results.
+%%% code
+names = list(results)
+fig, ax = plt.subplots(figsize=(7.5, 3))
+for row, name in enumerate(names[::-1]):
+    guess = my_guesses.get(name)
+    if guess is not None:
+        ax.plot([guess, results[name]], [row, row], color="#cccccc", lw=2, zorder=1)
+        ax.plot(guess, row, "o", ms=9, mfc="white", mec=ORANGE, mew=2, zorder=2, label="your guess" if row == 0 else None)
+    ax.plot(results[name], row, "o", ms=9, color=BLUE, zorder=3, label="result" if row == 0 else None)
+ax.set_yticks(range(len(names)), names[::-1]); ax.tick_params(axis="y", length=0, labelcolor=INK)
+ax.set_xlim(-3, 104); ax.set_xlabel("accuracy (%)"); ax.grid(axis="x", color="#eeeeee"); ax.set_axisbelow(True)
+ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
+plt.tight_layout(); plt.show()
+%%% md
+We can now answer the opening question with something you can measure:
+
+> A model has **learned** something about a task if, on data that played no part in building it, it predicts better than you could without looking at the input, by more than the error bars allow.
+
+"Without looking at the input" is the **baseline**. Here it is about 10%: always answer with the most common digit. Always compute the baseline. If 95% of your events were background, a model that always says "background" would score 95% and be useless.
+
+## 7. Comparing models without fooling yourself
+
+### A model that cannot memorize
+
+Nearest neighbour keeps all 900 images. The **class-mean model** keeps only ten: the average 0, the average 1, and so on. A new image gets the digit whose average is closest.
+
+### Task 4. The ten averages
+
+Return an array of shape $(10, 64)$ whose row $c$ is the mean of all images with label $c$.
+%%% code
+def class_means(some_images, some_labels):
+#@blank
+    # your code here (about 1 to 3 lines)
+    return None
+#@solution
+    return np.array([some_images[some_labels == c].mean(axis=0) for c in range(10)])
+#@end
+%%% code
+# Check 4
+means = class_means(train_images, train_labels)
+assert means is not None, "class_means still returns None: write Task 4 first."
+assert means.shape == (10, 64), f"The shape should be (10, 64), but yours is {means.shape}."
+assert np.allclose(means[3], train_images[train_labels == 3].mean(axis=0)), "Row 3 is not the average of the training 3s."
+print("Task 4 is correct.")
+
+fig, axes = plt.subplots(1, 10, figsize=(9, 1.3))
+for c in range(10):
+    show(axes[c], means[c], str(c))
+plt.tight_layout(); plt.show()
+%%% md
+You already have the code to use it: a class-mean prediction is a nearest-neighbour prediction in which the ten averages are the only known images.
+%%% code
+def class_mean_predict(new_images, some_images, some_labels):
+    return nearest_neighbour_predict(new_images, class_means(some_images, some_labels), np.arange(10))
+
+def both_scores(predict, labels_used):
+    """Accuracy on the training images and on new images."""
+    return (accuracy(predict(train_images, train_images, labels_used), labels_used),
+            accuracy(predict(val_images, train_images, labels_used), val_labels))
+
+models = {"nearest neighbour (keeps 900)": nearest_neighbour_predict, "class means (keeps 10)": class_mean_predict}
+true_scores, shuffled_scores = {}, {}
+
+print("True labels")
+for name, predict in models.items():
+    on_train, on_new = true_scores[name] = both_scores(predict, train_labels)
+    print(f"  {name:31s} training {100*on_train:5.1f}%   new images {100*on_new:5.1f}%")
+
+print("Shuffled labels: average over 100 shuffles, ± spread from one shuffle to the next")
+for name, predict in models.items():
+    runs = np.array([both_scores(predict, rng.permutation(train_labels)) for _ in range(100)])
+    shuffled_scores[name] = runs
+    (a, b), (sa, sb) = runs.mean(axis=0), runs.std(axis=0)
+    print(f"  {name:31s} training {100*a:5.1f}% ± {100*sa:.1f}%   new images {100*b:5.1f}% ± {100*sb:.1f}%")
+%%% md
+The class-mean model is worse at the task, but its training score is far more honest: close to its score on new images when the labels are real, and low when they are noise. Ten averages do not have room to store 900 arbitrary labels.
+
+So a model that *can* memorize gives you a training score that means little. It can still be the better model, as it is here. "It memorizes" and "it does not generalize" are different statements. Lesson 4 takes this up, and Lesson 12 returns to it for neural networks.
+
+Look also at the last number in the table. For class means, the score on new images jumps around from one shuffle to the next by several times the 1.5% that our error-bar formula gives for a score near 10%. The reason: images of the same digit resemble each other, so they all receive the same lucky or unlucky label together. This is variation in the *training data*, which that formula does not include.
+
+### More data
+
+If a model is learning, more examples should help. We train both on 1, 2, 5, ... examples of each digit and average over 20 random choices of examples.
+%%% code
+per_digit = [1, 2, 5, 10, 20, 40, 60]
+curves = {"nearest neighbour": [], "class means": []}
+for n in per_digit:
+    runs = []
+    for _ in range(20):
+        pick = np.concatenate([rng.choice(np.flatnonzero(train_labels == c), n, replace=False) for c in range(10)])
+        runs.append([accuracy(nearest_neighbour_predict(val_images, train_images[pick], train_labels[pick]), val_labels),
+                     accuracy(class_mean_predict(val_images, train_images[pick], train_labels[pick]), val_labels)])
+    runs = 100 * np.array(runs)
+    for j, name in enumerate(curves):
+        curves[name].append((runs[:, j].mean(), runs[:, j].std()))
+
+fig, ax = plt.subplots(figsize=(6.5, 3.6))
+for (name, values), color in zip(curves.items(), [BLUE, ORANGE]):
+    m, s = np.array(values).T
+    ax.plot(per_digit, m, "-o", color=color, lw=2, ms=6, label=name)
+    ax.fill_between(per_digit, m - s, m + s, color=color, alpha=0.15, lw=0)
+ax.axhline(10, color=GREY, lw=1, ls="--"); ax.text(1, 12, "chance", color=GREY, fontsize=9)
+ax.set_xscale("log"); ax.set_xticks(per_digit, per_digit); ax.minorticks_off()
+ax.set_ylim(0, 102); ax.grid(axis="y", color="#eeeeee"); ax.set_axisbelow(True)
+ax.set_xlabel("training examples per digit"); ax.set_ylabel("accuracy on new images (%)")
+ax.set_title("Bands: spread over 20 random choices of examples"); ax.legend(frameon=False, loc="center right", bbox_to_anchor=(1, 0.4))
+plt.tight_layout(); plt.show()
+%%% md
+Two things to read off this figure:
+
+- **The curves start at the same point.** With one example per digit the two models are identical. (Why? Question 2 at the end.)
+- **The class-mean model levels off, and nearest neighbour keeps improving.** Ten averages can only say so much, however many examples go into them.
+
+### Choosing a setting, and why the test set stayed sealed
+
+Instead of one neighbour we can ask the $k$ nearest and take a vote. We choose $k$; the fitting does not. Such a choice is called a **hyperparameter**. The usual way to choose is to try several and compare them on the validation set.
+%%% code
+def vote_predict(new_images, known_images, known_labels, k):
+    order = np.argsort(squared_distances(new_images, known_images), axis=1, kind="stable")[:, :k]
+    return np.array([np.bincount(row, minlength=10).argmax() for row in known_labels[order]])
+
+ks = [1, 3, 5, 9, 15, 25, 51, 101, 201]
+k_scores = np.array([accuracy_with_error(vote_predict(val_images, train_images, train_labels, k), val_labels) for k in ks])
+best_k = ks[int(np.argmax(k_scores[:, 0]))]
+
+fig, ax = plt.subplots(figsize=(6.5, 3.2))
+ax.errorbar(ks, 100*k_scores[:, 0], yerr=100*k_scores[:, 1], fmt="-o", color=BLUE, lw=2, ms=6, elinewidth=1.5)
+ax.set_xscale("log"); ax.set_xticks(ks, ks); ax.minorticks_off()
+ax.grid(axis="y", color="#eeeeee"); ax.set_axisbelow(True)
+ax.set_xlabel("number of neighbours that vote, k"); ax.set_ylabel("validation accuracy (%)")
+ax.set_title("Error bars: one standard error"); plt.tight_layout(); plt.show()
+print("best on the validation set: k =", best_k)
+%%% md
+Large $k$ is clearly worse, because distant images get a vote. Among the smallest values the differences are about the size of the error bars, so "the best $k$" is partly luck.
+
+That is the reason for the third set. **The highest of several noisy scores tends to be too high**, because you picked it for being high. An extreme case makes it obvious: a thousand "models" that guess at random.
+%%% code
+guessers = rng.integers(10, size=(1000, len(val_labels)))
+guesser_scores = np.mean(guessers == val_labels, axis=1)
+
+print(f"average of 1000 random guessers on the validation set: {100*guesser_scores.mean():.1f}%")
+print(f"the best of them:                                      {100*guesser_scores.max():.1f}%")
+%%% md
+The winner looks clearly better than chance, yet it knows nothing: on fresh images it would score 10% again. The validation set was independent of each model, but not of our *choice* among them.
+
+So the routine is: **train** on one set, **choose** on a second, and **report** from a third that played no part in either. Now we open the test set, once, for the model we chose.
+%%% code
+test_images, test_labels = images[test], labels[test]
+p_test, se_test = accuracy_with_error(vote_predict(test_images, train_images, train_labels, best_k), test_labels)
+
+print(f"validation accuracy of the chosen model: {100*k_scores[:, 0].max():.1f}% (used for choosing)")
+print(f"test accuracy of the chosen model:       {100*p_test:.1f}% ± {100*se_test:.1f}%  <- the number to report")
+
+best_p, best_se = k_scores[np.argmax(k_scores[:, 0])]
+print(f"difference: {abs(p_test - best_p) / np.hypot(best_se, se_test):.1f} standard errors")
+%%% md
+With only nine closely related candidates the selection effect is small, and a gap of one or two standard errors is ordinary luck. With hundreds of candidates the effect would not be small.
+
+## 8. Where it breaks
+
+So we report about 98%. Now take the *same* validation images and slide each one sideways by one pixel, an eighth of the picture's width. You would still read them easily. **Before running the cell, guess:** what does the accuracy become?
+%%% code
+def shift_right(some_images, pixels):
+    grid = some_images.reshape(-1, 8, 8)
+    moved = np.zeros_like(grid)
+    moved[:, :, pixels:] = grid[:, :, :8 - pixels]
+    return moved.reshape(-1, 64)
+
+shift_scores = [accuracy_with_error(
+    nearest_neighbour_predict(shift_right(val_images, s) if s else val_images, train_images, train_labels), val_labels) for s in (0, 1, 2)]
+
+fig, axes = plt.subplots(1, 3, figsize=(6, 2.6))
+for s, ax in enumerate(axes):
+    show(ax, shift_right(val_images, s)[0] if s else val_images[0],
+         f"shifted by {s} px\naccuracy {100*shift_scores[s][0]:.0f}%")
+plt.tight_layout(); plt.show()
+%%% md
+One pixel costs about a third of the accuracy. Two pixels bring it near chance.
+
+Nothing in the test score warned us, and its small error bar did not either. Neither was wrong. They answered a precise question: how well does the model do on images *from the same source*? Shifted images are another source. This is called **distribution shift**, and it is among the most common reasons a model with an excellent score fails in use.
+
+Is it because a shifted digit loses its right edge? No: blanking the last column *without* shifting barely changes the score, as the next cell confirms.
+%%% code
+cropped = val_images.reshape(-1, 8, 8).copy()
+cropped[:, :, -1] = 0
+crop_score = accuracy(nearest_neighbour_predict(cropped.reshape(-1, 64), train_images, train_labels), val_labels)
+print(f"last column blanked, no shift: {100*crop_score:.1f}%")
+%%% md
+The cause is the assumption again. Pixel distance treats a shifted 3 as a very different image. You know that moving a digit does not change it; the model was never told. Lesson 11 builds that symmetry into the model.
+
+The model also has no way to say "this is not a digit":
+%%% code
+noise = rng.integers(0, 17, size=(3, 64)).astype(float)
+answers = nearest_neighbour_predict(noise, train_images, train_labels)
+fig, axes = plt.subplots(1, 3, figsize=(5, 2))
+for ax, image, answer in zip(axes, noise, answers):
+    show(ax, image, f'model says "{answer}"')
+plt.tight_layout(); plt.show()
+%%% md
+## 9. Check yourself
+
+Answer each one in your head, or better on paper, before opening it.
+
+**1.** A colleague reports 99.9% accuracy, measured on the data used for training. What do you know about how the model will do on new data?
+
+<details><summary>Answer</summary>
+
+Almost nothing. The lookup table scores 100% that way and is at chance on new data. Ask for the score on held-out data, its error bar, and the baseline.
+
+</details>
+
+<br>
+
+**2.** Why do the two learning curves start at the same point?
+
+<details><summary>Answer</summary>
+
+With one example per digit, the average of each class *is* that example. Both models then compare a new image with the same ten images, so they make identical predictions.
+
+</details>
+
+<br>
+
+**3.** Model A scores 97.0% and model B 97.8% on the same 400 validation images. Is B better?
+
+<details><summary>Answer</summary>
+
+You cannot tell from this. Each score has a standard error of about 0.8%, the size of the difference. That is 3 images out of 400.
+
+Because both models saw the *same* images, there is a sharper test: ignore the images where they agree and look only at those where exactly one is right. If B wins 4 of those and A wins 1, that is weak evidence. If B wins 30 and A wins 27, it is weaker still. Lesson 5 does this properly.
+
+</details>
+
+<br>
+
+**4.** You try 200 settings and pick the best on the validation set. Your colleague says the validation score is unbiased because those images were never used for training. What is wrong?
+
+<details><summary>Answer</summary>
+
+It is unbiased for any *one* setting fixed in advance. The best of 200 was chosen *because* its score was high, so its score is too high on average, like the best random guesser. Report the test score instead.
+
+</details>
+
+<br>
+
+**5.** These 1797 images came from 13 people, and we split them at random. What exactly does our test score estimate?
+
+<details><summary>Answer</summary>
+
+The accuracy on new images *by those same 13 people*. Their handwriting is almost certainly in both the training and the test set. For a new writer the accuracy could be lower. To measure it we would hold out whole people, not single images, but this copy of the data does not say who wrote what.
+
+The physics version: if events from one run land in both training and test sets, the score says nothing about the next run.
+
+</details>
+
+**6.** A classifier trained on simulated collisions scores 95.0% ± 0.2% on held-out simulated events. 94% of those events are background. A collaborator wants to run it on real data. What do you tell them?
+
+<details><summary>Answer</summary>
+
+*Look at the baseline first.* Always answering "background" scores 94%. The classifier beats that by one point. With this error bar the gain is real, but it is small.
+
+*The accuracy does not say whether it finds signal.* Work in percent of all events. The classifier gains a point for each signal event it catches and loses one for each background event it flags, so (signal caught) − (background flagged) = 1. Signal is 6% in total. It may catch as little as a sixth of the signal, or all of it along with a lot of background. Ask for both numbers.
+
+*Real data is another source.* The error bar covers new *simulated* events only. Two things can change: the background fraction, and how well the simulation describes the detector. Lesson 2 shows how to correct for the first. The second has to be tested on real events whose identity is known.
+
+</details>
+
+<br>
+
+## 10. What to take away
+
+1. A model is judged on data that played no part in building it.
+2. A training score of 100% tells you nothing by itself.
+3. Generalizing always rests on an assumption. Know what your model assumes, because that is where it will break.
+4. Every score needs a baseline and an error bar.
+5. Train on one set, choose on a second, report from a third.
+6. A test score speaks only for data from the same source.
+
+**The same ground, explained by others**
+- James, Witten, Hastie and Tibshirani, *An Introduction to Statistical Learning*, section 2.2 (free at [statlearning.com](https://www.statlearning.com)). Closest match to this lesson.
+- Prince, *Understanding Deep Learning*, chapter 8, "Measuring performance" (free at [udlbook.com](http://udlbook.com)). It uses neural networks, so skim it now and return after Lesson 9.
+
+**The data:** a subset of the UCI "Optical Recognition of Handwritten Digits" set, as shipped with scikit-learn.
+
+**Next:** we never asked how a model should be penalized for being *slightly* wrong. Lesson 2 shows that the usual choices are hidden statements about noise.
+%%% md
+## Pilot log
+
+This is the first lesson of the new course, so your reactions decide what the others look like. Double-click and fill in.
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?

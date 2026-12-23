@@ -1,0 +1,487 @@
+%%% md
+# Lesson 2. Losses are noise models
+
+**The question:** a model will always be a little wrong. How should we count "a little"?
+
+In Lesson 1 a prediction was right or wrong. Most of the time that is too crude. A predicted energy can be off by 1% or by 50%. A classifier can be wrong while hesitating, or wrong while certain. A **loss** turns each such error into a number, and training means making the average loss small.
+
+You will see where the two standard losses come from, what each one silently assumes, and what goes wrong when the assumption is false. By the end you will be able to turn a classifier's output into a probability you can trust, and correct it when the background fraction changes.
+
+**You need:** Lesson 1 and maximum likelihood. The [NumPy warm-up](../00_numpy_warmup/lesson.ipynb) helps with Tasks 2 and 3.
+
+**From last time.** A model has 99.2% accuracy on data that is 99% background. In one sentence: is that good?
+
+<details><summary>Answer</summary>
+
+It beats "always say background" by 0.2 points, so it has learned at most a little, and the accuracy does not tell you how much signal it finds.
+
+</details>
+%%% code
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.optimize import minimize
+from sklearn.datasets import load_digits
+
+SEED = 0
+rng = np.random.default_rng(SEED)
+
+BLUE, ORANGE, AQUA, GREY, INK = "#257de0", "#f47230", "#00b894", "#666666", "#191919"
+plt.rcParams.update({
+    "figure.dpi": 110, "font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.edgecolor": "#bbbbbb", "axes.labelcolor": GREY, "xtick.color": GREY, "ytick.color": GREY,
+    "axes.titlelocation": "left", "axes.titlesize": 11, "text.color": INK, "axes.axisbelow": True, "grid.color": "#eeeeee",
+})
+%%% md
+## 1. The problem
+
+A detector should respond linearly: $y = 2x + 1$ plus noise of size 1. Now and then it glitches and reads far too high. (This data is simulated, so that we know the true line.)
+%%% code
+n = 60
+x = np.sort(rng.uniform(0, 10, n))
+y = 2*x + 1 + rng.normal(0, 1, n)
+glitch = rng.choice(n, 6, replace=False)       # 6 of the 60 readings are bad
+y[glitch] += rng.uniform(10, 25, 6)
+
+fig, ax = plt.subplots(figsize=(6.5, 3.4))
+ax.plot(x, y, "o", ms=6, color=GREY, alpha=0.7, mec="white")
+ax.set_xlabel("x"); ax.set_ylabel("reading y"); ax.set_title("Simulated readings, 6 of 60 are glitches")
+plt.tight_layout(); plt.show()
+%%% md
+We want the line $f(x) = ax + b$ that fits best. "Best" needs a rule for adding up the errors $r_i = y_i - f(x_i)$. Two candidates:
+
+$$ \text{squared loss: } \tfrac12 r^2 \qquad\qquad \text{absolute loss: } |r| $$
+
+**Predict, before going on:** which line will be further from the true one, and will it be a little off or a lot?
+
+## 2. Where a loss comes from
+
+You know maximum likelihood, so this is short. Suppose we believe the readings scatter around $f(x)$ with some noise density $p(r)$, independently. The likelihood of the data is $\prod_i p(r_i)$. Maximizing it is the same as minimizing
+
+$$ -\sum_i \ln p(r_i) . $$
+
+So **a loss is minus the logarithm of a noise density**, up to constants that do not move the minimum:
+
+| If you believe the noise is | $p(r)$ | then the loss is |
+|---|---|---|
+| Gaussian | $\propto e^{-r^2/2\sigma^2}$ | $\dfrac{r^2}{2\sigma^2}$, squared |
+| Laplace (longer tails) | $\propto e^{-\lvert r\rvert/s}$ | $\dfrac{\lvert r\rvert}{s}$, absolute |
+
+Read it backwards and it is more useful: **whoever chooses a loss has chosen a noise model, whether they know it or not.** (Not every loss used in ML comes from a density this way, but the ones in this lesson do.)
+
+### Task 1. Two losses
+
+Take $\sigma = 1$ and $s = 1$, and drop the constants. Each function receives an array of errors and returns an array of the same shape.
+%%% code
+def squared_loss(r):
+#@blank
+    return None   # your code here
+#@solution
+    return r**2 / 2
+#@end
+
+def absolute_loss(r):
+#@blank
+    return None   # your code here
+#@solution
+    return np.abs(r)
+#@end
+%%% code
+# Check 1: the loss must equal -ln p(r), up to one constant, for each noise model
+r = np.array([-3., -0.5, 0., 2.])
+assert squared_loss(r) is not None and absolute_loss(r) is not None, "A loss still returns None: write Task 1 first."
+gauss, laplace = np.exp(-r**2/2) / np.sqrt(2*np.pi), np.exp(-np.abs(r)) / 2
+assert np.allclose(np.ptp(squared_loss(r) + np.log(gauss)), 0), "squared_loss is not -ln(Gaussian) up to a constant. Check the factor 1/2."
+assert np.allclose(np.ptp(absolute_loss(r) + np.log(laplace)), 0), "absolute_loss is not -ln(Laplace) up to a constant."
+print("Task 1 is correct.")
+%%% md
+Now fit the line with each. `minimize` searches for the $(a, b)$ with the smallest average loss. Treat it as a black box: Lesson 3 opens it.
+%%% code
+def fit_line(loss):
+    average = lambda params: np.mean(loss(y - (params[0]*x + params[1])))
+    starts = ([0., 0.], [2., 0.], [1., 5.])        # several starts, in case one gets stuck
+    options = dict(xatol=1e-8, fatol=1e-10, maxiter=5000)
+    return min((minimize(average, s, method="Nelder-Mead", options=options) for s in starts), key=lambda m: m.fun).x
+
+lines = {"squared loss": fit_line(squared_loss), "absolute loss": fit_line(absolute_loss)}
+line_errors = {}
+for name, (a, b) in lines.items():
+    line_errors[name] = np.sqrt(np.mean((a*x + b - (2*x + 1))**2))
+    print(f"{name:14s} y = {a:.2f} x + {b:.2f}    typical distance from the true line: {line_errors[name]:.2f}")
+
+fig, ax = plt.subplots(figsize=(6.5, 3.6))
+ax.plot(x, y, "o", ms=6, color=GREY, alpha=0.5, mec="white")
+ax.plot(x, 2*x + 1, "--", color=INK, lw=1.5, label="true line")
+for (name, (a, b)), color in zip(lines.items(), [BLUE, ORANGE]):
+    ax.plot(x, a*x + b, color=color, lw=2, label=name)
+ax.set_xlabel("x"); ax.set_ylabel("reading y"); ax.legend(frameon=False); plt.tight_layout(); plt.show()
+%%% md
+Same data, same family of lines, different loss, different answer.
+
+The Gaussian says why. An error of 15 with $\sigma=1$ has density proportional to $e^{-112}$. A model that believes in Gaussian noise finds a glitch practically impossible, so it bends the line to make it less extreme. The Laplace density at the same point is about $e^{-15}$: unlikely, but it happens. So the absolute loss can leave a glitch where it is.
+
+You can also see it in the slopes. In squared loss a point pulls on the line with a force proportional to $r$. In absolute loss every point pulls equally hard, however far away it is.
+
+### The same choice without outliers: mean or median
+
+Forget lines. Predict one single number $c$ for a whole set of values $y$. Setting the derivative of the average loss to zero gives
+
+$$ \frac{d}{dc}\,\mathbb E\big[\tfrac12 (y-c)^2\big] = c - \mathbb E[y] = 0, \qquad
+   \frac{d}{dc}\,\mathbb E\big[|y-c|\big] = \Pr[y<c] - \Pr[y>c] = 0 . $$
+
+**Squared loss asks for the mean. Absolute loss asks for the median.** With inputs $x$, the same holds at each $x$.
+
+You have met this pair before. For radioactive decay times the two answers have names. **Which ones?** Decide before running the cell.
+%%% code
+times = rng.exponential(scale=1.0, size=100_000)      # decay times, in units of the mean lifetime
+candidates = np.linspace(0.3, 1.5, 241)
+best_squared  = candidates[np.argmin([np.mean(squared_loss(times - c)) for c in candidates])]
+best_absolute = candidates[np.argmin([np.mean(absolute_loss(times - c)) for c in candidates])]
+print(f"best number under squared loss:  {best_squared:.2f}   mean lifetime = 1")
+print(f"best number under absolute loss: {best_absolute:.2f}   half-life = ln 2 = {np.log(2):.2f}")
+%%% md
+Neither is "the right one". They answer different questions. If a network trained with squared loss predicts decay times, it predicts mean lifetimes.
+
+## 3. When every candidate is wrong
+
+In a statistics course the true distribution usually belongs to the family you fit. In ML it almost never does. No line is exactly right, and no noise is exactly Gaussian. What does minimizing the loss give you then?
+
+Call the true density $p$ and the model's density $q_\theta$. With a lot of data the average loss becomes an expectation over $p$, and we can split it by adding and subtracting $\ln p$:
+
+$$ \mathbb E_p[-\ln q_\theta] = \underbrace{\mathbb E_p[-\ln p]}_{\text{entropy of the data}} + \underbrace{\mathbb E_p\!\left[\ln\frac{p}{q_\theta}\right]}_{D(p\,\|\,q_\theta)} . $$
+
+The left side is called the **cross-entropy**. The first term on the right does not depend on the model. The second is the **Kullback-Leibler divergence**. It is never negative, and zero only when $q_\theta = p$. Proof: $\ln u \le u - 1$, so
+
+$$ -D(p\,\|\,q) = \mathbb E_p\!\left[\ln \frac{q}{p}\right] \le \mathbb E_p\!\left[\frac qp - 1\right] = \int_{p>0} q \;-\; 1 \le 0 . $$
+
+Two consequences, and you will use both all through the course:
+
+1. **Fitting picks the member of your family closest to the truth in this sense.** You always get an answer, even when every member is bad.
+2. **On new data, the average loss has a floor:** the entropy of the data, the randomness no model can remove. (The loss on *training* data can go below it, by memorizing. The lookup table did.)
+
+> **Same mathematics: the variational principle in statistical mechanics.** For a trial distribution $q$ and the true Boltzmann distribution $p$, $\;\langle E\rangle_q - T S[q] = F + k_BT\, D(q\,\|\,p)$. Nonnegative $D$ is exactly why a trial free energy is never below the true one.
+> *Where it stops:* the order is swapped. There the average is over the *trial* distribution. Here it is over the *data*. The two directions prefer different approximations, and Lesson 19 lives on that difference.
+
+Here is consequence 1 at work: data with two peaks, fitted with a single Gaussian.
+%%% code
+two_peaks = np.concatenate([rng.normal(-3, 0.6, 5000), rng.normal(3, 0.6, 5000)])
+mu, sigma = two_peaks.mean(), two_peaks.std()        # the maximum-likelihood Gaussian
+
+grid = np.linspace(-9, 9, 400)
+fig, ax = plt.subplots(figsize=(6.5, 3))
+ax.hist(two_peaks, bins=80, density=True, color="#cccccc", label="data")
+ax.plot(grid, np.exp(-(grid - mu)**2/(2*sigma**2)) / np.sqrt(2*np.pi*sigma**2), color=BLUE, lw=2, label="best Gaussian")
+ax.set_xlabel("value"); ax.set_ylabel("density"); ax.legend(frameon=False); plt.tight_layout(); plt.show()
+print(f"fraction of data within 1 of the fitted centre: {np.mean(np.abs(two_peaks - mu) < 1):.4f}")
+%%% md
+The fit is optimal, and its most likely value is one that essentially never occurs. The optimizer did its job. The family was wrong. No error message will tell you this, so **look at the data and the fit together**.
+
+## 4. Classification: score the probability, not the answer
+
+Back to the digits. We now ask the model for ten probabilities per image instead of one answer. If it gives probability $q_c$ to digit $c$ and the truth is $y$, then minus the log-likelihood of that one label is
+
+$$ \text{cross-entropy loss} = -\ln q_y . $$
+
+Only the probability given to the true answer matters. Some values to keep in mind: $q_y = 1$ costs 0, $q_y = 0.5$ costs 0.69, $q_y = 0.1$ costs 2.30, and $q_y = 0.0001$ costs 9.2. **Being certain and wrong is what is expensive.**
+
+### Turning distances into probabilities
+
+Take the class-mean model from Lesson 1. It stored ten average images $\mu_c$ and chose the closest. To get probabilities, state a noise model: *every image is its class average plus independent Gaussian noise of variance $T$ on each pixel*. Then $p(x \mid c) \propto e^{-\lVert x-\mu_c\rVert^2/2T}$. With all digits equally common, Bayes' theorem gives
+
+$$ q_c(x) = \frac{e^{-d_c^2/2T}}{\sum_{k} e^{-d_k^2/2T}}, \qquad d_c^2 = \lVert x-\mu_c\rVert^2 . $$
+
+This formula is called the **softmax**, and nearly every classifier in this course ends with it.
+
+> **Same mathematics: the Boltzmann distribution**, with energies $E_c = d_c^2/2$ at temperature $k_BT \to T$. Low $T$ puts all the weight on the lowest energy. High $T$ makes all ten states equally likely.
+> *Where it stops:* nothing here is in equilibrium with anything. $T$ is a number we are free to choose, and the rest of this section is about choosing it well.
+%%% code
+digits = load_digits()
+order = rng.permutation(len(digits.data))
+train, val, test = order[:900], order[900:1300], order[1300:]      # test stays sealed until the end
+X, labels = digits.data, digits.target
+
+means = np.array([X[train][labels[train] == c].mean(axis=0) for c in range(10)])
+
+def distances_to_means(images):
+    return np.sum((images[:, None, :] - means[None, :, :])**2, axis=2)     # (n, 1, 64) - (1, 10, 64), then sum over pixels
+
+d2_val = distances_to_means(X[val])
+print("one row per image, one column per digit:", d2_val.shape)
+%%% md
+### Task 2. Softmax
+
+`d2` has shape `(n, 10)`. Return the probabilities, same shape, each row summing to 1.
+
+One practical trap: $e^{-d^2/2T}$ can be so small that the computer rounds it to 0, and then you divide 0 by 0. Subtracting each row's smallest $d^2$ first cures this. It multiplies the top and the bottom of the fraction by the same factor, so the result does not change.
+
+*Shapes:* the smallest value per row should come out as `(n, 1)`, so that it can be subtracted from `(n, 10)`. That is what `keepdims=True` is for. The sum in the denominator needs the same care.
+%%% code
+def softmax_from_distances(d2, T):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    shifted = d2 - d2.min(axis=1, keepdims=True)              # (n, 10) - (n, 1)
+    weights = np.exp(-shifted / (2 * T))                      # (n, 10)
+    return weights / weights.sum(axis=1, keepdims=True)       # (n, 10) / (n, 1)
+#@end
+%%% code
+# Check 2
+q = softmax_from_distances(np.array([[0., 2*np.log(3)], [1e6, 1e6]]), T=1.0)
+assert q is not None, "softmax_from_distances still returns None: write Task 2 first."
+assert q.shape == (2, 2), f"The shape should be (2, 2), but yours is {q.shape}."
+assert np.all(np.isfinite(q)), "There is a nan: huge distances underflow to 0/0. Subtract the row minimum first."
+assert np.allclose(q.sum(axis=1), 1), "Each row should sum to 1. Is the sum taken along the right axis?"
+assert np.allclose(q, [[0.75, 0.25], [0.5, 0.5]]), f"Expected [[0.75, 0.25], [0.5, 0.5]], got {q}. Check the factor 2T and the sign."
+print("Task 2 is correct.")
+%%% md
+### Task 3. Average cross-entropy
+
+`q` has shape `(n, 10)` and `true` has shape `(n,)`. Pick from each row the probability of the true digit, take minus the logarithm, and average.
+
+*Shapes:* picking one entry per row is part 6 of the warm-up: `q[np.arange(n), true]`.
+%%% code
+def cross_entropy(q, true):
+#@blank
+    # your code here (1 or 2 lines)
+    return None
+#@solution
+    q_true = q[np.arange(len(true)), true]      # one probability per image
+    return -np.mean(np.log(q_true))
+#@end
+%%% code
+# Check 3
+q = np.array([[0.5, 0.25, 0.25], [0.1, 0.1, 0.8]])
+out = cross_entropy(q, np.array([0, 1]))
+assert out is not None, "cross_entropy still returns None: write Task 3 first."
+assert np.ndim(out) == 0, "The result should be a single number."
+assert np.isclose(out, (np.log(2) + np.log(10)) / 2), f"Expected {(np.log(2) + np.log(10))/2:.4f}, got {out:.4f}."
+print("Task 3 is correct.")
+%%% md
+### Which temperature?
+
+**Predict two things.** As $T$ goes from tiny to huge, what happens to the *accuracy* (taking the most likely digit as the answer)? And what happens to the *cross-entropy*?
+%%% code
+temperatures = np.geomspace(4, 5000, 80)
+val_ce  = np.array([cross_entropy(softmax_from_distances(d2_val, T), labels[val]) for T in temperatures])
+val_acc = np.array([np.mean(softmax_from_distances(d2_val, T).argmax(axis=1) == labels[val]) for T in temperatures])
+T_best = temperatures[np.argmin(val_ce)]
+T_pixel = np.mean((X[train] - means[labels[train]])**2)     # the actual variance of a pixel around its class average
+
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.3))
+axes[0].plot(temperatures, 100*val_acc, color=BLUE, lw=2); axes[0].set_ylim(0, 102)
+axes[0].set_title("Accuracy (%)")
+axes[1].plot(temperatures, val_ce, color=BLUE, lw=2); axes[1].set_ylim(0, 3.2)
+axes[1].axhline(np.log(10), color=GREY, lw=1, ls="--"); axes[1].text(5000, np.log(10) + 0.06, "all ten equally likely: ln 10", color=GREY, fontsize=9, ha="right")
+axes[1].plot(T_best, val_ce.min(), "o", ms=9, color=AQUA); axes[1].annotate(f"lowest: T = {T_best:.0f}", (T_best, val_ce.min()), xytext=(0, 10), textcoords="offset points", ha="center")
+ce_pixel = cross_entropy(softmax_from_distances(d2_val, T_pixel), labels[val])
+axes[1].plot(T_pixel, ce_pixel, "o", ms=9, color=ORANGE); axes[1].annotate(f"measured pixel\nvariance: {T_pixel:.0f}", (T_pixel, ce_pixel), xytext=(10, 4), textcoords="offset points")
+axes[1].set_title("Cross-entropy")
+for ax in axes: ax.set_xscale("log"); ax.set_xlabel("temperature T"); ax.grid(axis="y")
+plt.tight_layout(); plt.show()
+%%% md
+**The accuracy does not move at all.** Changing $T$ never changes *which* digit is most likely, only how sure the model is. Accuracy cannot see that difference. Cross-entropy can.
+
+The orange point is the surprise. We assumed independent noise of variance $T$ on each pixel, and we can simply measure that variance. The measured value gives a much *worse* loss than a temperature several times higher.
+
+The noise model is wrong. If a stroke is a little to the left, a whole group of pixels changes together. The model counts each of them as separate evidence, so it counts the same evidence several times and becomes far too sure. Raising $T$ divides all the evidence by the same factor and partly repairs the damage. This is Section 3 again: the best member of a wrong family need not have the parameters you would measure directly.
+
+Notice also *what* we did: we chose $T$ on the validation set, because it is one number tuned after training. (The training images would give a value that is too low, since the averages were computed from them.)
+
+### Can the probabilities be trusted?
+
+A model is **calibrated** if, among all cases where it says 80%, about 80% are right. We open the test set and check both temperatures.
+%%% code
+q_test = {f"T = {T_pixel:.0f}, measured pixel variance": softmax_from_distances(distances_to_means(X[test]), T_pixel),
+          f"T = {T_best:.0f}, lowest cross-entropy": softmax_from_distances(distances_to_means(X[test]), T_best)}
+bins = [0, 0.6, 0.8, 0.95, 1.0001]
+summary = []
+
+fig, ax = plt.subplots(figsize=(4.8, 4.2))
+ax.plot([0, 1], [0, 1], "--", color=GREY, lw=1); ax.text(0.30, 0.34, "perfectly calibrated", color=GREY, rotation=41, fontsize=9)
+for (name, q), color in zip(q_test.items(), [ORANGE, AQUA]):
+    confidence, right = q.max(axis=1), q.argmax(axis=1) == labels[test]
+    summary.append((confidence.mean(), right.mean(), cross_entropy(q, labels[test])))
+    print(f"{name:34s} average confidence {100*confidence.mean():.0f}%   accuracy {100*right.mean():.0f}%   cross-entropy {summary[-1][2]:.2f}")
+    points = [(confidence[k].mean(), right[k].mean(), k.sum()) for lo, hi in zip(bins, bins[1:]) if (k := (confidence >= lo) & (confidence < hi)).sum() >= 5]
+    c, p, m = np.array(points).T
+    p_safe = (p*m + 1) / (m + 2)                  # keeps the error bar finite when all are right or all wrong
+    ax.errorbar(c, p, yerr=np.sqrt(p_safe*(1 - p_safe)/m), fmt="-o", color=color, lw=2, ms=7, elinewidth=1.5, label=name)
+ax.set_xlim(0.28, 1.03); ax.set_ylim(0, 1.05); ax.set_xlabel("confidence the model states"); ax.set_ylabel("fraction actually right")
+ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.45, 1.0)); plt.tight_layout(); plt.show()
+%%% md
+Both models give the same answers with the same accuracy. One claims to be nearly certain almost always, and is not. The other says about 90% and is right about 90% of the time.
+
+This is no accident. By Section 3, the average cross-entropy is lowest when the stated probabilities equal the true ones. **Cross-entropy rewards honesty**, not only correctness.
+
+## 5. What honest probabilities buy you: a different background fraction
+
+Here is the question from the end of Lesson 1. You train on simulation with as many signal as background events. Real data is mostly background. What now?
+
+To isolate the effect, take a case where everything else is perfect. One measured quantity $x$: background follows $\mathcal N(0,1)$ and signal follows $\mathcal N(2,1)$, in simulation and in reality alike. And suppose training gave the *exact* probability of signal for a 50/50 mixture. Bayes' theorem in the form of odds:
+
+$$ \frac{q(x)}{1-q(x)} = \frac{p(x\mid \text{sig})}{p(x\mid \text{bkg})}\cdot\frac{\pi}{1-\pi}, \qquad \pi = \text{fraction of signal}. $$
+
+The first factor is physics and does not change. The second is just how the sample was mixed. So when $\pi$ changes from $\pi_\text{old}$ to $\pi_\text{new}$, **no retraining is needed: multiply the odds**
+
+$$ \text{odds}_\text{new} = \text{odds}_\text{old}\times \frac{\pi_\text{new}/(1-\pi_\text{new})}{\pi_\text{old}/(1-\pi_\text{old})} . $$
+
+### Task 4. Correct for a new signal fraction
+
+`q` is an array of signal probabilities valid for signal fraction `old`. Return those valid for fraction `new`. Convert to odds, multiply, convert back with $q = \text{odds}/(1+\text{odds})$.
+%%% code
+def change_fraction(q, old, new):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    odds = q / (1 - q)
+    odds = odds * (new / (1 - new)) / (old / (1 - old))
+    return odds / (1 + odds)
+#@end
+%%% code
+# Check 4: an event that says nothing (q = old fraction) must end up at the new fraction
+out = change_fraction(np.array([0.5, 0.9]), 0.5, 0.1)
+assert out is not None, "change_fraction still returns None: write Task 4 first."
+assert np.isclose(out[0], 0.1), f"An uninformative event should move from 0.5 to 0.1, but yours gives {out[0]:.3f}."
+assert np.isclose(out[1], 0.5), f"Odds 9:1 times 1/9 are 1:1, so the second should be 0.5. Yours gives {out[1]:.3f}."
+assert np.isclose(change_fraction(np.array([0.3]), 0.3, 0.6)[0], 0.6), "It fails when the old fraction is not 0.5."
+print("Task 4 is correct.")
+%%% md
+Now 100,000 "real" events with 6% signal. Three ways to flag signal:
+
+- **as trained:** flag if $q > 0.5$, ignoring that the mixture changed
+- **corrected:** the same, after `change_fraction`
+- **always background:** flag nothing
+
+**Predict:** which has the best accuracy, and which one finds the most signal?
+%%% code
+is_signal = rng.random(100_000) < 0.06
+measured = rng.normal(0, 1, 100_000) + 2*is_signal
+
+q_trained = 1 / (1 + np.exp(-(2*measured - 2)))        # exact for a 50/50 mixture: ln[p(x|sig)/p(x|bkg)] = 2x - 2
+q_corrected = change_fraction(q_trained, 0.5, 0.06)
+
+physics = {}
+print(f"{'':20s}{'accuracy':>10s}{'efficiency':>12s}{'purity':>9s}")
+for name, flagged in [("as trained", q_trained > 0.5), ("corrected", q_corrected > 0.5), ("always background", np.zeros(100_000, bool))]:
+    acc, eff = np.mean(flagged == is_signal), np.mean(flagged[is_signal])
+    purity = np.mean(is_signal[flagged]) if flagged.any() else np.nan
+    physics[name] = (acc, eff, purity)
+    print(f"{name:20s}{100*acc:9.1f}%{100*eff:11.1f}%{'     none' if np.isnan(purity) else f'{100*purity:8.1f}%'}")
+print(f"\naverage signal probability stated: as trained {q_trained.mean():.2f}, corrected {q_corrected.mean():.2f}, true fraction {is_signal.mean():.2f}")
+%%% md
+**Efficiency** is the fraction of signal that gets flagged, and **purity** is the fraction of flagged events that are signal. ML papers call them *recall* and *precision*.
+
+- **As trained**, the classifier flags most of the signal, but three out of four flagged events are background. It also states a signal probability of about 26% on average, when the truth is 6%.
+- **Corrected**, its probabilities are right on average, and most flagged events are signal. Its accuracy beats "always background" by about one point. **And it misses roughly two thirds of the signal.**
+
+So a classifier with 95% accuracy on 94% background can be exactly this one: the best possible use of $x$, and blind to most of the signal. Rare signal does not make a classifier trigger on background. It pushes the other way, toward saying "background" when in doubt.
+
+### Deciding is a separate step
+
+Is missing two thirds acceptable? That depends on what a mistake costs, and the threshold 0.5 quietly assumed that both mistakes cost the same. If missing a signal costs $C_\text{miss}$ and a false alarm costs $C_\text{false}$, flagging is worth it when $q\,C_\text{miss} > (1-q)\,C_\text{false}$, that is
+
+$$ q > \frac{C_\text{false}}{C_\text{false} + C_\text{miss}} . $$
+%%% code
+threshold = 1 / (1 + 10)       # missing a signal is 10 times worse than a false alarm
+flagged = q_corrected > threshold
+rare_eff, rare_purity = np.mean(flagged[is_signal]), np.mean(is_signal[flagged])
+print(f"flag if q > {threshold:.2f}:  efficiency {100*rare_eff:.0f}%   purity {100*rare_purity:.0f}%   accuracy {100*np.mean(flagged == is_signal):.1f}%")
+%%% md
+This version finds most of the signal, and its accuracy is *worse* than answering "background" every time. If you judged by accuracy you would throw it away.
+
+**First get honest probabilities, then decide using the costs.** Keeping those steps apart lets you change the costs, or the background fraction, without training again.
+
+## 6. Where it breaks
+
+The correction needed one thing: $p(x\mid\text{sig})$ and $p(x\mid\text{bkg})$ the same in training and in use. If the simulation gets the detector wrong, no reweighting of the fractions repairs it.
+
+We can watch honest probabilities stop being honest. Take the calibrated digit model and shift the images by one pixel, as in Lesson 1. **Predict:** the accuracy will fall. Will the stated confidence fall with it?
+%%% code
+def shift_right(images, pixels):
+    moved = np.zeros((len(images), 8, 8))
+    moved[:, :, pixels:] = images.reshape(-1, 8, 8)[:, :, :8 - pixels]
+    return moved.reshape(-1, 64)
+
+shifted = []
+for pixels in (0, 1, 2):
+    q = softmax_from_distances(distances_to_means(shift_right(X[val], pixels)), T_best)
+    shifted.append((q.max(axis=1).mean(), np.mean(q.argmax(axis=1) == labels[val])))
+    print(f"shifted by {pixels}:  average confidence {100*shifted[-1][0]:.0f}%   accuracy {100*shifted[-1][1]:.0f}%")
+%%% md
+The confidence falls a little, the accuracy collapses. **Calibration is a statement about one source of data**, just like accuracy. A model does not know when it has left the region it was fitted on. Lesson 25 is about what can be done.
+
+## 7. Check yourself
+
+**1.** Glitches ruin the squared loss. Why not always use the absolute loss?
+
+<details><summary>Answer</summary>
+
+Because if the noise really is Gaussian, it wastes data. The median of many Gaussian values fluctuates more than their mean: its variance is larger by a factor $\pi/2 \approx 1.57$. You would need about 57% more data for the same precision. Match the loss to the noise you have.
+
+</details>
+
+<br>
+
+**2.** A classifier's cross-entropy on held-out data is 2.9 for ten equally common classes. What does that tell you?
+
+<details><summary>Answer</summary>
+
+It is worse than not looking at the input: giving each class 10% scores $\ln 10 = 2.30$. It must sometimes be very confident and wrong. The accuracy could still be decent, because a few certain mistakes dominate the average.
+
+</details>
+
+<br>
+
+**3.** Two models have the same accuracy, and one has a lower cross-entropy. When does the difference matter, and when not?
+
+<details><summary>Answer</summary>
+
+It matters whenever you use the probabilities: to set a threshold from costs, to correct for a new class fraction, to combine with other evidence, or to rank cases. If you only ever take the top answer and all mistakes cost the same, it does not matter.
+
+</details>
+
+<br>
+
+**4.** You model the energy deposited in a calorimeter cell with squared loss. In half the events a particle hits it and deposits about 10; in the other half it gets nothing. What does a perfectly trained model predict when it cannot tell which case it is in?
+
+<details><summary>Answer</summary>
+
+About 5, the mean, a value that never occurs. This is the two-peak picture from Section 3. If you need realistic values and not averages, you need a model of the whole distribution. That is Part IV.
+
+</details>
+
+<br>
+
+**5.** A classifier's loss on validation data will not go below 0.4, whatever you try. Is something wrong with the model?
+
+<details><summary>Answer</summary>
+
+You cannot tell from the number alone. If the inputs do not fully determine the label, the loss on new data has a floor above zero, and 0.4 may be that floor. Compare with other models, or with how well people do the task.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. A loss is minus the log of a noise model. Choosing one is a physical assumption.
+2. Squared loss gives the mean, absolute loss the median.
+3. Fitting returns the member of your family closest to the truth, even if all are bad. Look at the fit.
+4. Cross-entropy scores the probability, not only the answer. It is lowest when the probabilities are honest.
+5. If only the class fractions change, correct the odds. If anything else changes, that does not help.
+6. Probabilities first, decision second. With rare signal, accuracy is the wrong measure.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 5, "Loss functions" (free at [udlbook.com](http://udlbook.com)). The closest match. It speaks of networks; read "model" where it says "network".
+
+**Next:** we used `minimize` as a black box, with two parameters. Lesson 3 opens the box and replaces it with something that still works with a billion.
+%%% md
+## Pilot log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
+- Did the "Shapes" hints help?
