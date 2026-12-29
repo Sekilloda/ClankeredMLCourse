@@ -4,3 +4,5 @@
 - **tinyshakespeare.txt**: about 1.1 MB of Shakespeare's plays (public domain), as compiled by Andrej Karpathy in https://github.com/karpathy/char-rnn.
 
 The digit images come with scikit-learn. All other data is simulated in the notebooks.
+
+- `tinygpt.py`, `tinygpt.pt`: a character-level transformer (1.3 million parameters) trained on `tinyshakespeare.txt` for this course. Running `python tinygpt.py` trains it again. Used in Lessons 16 and 17.

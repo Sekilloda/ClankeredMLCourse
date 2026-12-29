@@ -1,0 +1,281 @@
+%%% md
+# Lesson 16. Pretraining and scaling
+
+**The question:** what do you gain by making a language model bigger, and how well can you predict it?
+
+The model of Lesson 15 and a large commercial model share almost the same code. The difference is a factor of about a million in parameters, and more in data. This lesson is about that factor: what is measured, what is extrapolated, and what is merely said.
+
+**You need:** Lessons 4, 14 and 15.
+
+**From last time.** Which part of a transformer block holds most of the weights? What happens to their number if you double $d$?
+
+<details><summary>Answer</summary>
+
+The MLP, with two thirds. The number grows by a factor of about four.
+
+</details>
+%%% code
+#@setup torch
+import sys; sys.path.insert(0, "../data"); import tinygpt                  # the transformer of Lesson 15 as a module, plus trained weights
+from tinygpt import V, encode, decode, train_ids, val_ids
+%%% md
+**Pretraining** means training a language model on a large, general text, before it is used for anything in particular. No labels are needed, since the text itself provides the targets. For the large models of today that text is a good part of what people have written on the public internet, and more.
+
+## 1. A measurement
+
+We train transformers of different sizes on the same text for the same number of steps. **Predict:** the loss as a function of the number of parameters: a straight line? a wall? something in between? And on which axes?
+%%% code
+#@slow
+sizes, measured, models = [8, 12, 16, 24, 32, 48, 96], [], []
+for d in sizes:
+    torch.manual_seed(SEED); m = tinygpt.train(tinygpt.Transformer(T_max=64, d=d, h=max(1, d//16), layers=2), 1500, batch=32, lr=4e-3); models.append(m)
+    measured.append((sum(p.numel() for p in m.parameters()), tinygpt.bits(m, val_ids))); print(f"d = {d:3d}: {measured[-1][0]:7d} parameters, {measured[-1][1]:.3f} bits per character")
+N, L = np.array(measured).T
+%%% md
+Each time we double the parameters, we gain a bit less than the time before. Smooth curves of this kind are found over many orders of magnitude, and usually described by a **power law with a floor**:
+$$ L(N)=E+\frac{A}{N^{\alpha}} . $$
+$E$ is the loss of an infinitely large model. Subtract it, and you get a straight line on log-log axes: $\ln(L-E)=\ln A-\alpha\ln N$.
+
+### Task 1. Fit the power law, given the floor
+
+For a given `E`, fit a straight line to $\ln(L-E)$ against $\ln N$ (`np.polyfit(x, y, 1)` returns slope and intercept). Return `A` and `alpha`.
+%%% code
+def fit_power_law(N, L, E):
+#@blank
+    return None   # your code here (about 2 lines)
+#@solution
+    slope, intercept = np.polyfit(np.log(N), np.log(L - E), 1)
+    return np.exp(intercept), -slope
+#@end
+%%% code
+# Check 1
+n_ = np.array([1e3, 1e4, 1e5]); out = fit_power_law(n_, 0.7 + 5*n_**-0.25, 0.7); assert out is not None, "fit_power_law still returns None: write Task 1 first."
+assert np.allclose(out, (5, 0.25)), f"Expected A = 5 and alpha = 0.25, got {out}"
+print("Task 1 is correct.")
+%%% md
+Now use it the way it is used in practice: fit the *small* models, and predict the loss of the largest one before you look. We don't know $E$, so we try several values.
+%%% code
+#@slow
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.3)); table = []
+for E, c in zip((0.0, 1.0, 1.8, 2.2), (ORANGE, AQUA, PURPLE, GREY)):
+    A, alpha = fit_power_law(N[:-1], L[:-1], E); rms = np.sqrt(np.mean((E + A*N[:-1]**-alpha - L[:-1])**2)); table.append((E, alpha, rms, E + A*N[-1]**-alpha, E + A*1e9**-alpha)); print("E = {:.1f}: alpha = {:.2f}, typical misfit {:.3f}, predicts {:.2f} for the largest model and {:.2f} at a billion parameters".format(*table[-1]))
+    for ax, hi in zip(axes, (4e5, 1e9)): n = np.geomspace(3e3, hi, 200); ax.plot(n, E + A*n**-alpha, color=c, lw=1.4, label=f"E = {E}")
+for ax in axes: ax.plot(N[:-1], L[:-1], "o", color=BLUE, ms=5, zorder=5); ax.plot(N[-1], L[-1], "D", color=INK, ms=6, zorder=5); ax.set_xscale("log"); ax.set_xlabel("parameters")
+axes[0].set_ylabel("bits per character"); axes[0].set_title("Blue: fitted. Black: held back"); axes[1].set_title("The same fits, continued"); axes[1].legend(); plt.tight_layout(); plt.show(); table = np.array(table)
+print(f"measured for the largest model: {L[-1]:.2f}")
+%%% md
+Two lessons in one figure.
+
+1. **Interpolating a scaling law works well**, and so does a modest extrapolation. Very different floors all predict the black point to within about a tenth of a bit. That is why laboratories use such fits: a set of small experiments tells you roughly what a large one will give.
+2. **The floor and the exponent are not determined separately.** All four curves fit the points about equally well, and they disagree completely at a billion parameters. "The exponent is 0.09" and "the exponent is 0.3" are both compatible with the data, depending on $E$.
+
+You know this from critical exponents, where the exponent depends on the assumed critical point. The same care is needed here. And there is no theory from which the power law follows in general; it is an observation.
+
+(One more caveat: our data set has only 1 MB. Much larger models would start to overfit, and the curve would turn up.)
+
+## 2. A budget: more parameters or more text?
+
+**What does training cost?** Processing one token means, for each weight, about one multiplication and one addition: $2N$ operations. The backward pass costs about twice as much, since each layer needs the gradient for its weights *and* for its input: $4N$. With $D$ tokens:
+$$ C\approx6ND . $$
+
+Hoffmann and others (2022) trained over 400 models and described their loss (in nats per token) by
+$$ L(N,D)=E+\frac{A}{N^{\alpha}}+\frac{B}{D^{\beta}} . $$
+Given the budget $C$, which $N$ is best?
+
+**Derivation.** Minimize $L$ subject to $\ln N+\ln D=\ln(C/6)$. A small step $\delta=d\ln N$ requires $d\ln D=-\delta$, and changes the loss by $dL=\big(-\alpha AN^{-\alpha}+\beta BD^{-\beta}\big)\delta$. At the minimum this vanishes:
+$$ \alpha\frac{A}{N^{\alpha}}=\beta\frac{B}{D^{\beta}} . $$
+In words: the last percent of parameters and the last percent of data must be equally useful. Insert $D=C/(6N)$:
+$$ N^{\alpha+\beta}=\frac{\alpha A}{\beta B}\Big(\frac C6\Big)^{\beta}. $$
+If $\alpha=\beta$, then $N\propto C^{1/2}$ and $D\propto C^{1/2}$: model and data should grow *together*. Before this paper, many large models had been too big for the amount of text they were trained on.
+
+### Task 2. The best split
+
+Return `N` and `D`.
+%%% code
+def best_split(C, A, alpha, B, beta):
+#@blank
+    return None   # your code here (2 or 3 lines)
+#@solution
+    N = (alpha*A/(beta*B) * (C/6)**beta)**(1/(alpha + beta))
+    return N, C/(6*N)
+#@end
+%%% code
+# Check 2: compare with a direct search
+out = best_split(6e12, 3.0, 0.3, 5.0, 0.4); assert out is not None, "best_split still returns None: write Task 2 first."
+grid = np.geomspace(1e3, 1e10, 400001); best = grid[np.argmin(3*grid**-.3 + 5*(1e12/grid)**-.4)]
+assert np.isclose(out[0]*out[1]*6, 6e12), "The budget must be used up exactly: 6 N D = C."
+assert abs(out[0]/best - 1) < 1e-3, f"A direct search gives N = {best:.4g}, yours {out[0]:.4g}."
+print("Task 2 is correct.")
+%%% md
+Hoffmann and others then trained one model to demonstrate the point, *Chinchilla*, with $N=7\cdot10^{10}$ parameters on $D=1.4\cdot10^{12}$ tokens. That is 20 tokens per parameter, a rule of thumb that you'll meet everywhere. Let us see whether their fitted formula agrees with it. We also use a second fit: Besiroglu and others (2024) reconstructed part of the data from the paper's figures and fitted the same formula again.
+%%% code
+budget = 6*7e10*1.4e12
+fits = {"original fit (2022)": (1.69, 406.4, 0.336, 410.7, 0.283), "fit repeated (2024)": (1.8172, 482.01, 0.3478, 2085.43, 0.3658)}; ratio = {}
+for name, (E, *par) in fits.items(): n, d = best_split(budget, *par); ratio[name] = d/n; print(f"{name}: N = {n:.1e}, D = {d:.1e}, {d/n:.0f} tokens per parameter")
+%%% md
+The published formula recommends about 55 tokens per parameter for the very budget at which the authors chose 20. (Their choice was based on two other methods.) The repeated fit gives 18, in agreement with the choice. So a formula from a famous paper was inconsistent with the paper's own conclusion, and it took two years until someone published the check. You just did the same check in one line.
+
+In practice, models that are going to be *used* a lot are trained on much more text per parameter than "optimal", since a smaller model is cheaper every time it runs. The optimum above only counts the cost of training.
+
+## 3. Abilities that appear suddenly?
+
+Large models can do things that smaller ones cannot, and some of these abilities seem to appear at a certain size, like a phase transition. Schaeffer, Miranda and Koyejo (2023) pointed out that this can be produced by the *way of measuring*. Suppose the task counts as solved only if $k$ tokens in a row are right. If each is right with probability $p$, independently, the score is $p^k$: it stays near zero while $p$ improves steadily, and then shoots up.
+
+We can test this with our models. **Smooth** score: the fraction of held-out characters that the model predicts correctly. **Strict** score: the fraction of stretches of 8 characters in which *all* are predicted correctly.
+%%% code
+#@slow
+K = 8
+def scores_of(model):
+    with torch.no_grad(): x, y = val_ids[:64*1700].view(-1, 64), val_ids[1:64*1700 + 1].view(-1, 64); right = torch.cat([model(b).argmax(-1) for b in x.split(200)]) == y
+    return right[:, 16:].float().mean().item(), right[:, 16:].unfold(1, K, K).all(-1).float().mean().item()
+smooth, strict = np.array([scores_of(m) for m in models]).T
+fig, axes = plt.subplots(1, 2, figsize=(8.6, 2.9)); axes[0].semilogx(N, 100*smooth, "-o", ms=5, color=BLUE); axes[0].set_ylim(0, 60); axes[0].set_title("single characters right (%)"); axes[1].semilogx(N, 100*strict, "-o", ms=5, color=ORANGE); axes[1].set_ylim(0); axes[1].set_title(f"{K} characters in a row right (%)")
+for ax in axes: ax.set_xlabel("parameters")
+plt.tight_layout(); plt.show(); print("single:", np.round(100*smooth, 1), "\nstrict:", np.round(100*strict, 2)); gain_smooth, gain_strict = smooth[-1]/smooth[0], strict[-1]/max(strict[0], 1e-6)
+%%% md
+The same models and the same predictions. One curve rises steadily; the other stays at zero and then takes off. (The last orange point is about 40 successes out of 10,000. The points before it are a handful or none.)
+
+> **Useful picture: a phase transition.** A quantity that is zero below some size and grows above it looks like an order parameter.
+> *Where it stops:* a phase transition is a singularity in the limit of infinite size, in *every* quantity coupled to the order parameter. Here nothing is singular: $p^k$ is a smooth function of a smooth function.
+
+The argument does not show that *no* ability appears suddenly. It shows that a sudden curve is not enough evidence. Ask for a smooth score as well.
+
+## 4. From scores to text: temperature
+
+A model returns scores $s_k$. How should we choose the next token? Always taking the largest score gives dull, repetitive text. Sampling from the softmax gives now and then a very unlikely token, and one bad token spoils what follows. Two knobs are in common use:
+
+- **Temperature** $\tau$: use $p_k\propto e^{s_k/\tau}$. This *is* the Boltzmann distribution with energies $-s_k$. Low $\tau$ concentrates on the best options, $\tau=1$ is what the model was trained for.
+- **Top-$p$**: keep the most likely tokens until their probabilities add up to at least $p$, drop all others, renormalize.
+
+### Task 3. Both knobs
+
+Return an array of probabilities. First apply the temperature. Then sort from large to small, and keep a token if the sum of all those *before* it is still below `top_p`. (So the most likely token is always kept.)
+
+*Shapes:* `scores` is a NumPy array `(V,)`. `np.argsort(-p)` gives the order.
+%%% code
+def token_probabilities(scores, temperature=1.0, top_p=1.0):
+    s = (scores - scores.max())/temperature
+#@blank
+    return None   # your code here (about 6 lines)
+#@solution
+    p = np.exp(s); p = p/p.sum()
+    order = np.argsort(-p)
+    before = np.cumsum(p[order]) - p[order]
+    keep = np.zeros(len(p), bool); keep[order] = before < top_p
+    p = np.where(keep, p, 0.0)
+    return p/p.sum()
+#@end
+%%% code
+# Check 3
+s = np.log(np.array([0.1, 0.5, 0.15, 0.25])); p = token_probabilities(s); assert p is not None, "token_probabilities still returns None: write Task 3 first."
+assert np.allclose(p, [0.1, 0.5, 0.15, 0.25]), "At temperature 1 and top_p = 1 nothing should change."
+assert np.allclose(token_probabilities(s, 0.5), np.array([.01, .25, .0225, .0625])/.345), "Temperature 1/2 should square the probabilities (and normalize)."
+assert np.allclose(token_probabilities(s, 1.0, 0.7), [0, 2/3, 0, 1/3]), "top_p = 0.7: the first token has 0.5 < 0.7, so the second is needed too, and no more."
+assert np.allclose(token_probabilities(s, 1.0, 0.01), [0, 1, 0, 0]), "The most likely token must always be kept."
+print("Task 3 is correct.")
+%%% md
+We now use a model that was trained longer (`data/tinygpt.pt`: the same design, 4 blocks, $d=160$, a window of 128, trained for about an hour by `data/tinygpt.py`).
+%%% code
+#@slow
+big = tinygpt.load(); print(f"{sum(p.numel() for p in big.parameters())} parameters, {tinygpt.bits(big, val_ids):.2f} bits per character on held-out text\n")
+def write(model, prompt, n, **knobs):
+    seq = encode(prompt).tolist()
+    with torch.no_grad():
+        for _ in range(n): p = token_probabilities(model(torch.tensor([seq[-model.T_max:]]))[0, -1].double().numpy(), **knobs); seq.append(int(rng.choice(V, p=p)))
+    return decode(seq)
+samples = {}
+for name, knobs in {"almost zero temperature": dict(temperature=0.05), "temperature 1": {}, "temperature 0.8, top_p 0.95": dict(temperature=0.8, top_p=0.95), "temperature 1.8": dict(temperature=1.8)}.items():
+    samples[name] = write(big, "\nKING RICHARD:\n", 260, **knobs); print(f"--- {name} ---{samples[name]}\n")
+%%% md
+Cold: the safest phrases, over and over. Hot: noise. In between is a matter of taste and purpose. There is no "right" temperature other than 1, and 1 is right only in the sense that it reproduces the *statistics* of the training text.
+
+## 5. Learning without training
+
+Lesson 14 showed a small model that finds a pattern in its input and continues it. Large models carry this further: put a few solved examples into the prompt, and the model solves the next one, with no change of any weight. This is **in-context learning**, and it was the main surprise of GPT-3 (Brown and others, 2020).
+
+Does our model show a trace of it? We take 60 characters of held-out text and show them twice in a row. If the model uses its context, the second copy should be easier. As a control, the second copy follows 60 *other* characters.
+%%% code
+#@slow
+with torch.no_grad():
+    g = torch.Generator().manual_seed(1); starts = torch.randint(len(val_ids) - 60, (800, 1), generator=g); a = val_ids[starts + torch.arange(60)]; b = a[torch.randperm(800, generator=g)]
+    def second_half_bits(first): x = torch.cat([first, a], 1); s = big(x[:, :-1]); return F.cross_entropy(s[:, 59:].flatten(0, 1), x[:, 60:].flatten(), reduction="none").view(800, 60).numpy()/np.log(2)
+    repeated, control = second_half_bits(a), second_half_bits(b)
+diff = (control - repeated)[:, 10:].mean(axis=1); gain, gain_err = diff.mean(), diff.std()/np.sqrt(800); print(f"second copy: {repeated[:, 10:].mean():.2f} bits per character, after other text: {control[:, 10:].mean():.2f}; gain {gain:.3f} +- {gain_err:.3f}")
+%%% md
+A trace, and nothing more. The gain is many standard errors from zero, but it is tiny: a reader would copy the second passage without a single mistake. The small model of Lesson 14 did that perfectly, because its training data *demanded* copying. In Shakespeare, a passage is almost never repeated, so there was little to be gained from learning it.
+
+This is the best way I know to think about in-context learning: a model learns to use its context to the extent that its training data reward it. The texts of the internet are full of lists, tables, code and dialogues in which the beginning shows how to continue.
+
+## 6. Check yourself
+
+**1.** Why must a scaling law for the loss have a floor $E>0$?
+
+<details><summary>Answer</summary>
+
+Text is not fully predictable. Even a perfect model has a loss equal to the entropy of the text, as in Lesson 2.
+
+</details>
+
+<br>
+
+**2.** With $\alpha=\beta$, your budget $C$ grows by a factor 100. How do you spend it?
+
+<details><summary>Answer</summary>
+
+Ten times the parameters and ten times the text.
+
+</details>
+
+<br>
+
+**3.** Two groups report the exponents 0.1 and 0.3 for similar models. Do they disagree?
+
+<details><summary>Answer</summary>
+
+Not necessarily. Compare the floors they assumed. As Section 1 shows, $E$ and $\alpha$ can trade against each other. Compare the *predictions* in the range of the data.
+
+</details>
+
+<br>
+
+**4.** What do temperatures $\tau\to0$ and $\tau\to\infty$ give?
+
+<details><summary>Answer</summary>
+
+Always the token with the highest score, and the uniform distribution over all tokens.
+
+</details>
+
+<br>
+
+**5.** A model solves 0% of a set of ten-step problems, and a model ten times bigger solves 35%. What else would you want to measure?
+
+<details><summary>Answer</summary>
+
+The fraction of single steps done correctly. If that went from 65% to 90%, then $0.65^{10}\approx1\%$ and $0.9^{10}\approx35\%$: steady progress, not a jump.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. Within the range of the data, loss falls smoothly with size. Fits predict well nearby and badly far away.
+2. Floor and exponent of a power law are strongly correlated. Never quote one without the other.
+3. For a fixed training budget, parameters and data should grow together. The often-quoted 20 tokens per parameter is a rule of thumb.
+4. A sudden curve can come from a strict score. Ask for a smooth one.
+5. Temperature is temperature.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, section 12.7 and chapter 20 (sections 20.1 and 20.2).
+- Hoffmann and others, *Training Compute-Optimal Large Language Models* (2022). Besiroglu and others, *Chinchilla Scaling: A replication attempt* (2024). Schaeffer and others, *Are Emergent Abilities of Large Language Models a Mirage?* (2023).
+
+**Next:** this model continues text. It does not answer questions. How do you get from one to the other?
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
