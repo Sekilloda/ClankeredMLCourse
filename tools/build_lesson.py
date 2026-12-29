@@ -104,7 +104,7 @@ def run(codes):
 
 def main(folder):
     folder, ok = Path(folder).resolve(), True
-    os.chdir(folder)      # lessons read ../data
+    os.chdir(folder); sys.path.insert(0, str(folder))      # lessons read ../data
     cells = parse((folder / "lesson.src").read_text())
     spec = importlib.util.spec_from_file_location("lesson_tests", folder / "tests.py")
     tests = importlib.util.module_from_spec(spec); spec.loader.exec_module(tests)

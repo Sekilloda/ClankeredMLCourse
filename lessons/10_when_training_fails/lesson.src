@@ -1,0 +1,294 @@
+%%% md
+# Lesson 10. When training fails
+
+**The question:** the network does not learn. How do I find the fault without guessing?
+
+Most of the time spent on machine learning goes into this. Beginners change things at random: another optimizer, more layers, a different learning rate. This lesson gives you a sequence of cheap tests, each of which rules out a whole class of faults. Then you get six sick training runs to diagnose.
+
+**You need:** Lessons 7 to 9.
+
+**From last time.** Gradient noise is too large at the end of training. Name three settings that reduce it.
+
+<details><summary>Answer</summary>
+
+$T=\eta s^2/2B(1-\beta)$: lower the learning rate, raise the batch size, lower the momentum. In practice you lower the learning rate with a schedule.
+
+</details>
+%%% code
+#@setup torch
+import copy
+from patients import patient          # do not read patients.py yet: it contains the diagnoses
+%%% md
+## 1. Think in stages
+
+Something goes in, passes through stages, and a bad number comes out. Test the stages in an order in which each test relies only on parts already checked:
+
+1. **Data.** Look at actual inputs and labels *as the model receives them*, after all processing. Not the files: the tensors.
+2. **Starting point.** Is the first loss what theory says?
+3. **Learning at all.** Can it memorize 20 examples?
+4. **Flow.** Do gradients reach every layer, and do the parameters move by sensible amounts?
+5. **Learning in full.** Do training and validation loss behave?
+
+Two principles go with it. **Change one thing at a time.** And **start from something that works**: a tiny model on easy data that trains correctly, then add your complications one by one until it breaks. The last addition is the suspect.
+
+### Test 2: the starting loss
+
+Before training a classifier knows nothing. If its scores are all small, the softmax gives about $1/C$ to each of $C$ classes, and the loss is $\ln C$. For the digits, $\ln10=2.303$. A much larger first loss means that the model *starts out confident*: scores are large, usually because the inputs or the weights have the wrong scale. If the first loss is much smaller, the answer is leaking into the input.
+
+### Test 3: memorize a few examples
+
+**Claim.** A network with one hidden layer of $n-1$ ReLU units can fit *any* labels on $n$ distinct inputs exactly.
+
+**Proof.** Pick a direction $w$ such that the $n$ numbers $w\cdot x_i$ are all different. (Possible: for each pair, the directions with $w\cdot(x_i-x_j)=0$ form a plane through the origin, and finitely many planes do not fill the space.) Now it is a one-dimensional problem: pass through $n$ points with straight pieces. You built that network in Lesson 6, with $n-1$ units. $\blacksquare$
+
+So a network with 64 hidden units *can* fit 20 examples. If training does not get the loss close to 0 on them, the fault is in the training machinery, not in the amount of data, the regularization, or the difficulty of the task. This is the most useful test there is, and it takes seconds.
+
+### Test 4: flow
+
+For each layer compare two numbers: the size of the gradient, and the *relative change* of the weights in one step, $\lVert\Delta W\rVert/\lVert W\rVert$. As a rule of thumb (experience, not a theorem), about $10^{-3}$ to $10^{-2}$ per step is healthy, $10^{-6}$ means the layer is frozen, and near 1 means it is being overwritten at every step.
+
+## 2. Build the instruments
+
+A patient `p` has a model `p.model`, an optimizer `p.opt`, a loss `p.loss_fn`, and data `p.X, p.y, p.X_val, p.y_val`. `patient("healthy")` returns a fresh one each time.
+
+### Task 1. The first two tests
+
+`starting_loss` returns the loss of the untrained model on the first 200 training examples. `memorize` trains on the first 20 examples only, for `steps` steps, and returns the final loss on them. Both return ordinary numbers.
+%%% code
+def starting_loss(p):
+#@blank
+    return None   # your code here
+#@solution
+    with torch.no_grad():
+        return p.loss_fn(p.model(p.X[:200]), p.y[:200]).item()
+#@end
+
+def memorize(p, steps=300):
+    x, y = p.X[:20], p.y[:20]
+#@blank
+    # your code here: the four lines of the training loop, then return the final loss
+    return None
+#@solution
+    for _ in range(steps):
+        loss = p.loss_fn(p.model(x), y)
+        p.opt.zero_grad(); loss.backward(); p.opt.step()
+    return p.loss_fn(p.model(x), y).item()
+#@end
+%%% code
+# Check 1: on the healthy patient
+out = starting_loss(patient("healthy"))
+assert out is not None, "starting_loss still returns None: write Task 1 first."
+assert abs(out - np.log(10)) < 0.1, f"The healthy patient should start near ln 10 = 2.303, yours gives {out:.3f}."
+out = memorize(patient("healthy")); assert out is not None, "memorize still returns None: write Task 1 first."
+assert out < 0.01, f"The healthy patient should memorize 20 examples (loss below 0.01), yours gives {out:.3f}."
+assert abs(memorize(patient("healthy"), steps=0) - np.log(10)) < 0.2, "With 0 steps nothing should change."
+print("Task 1 is correct.")
+%%% md
+### Task 2. Flow
+
+Do **one** training step on the first 200 examples. Return a list with one pair per weight matrix: (rms of the gradient, relative change $\lVert\Delta W\rVert/\lVert W\rVert$). Copy the weights before the step with `.detach().clone()`. `matrices` lists them for you.
+%%% code
+def flow(p):
+    matrices = [q for q in p.model.parameters() if q.ndim == 2]
+#@blank
+    # your code here (about 5 lines)
+    return None
+#@solution
+    before = [W.detach().clone() for W in matrices]
+    p.opt.zero_grad(); p.model.zero_grad()
+    p.loss_fn(p.model(p.X[:200]), p.y[:200]).backward(); p.opt.step()
+    return [(W.grad.pow(2).mean().sqrt().item(), ((W.detach() - W0).norm() / W0.norm()).item()) for W, W0 in zip(matrices, before)]
+#@end
+%%% code
+# Check 2
+out = flow(patient("healthy"))
+assert out is not None, "flow still returns None: write Task 2 first."
+assert len(out) == 3 and all(len(t) == 2 for t in out), "The healthy patient has 3 weight matrices, and each needs a pair of numbers."
+p_ = patient("healthy"); W0 = p_.model[0].weight.detach().clone(); F.cross_entropy(p_.model(p_.X[:200]), p_.y[:200]).backward(); g = p_.model[0].weight.grad
+assert np.isclose(out[0][0], g.pow(2).mean().sqrt().item(), rtol=1e-3), "The gradient size of the first layer is wrong."
+assert np.isclose(out[0][1], (0.1*g.norm()/W0.norm()).item(), rtol=1e-3), "The relative change of the first layer is wrong. Did you copy the weights with clone()?"
+print("Task 2 is correct.")
+%%% md
+The last instrument is complete: a short full training, then all results on one card.
+%%% code
+def full_training(p, epochs=12):
+    record = []
+    for _ in range(epochs):
+        p.model.train()
+        for idx in torch.randperm(len(p.y)).split(50):
+            loss = p.loss_fn(p.model(p.X[idx]), p.y[idx]); p.opt.zero_grad(); loss.backward(); p.opt.step()
+        p.model.eval()
+        with torch.no_grad(): record.append([p.loss_fn(p.model(a), b).item() for a, b in ((p.X, p.y), (p.X_val, p.y_val))])
+    with torch.no_grad(): acc = (p.model(p.X_val).argmax(1) == p.y_val).float().mean().item()
+    return np.array(record), acc
+
+def examine(name):
+    fl = flow(patient(name)); rec, acc = full_training(patient(name))
+    card = dict(start=starting_loss(patient(name)), memorize=memorize(patient(name)), first=fl[0], last=fl[-1], train=rec[-1, 0], val=rec[-1, 1], acc=acc)
+    print(f"--- patient {name} ---\n2. starting loss      {card['start']:.3g}   (ln 10 = 2.30)\n3. memorize 20        {card['memorize']:.3g}")
+    print(f"4. first layer        gradient {fl[0][0]:.1e}   relative change {fl[0][1]:.1e}\n   last layer         gradient {fl[-1][0]:.1e}   relative change {fl[-1][1]:.1e}")
+    print(f"5. full training      training loss {card['train']:.3g}   validation loss {card['val']:.3g}   validation accuracy {100*acc:.0f}%\n")
+    return card
+cards = {"healthy": examine("healthy")}
+%%% md
+Memorize this card. It is your reference.
+
+## 3. The clinic
+
+Six patients. For each: run the cell, look at which test fails *first*, and write down a diagnosis and one further check that would confirm it. Test 1 (look at the data) is up to you: `patient("A").X[:3]`, its range, its labels. Only then open the answer.
+%%% code
+cards["A"] = examine("A")
+%%% md
+<details><summary>Diagnosis A</summary>
+
+The start is normal, but it cannot memorize, and the relative change per step is far too large: the weights are overwritten at each step. **The learning rate is much too high** (20 instead of 0.1). Confirm: divide it by 10 until the memorization test passes.
+
+</details>
+%%% code
+cards["B"] = examine("B")
+%%% md
+<details><summary>Diagnosis B</summary>
+
+Start, memorization and flow are perfect. So the machinery works. But on the full data it learns nothing that carries over: validation loss *above* $\ln10$, accuracy at chance. The model memorizes what it can. **The labels do not belong to the images.** This happens when inputs and labels are shuffled separately, or files are read in different orders. Only Test 1 finds it directly: show ten images *with their labels*, taken from the tensors.
+
+</details>
+%%% code
+cards["C"] = examine("C")
+%%% md
+<details><summary>Diagnosis C</summary>
+
+The starting loss is enormous. An untrained model should not be certain of anything, so the scores are huge, so either the weights or the inputs are. **The inputs are not scaled**: check `patient("C").X.max()`. Everything after Test 2 is a consequence. This is why you stop at the first test that fails.
+
+</details>
+%%% code
+cards["D"] = examine("D")
+%%% md
+<details><summary>Diagnosis D</summary>
+
+A normal start, no memorization, and the first layer's gradient is many powers of ten below the last layer's. **Vanishing gradients**: `print(patient("D").model)` shows ten sigmoid layers. Cure: ReLU with proper initialization, normalization, or residual connections (Lesson 12). Raising the learning rate would not help, since the last layer would explode long before the first one moves.
+
+</details>
+%%% code
+cards["E"] = examine("E")
+%%% md
+<details><summary>Diagnosis E</summary>
+
+The gradients are healthy, but the relative change is *exactly zero* in both layers shown. Gradients are computed and never used. **The optimizer does not know these parameters**: `sum(q.numel() for g in patient("E").opt.param_groups for q in g["params"])` gives 10. It happens when the model is rebuilt or copied after the optimizer was created, or when layers sit in a plain Python list instead of `nn.ModuleList`.
+
+</details>
+%%% code
+cards["F"] = examine("F")
+%%% md
+<details><summary>Diagnosis F</summary>
+
+Everything about training is perfect. Only validation is bad, and it is bad from the start. With normal overfitting the validation loss first falls and then rises. **Training and validation data are prepared differently.** Here rows and columns of the validation images are swapped. Compare a few images from both sets, and simple statistics such as the mean image. A quick confirmation: validate on a part of the *training* pipeline that was held out of training.
+
+</details>
+
+## 4. The full differential diagnosis
+
+| First test that fails | Likely causes |
+|---|---|
+| Starting loss $\gg\ln C$ | inputs or weights with the wrong scale |
+| Starting loss $\ll\ln C$ | the label is hidden in the input, or the loss is computed wrongly |
+| Memorization, relative change $\gg10^{-2}$ | learning rate too high |
+| Memorization, change exactly 0 | optimizer without the parameters, `detach` or `no_grad` in the wrong place |
+| Memorization, first layers starved | vanishing gradients, dead ReLUs |
+| Memorization, all tiny | learning rate too low |
+| Full training loss stays high | model too small, learning rate, or the task has irreducible noise |
+| Validation bad while training is good, gap grows slowly | ordinary overfitting: more data, regularization, early stopping |
+| Validation bad from the start | different preparation, wrong labels, or a real difference between the sets |
+| Validation *better* than training | dropout active in training only, or leakage |
+| Everything good, bad in use | leakage or distribution shift (Lessons 1 and 5) |
+
+## 5. Where it breaks: when all tests pass and it is still wrong
+
+These tests find faults that stop learning. They cannot find a model that learns *the wrong thing well*. Example: we add a small mark to the training images. For 99% of the images, one pixel in the top row encodes the label, as if the scanner had stamped it there. **Predict** all five test results.
+%%% code
+def stamped(p, share):
+    q = p
+    for X, y in ((q.X, q.y), (q.X_val, q.y_val)):
+        marked = torch.from_numpy(rng.random(len(y)) < share); X[:, :10] = 0.0
+        X[marked, y[marked]] = 1.0
+    return q
+torch.manual_seed(SEED); p = stamped(patient("healthy"), 0.99); hidden = dict(start=starting_loss(p), memorize=memorize(stamped(patient("healthy"), 0.99))); rec, hidden["acc"] = full_training(p)
+clean = patient("healthy"); clean.X_val[:, :10] = 0.0
+with torch.no_grad(): hidden["without"] = (p.model(clean.X_val).argmax(1) == clean.y_val).float().mean().item()
+print(f"starting loss {hidden['start']:.2f}, memorize {hidden['memorize']:.1e}, validation accuracy {100*hidden['acc']:.1f}%\nthe same model on images without the stamp: {100*hidden['without']:.1f}%")
+%%% md
+Every test passes and the validation accuracy is excellent, because the validation set has the stamp too. The model leaned on the easiest clue, and without it the errors multiply. This is called **shortcut learning**. Published medical models have been found to recognize the hospital from the X-ray machine's marks rather than the disease.
+
+No training diagnostic finds this. What does: testing on data from another source, and asking *which inputs the prediction depends on*. Project 2 is about exactly that.
+
+## 6. Check yourself
+
+**1.** Your model with 1000 classes starts at a loss of 6.9. Good or bad?
+
+<details><summary>Answer</summary>
+
+Good: $\ln1000=6.91$.
+
+</details>
+
+<br>
+
+**2.** The training loss is a perfect straight line at $\ln C$ for hundreds of steps. Which test do you run next, and which two results do you expect to distinguish?
+
+<details><summary>Answer</summary>
+
+Flow. If the relative change is exactly 0, the optimizer is not connected. If it is tiny in early layers, the gradients vanish. If it is large everywhere, the model may have jumped into a dead state, with all ReLUs off, on the first step.
+
+</details>
+
+<br>
+
+**3.** Someone "fixes" overfitting by removing the validation examples the model gets wrong, "because they are mislabelled". Discuss.
+
+<details><summary>Answer</summary>
+
+Correcting labels is legitimate only if you check examples *without* looking at the model's errors, or check right and wrong ones equally. Removing only errors raises the score by construction.
+
+</details>
+
+<br>
+
+**4.** Why does the memorization test use the real training data and not random numbers?
+
+<details><summary>Answer</summary>
+
+By the claim in Section 1 random data would work too, and it isolates the model and optimizer from the data. Real data additionally tests the loading and scaling. If real data fails and random data passes, the fault is in the data pipeline.
+
+</details>
+
+<br>
+
+**5.** You changed five things and now it works. What is the next step?
+
+<details><summary>Answer</summary>
+
+Undo them one at a time. You want to know which one mattered, both to understand and because the other four may do harm.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. Test in order: data, starting loss, memorization, flow, full training. Stop at the first failure.
+2. $\ln C$ is where every classifier should start.
+3. A network that cannot memorize 20 examples has broken machinery.
+4. Look at the tensors, not at the files.
+5. Change one thing at a time, starting from something that works.
+6. Passing all tests does not mean that the model learned the right thing.
+
+**The same ground, explained by others**
+- Karpathy, "A Recipe for Training Neural Networks" (blog post, 2019). Save it before you go offline.
+
+**Next:** so far our networks ignore that an image is an image. Lesson 11 builds in that knowledge.
+%%% md
+## Log
+
+- Time taken:
+- How many of the six did you diagnose before opening the answer?
+- Where I got lost:
+- What I don't believe yet:
