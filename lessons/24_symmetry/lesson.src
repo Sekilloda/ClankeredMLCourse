@@ -1,0 +1,255 @@
+%%% md
+# Lesson 24. Sets, graphs and equivariance
+
+**The question:** how should a network treat particles, which have no order, and laws that look the same in every frame?
+
+Lesson 11 built one symmetry, translation, into the network and saved a large factor in data. The same can be done for others. For collections of particles there are two that matter: relabelling them changes nothing, and neither does a rotation or a boost of the whole system.
+
+**You need:** Lessons 11, 14 and 23.
+
+**From last time.** A neural posterior has perfect coverage on simulated data. Name two reasons why it can still be a bad result.
+
+<details><summary>Answer</summary>
+
+It may be needlessly wide (the prior itself has perfect coverage). And the simulator may be wrong, which a test with the same simulator cannot see.
+
+</details>
+%%% code
+#@setup torch
+%%% md
+## 1. Two words
+
+Let a symmetry act on the input by $x\mapsto gx$.
+
+- $f$ is **invariant** if $f(gx)=f(x)$. Example: "does this event contain a resonance?" does not depend on the numbering of the particles.
+- $f$ is **equivariant** if $f(gx)=g\,f(x)$. Example: "which of the particles come from the resonance?" If you renumber the particles, the answers are renumbered in the same way.
+
+Compositions work as expected: equivariant after equivariant is equivariant, and invariant after equivariant is invariant. (One line each. Try it.) So the standard design is a stack of equivariant layers and one invariant layer at the end.
+
+You already know a permutation-equivariant layer: attention without positions (the theorem of Lesson 14).
+
+## 2. Functions of sets
+
+A simple invariant function of a set $\{x_1,\dots,x_n\}$ is
+$$ f(x_1,\dots,x_n)=\rho\Big(\sum_{i=1}^n\phi(x_i)\Big), $$
+where $\phi$ and $\rho$ are networks (**deep sets**, Zaheer and others, 2017). It is clearly invariant, and works for any $n$. Is it general enough?
+
+**Theorem.** Every invariant function of $n$ real numbers can be written in this form, with $\phi:\mathbb R\to\mathbb R^n$.
+
+*Proof.* Take $\phi(x)=(x,x^2,\dots,x^n)$. The sum gives the power sums $P_k=\sum_ix_i^k$, $k\le n$. By Newton's identities, these determine the elementary symmetric polynomials $e_1,\dots,e_n$ (for instance $e_2=(P_1^2-P_2)/2$), which are up to sign the coefficients of the polynomial $\prod_i(t-x_i)$. A polynomial determines its roots. So the sum determines the *set* $\{x_i\}$ completely, and $f$, which depends only on the set, is some function $\rho$ of the sum. ∎
+
+The theorem says that such a $\rho$ *exists*. It may be a wild function that no network of reasonable size will find. Keep that in mind for Section 5.
+
+> **Same mathematics: moments of a distribution.** The sum of $\phi(x_i)$ is a list of generalized moments, or extensive quantities.
+> *Where it stops:* thermodynamics gets along with few extensive quantities because $n$ is huge and correlations are short. Here $n$ is small and correlations are the point.
+
+### Task 1. Deep sets with a variable number of particles
+
+Events have different numbers of particles. We store them in an array `(B, n_max, d)`, with a boolean `mask` of shape `(B, n_max)` that is `True` for real particles. The padding must not contribute. Return `rho(sum over real particles of phi(x))`.
+%%% code
+class DeepSets(nn.Module):
+    def __init__(self, d=4, h=128):
+        super().__init__(); self.phi = nn.Sequential(nn.Linear(d, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, h)); self.rho = nn.Sequential(nn.Linear(h, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, 2))
+
+    def forward(self, x, mask):
+#@blank
+        return None   # your code here (1 or 2 lines)
+#@solution
+        return self.rho((self.phi(x)*mask[:, :, None]).sum(dim=1))
+#@end
+%%% code
+# Check 1
+torch.manual_seed(0); ds = DeepSets(); x = torch.randn(3, 5, 4); mask = torch.tensor([[1, 1, 1, 1, 1], [1, 1, 1, 0, 0], [1, 0, 0, 0, 0]]).bool(); out = ds(x, mask); assert out is not None, "DeepSets.forward still returns None: write Task 1 first."
+perm = torch.tensor([4, 2, 0, 1, 3]); assert torch.allclose(ds(x[:, perm], mask[:, perm]), out, atol=1e-5), "The result changes when the particles are renumbered."
+y = x.clone(); y[1, 3:] = 99.; assert torch.allclose(ds(y, mask), out, atol=1e-5), "The padding has an influence."
+assert torch.allclose(out[1:2], ds.rho(ds.phi(x[1, :3]).sum(0, keepdim=True)), atol=1e-5), "Use the sum over the real particles."
+print("Task 1 is correct.")
+%%% md
+## 3. Lorentz invariance
+
+A particle has a four-momentum $p=(E,\vec p)$. The laws of physics are the same after any rotation or boost of the whole event. What may an invariant function depend on?
+
+**Theorem** (shown here for rotations). Let $X=(x_1,\dots,x_n)$ and $Y=(y_1,\dots,y_n)$ be two lists of vectors in $\mathbb R^d$ with the same dot products, $x_i\cdot x_j=y_i\cdot y_j$ for all $i,j$. Then an orthogonal map $R$ exists with $y_i=Rx_i$ for all $i$. *So every invariant function of vectors is a function of their dot products.*
+
+*Proof.* Define $R$ on the span of the $x_i$ by $R\big(\sum_ic_ix_i\big)=\sum_ic_iy_i$. This is well defined and preserves lengths, since $\big\lVert\sum_ic_iy_i\big\rVert^2=\sum_{ij}c_ic_j\,y_i\cdot y_j=\sum_{ij}c_ic_j\,x_i\cdot x_j=\big\lVert\sum_ic_ix_i\big\rVert^2$ (in particular, if a combination of the $x_i$ is 0, so is that of the $y_i$). The two spans have the same dimension, so $R$ can be extended to an orthogonal map of the whole space. For the second statement: if $X$ and $Y$ have the same dot products, then $f(Y)=f(RX)=f(X)$. ∎
+
+For the Lorentz group, the same holds with the Minkowski product $p_i\cdot p_j=E_iE_j-\vec p_i\cdot\vec p_j$, apart from special cases that involve light-like spans. The most famous invariant is the squared mass of a pair, $m_{ij}^2=(p_i+p_j)^2$, which is $2\,p_i\cdot p_j$ for massless particles.
+
+### Task 2. All Minkowski products
+
+`p` has shape `(B, n, 4)` with the order $(E,p_x,p_y,p_z)$. Return the products of all pairs, shape `(B, n, n)`.
+%%% code
+def minkowski(p):
+#@blank
+    return None   # your code here (1 or 2 lines)
+#@solution
+    metric = torch.tensor([1., -1., -1., -1.])
+    return (p*metric) @ p.transpose(1, 2)
+#@end
+def boost(p, b):                                                                    # boost four-momenta p (..., 4) by the velocity b (..., 3)
+    b2 = (b**2).sum(-1, keepdim=True); gamma = 1/torch.sqrt(1 - b2); bp = (b*p[..., 1:]).sum(-1, keepdim=True); return torch.cat([gamma*(p[..., :1] + bp), p[..., 1:] + ((gamma - 1)/b2*bp + gamma*p[..., :1])*b], -1)
+%%% code
+# Check 2
+p = torch.tensor([[[5., 3., 0., 4.], [2., 0., 2., 0.]]]); out = minkowski(p); assert out is not None, "minkowski still returns None: write Task 2 first."
+assert torch.allclose(out, torch.tensor([[[0., 10.], [10., 0.]]])), f"Two massless particles with product 5*2 - 0 = 10. Yours: {out.tolist()}"
+q = torch.randn(4, 6, 4); assert torch.allclose(minkowski(boost(q, torch.tensor([.3, -.5, .4]))), minkowski(q), atol=1e-3), "The products should not change under a boost."
+print("Task 2 is correct.")
+%%% md
+## 4. Message passing
+
+Deep sets look at one particle at a time and then add. A resonance is a property of a *pair*. A **graph network** lets the particles (nodes) exchange messages along connections (edges):
+$$ m_{ij}=\phi\big(h_i,h_j,e_{ij}\big),\qquad h_i'=h_i+\psi\Big(\sum_{j\ne i}m_{ij}\Big). $$
+$h_i$ is the current vector of node $i$, and $e_{ij}$ describes the edge, for us the Minkowski product. The same $\phi$ and $\psi$ serve all nodes and edges. So the layer is permutation-equivariant, like attention, which is a special case with $m_{ij}=w_{ij}v_j$. And since only invariants $e_{ij}$ enter, everything is Lorentz invariant.
+
+### Task 3. The layer
+
+`h` has shape `(B, n, k)`, `e` has shape `(B, n, n, 1)`. Build the input of `phi` for all pairs, shape `(B, n, n, 2k+1)`: `h[:, :, None].expand(-1, -1, n, -1)` contains $h_i$ at position `[b, i, j]`; build the corresponding array for $h_j$, and join with `torch.cat(..., dim=-1)`. Then sum over `j`, leaving out `j = i` (multiply by `off`, which is 0 on the diagonal).
+%%% code
+class MessageLayer(nn.Module):
+    def __init__(self, k=32, h=64):
+        super().__init__(); self.phi, self.psi = nn.Sequential(nn.Linear(2*k + 1, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU()), nn.Sequential(nn.Linear(h, h), nn.ReLU(), nn.Linear(h, k))
+
+    def forward(self, h, e):
+        n = h.shape[1]; off = (1 - torch.eye(n))[None, :, :, None]
+#@blank
+        return None   # your code here (about 3 lines)
+#@solution
+        pairs = torch.cat([h[:, :, None].expand(-1, -1, n, -1), h[:, None].expand(-1, n, -1, -1), e], dim=-1)
+        return h + self.psi((self.phi(pairs)*off).sum(dim=2))
+#@end
+%%% code
+# Check 3: compare with loops, and test equivariance
+torch.manual_seed(0); ml = MessageLayer(3, 8); h = torch.randn(2, 4, 3); e = torch.randn(2, 4, 4, 1); out = ml(h, e); assert out is not None, "MessageLayer.forward still returns None: write Task 3 first."
+slow = torch.stack([torch.stack([h[b, i] + ml.psi(sum(ml.phi(torch.cat([h[b, i], h[b, j], e[b, i, j]])) for j in range(4) if j != i)) for i in range(4)]) for b in range(2)])
+assert out.shape == h.shape and torch.allclose(out, slow, atol=1e-5), "This differs from the formula written with loops. Is the sum over j, and is j = i left out?"
+perm = torch.tensor([2, 0, 3, 1]); assert torch.allclose(ml(h[:, perm], e[:, perm][:, :, perm]), out[:, perm], atol=1e-5), "The layer is not equivariant."
+print("Task 3 is correct.")
+%%% md
+## 5. The experiment
+
+**Signal:** four particles, two of which come from the decay of a resonance of mass 1 that moves at a random velocity. **Background:** the same, but one of the two decay products is replaced by one from a *different* event. So each single particle has the same distribution in both classes, and only the *relation* between two particles tells them apart. (Experiments estimate their backgrounds in this way: "event mixing".) The measured energies and momenta have an error of 3%.
+
+Three networks: an MLP on the 16 numbers, deep sets on the four-momenta, and the graph network on Minkowski products. **Predict** their order, with 3,000 and with 100,000 training events. And what happens if we test on events that are boosted along $z$ with 80% of the speed of light?
+%%% code
+#@slow
+def direction(*n): v = torch.randn(*n, 3); return v/v.norm(dim=-1, keepdim=True)
+def decay(B): n = direction(B); one = torch.ones(B, 1); pair = torch.stack([torch.cat([one, n], 1), torch.cat([one, -n], 1)], 1)/2; return boost(pair, (direction(B)*.9*torch.rand(B, 1)**(1/3))[:, None])
+def events(B, n=4):
+    y = (torch.rand(B) < .5).long(); a, b = decay(B), decay(B); two = torch.where(y[:, None, None] == 1, a, torch.stack([a[:, 0], b[:, 1]], 1)); x = torch.cat([two] + [decay(B)[:, :1] for _ in range(n - 2)], 1)*(1 + .03*torch.randn(B, n, 1))
+    order = torch.rand(B, n).argsort(1); return x.gather(1, order[:, :, None].expand(-1, -1, 4)), y
+class Flat(nn.Module):
+    def __init__(self): super().__init__(); self.net = nn.Sequential(nn.Linear(16, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(), nn.Linear(256, 2))
+    def forward(self, x): return self.net(x.flatten(1))
+class Sets(DeepSets):
+    def forward(self, x): return super().forward(x, torch.ones(x.shape[:2], dtype=torch.bool))
+class InvariantGraph(nn.Module):
+    def __init__(self, k=32): super().__init__(); self.k = k; self.layers = nn.ModuleList(MessageLayer(k) for _ in range(2)); self.out = nn.Sequential(nn.Linear(k, 64), nn.ReLU(), nn.Linear(64, 2))
+    def forward(self, x):
+        e = torch.log(2*minkowski(x).clamp(min=1e-4))[..., None]; h = torch.zeros(len(x), x.shape[1], self.k)                      # all nodes start equal: no non-invariant input
+        for l in self.layers: h = l(h, e)
+        return self.out(h.sum(1))
+def fit(net, X, y, steps=3000):
+    opt = torch.optim.AdamW(net.parameters(), weight_decay=1e-2); sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=steps)
+    for _ in range(steps): j = torch.randint(len(X), (256,)); loss = F.cross_entropy(net(X[j]), y[j]); opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+    return net
+from sklearn.metrics import roc_auc_score
+def auc(net, X, y):
+    with torch.no_grad(): s = net(X); return roc_auc_score(y, s[:, 1] - s[:, 0])
+torch.manual_seed(SEED + 70); X_te, y_te = events(10000); X_boosted = boost(X_te, torch.tensor([0., 0., .8])); table = {}
+for n in (3000, 100000):
+    torch.manual_seed(SEED); X, y = events(n)
+    for name, make in (("MLP on 16 numbers", Flat), ("deep sets", Sets), ("invariant graph", InvariantGraph)): torch.manual_seed(SEED); net = fit(make(), X, y); table[name, n] = (auc(net, X_te, y_te), auc(net, X_boosted, y_te)); print(f"{n:6d} events   {name:18s} AUC {table[name, n][0]:.3f}   on boosted events {table[name, n][1]:.3f}   ({sum(p.numel() for p in net.parameters())} parameters)")
+invariant = net
+%%% md
+The difference is dramatic. With 3,000 events the graph network is nearly as good as it ever gets, while the other two have learned almost nothing. Even with 100,000 events they are far behind, although they receive *all the information*, and although the theorem of Section 2 says that deep sets could represent the solution. To find it they would have to discover the formula for the invariant mass from examples.
+
+And the graph network gives the same result on boosted events, *by construction*, without having seen one.
+
+**The right variables are worth more than a bigger network.** The right variables are what a symmetry provides.
+
+**A remark for particle physics.** Real detectors cannot see very soft particles, and cannot separate two that fly in the same direction. A quantity that can be calculated in perturbation theory must not depend on them. Deep sets of the form $\rho\big(\sum_iE_i\,\phi(\hat n_i)\big)$ respect this automatically: a particle with $E_i\to0$ drops out, and splitting one particle into two with the same direction $\hat n$ and $E=E_a+E_b$ changes nothing. These are "energy flow networks" (Komiske, Metodiev and Thaler, 2019).
+
+## 6. Where it breaks
+
+A symmetry in the network is a *promise* about the problem. **Predict:** we now want to distinguish two kinds of events that have the same internal structure, but the second kind moves through the laboratory with a boost along $z$. What can the invariant network learn?
+%%% code
+#@slow
+def moving(B): x, _ = events(B); y = (torch.rand(B) < .5).long(); return torch.where(y[:, None, None] == 1, boost(x, torch.tensor([0., 0., .6])), x), y
+torch.manual_seed(SEED + 1); X, y = moving(20000); X2, y2 = moving(5000); wrong = {name: auc(fit(make(), X, y, 1500), X2, y2) for name, make in (("deep sets", Sets), ("invariant graph", InvariantGraph))}; print({k: round(float(v), 3) for k, v in wrong.items()})
+%%% md
+An AUC of 0.5: nothing at all, and more data will never help. The network is blind to the only difference there is.
+
+This looks like a silly example. In practice it is a common mistake: the *laws* are Lorentz invariant, but the *experiment* is not. The beam has a direction, the detector has a front and a back, and triggers have thresholds in the laboratory frame. Physicists then break the symmetry on purpose, for instance by adding the beam direction as an extra "particle".
+
+## 7. Check yourself
+
+**1.** Is the function "the largest energy among the particles" invariant, equivariant, or neither, under permutations? Under boosts?
+
+<details><summary>Answer</summary>
+
+Invariant under permutations. Neither under boosts, since energies change (and even the ordering can).
+
+</details>
+
+<br>
+
+**2.** You sort the particles by energy and feed them to an MLP. Is the result permutation invariant? What is the drawback?
+
+<details><summary>Answer</summary>
+
+Yes. But it is discontinuous in a sense: when two energies are nearly equal, a tiny change swaps two inputs. And the MLP must learn separately for "first" and "second" particle.
+
+</details>
+
+<br>
+
+**3.** A graph network with one message layer: which particles can influence the result for particle $i$? With nearest-neighbour edges only, how many layers are needed to cross a chain of 20 nodes?
+
+<details><summary>Answer</summary>
+
+Those with an edge to $i$. Nineteen layers: information travels one edge per layer.
+
+</details>
+
+<br>
+
+**4.** You could also teach the symmetry by training on randomly boosted copies of the events. What are the advantages and disadvantages?
+
+<details><summary>Answer</summary>
+
+Data augmentation works with any network and allows an approximate symmetry. But the network needs more capacity and training, and the symmetry is only approximately learned.
+
+</details>
+
+<br>
+
+**5.** Why does the graph network here start with all nodes equal?
+
+<details><summary>Answer</summary>
+
+To feed in only invariants. If the energies were given as node features, the invariance would be lost. Masses or particle types would be allowed.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. Invariant: the output does not change. Equivariant: it changes along with the input.
+2. For sets: transform each element, add, transform again. For relations between elements: message passing or attention.
+3. Every invariant of vectors is a function of their dot products.
+4. A correct symmetry can replace a hundred times more data. A wrong one makes the problem unsolvable.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 13, for graph networks.
+- Bogatskiy and others, *Symmetry Group Equivariant Architectures for Physics* (2022), a short overview.
+
+**Next:** how much should you trust a single prediction?
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
