@@ -1,0 +1,321 @@
+%%% md
+# Lesson 6. From linear models to networks
+
+**The question:** what does a hidden layer add?
+
+A linear model weighs its inputs and adds them up. Some very simple problems are out of its reach. You will see why, build the smallest thing that fixes it, and prove that this thing can approximate *any* continuous function. Then you will see how little that theorem promises in practice.
+
+**You need:** Lessons 3 and 4. Section 4 uses two theorems from functional analysis. They are stated in full and explained, not proved.
+
+**From last time.** You standardize the full data set, then select features on the training part only, then cross-validate. Is there any leakage left?
+
+<details><summary>Answer</summary>
+
+A little: the standardization used the test inputs. Harmless in most cases, and free to avoid.
+
+</details>
+%%% code
+#@setup
+%%% md
+## 1. What a linear model cannot do
+
+Four points: $(0,0)$ and $(1,1)$ are class 0, $(0,1)$ and $(1,0)$ are class 1. This is **XOR**, "one or the other but not both".
+
+**Claim.** No linear score $s(x)=w_1x_1+w_2x_2+b$ is positive on class 1 and negative on class 0.
+
+**Proof.** Suppose there is one. Add the scores of the two class-1 points: $s(0,1)+s(1,0)=w_1+w_2+2b>0$. Add the scores of the two class-0 points: $s(0,0)+s(1,1)=w_1+w_2+2b<0$. The same number cannot be both. $\blacksquare$
+
+More data or longer training cannot help. The *family* is too small: pure bias, in the words of Lesson 4.
+
+**A way out: a new feature.** Give the model $x_3=x_1x_2$ as a third input and it is easy: $s=x_1+x_2-2x_3-\frac12$. The model is still linear, in better inputs. This is how much of machine learning was done for decades: experts designed the features and a linear model combined them.
+
+**The idea of a neural network is to learn the features too.**
+
+## 2. A hidden layer
+
+Compute $m$ intermediate numbers, each a linear function of the input passed through a fixed nonlinear function $\phi$. Then apply a linear model to those:
+
+$$ h_k = \phi\Big(\sum_j x_jW_{jk}+b_k\Big),\quad k=1..m, \qquad\qquad f(x)=\sum_k h_kv_k + c . $$
+
+The $h_k$ are the **hidden units**, $\phi$ is the **activation function**. The most used one is the rectified linear unit, $\text{ReLU}(t)=\max(0,t)$: zero for negative input, the identity for positive.
+
+**The nonlinearity is essential.** Without it, $f(x)=(xW+b)v+c = x(Wv)+(bv+c)$, which is again linear, with weights $Wv$. Any number of linear layers collapses to one.
+
+### Task 1. The forward pass
+
+*Shapes:* `x` is `(n, d)`, `W` is `(d, m)`, `b` is `(m,)`, `v` is `(m,)`, `c` is a number. `x @ W` is `(n, m)`, and adding `b` uses broadcasting. The result is `(n,)`.
+%%% code
+def relu(t): return np.maximum(0, t)
+
+def network(x, W, b, v, c):
+#@blank
+    return None   # your code here (1 or 2 lines)
+#@solution
+    h = relu(x @ W + b)            # (n, m): the learned features
+    return h @ v + c               # (n,)
+#@end
+%%% code
+# Check 1: two hidden units solve XOR.   h1 = relu(x1 + x2), h2 = relu(x1 + x2 - 1), f = h1 - 2 h2 - 1/2
+xor_x, xor_y = np.array([[0., 0.], [1., 1.], [0., 1.], [1., 0.]]), np.array([0, 0, 1, 1])
+out = network(xor_x, np.array([[1., 1.], [1., 1.]]), np.array([0., -1.]), np.array([1., -2.]), -0.5)
+assert out is not None, "network still returns None: write Task 1 first."
+assert np.shape(out) == (4,), f"The shape should be (4,), but yours is {np.shape(out)}."
+assert np.allclose(out, [-0.5, -0.5, 0.5, 0.5]), f"Expected -0.5, -0.5, 0.5, 0.5, got {out}."
+print("Task 1 is correct. XOR solved with two hidden units.")
+%%% md
+Look at what the hidden layer did. The points $(0,1)$ and $(1,0)$ both map to $h=(1,0)$, while $(0,0)\to(0,0)$ and $(1,1)\to(2,1)$. In the new coordinates a straight line separates the classes. **A hidden layer bends the space so that a linear model works.**
+
+Now let gradient descent find the features. The training function below is complete; Lesson 7 explains how it computes the gradient. The data: points inside a ring against points in the ring. **Predict:** how many hidden units are needed to enclose a disc?
+%%% code
+def train_network(x, y, m, steps=6000, eta=0.05, classify=True, rng=rng, scale=1.0):
+    """One hidden layer trained by full-batch gradient descent with momentum. Returns (W, b, v, c)."""
+    d = x.shape[1]
+    P = [rng.normal(size=(d, m))*scale, rng.uniform(-1, 1, m)*scale, rng.normal(size=m)/np.sqrt(m)*scale, 0.0]
+    V = [0*p for p in P]
+    for _ in range(steps):
+        W, b, v, c = P; z = x @ W + b; h = relu(z); f = h @ v + c
+        r = ((1/(1 + np.exp(-f)) if classify else f) - y) / len(y)          # error, as in Lesson 3
+        back = r[:, None] * v * (z > 0)
+        G = [x.T @ back, back.sum(axis=0), h.T @ r, r.sum()]
+        V = [0.9*a + g for a, g in zip(V, G)]; P = [p - eta*a for p, a in zip(P, V)]
+    return P
+
+n = 400; angle, radius = rng.uniform(0, 2*np.pi, n), np.r_[rng.uniform(0, 0.8, n//2), rng.uniform(1.2, 2, n//2)]
+ring_x, ring_y = np.column_stack([radius*np.cos(angle), radius*np.sin(angle)]), np.r_[np.zeros(n//2), np.ones(n//2)]
+gx, gy = np.meshgrid(np.linspace(-2.2, 2.2, 150), np.linspace(-2.2, 2.2, 150)); G2 = np.column_stack([gx.ravel(), gy.ravel()])
+fig, axes = plt.subplots(1, 4, figsize=(11, 3)); ring_acc = {}
+for ax, m in zip(axes, (1, 2, 3, 30)):
+    fits = [train_network(ring_x, ring_y, m, eta=0.2) for _ in range(5)]                      # the best of 5 random starts
+    params = max(fits, key=lambda P: np.mean((network(ring_x, *P) > 0) == ring_y)); ring_acc[m] = np.mean((network(ring_x, *params) > 0) == ring_y)
+    ax.contourf(gx, gy, network(G2, *params).reshape(gx.shape), levels=[-1e9, 0, 1e9], colors=["#dbe9fb", "#fde4d8"])
+    ax.scatter(*ring_x.T, s=5, c=np.where(ring_y, ORANGE, BLUE)); ax.set_title(f"{m} hidden: {100*ring_acc[m]:.0f}%"); ax.set_xticks([]); ax.set_yticks([])
+plt.tight_layout(); plt.show()
+%%% md
+Each hidden unit is switched on along one side of a straight line, so $m$ units give the boundary at most $m$ folds. Three lines can enclose a region; two cannot. More units make the enclosure smoother.
+
+## 3. One dimension: every detail
+
+With one input, $h_k=\text{ReLU}(w_kx+b_k)$ is flat, then a ramp, with one kink at $x=-b_k/w_k$. A sum of $m$ of them is a continuous function made of straight pieces, with **at most $m$ kinks and so at most $m+1$ pieces**.
+
+Conversely, *every* continuous function on $[0,1]$ with straight pieces is such a network. Say it has values $y_0,\dots,y_m$ at knots $0=t_0<\dots<t_m=1$. Its slope on piece $k$ is $s_k=(y_{k+1}-y_k)/(t_{k+1}-t_k)$. Start at $y_0$, and at each knot switch on a ramp that *changes the slope by the right amount*:
+
+$$ f(x) = y_0 + \sum_{k=0}^{m-1}(s_k-s_{k-1})\,\text{ReLU}(x-t_k),\qquad s_{-1}=0. $$
+
+Check: for $t_j\le x\le t_{j+1}$, the ramps $0..j$ are on and their slopes add up to $\sum_{k\le j}(s_k-s_{k-1})=s_j$. Correct on every piece, and continuous, so the values agree everywhere.
+
+### Task 2. Build a network without training
+
+Given `knots` and `values` (both length `m+1`), return `(W, b, v, c)` for `network`, with `m` hidden units: `W` of shape `(1, m)` filled with ones. `np.diff` gives differences of neighbours.
+%%% code
+def network_through(knots, values):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    slopes = np.diff(values) / np.diff(knots)                    # m slopes
+    v = np.diff(slopes, prepend=0.0)                             # change of slope at each knot
+    return np.ones((1, len(v))), -knots[:-1], v, values[0]
+#@end
+%%% code
+# Check 2: it must pass through the points and be straight in between
+kn, va = np.array([0., .2, .5, 1.]), np.array([1., -1., 2., 0.])
+params = network_through(kn, va)
+assert params is not None, "network_through still returns None: write Task 2 first."
+probe = np.linspace(0, 1, 101)
+assert np.allclose(network(kn[:, None], *params), va), f"At the knots it gives {network(kn[:, None], *params).round(2)}, not {va}."
+assert np.allclose(network(probe[:, None], *params), np.interp(probe, kn, va)), "It is not straight between the knots."
+print("Task 2 is correct.")
+%%% md
+**How good is this approximation?** Let $f$ have a continuous second derivative with $|f''|\le M$, and interpolate it at knots a distance $1/m$ apart. Between two knots $a<b$ let $e=f-\text{(straight line)}$, so $e(a)=e(b)=0$ and $e''=f''$. Take an inner point $x$ and define $g(t)=e(t)-e(x)\frac{(t-a)(t-b)}{(x-a)(x-b)}$. It vanishes at $a$, $x$ and $b$. By Rolle's theorem $g'$ vanishes at two points and $g''$ at one, say $\xi$: $0=f''(\xi)-\frac{2e(x)}{(x-a)(x-b)}$. So $|e(x)|=\frac12|f''(\xi)|\,(x-a)(b-x)\le\frac12M\cdot\frac{1}{4m^2}$:
+
+$$ \boxed{\max_x|f(x)-f_m(x)|\le\frac{M}{8m^2}} $$
+
+Double the units, quarter the error. (For a merely continuous $f$ the error still goes to 0, since $f$ is uniformly continuous on $[0,1]$, but without this rate.)
+%%% code
+f_test, M = lambda x: np.sin(6*x), 36.0
+probe = np.linspace(0, 1, 20001); ms = [2, 4, 8, 16, 32, 64, 128]
+built = [np.max(np.abs(network(probe[:, None], *network_through(k := np.linspace(0, 1, m + 1), f_test(k))) - f_test(probe))) for m in ms]
+for m, e in zip(ms, built): print(f"{m:4d} units   largest error {e:.6f}   bound M/8m² = {M/8/m**2:.6f}")
+%%% md
+## 4. Any dimension: the universal approximation theorem
+
+In several dimensions there is no such simple construction, but the conclusion survives. This is the classic proof by Cybenko (1989). It is short because it borrows two strong results. Here is what they say.
+
+Let $K$ be a closed bounded set in $\mathbb R^d$, and $C(K)$ the Banach space of continuous functions on $K$ with the norm $\max|f|$.
+
+> **Hahn-Banach (the consequence we need).** Let $S$ be a linear subspace of a Banach space whose closure is not the whole space. Then there is a bounded linear functional $\ell\ne0$ with $\ell(f)=0$ for all $f\in S$.
+>
+> *In plain words:* if a subspace fails to reach everything, some nonzero linear measurement gives zero on all of it. In a Hilbert space you know this: take the inner product with a vector orthogonal to $S$. Hahn-Banach provides the same service where there is no inner product.
+
+> **Riesz representation for $C(K)$.** Every bounded linear functional on $C(K)$ is $\ell(f)=\int_Kf\,d\mu$ for some finite signed measure $\mu$ (a charge distribution that may be positive and negative, and may include point charges).
+>
+> *In plain words:* the only way to measure a continuous function linearly is a weighted average.
+
+**Theorem.** Let $\phi$ be ReLU. The functions $\sum_kv_k\,\phi(w_k\cdot x+b_k)$, with any number of units, are dense in $C(K)$: for every continuous $f$ and every $\varepsilon>0$ there is a network with $\max_K|f-\text{network}|<\varepsilon$.
+
+**Proof.**
+
+*Step 1: a step-like unit.* Two ReLUs make $\sigma(t)=\phi(t+1)-\phi(t)$. It is 0 for $t\le-1$, 1 for $t\ge0$, and continuous and bounded. So it is enough to show density for sums of $\sigma(w\cdot x+b)$. Call their span $S$.
+
+*Step 2: assume the opposite.* If the closure of $S$ is not all of $C(K)$, the two theorems give a signed measure $\mu\neq0$ with
+$$ \int_K\sigma(w\cdot x+b)\,d\mu(x)=0\qquad\text{for all }w,b. $$
+
+*Step 3: sharpen the step.* Put $\lambda(w\cdot x+b)$ in place of $w\cdot x+b$ and let $\lambda\to\infty$. Then $\sigma\to1$ where $w\cdot x+b\ge0$ and $\sigma\to0$ where $w\cdot x+b<0$ (on the plane itself $\sigma(0)=1$). The functions are bounded by 1 and $\mu$ is finite, so the limit may be taken inside the integral (dominated convergence):
+$$ \mu\{x: w\cdot x+b\ge0\}=0\qquad\text{for every half-space.} $$
+
+*Step 4: half-spaces see everything.* Fix a direction $w$ and project the charge onto it: let $\nu(A)=\mu\{x:w\cdot x\in A\}$, a signed measure on the line. By step 3, $\nu$ is zero on every half-line, hence on every interval, hence $\nu=0$. Therefore every function of $w\cdot x$ integrates to zero, in particular
+$$ \int_Ke^{iw\cdot x}\,d\mu(x)=\int e^{is}\,d\nu(s)=0\qquad\text{for every }w. $$
+The Fourier transform of $\mu$ vanishes identically, so $\mu=0$. That contradicts step 2. $\blacksquare$
+
+> **Useful picture: completeness of a basis.** Like Fourier modes, the units can build up any function.
+> *Where it stops:* the units are not orthogonal, the expansion is not unique, and $w_k,b_k$ are adjustable. A Fourier series fixes its functions in advance and only finds coefficients. A network also chooses *which* functions to use, and that is why it needs fewer of them, and why finding them is hard.
+
+### What the theorem does not say
+
+1. **How many units.** The proof is by contradiction and gives no number. In $d$ dimensions the number may grow exponentially with $d$.
+2. **Whether training finds them.** Next section.
+3. **Whether the network is right between the data points.** It is a statement about approximating a *known* function. Polynomials are also dense in $C(K)$ (Weierstrass), and Lesson 4 showed what a flexible polynomial can do.
+
+## 5. Existence is not discovery
+
+Take the zigzag with 16 straight pieces. Your construction builds it exactly with 16 units. **Predict:** can gradient descent, starting from random weights, find it with 16 units? With 64?
+%%% code
+#@slow
+def zigzag(x, k): return np.abs((x*2**(k - 1)) % 1 - 0.5) * -2 + 1            # 2^k straight pieces between 0 and 1
+zx = np.linspace(0, 1, 513); target = zigzag(zx, 4); knots = np.linspace(0, 1, 17)
+exact = network(zx[:, None], *network_through(knots, zigzag(knots, 4)))
+
+fig, axes = plt.subplots(1, 3, figsize=(11, 2.8)); search = {}
+axes[0].plot(zx, target, color=GREY, lw=1); axes[0].plot(zx, exact, "--", color=BLUE); axes[0].set_title(f"built by hand, 16 units: error {np.max(np.abs(exact - target)):.0e}")
+for ax, m in zip(axes[1:], (16, 64)):
+    fit = train_network(2*zx[:, None] - 1, target, m, steps=20000, eta=0.02, classify=False); out = network(2*zx[:, None] - 1, *fit)
+    search[m] = np.sqrt(np.mean((out - target)**2)); ax.plot(zx, target, color=GREY, lw=1); ax.plot(zx, out, color=ORANGE); ax.set_title(f"trained, {m} units: rms error {search[m]:.2f}")
+plt.tight_layout(); plt.show()
+print("rms error of simply predicting the average:", round(np.std(target), 2))
+%%% md
+The solution exists, with fewer parameters than the second network has, and gradient descent does not find it. **What a model can represent and what training finds are different questions.** Papers and lectures often blur them: a failed *training* run proves nothing about what a network can *represent*.
+
+## 6. Why depth
+
+Use a hidden layer's output as the input of another hidden layer. One reason to do so can be proved in a few lines.
+
+Let $\tau(x)=2\,\text{ReLU}(x)-4\,\text{ReLU}(x-\frac12)$, a tent on $[0,1]$: up from 0 to 1, back down to 0. Apply it twice: as $x$ goes from 0 to $\frac12$, $\tau(x)$ runs through all of $[0,1]$, so $\tau(\tau(x))$ makes a complete tent; and again on the way back. Each application doubles the number of tents, so $k$ applications give a zigzag with $2^k$ pieces.
+
+- **Deep:** $k$ layers of 2 units, $2k$ units in total.
+- **One hidden layer:** by Section 3, $m$ units make at most $m+1$ pieces, so it needs at least $2^k-1$ units.
+
+For $k=20$: 40 units against a million. This is a theorem about *particular* functions with many repeated folds. It proves that depth can be exponentially cheaper. Whether the functions we care about are of this kind is an empirical matter, and so is the practical success of deep networks.
+
+### Task 3. The deep zigzag
+
+Return $\tau$ applied `k` times to `x`, using only `relu`.
+%%% code
+def deep_zigzag(x, k):
+#@blank
+    # your code here (about 3 lines)
+    return None
+#@solution
+    for _ in range(k):
+        x = 2*relu(x) - 4*relu(x - 0.5)
+    return x
+#@end
+%%% code
+# Check 3
+q = np.linspace(0, 1, 257)
+out = deep_zigzag(q, 1)
+assert out is not None, "deep_zigzag still returns None: write Task 3 first."
+assert np.allclose(out, 1 - 2*np.abs(q - 0.5)), "With k = 1 it should be a tent from 0 up to 1 and back."
+pieces = lambda y: 1 + np.sum(np.abs(np.diff(y, 2)) > 1e-9)
+assert [pieces(deep_zigzag(q, k)) for k in (1, 2, 3, 6)] == [2, 4, 8, 64], "k applications should give 2^k pieces."
+print("Task 3 is correct: 6 layers of 2 units make", pieces(deep_zigzag(q, 6)), "pieces.")
+%%% md
+## 7. Where it breaks
+
+**Starting from zero.** Suppose all hidden units start with *identical* weights. **Predict** what training does.
+
+If units $k$ and $l$ have the same $w$, $b$ and $v$, they compute the same $h$, receive the same gradient, and take the same step. By induction they stay identical for ever: $m$ units do the work of one. This is why networks start from *random* weights. The randomness breaks a symmetry that gradient descent cannot break by itself.
+
+**Leaving the data.** A ReLU network is made of straight pieces, and beyond the last kink there is one last piece, going on for ever.
+%%% code
+sx = rng.uniform(-1, 1, 80); sy = np.sin(4*sx) + rng.normal(0, 0.1, 80)
+fit = train_network(sx[:, None], sy, 50, steps=20000, classify=False); wide = np.linspace(-3, 3, 300)
+curve = network(wide[:, None], *fit); far = curve[-1] - np.sin(12)
+fig, ax = plt.subplots(figsize=(6.5, 3)); ax.axvspan(-1, 1, color="#f3f3f3"); ax.plot(wide, np.sin(4*wide), "--", color=GREY, lw=1.2, label="truth")
+ax.plot(wide, curve, color=BLUE, label="network with 50 units"); ax.plot(sx, sy, "o", ms=4, color=INK, alpha=0.5); ax.set_ylim(-6, 6); ax.legend(); plt.tight_layout(); plt.show()
+inside_error = np.sqrt(np.mean((network(sx[:, None], *fit) - np.sin(4*sx))**2)); bend = np.abs(np.diff(curve[wide > 2], 2)).max()
+%%% md
+Inside the data the fit is good. Outside, it follows a straight line, whatever the truth does. The network did not learn "a sine". It learned the values where you showed them.
+
+## 8. Check yourself
+
+**1.** A network with 3 inputs, one hidden layer of 5 units and one output: how many parameters?
+
+<details><summary>Answer</summary>
+
+$3\cdot5+5=20$ for the hidden layer, $5+1=6$ for the output: 26.
+
+</details>
+
+<br>
+
+**2.** You replace ReLU by $\phi(t)=t^2$. Which functions can a one-hidden-layer network represent, however wide? Is it a universal approximator?
+
+<details><summary>Answer</summary>
+
+$(w\cdot x+b)^2$ is a polynomial of degree 2, and so is any sum of them. The family is exactly polynomials of degree at most 2, however many units. Not universal. (In general, a one-hidden-layer network with a continuous activation is universal exactly when the activation is *not* a polynomial: Leshno and others, 1993.)
+
+</details>
+
+<br>
+
+**3.** Where in the proof of Section 4 did we use that $K$ is bounded and closed?
+
+<details><summary>Answer</summary>
+
+So that continuous functions on $K$ have a finite maximum and $C(K)$ is a Banach space, and for the Riesz theorem in this form. On all of $\mathbb R$ the statement is false: far out, a one-hidden-layer ReLU network is a straight line, which cannot follow $\sin x$.
+
+</details>
+
+<br>
+
+**4.** A colleague trains a small network on a task, fails, and concludes that "the network does not have enough capacity". What would you ask?
+
+<details><summary>Answer</summary>
+
+Whether training was the problem instead. Try a wider network, other starting points, a longer run or another learning rate. If a larger network fits and you can then shrink it, capacity was not the limit. Only a proof (like the one for XOR) shows that a family cannot do something.
+
+</details>
+
+<br>
+
+**5.** Multiply all incoming weights and the bias of one ReLU unit by $a>0$ and its outgoing weight by $1/a$. What changes?
+
+<details><summary>Answer</summary>
+
+Nothing: $\text{ReLU}(az)=a\,\text{ReLU}(z)$ for $a>0$. So very different weights give the same function, and the best weights are never unique. The *training* does change, because the gradients rescale.
+
+</details>
+
+<br>
+
+## 9. What to take away
+
+1. A hidden layer learns features that make the problem linear.
+2. Without a nonlinearity, layers collapse into one.
+3. ReLU networks are piecewise linear. In one dimension you can build them by hand, with error $M/8m^2$.
+4. One hidden layer can approximate any continuous function on a bounded set. The theorem gives neither the size nor a way to find it.
+5. Depth can be exponentially cheaper for some functions.
+6. Start from random weights. Do not trust a network outside its data.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapters 3 ("Shallow neural networks") and 4 ("Deep neural networks"), with excellent pictures.
+
+**Next:** `train_network` computed the gradient in one mysterious line, `back = r * v * (z > 0)`. Lesson 7 derives it for any network whatsoever.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Was the proof in Section 4 followable?
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
