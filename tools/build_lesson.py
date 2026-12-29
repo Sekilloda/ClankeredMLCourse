@@ -119,7 +119,7 @@ def main(folder):
     print(f"solved notebook: ran from a clean start in {time.time() - t:.0f} s")
 
     _, i, e = run(blanks)
-    good = i is not None and isinstance(e, AssertionError) and "write Task" in str(e)
+    good = i is not None and isinstance(e, AssertionError) and "write task" in str(e).lower()
     ok &= good
     print(f"blank notebook stops at the first task: {'yes' if good else 'NO'} ({e})")
 

@@ -1,0 +1,374 @@
+%%% md
+# Lesson 7. Backpropagation
+
+**The question:** how do we get the derivative of the loss with respect to millions of parameters, cheaply and without deriving each one by hand?
+
+You will find that all of them together cost only a few times as much as computing the loss once. Then you will write, in about 60 lines, a small program that differentiates anything built from basic operations. PyTorch, which starts in the next lesson, is this program made fast.
+
+**You need:** Lesson 3 (gradients, finite differences), Lesson 6 (networks), the chain rule.
+
+**From last time.** Why must the hidden units of a network start with different weights?
+
+<details><summary>Answer</summary>
+
+Identical units get identical gradients and stay identical for ever, so they act as a single unit.
+
+</details>
+%%% code
+#@setup
+%%% md
+## 1. The problem
+
+Finite differences give one derivative per extra evaluation of the loss. With $N$ parameters that is $N+1$ evaluations *per training step*. For the 650 weights of Lesson 3 it was tolerable. For a million it is hopeless, and it is inaccurate as well.
+
+A computer computes the loss as a long chain of simple steps: multiply, add, apply a ReLU. Each step has a derivative we know. The chain rule combines them. The only question is *in which order*.
+
+## 2. One small example, completely by hand
+
+Take $L=(wx+b-y)^2$ with $w=2,\ x=3,\ b=1,\ y=5$. Name every intermediate value:
+
+| Step | Value |
+|---|---|
+| $p = w\,x$ | 6 |
+| $s = p+b$ | 7 |
+| $r = s-y$ | 2 |
+| $L = r^2$ | 4 |
+
+This is the **forward pass**. Now go backwards. For every value $v$ define $\bar v=\partial L/\partial v$: *how much does $L$ change if I nudge $v$?* Start at the end, where $\bar L=1$, and move back one step at a time:
+
+$$ \bar r = \bar L\cdot 2r = 4,\qquad \bar s=\bar r\cdot1=4,\qquad \bar p=\bar s\cdot1=4,\quad \bar b=\bar s\cdot1=4,\qquad \bar w=\bar p\cdot x=12 . $$
+
+One sweep back, and *all* derivatives are there. Each step used only its own local derivative and the bar of its output. This is the **backward pass**, or **backpropagation**.
+
+**The general rule.** If a value $u$ is used in several later steps $v_1,v_2,\dots$, a nudge of $u$ reaches $L$ through each of them, and the chain rule adds up the routes:
+
+$$ \boxed{\bar u=\sum_{i}\bar v_i\,\frac{\partial v_i}{\partial u}} $$
+
+To compute $\bar u$ we need all the $\bar v_i$ first. So visit the steps in the reverse of the order in which they were computed.
+
+## 3. Why backwards and not forwards
+
+Write the network as $x\to h_1\to h_2\to\dots\to L$ with Jacobian matrices $J_l=\partial h_l/\partial h_{l-1}$. The chain rule is the product
+$$ \frac{\partial L}{\partial x}=J_K\,J_{K-1}\cdots J_2\,J_1, $$
+where $J_K$, the last one, has a single row, because $L$ is a single number. Matrix products can be bracketed in any order with the same result. The *cost* depends on the order.
+
+- **From the right (forwards):** matrix times matrix all the way. With layers of width $m$, each product costs $m^3$.
+- **From the left (backwards):** (row vector) times matrix, and the result is again a row vector. Each product costs $m^2$, the same as the forward pass itself.
+
+So the backward direction is cheap *because the loss is one number*. In general:
+
+> **Cost of the backward pass.** Suppose the loss is computed with $T$ elementary operations of one or two inputs ($+,\times,\exp,\max,\dots$). The backward pass visits each once and does at most two multiplications, two additions and one evaluation of a simple local derivative. So the whole gradient costs at most a small constant times $T$, **whatever the number of parameters**.
+
+The price is memory. The local derivatives need the values from the forward pass, so those must be kept.
+
+## 4. The rules for arrays
+
+We work with whole arrays, not single numbers. $\bar A$ has the same shape as $A$ and holds $\partial L/\partial A_{ij}$.
+
+**Matrix product, $C=AB$.** In components $C_{ij}=\sum_kA_{ik}B_{kj}$. The entry $A_{ik}$ affects only row $i$ of $C$, with $\partial C_{ij}/\partial A_{ik}=B_{kj}$. Sum over all routes:
+$$ \bar A_{ik}=\sum_j\bar C_{ij}B_{kj}\ \Rightarrow\ \boxed{\bar A=\bar C\,B^\top}\qquad\text{and in the same way}\qquad \boxed{\bar B=A^\top\bar C} $$
+The shapes leave no other choice, a good way to remember it.
+
+**ReLU, $C=\max(0,A)$, elementwise.** Each entry passes its bar on if it was positive and blocks it otherwise: $\bar A=\bar C\odot\mathbf 1[A>0]$. (At exactly 0 there is no derivative. Everyone uses 0, and it does not matter in practice.)
+
+**Sum, $C=A+B$.** Both get $\bar C$. If $B$ was broadcast (a bias added to every row), it was *used* many times, so by the general rule its bar is the *sum* over all uses. **Broadcasting forwards means summing backwards.**
+
+**Softmax with cross-entropy.** You derived it in Lesson 3: the bar of the scores is $(Q-Y)/n$.
+
+## 5. Build it
+
+The class below wraps an array. Every operation returns a new `Tensor` that remembers its inputs (`parents`) and a small function `backward_step` that sends its bar (`grad`) to them. The addition is written for you as a model.
+%%% code
+def unbroadcast(grad, shape):
+    """Sum over the axes that broadcasting had stretched."""
+    while grad.ndim > len(shape): grad = grad.sum(axis=0)
+    for axis, length in enumerate(shape):
+        if length == 1 and grad.shape[axis] != 1: grad = grad.sum(axis=axis, keepdims=True)
+    return grad
+
+class Tensor:
+    def __init__(self, value, parents=()):
+        self.value = np.asarray(value, dtype=float)
+        self.grad = np.zeros_like(self.value)            # the bar: dL / d(this)
+        self.parents = parents
+        self.backward_step = lambda: None                # sends self.grad to the parents
+
+    def __add__(self, other):
+        other = other if isinstance(other, Tensor) else Tensor(other)
+        out = Tensor(self.value + other.value, (self, other))
+        def step():
+            self.grad += unbroadcast(out.grad, self.value.shape)       # += because a value may be used several times
+            other.grad += unbroadcast(out.grad, other.value.shape)
+        out.backward_step = step
+        return out
+%%% md
+### Task 1. Product, matrix product, ReLU
+
+Fill in the three `step` functions. For the elementwise product $C=A\odot B$: $\bar A=\bar C\odot B$. Remember `+=`, and `unbroadcast` for the elementwise product.
+%%% code
+def multiply(a, b):
+    out = Tensor(a.value * b.value, (a, b))
+    def step():
+#@blank
+        pass   # your code here (2 lines)
+#@solution
+        a.grad += unbroadcast(out.grad * b.value, a.value.shape)
+        b.grad += unbroadcast(out.grad * a.value, b.value.shape)
+#@end
+    out.backward_step = step
+    return out
+
+def matmul(a, b):
+    out = Tensor(a.value @ b.value, (a, b))
+    def step():
+#@blank
+        pass   # your code here (2 lines)
+#@solution
+        a.grad += out.grad @ b.value.T
+        b.grad += a.value.T @ out.grad
+#@end
+    out.backward_step = step
+    return out
+
+def relu(a):
+    out = Tensor(np.maximum(0, a.value), (a,))
+    def step():
+#@blank
+        pass   # your code here (1 line)
+#@solution
+        a.grad += out.grad * (a.value > 0)
+#@end
+    out.backward_step = step
+    return out
+
+Tensor.__mul__, Tensor.__matmul__, Tensor.relu = multiply, matmul, relu
+%%% code
+# Check 1: each operation alone. If out.grad = G, then a.grad must be the derivative of sum(G * out)
+def check_op(op, a, b=None):
+    make = lambda A, B: op(Tensor(A)) if B is None else op(Tensor(A), Tensor(B))
+    ta, tb = Tensor(a), None if b is None else Tensor(b)
+    out = op(ta) if b is None else op(ta, tb); G = np.random.default_rng(0).normal(size=out.value.shape); out.grad = G; out.backward_step()
+    for t, which in ((ta, 0), (tb, 1)):
+        if t is None: continue
+        numeric = np.zeros_like(t.value)
+        for i in np.ndindex(t.value.shape):
+            h = np.zeros_like(t.value); h[i] = 1e-6
+            plus, minus = (make(a + h, b), make(a - h, b)) if which == 0 else (make(a, b + h), make(a, b - h))
+            numeric[i] = np.sum(G * (plus.value - minus.value)) / 2e-6
+        assert not (np.allclose(t.grad, 0) and not np.allclose(numeric, 0)), f"{op.__name__}: input {which} got no gradient. Write Task 1 first."
+        assert np.allclose(t.grad, numeric, atol=1e-5), f"{op.__name__}: the gradient of input {which} is wrong."
+r_ = np.random.default_rng(3)
+check_op(multiply, r_.normal(size=(3, 4)), r_.normal(size=(3, 4))); check_op(multiply, r_.normal(size=(3, 4)), r_.normal(size=(1, 4)))
+check_op(matmul, r_.normal(size=(3, 4)), r_.normal(size=(4, 2))); check_op(relu, r_.normal(size=(3, 4)))
+print("Task 1 is correct.")
+%%% md
+### Task 2. The sweep
+
+Now the order. `order` lists all tensors that $L$ depends on, so that every tensor comes *after* its parents. (It is built by visiting parents first.) Set the bar of the last one to 1, then call `backward_step` on every tensor, **from last to first**.
+%%% code
+def backward(self):
+    order, seen = [], set()
+    def visit(t):
+        if id(t) not in seen:
+            seen.add(id(t))
+            for p in t.parents: visit(p)
+            order.append(t)
+    visit(self)
+#@blank
+    # your code here (about 3 lines)
+#@solution
+    self.grad = np.ones_like(self.value)
+    for t in reversed(order):
+        t.backward_step()
+#@end
+
+Tensor.backward = backward
+%%% code
+# Check 2: the hand calculation of Section 2, and a value that is used twice
+w, b = Tensor([[2.]]), Tensor([[1.]]); r = w * Tensor([[3.]]) + b + (-5.0); L = r * r; L.backward()
+assert w.grad.item() != 0, "w got no gradient: write Task 2 first."
+assert np.isclose(w.grad.item(), 12) and np.isclose(b.grad.item(), 4), f"By hand: 12 and 4. Yours: {w.grad.item()} and {b.grad.item()}."
+a = Tensor([[3.]]); s = a * a; ((s * a) + s).backward()                    # a³ + a², derivative 3a² + 2a = 33
+assert np.isclose(a.grad.item(), 33), f"d(a³+a²)/da at 3 is 33, yours is {a.grad.item()}. Is the order reversed?"
+print("Task 2 is correct. Your program can differentiate.")
+%%% md
+## 6. Train a network with it
+
+One more operation, softmax with cross-entropy, and a network with two hidden layers follows. Nobody derives its gradient. The program does.
+
+### Task 3. The loss
+
+Compute the loss as in Lesson 3, and in `step` send $(Q-Y)/n$ to `scores`, multiplied by `out.grad`.
+%%% code
+def cross_entropy(scores, labels):
+    n = len(labels); z = scores.value - scores.value.max(axis=1, keepdims=True)
+    Q = np.exp(z); Q /= Q.sum(axis=1, keepdims=True)
+    out = Tensor(-np.mean(np.log(Q[np.arange(n), labels] + 1e-300)), (scores,))
+    def step():
+#@blank
+        pass   # your code here (about 3 lines)
+#@solution
+        Y = np.zeros_like(Q)
+        Y[np.arange(n), labels] = 1
+        scores.grad += out.grad * (Q - Y) / n
+#@end
+    out.backward_step = step
+    return out
+%%% code
+# Check 3
+sc, lb = r_.normal(size=(5, 3)), np.array([0, 2, 1, 1, 0]); t = Tensor(sc); cross_entropy(t, lb).backward()
+assert not np.allclose(t.grad, 0), "The scores got no gradient: write Task 3 first."
+numeric = np.zeros((5, 3))
+for i in np.ndindex(5, 3):
+    h = np.zeros((5, 3)); h[i] = 1e-6; numeric[i] = (cross_entropy(Tensor(sc + h), lb).value - cross_entropy(Tensor(sc - h), lb).value) / 2e-6
+assert np.allclose(t.grad, numeric, atol=1e-6), "The gradient disagrees with finite differences."
+print("Task 3 is correct.")
+%%% code
+from sklearn.datasets import load_digits
+digits = load_digits(); order = rng.permutation(len(digits.data)); train, val = order[:900], order[900:1300]
+X, labels = digits.data / 16, digits.target
+
+def init(sizes):                                                   # random weights; Lesson 9 explains the scale
+    return [(Tensor(rng.normal(size=(a, b)) * np.sqrt(2 / a)), Tensor(np.zeros((1, b)))) for a, b in zip(sizes, sizes[1:])]
+
+def forward(params, x):
+    h = Tensor(x)
+    for i, (W, b) in enumerate(params):
+        h = h @ W + b
+        if i < len(params) - 1: h = h.relu()
+    return h
+
+params = init([64, 50, 50, 10]); history = []
+for step in range(1500):
+    batch = rng.choice(train, 50, replace=False)
+    loss = cross_entropy(forward(params, X[batch]), labels[batch])
+    for W, b in params: W.grad[:] = 0; b.grad[:] = 0               # bars add up, so clear them first
+    loss.backward()
+    for W, b in params: W.value -= 0.1 * W.grad; b.value -= 0.1 * b.grad
+    if step % 50 == 0: history.append(loss.value.item())
+val_acc = np.mean(forward(params, X[val]).value.argmax(axis=1) == labels[val])
+n_params = sum(W.value.size + b.value.size for W, b in params)
+print(f"{n_params} parameters, loss {history[0]:.2f} -> {history[-1]:.3f}, validation accuracy {100*val_acc:.1f}%")
+%%% md
+Is the whole gradient right? One test covers everything: compare the change of the loss along a *random direction* with what the gradient predicts, $\frac{d}{d\epsilon}L(\theta+\epsilon u)=\nabla L\cdot u$. It costs two evaluations, whatever the number of parameters.
+%%% code
+params = init([64, 50, 50, 10]); L0 = cross_entropy(forward(params, X[train]), labels[train]); L0.backward()
+flat = [t for pair in params for t in pair]; u = [rng.normal(size=t.value.shape) for t in flat]
+predicted = sum(np.sum(t.grad * d) for t, d in zip(flat, u))
+def moved(eps):
+    for t, d in zip(flat, u): t.value += eps * d
+    out = cross_entropy(forward(params, X[train]), labels[train]).value.item()
+    for t, d in zip(flat, u): t.value -= eps * d
+    return out
+measured = (moved(1e-6) - moved(-1e-6)) / 2e-6
+print(f"gradient · u = {predicted:.7f}     finite difference = {measured:.7f}")
+%%% md
+## 7. You have seen this before: Lagrange multipliers
+
+> **Same mathematics: the adjoint method.** Treat the network as a system with *constraints*: minimize $\ell(h_K)$ subject to $h_{l}=F_l(h_{l-1},\theta_l)$ for $l=1..K$. Introduce a multiplier $\lambda_l$ for each constraint:
+> $$ \mathcal L=\ell(h_K)-\sum_{l=1}^K\lambda_l\cdot\big(h_l-F_l(h_{l-1},\theta_l)\big). $$
+> Demand that $\mathcal L$ does not change under variations of each $h_l$:
+> $$ \frac{\partial\mathcal L}{\partial h_K}=0\Rightarrow\lambda_K=\frac{\partial\ell}{\partial h_K},\qquad \frac{\partial\mathcal L}{\partial h_l}=0\Rightarrow\lambda_l=\Big(\frac{\partial F_{l+1}}{\partial h_l}\Big)^{\!\top}\lambda_{l+1}. $$
+> This is the backward pass, with $\lambda_l=\bar h_l$. The derivative we want is then $\partial L/\partial\theta_l=\lambda_l\cdot\partial F_l/\partial\theta_l$. Layers play the role of time, and the multipliers run backwards, like the costate in optimal control. Meteorologists use the same method to ask which change in yesterday's weather would have altered today's.
+>
+> *Where it stops:* there is no conserved Hamiltonian here in general and nothing physical moves backwards. "Backwards" is only the cheap order of multiplication.
+
+## 8. Where it breaks
+
+The bar of an early layer is a *product* of many Jacobians. Products of many factors tend to vanish or explode. Before ReLU became standard, networks used the sigmoid $\sigma(t)=1/(1+e^{-t})$, with derivative $\sigma'=\sigma(1-\sigma)\le\frac14$. **Predict:** in a network of 20 sigmoid layers, how large is the gradient at the first layer compared with the last?
+%%% code
+def sigmoid(a):
+    s = 1 / (1 + np.exp(-np.clip(a.value, -500, 500))); out = Tensor(s, (a,))
+    def step(): a.grad += out.grad * s * (1 - s)
+    out.backward_step = step; return out
+
+def gradient_sizes(activation, scale, depth=20, width=64):
+    ps = [Tensor(rng.normal(size=(64 if l == 0 else width, width)) * scale / np.sqrt(width)) for l in range(depth)] + [Tensor(rng.normal(size=(width, 10)) / np.sqrt(width))]
+    h = Tensor(X[train[:200]])
+    for W in ps[:-1]: h = activation(h @ W)
+    cross_entropy(h @ ps[-1], labels[train[:200]]).backward()
+    return [np.sqrt(np.mean(W.grad**2)) for W in ps[:-1]]
+
+cases = {"sigmoid": (sigmoid, 1.0), "ReLU, weights × √2": (relu, np.sqrt(2)), "ReLU, weights × 3": (relu, 3.0)}
+fig, ax = plt.subplots(figsize=(6.5, 3.3)); sizes = {}
+for (name, (act, sc)), color in zip(cases.items(), (ORANGE, BLUE, PURPLE)):
+    sizes[name] = gradient_sizes(act, sc); ax.semilogy(range(1, 21), sizes[name], "-o", ms=4, color=color, label=name)
+ax.set_xlabel("layer"); ax.set_ylabel("typical size of the gradient"); ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=3, fontsize=8); plt.tight_layout(); plt.show()
+print(f"sigmoid: the first layer's gradient is {sizes['sigmoid'][0]/sizes['sigmoid'][-1]:.0e} of the last layer's")
+%%% md
+With sigmoids the early layers get essentially no signal: **vanishing gradients**. With ReLU and weights that are too large, all gradients blow up: **exploding gradients**. With the right scale the signal passes through all 20 layers. The gradients are *computed correctly* in all three cases. They are just useless in two of them. Lesson 9 derives the right scale, and Lesson 12 shows an architecture that hardly needs it.
+
+## 9. Check yourself
+
+**1.** Where does backpropagation cost memory, and why does making predictions with a trained model not need it?
+
+<details><summary>Answer</summary>
+
+The local derivatives need the forward values ($A$ for $\bar B$, the sign pattern for ReLU), so all of them are kept until the sweep back. For predictions there is no sweep, and each layer's values can be thrown away as soon as the next is computed.
+
+</details>
+
+<br>
+
+**2.** You forget to clear the gradients between training steps. What happens?
+
+<details><summary>Answer</summary>
+
+Because of `+=`, each step uses the sum of all gradients so far. The direction becomes stale and its size keeps growing, so training behaves erratically or diverges. No error is raised. It is one of the most common bugs in PyTorch too.
+
+</details>
+
+<br>
+
+**3.** You have a function with 3 inputs and 10,000 outputs and want the full Jacobian. Backwards or forwards?
+
+<details><summary>Answer</summary>
+
+Forwards. A backward sweep gives one *row* (one output) at a time, so 10,000 sweeps. A forward sweep gives one *column* (one input) at a time, so 3.
+
+</details>
+
+<br>
+
+**4.** Backpropagate through $C=\max(A,B)$, elementwise.
+
+<details><summary>Answer</summary>
+
+The larger one gets the whole bar: $\bar A=\bar C\odot\mathbf1[A>B]$ and $\bar B=\bar C\odot\mathbf1[B\ge A]$.
+
+</details>
+
+<br>
+
+**5.** In Lesson 6, `train_network` had `back = r[:, None] * v * (z > 0)`. Explain each factor.
+
+<details><summary>Answer</summary>
+
+`r` is the bar of the output $f$ (error over $n$). $f=\sum_kh_kv_k+c$, so $\bar h_k=\bar f\,v_k$. ReLU passes it where $z>0$. So `back` is $\bar z$, and then $\bar W=x^\top\bar z$, as derived in Section 4.
+
+</details>
+
+<br>
+
+## 10. What to take away
+
+1. $\bar v=\partial L/\partial v$ flows backwards; contributions from several uses add up.
+2. The whole gradient costs a small multiple of the loss itself, whatever the number of parameters, and memory for the forward values.
+3. This works because the loss is a single number.
+4. Differentiating is mechanical. You choose the model; the program finds the gradient.
+5. A correct gradient can still vanish or explode.
+6. Always clear old gradients. Test a new gradient along a random direction.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 7, "Gradients and initialization".
+- Karpathy's *micrograd* on GitHub is a program like yours, for single numbers.
+
+**Next:** you now know what PyTorch does. Lesson 8 uses it.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
