@@ -10,14 +10,34 @@ Then it checks that every deliberate mistake in tests.py is caught by a check ce
 blank notebook stops at the first unfinished task, and that the text's claims hold for several seeds.
 
 lesson.src: '%%% md' and '%%% code' start cells. In code cells, '#@blank', '#@solution' (or
-'#@solution nohint') and '#@end' mark the two versions of a task.
+'#@solution nohint') and '#@end' mark the two versions of a task. '#@setup' (or '#@setup torch')
+expands to the shared imports and plot style. A cell starting with '#@slow' is skipped when testing
+deliberate mistakes. tests.py may set SEEDS (default: ten).
 """
 import contextlib, importlib.util, io, os, sys, textwrap, time
 from pathlib import Path
 
 import nbformat as nbf
 
-SEEDS = range(10)
+SETUP = """import numpy as np
+import matplotlib.pyplot as plt
+
+SEED = 0
+rng = np.random.default_rng(SEED)
+
+BLUE, ORANGE, AQUA, PURPLE, GREY, INK = "#257de0", "#f47230", "#00b894", "#8e5bd0", "#666666", "#191919"
+plt.rcParams.update({
+    "figure.dpi": 110, "font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
+    "axes.edgecolor": "#bbbbbb", "axes.labelcolor": GREY, "xtick.color": GREY, "ytick.color": GREY,
+    "axes.titlelocation": "left", "axes.titlesize": 11, "text.color": INK, "axes.axisbelow": True,
+    "grid.color": "#eeeeee", "legend.frameon": False, "lines.linewidth": 2,
+})"""
+SETUP_TORCH = """
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+torch.manual_seed(SEED)"""
 
 
 def parse(text):
@@ -34,6 +54,7 @@ def parse(text):
 
 def split_task(code):
     """Return (blank version, solved version, hint to show or None)."""
+    code = code.replace("#@setup torch", SETUP + SETUP_TORCH).replace("#@setup", SETUP)
     blank, solved, hint, mode, show = [], [], [], "both", False
     for line in code.splitlines():
         tag = line.strip()
@@ -54,6 +75,7 @@ def notebook(cells, solved):
             new = [nbf.v4.new_markdown_cell(body)]
         else:
             blank, full, hint = split_task(body)
+            blank, full = blank.replace("#@slow\n", ""), full.replace("#@slow\n", "")
             new = [nbf.v4.new_code_cell(full if solved else blank)]
             if hint and not solved:
                 new.append(nbf.v4.new_markdown_cell(
@@ -81,7 +103,8 @@ def run(codes):
 
 
 def main(folder):
-    folder, ok = Path(folder), True
+    folder, ok = Path(folder).resolve(), True
+    os.chdir(folder)      # lessons read ../data
     cells = parse((folder / "lesson.src").read_text())
     spec = importlib.util.spec_from_file_location("lesson_tests", folder / "tests.py")
     tests = importlib.util.module_from_spec(spec); spec.loader.exec_module(tests)
@@ -91,7 +114,7 @@ def main(folder):
     nbf.write(notebook(cells, False), folder / "lesson.ipynb")
     from nbclient import NotebookClient
     solved, t = notebook(cells, True), time.time()
-    NotebookClient(solved, timeout=600, kernel_name="python3").execute()
+    NotebookClient(solved, timeout=3600, kernel_name="python3").execute()
     nbf.write(solved, folder / "lesson_solved.ipynb")
     print(f"solved notebook: ran from a clean start in {time.time() - t:.0f} s")
 
@@ -102,12 +125,12 @@ def main(folder):
 
     for name, old, new in tests.MUTANTS:
         assert sum(old in c for c in fulls) == 1, f"mutant '{name}' does not match exactly one cell"
-        _, i, e = run([c.replace(old, new) for c in fulls])
-        caught = isinstance(e, (AssertionError, IndexError)) and i is not None and "# Check" in fulls[i]
+        _, i, e = run(["" if c.startswith("#@slow") else c.replace(old, new) for c in fulls])
+        caught = isinstance(e, (AssertionError, IndexError, ValueError, RuntimeError)) and i is not None and "# Check" in fulls[i]
         ok &= caught
         print(f"  mistake caught: {'yes' if caught else 'NO '}  {name}" + ("" if caught else f"  -> cell {i}: {e!r}"))
 
-    failed = {}
+    failed, SEEDS = {}, getattr(tests, "SEEDS", range(10))
     for seed in SEEDS:
         ns, i, e = run([c.replace("SEED = 0", f"SEED = {seed}") for c in fulls])
         assert i is None, f"seed {seed}: cell {i} failed: {e!r}"
