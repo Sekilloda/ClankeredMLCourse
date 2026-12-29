@@ -1,0 +1,292 @@
+%%% md
+# Project 1. Signal against background
+
+A gamma-ray telescope on the ground does not see gamma rays. It sees the brief flash of blue light from the particle shower that one starts in the atmosphere. Cosmic-ray protons and nuclei (*hadrons*) start showers too, and in reality they outnumber gamma rays enormously. The camera image of the shower is summarized by ten numbers. **Your job: from those ten numbers, decide which showers came from gamma rays, and say honestly how well you can.**
+
+**How a project differs from a lesson.** There is more to decide and less to fill in. Each stage says what to find out. Your own cells go below the stage. Then compare with the worked version, which is one reasonable way and not the only one. Take your time: perhaps 6 to 10 hours, over several sittings.
+
+**You need:** Lessons 1 to 5.
+
+**The data** (MAGIC Gamma Telescope, R. Bock, UCI repository, CC BY 4.0) has 19,020 *simulated* showers.
+
+| Column | Meaning |
+|---|---|
+| `length`, `width` | axes of the ellipse fitted to the image (mm) |
+| `size` | log₁₀ of the total light |
+| `conc`, `conc1` | share of the light in the brightest two pixels, and in the brightest one |
+| `asym`, `m3long`, `m3trans` | how lopsided the image is, along and across the long axis |
+| `alpha` | angle between the long axis and the direction to the camera centre (degrees) |
+| `dist` | distance from the camera centre to the ellipse centre (mm) |
+| `class` | `gamma` (signal) or `hadron` (background) |
+%%% code
+#@setup
+import pandas as pd
+from scipy import stats
+
+data = pd.read_csv("../data/magic_telescope.csv.gz")
+print(data.shape); print(data["class"].value_counts().to_string()); data.head()
+%%% md
+## Stage 0. Think before looking
+
+Write your answers in a cell here before going on.
+
+1. The telescope points at the source. In which direction, relative to the camera centre, should the long axis of a gamma shower's image point? What about hadrons, which arrive from everywhere? Which column measures this?
+2. The class counts above: does real data look like this? What does that do to accuracy as a measure?
+3. You may lose some gamma rays, but false gammas ruin the measurement. Which number should you report? **Write it down now.**
+
+<details><summary>One set of answers</summary>
+
+1. Towards the centre, so `alpha` should be small for gammas and spread evenly for hadrons.
+2. Not at all: here 65% are gammas, in reality a tiny fraction is. "Always gamma" scores 65%. Accuracy depends on this artificial mixture.
+3. The signal efficiency at a fixed small fraction of accepted background. The authors of the data set suggest looking at 1%, 2%, 5%, 10% and 20%. Below we use 1% and 5% as the main numbers.
+
+</details>
+
+## Stage 1. Look at the data
+
+Find: missing values, exact duplicates, columns with very different scales, and which single column separates the classes best.
+%%% code
+#@blank
+# your exploration here
+#@solution nohint
+feature_names = list(data.columns[:-1])
+duplicates = data.duplicated().sum()
+print("missing values:", int(data.isna().sum().sum()), "   exact duplicate rows:", duplicates)
+print(data.describe().loc[["mean", "std", "min", "max"]].round(1).to_string())
+
+fig, axes = plt.subplots(2, 5, figsize=(11, 4))
+for ax, name in zip(axes.ravel(), feature_names):
+    lo, hi = np.quantile(data[name], [0.005, 0.995])
+    for cls, color in (("gamma", BLUE), ("hadron", ORANGE)):
+        ax.hist(data.loc[data["class"] == cls, name], bins=40, range=(lo, hi), density=True, histtype="step", color=color, lw=1.5, label=cls)
+    ax.set_title(name); ax.set_yticks([])
+axes[0, 0].legend(fontsize=8); plt.tight_layout(); plt.show()
+#@end
+%%% md
+<details><summary>What to notice</summary>
+
+- There are 115 repeated rows. If one copy is in training and the other in the test set, the model has seen the answer. Remove them.
+- `size` runs from about 2 to 5 and `length` to over 300. Standardize for any model that uses distances or gradients.
+- `alpha` separates best, exactly as the physics says.
+
+</details>
+
+## Stage 2. Split, and seal the test set
+
+Remove duplicates, shuffle, and split into training (60%), validation (20%) and test (20%). Keep each class's share the same if you like. From here on, the test set does not exist.
+%%% code
+#@blank
+# X_train, y_train, X_val, y_val, X_test, y_test = ...      (y = 1 for gamma, 0 for hadron)
+#@solution nohint
+clean = data.drop_duplicates()
+X, y = clean[feature_names].to_numpy(), (clean["class"] == "gamma").to_numpy().astype(int)
+order = rng.permutation(len(y)); a, b = int(0.6*len(y)), int(0.8*len(y))
+X_train, X_val, X_test = X[order[:a]], X[order[a:b]], X[order[b:]]
+y_train, y_val, y_test = y[order[:a]], y[order[a:b]], y[order[b:]]
+print("training", len(y_train), " validation", len(y_val), " test", len(y_test))
+#@end
+%%% md
+## Stage 3. Tools and baselines
+
+You need `efficiency_at(scores, y, alpha)`: the fraction of gammas accepted when a fraction `alpha` of hadrons is accepted. Use it on two baselines:
+
+- **the physicist's cut:** the score is just $-$`alpha`, with no machine learning at all
+- **logistic regression** on standardized inputs. Write it with your code from Lesson 3, or use `sklearn.linear_model.LogisticRegression`
+%%% code
+def efficiency_at(scores, y, alpha):
+#@blank
+    return None   # your code here
+#@solution
+    threshold = np.quantile(scores[y == 0], 1 - alpha)
+    return np.mean(scores[y == 1] > threshold)
+#@end
+%%% code
+# Check: 100 hadrons with scores 0 to 99 and three gammas
+s, t = np.r_[np.arange(100), 50, 95.5, 200], np.r_[np.zeros(100, int), 1, 1, 1]
+out = efficiency_at(s, t, 0.10)
+assert out is not None, "efficiency_at still returns None: write Task 1 (this function) first."
+assert np.isclose(out, 2/3), f"Accepting the top 10% of hadrons puts the threshold near 89, so 2 of 3 gammas pass. Yours gives {out}."
+print("efficiency_at is correct.")
+%%% code
+#@blank
+# your baselines here: print the efficiency at 1% and 5% background for each
+#@solution nohint
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+
+val_scores = {"cut on alpha": -X_val[:, feature_names.index("alpha")]}
+logistic = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(X_train, y_train)
+val_scores["logistic regression"] = logistic.predict_proba(X_val)[:, 1]
+
+def table(all_scores, y):
+    print(f"{'':28s}{'eff at 1%':>10s}{'eff at 5%':>10s}{'accuracy at 1/2':>17s}")
+    for name, s in all_scores.items():
+        acc = "" if s.min() < 0 or s.max() > 1 else f"{100*np.mean((s > 0.5) == y):.1f}%"
+        print(f"{name:28s}{100*efficiency_at(s, y, 0.01):9.1f}%{100*efficiency_at(s, y, 0.05):9.1f}%{acc:>17s}")
+table(val_scores, y_val)
+#@end
+%%% md
+## Stage 4. Boosted trees
+
+For tables of measured quantities like this one, the strongest simple method is usually **boosted decision trees**. You will use a library version, but here is what it does.
+
+A **decision tree** asks yes/no questions about single columns ("is `alpha` < 12?") and gives each final box of the tree a constant value. It needs no standardization, since only the order of values matters. One small tree is crude.
+
+**Boosting** adds many small trees, each correcting the sum so far. The idea is gradient descent, not on parameters but on the *function*. Let $F(x)$ be the current score (log-odds) and $\ell$ the cross-entropy. If we could change the prediction $F(x_i)$ of each training event freely, steepest descent would move it by
+$$ -\frac{\partial\ell}{\partial F(x_i)} = y_i-q(x_i), \qquad q=\frac1{1+e^{-F}}, $$
+which you know from Lesson 3 as (label − probability). But we need a rule for *new* events too. So fit a small tree $h_t(x)$ to the values $y_i-q(x_i)$ and take a small step in its direction:
+$$ F_{t+1}(x)=F_t(x)+\eta\,h_t(x) . $$
+
+### Task: build it once, with one-question trees
+
+A **stump** is a tree with one question. `best_stump` finds the question whose two box averages best match the targets. Write the boosting loop around it.
+%%% code
+def best_stump(X, target, n_cuts=25):
+    """Return (column, cut, value if below, value if above) minimizing the squared error."""
+    best = (np.inf,)
+    for j in range(X.shape[1]):
+        for cut in np.quantile(X[:, j], np.linspace(0.02, 0.98, n_cuts)):
+            below = X[:, j] < cut
+            if below.all() or not below.any(): continue
+            lo, hi = target[below].mean(), target[~below].mean()
+            err = -(below.sum()*lo**2 + (~below).sum()*hi**2)        # squared error up to a constant
+            if err < best[0]: best = (err, j, cut, lo, hi)
+    return best[1:]
+
+def stump_value(stump, X):
+    j, cut, lo, hi = stump
+    return np.where(X[:, j] < cut, lo, hi)
+
+def boost(X, y, X_new, rounds, eta):
+    """Return the scores F for X_new after the given number of rounds."""
+    F, F_new = np.zeros(len(X)), np.zeros(len(X_new))
+#@blank
+    # your code here (about 5 lines): in each round compute q, fit a stump to y - q, update F and F_new
+    return None
+#@solution
+    for _ in range(rounds):
+        q = 1 / (1 + np.exp(-F))
+        stump = best_stump(X, y - q)
+        F += eta * stump_value(stump, X)
+        F_new += eta * stump_value(stump, X_new)
+    return F_new
+#@end
+%%% code
+# Check: a rule no single cut on one column can express: x0 + x1 > 1
+Xt = np.random.default_rng(1).uniform(size=(600, 2)); yt = (Xt.sum(axis=1) > 1).astype(int)
+F = boost(Xt[:400], yt[:400], Xt[400:], 60, 2.0)
+assert F is not None, "boost still returns None: write Task 2 (the loop) first."
+assert np.mean((F > 0) == yt[400:]) > 0.93, "After 60 rounds the accuracy should exceed 93%. Do you recompute q in every round, and add rather than replace?"
+print("boost is correct.")
+%%% code
+#@blank
+# 1. run your boost on the telescope data (a few thousand training events, 100 rounds, eta = 2)
+# 2. train sklearn.ensemble.HistGradientBoostingClassifier, choosing its settings on the VALIDATION set
+#@solution nohint
+from sklearn.ensemble import HistGradientBoostingClassifier
+val_scores["our boosted stumps"] = 1 / (1 + np.exp(-boost(X_train[:4000], y_train[:4000], X_val, 100, 2.0)))
+
+candidates = {}
+for leaves in (8, 31, 100):
+    for rate in (0.03, 0.1):
+        m = HistGradientBoostingClassifier(max_leaf_nodes=leaves, learning_rate=rate, max_iter=300, early_stopping=True, random_state=SEED).fit(X_train, y_train)
+        candidates[leaves, rate] = (efficiency_at(m.predict_proba(X_val)[:, 1], y_val, 0.01), m)
+chosen = max(candidates, key=lambda c: candidates[c][0]); trees = candidates[chosen][1]
+val_scores["boosted trees (library)"] = trees.predict_proba(X_val)[:, 1]
+print("chosen: max_leaf_nodes, learning_rate =", chosen, "from", len(candidates), "candidates"); table(val_scores, y_val)
+#@end
+%%% md
+<details><summary>What to notice in the worked table</summary>
+
+- By accuracy the order is logistic regression, stumps, library trees. At 1% background it is different: the one-column cut can beat a model that uses all ten columns. Training minimizes the average loss over all events, and the extreme tail is a tiny part of that average. The number you decided on in Stage 0 is the one that counts.
+- Bigger trees with a slow learning rate do best here. The candidates were compared on the validation set, so the winner's score there is a little too good.
+
+</details>
+
+## Stage 5. Questions the score does not answer
+
+Answer each with a small calculation on the validation set.
+
+1. **Which inputs matter?** Shuffle one column of the validation set, which destroys its information, and see how far the efficiency falls. Repeat for each column. (This is *permutation importance*.)
+2. **Would more data help?** Train on 500, 1000, 2000, ... events and plot.
+3. **Are the probabilities honest?** Compare stated probability with observed frequency, as in Lesson 2.
+%%% code
+#@blank
+# your analysis here
+#@solution nohint
+base = efficiency_at(val_scores["boosted trees (library)"], y_val, 0.05); importance = {}
+for j, name in enumerate(feature_names):
+    drops = []
+    for _ in range(5):
+        broken = X_val.copy(); broken[:, j] = rng.permutation(broken[:, j])
+        drops.append(base - efficiency_at(trees.predict_proba(broken)[:, 1], y_val, 0.05))
+    importance[name] = np.mean(drops)
+
+sizes = [500, 1000, 2000, 4000, 8000, len(y_train)]; by_size = []
+for n in sizes:
+    m = HistGradientBoostingClassifier(max_leaf_nodes=chosen[0], learning_rate=chosen[1], max_iter=300, early_stopping=True, random_state=SEED).fit(X_train[:n], y_train[:n])
+    by_size.append(efficiency_at(m.predict_proba(X_val)[:, 1], y_val, 0.05))
+
+q = val_scores["boosted trees (library)"]; bins = np.clip((q*8).astype(int), 0, 7)
+calibration = np.array([[q[bins == k].mean(), y_val[bins == k].mean()] for k in range(8) if (bins == k).sum() > 20])
+
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.3)); names = sorted(importance, key=importance.get)
+axes[0].barh(names, [100*importance[k] for k in names], color=BLUE, height=0.6); axes[0].set_title("loss of efficiency when shuffled (points)")
+axes[1].semilogx(sizes, 100*np.array(by_size), "-o", color=BLUE); axes[1].set_title("efficiency at 5% background (%)"); axes[1].set_xlabel("training events")
+axes[2].plot([0, 1], [0, 1], "--", color=GREY, lw=1); axes[2].plot(*calibration.T, "-o", color=BLUE); axes[2].set_title("observed gamma fraction"); axes[2].set_xlabel("stated probability"); plt.tight_layout(); plt.show()
+#@end
+%%% md
+## Stage 6. Open the test set, once
+
+Choose your final model. Compute the efficiency at 1% and 5% background with bootstrap errors (Lesson 5), for it and for the cut on `alpha`.
+%%% code
+#@blank
+# your final evaluation here
+#@solution nohint
+final, simple = trees.predict_proba(X_test)[:, 1], -X_test[:, feature_names.index("alpha")]
+report = {}
+for name, s in (("cut on alpha", simple), ("boosted trees", final)):
+    for alpha in (0.01, 0.05):
+        boots = [efficiency_at(s[i], y_test[i], alpha) for i in (rng.integers(len(y_test), size=len(y_test)) for _ in range(300))]
+        report[name, alpha] = (efficiency_at(s, y_test, alpha), np.std(boots))
+        print(f"{name:14s} at {100*alpha:.0f}% background: efficiency {100*report[name, alpha][0]:.1f}% ± {100*report[name, alpha][1]:.1f}%")
+#@end
+%%% md
+## Stage 7. What does it mean for a real night?
+
+Suppose hadron showers outnumber gammas 1000 to 1 (the true ratio depends on the source and the energy). You observe $10^6$ hadron showers and 1000 gammas.
+
+1. With your model at 1% background, how many of each do you accept? What fraction of the accepted events are gammas?
+2. The background count fluctuates by about its square root. How many standard deviations does the signal stand out, before and after the selection?
+3. The same for a much stricter cut. Which cut is best? What stops you from tightening for ever?
+%%% code
+#@blank
+# your estimate here
+#@solution nohint
+print("background kept   gammas   hadrons   purity   signal / sqrt(background)"); print(f"{'everything':>15s} {1000:8d} {10**6:9d} {100*1000/1001000:7.2f}% {1000/1000:10.1f}")
+night = {}
+for alpha in (0.1, 0.05, 0.01, 0.005, 0.002):
+    s_, b_ = 1000*efficiency_at(final, y_test, alpha), 1e6*alpha; night[alpha] = s_/np.sqrt(b_)
+    print(f"{100*alpha:14.1f}% {s_:8.0f} {b_:9.0f} {100*s_/(s_+b_):7.2f}% {night[alpha]:10.1f}")
+print("hadrons in the test set:", int((y_test == 0).sum()))
+#@end
+%%% md
+<details><summary>Discussion</summary>
+
+Even a good classifier leaves a sample dominated by background. Its value is statistical: the signal stands out by several times more standard deviations than before. Real analyses then also use the *direction* of the events and compare with an empty region of the sky.
+
+A stricter cut keeps looking better, but the numbers become unreliable: with some 1300 test hadrons, 0.2% background means 2 or 3 events. The estimate of the background fraction itself is then uncertain by more than half. To go further you need more simulated hadrons, and you must believe the simulation in its extreme tails.
+
+</details>
+
+## Stage 8. Write it up
+
+Half a page, for a colleague who has not seen this notebook:
+
+- what was asked, and which number you decided to report
+- how the data was split and what you removed
+- the result with its error, next to the simple cut
+- **three reasons why performance on real data could differ.** (At least: the simulation may be wrong, the class fractions differ, and one more that you find.)
+
+Then a last question. The simple cut on `alpha` assumes that the telescope points straight at the source. What would happen to your trained model, and to the cut, if the source were off to one side?
