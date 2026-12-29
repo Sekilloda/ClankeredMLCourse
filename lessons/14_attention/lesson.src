@@ -1,0 +1,289 @@
+%%% md
+# Lesson 14. Attention
+
+**The question:** how can a model look back any distance without a weight for every position?
+
+The model of Lesson 13 had a fixed window and separate weights for each place in it. **Attention** lets each token ask all earlier tokens a question, and decide by the *content* of the answers which of them matter.
+
+**You need:** Lessons 8, 12 (residual connections) and 13.
+
+**From last time.** Why did the network with 16 characters of context do worse on held-out text than the one with 8?
+
+<details><summary>Answer</summary>
+
+Each position had its own weights. Twice the context meant about twice the weights, most of which had to learn the same things again. They helped to fit the training text more than anything else.
+
+</details>
+%%% code
+#@setup torch
+%%% md
+## 1. A table with soft lookup
+
+A dictionary in Python stores pairs of a **key** and a **value**. You give a **query**; if it equals a key, you get the value. This cannot be trained: "equals" has no gradient. So make it soft. Let query $q$, keys $k_1,\dots,k_T$ and values $v_1,\dots,v_T$ be vectors. Score each key by its dot product with the query, turn the scores into probabilities, and return the weighted average of the values:
+$$ s_i=q\cdot k_i,\qquad w_i=\frac{e^{s_i}}{\sum_je^{s_j}},\qquad \text{out}=\sum_iw_iv_i . $$
+If one score is far above the others, this is the dictionary. If all scores are equal, it is the plain average.
+
+> **Same mathematics: a Boltzmann average.** The output is the thermal average of $v$ over $T$ states with energies $-q\cdot k_i$ at temperature 1.
+> *Where it stops:* the "energies" are not fixed by a law. They are computed from the tokens by learned matrices, and need not be symmetric between $i$ and $j$.
+
+**Self-attention.** Where do $q$, $k$ and $v$ come from? From the tokens themselves, by three learned matrices. Let the rows of $X$, of shape $(T,d)$, be the vectors of the $T$ tokens. Then
+$$ Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V,\qquad \operatorname{Att}(X)=\operatorname{softmax}\!\Big(\frac{QK^{\mathsf T}}{\sqrt{d_k}}\Big)V , $$
+with the softmax taken over each *row*. Row $t$ of the result is the answer to the question asked by token $t$. The matrices have no index for the position, so the same weights serve any length $T$.
+
+## 2. Why divide by $\sqrt{d_k}$?
+
+**The size of the scores.** Let the $d_k$ components of $q$ and $k$ be independent with mean 0 and variance 1. Then $q\cdot k=\sum_aq_ak_a$ has mean 0. Its terms are independent, so the variances add: $\operatorname{Var}(q\cdot k)=\sum_a\mathbb E[q_a^2]\,\mathbb E[k_a^2]=d_k$. Scores are typically of size $\sqrt{d_k}$. Dividing brings them back to size 1.
+
+**Why size matters: the gradient of the softmax.** From $w_i=e^{s_i}/Z$ and $\partial Z/\partial s_j=e^{s_j}$:
+$$ \frac{\partial w_i}{\partial s_j}=\frac{\delta_{ij}e^{s_i}}{Z}-\frac{e^{s_i}e^{s_j}}{Z^2}=w_i(\delta_{ij}-w_j). $$
+If one weight is close to 1 and the others are close to 0, then every entry of this matrix is close to 0. No gradient reaches the scores, and the attention cannot learn to look elsewhere: Lesson 7's saturated sigmoid again.
+
+**Predict:** how does the size of this gradient depend on $d_k$, with and without the division?
+%%% code
+dims = np.array([1, 4, 16, 64, 256, 1024]); raw, scaled = [], []
+for d in dims:
+    s = np.einsum("nd,nkd->nk", rng.normal(size=(2000, d)), rng.normal(size=(2000, 16, d)))                 # 2000 queries, 16 keys each
+    for scores, store in ((s, raw), (s/np.sqrt(d), scaled)):
+        w = np.exp(scores - scores.max(axis=1, keepdims=True)); w /= w.sum(axis=1, keepdims=True); g = (w*(1 - w)).sum(axis=1); store.append((np.median(g), g.mean()))
+raw, scaled = np.array(raw), np.array(scaled)
+fig, ax = plt.subplots(figsize=(5.8, 3.2)); ax.loglog(dims, scaled[:, 0], "-o", ms=4, color=BLUE, label="scaled, median"); ax.loglog(dims, raw[:, 1], "--o", ms=4, color=ORANGE, label="not scaled, mean"); ax.loglog(dims, raw[:, 0], "-o", ms=4, color=ORANGE, label="not scaled, median")
+ax.set_ylim(1e-7, 3); ax.set_xlabel("$d_k$"); ax.set_title("Size of the softmax gradient, $\\sum_i w_i(1-w_i)$"); ax.legend(); plt.tight_layout(); plt.show()
+%%% md
+Without the division, the typical (median) gradient collapses. The *mean* falls much more slowly, roughly like $1/\sqrt{d_k}$, because now and then two scores are close to each other. So the honest statement is: most queries get stuck, a few still learn.
+
+### Task 1. Attention
+
+Write the formula. The arrays may have extra dimensions in front (`(..., T, d)`), so use `K.transpose(-2, -1)` and `dim=-1`. If a `mask` is given, it is `True` where looking is allowed: set the other scores to `-inf` with `scores.masked_fill(~mask, float("-inf"))` before the softmax. Return the output *and* the weights.
+%%% code
+def attention(Q, K, V, mask=None):
+#@blank
+    return None, None   # your code here (about 4 lines)
+#@solution
+    scores = Q @ K.transpose(-2, -1) / Q.shape[-1]**0.5
+    if mask is not None:
+        scores = scores.masked_fill(~mask, float("-inf"))
+    w = F.softmax(scores, dim=-1)
+    return w @ V, w
+#@end
+%%% code
+# Check 1
+torch.manual_seed(0); Q_, K_, V_ = torch.randn(2, 5, 8), torch.randn(2, 5, 8), torch.randn(2, 5, 3)
+out, w = attention(Q_, K_, V_); assert out is not None, "attention still returns None: write Task 1 first."
+assert out.shape == (2, 5, 3) and w.shape == (2, 5, 5), f"Expected shapes (2, 5, 3) and (2, 5, 5), got {tuple(out.shape)} and {tuple(w.shape)}."
+assert torch.allclose(w.sum(-1), torch.ones(2, 5)), "Each row of the weights must sum to 1. Is the softmax over the last axis?"
+assert torch.allclose(out, F.scaled_dot_product_attention(Q_, K_, V_), atol=1e-6), "PyTorch's own attention disagrees. Did you divide by sqrt(d_k)?"
+m = torch.tensor([[True, False, True, True, True]]*5); assert (attention(Q_, K_, V_, m)[1][:, :, 1] == 0).all(), "Where the mask is False, the weight must be exactly 0."
+print("Task 1 is correct.")
+%%% md
+## 3. No looking ahead
+
+A language model predicts token $t+1$ from tokens $1..t$. We train it on all positions of a text at once: row $t$ of the output predicts the token at $t+1$. So row $t$ must not see anything later than $t$. The **causal mask** makes sure of that.
+
+### Task 2. The causal mask
+
+Return a boolean array of shape `(T, T)`: `True` at `[t, s]` if row `t` may look at position `s`, that is if $s\le t$. (`torch.ones(T, T, dtype=torch.bool)` and `torch.tril` help.)
+%%% code
+def causal_mask(T):
+#@blank
+    return None   # your code here (1 line)
+#@solution
+    return torch.tril(torch.ones(T, T, dtype=torch.bool))
+#@end
+%%% code
+# Check 2
+m = causal_mask(4); assert m is not None, "causal_mask still returns None: write Task 2 first."
+assert m.dtype == torch.bool and m.shape == (4, 4)
+assert m[2].tolist() == [True, True, True, False], f"Row 2 may look at positions 0, 1 and 2. Yours: {m[2].tolist()}"
+# The test that matters: change the future, and see whether the past notices.
+X1 = torch.randn(6, 8); X2 = X1.clone(); X2[4:] = torch.randn(2, 8)
+a, b = attention(X1, X1, X1, causal_mask(6))[0], attention(X2, X2, X2, causal_mask(6))[0]
+assert torch.allclose(a[:4], b[:4]), "Changing tokens 4 and 5 changed the output at an earlier position."
+print("Task 2 is correct.")
+%%% md
+Keep that last test in mind. It works for any model that should not see the future, however complicated, and also for a time-series analysis.
+
+## 4. Attention does not know the order
+
+**Theorem.** Let $f(X)=\operatorname{Att}(X)$ without a mask, and let $P$ be a permutation matrix. Then $f(PX)=Pf(X)$.
+
+*Proof.* Replacing $X$ by $PX$ replaces $Q,K,V$ by $PQ,PK,PV$. The scores become $PQK^{\mathsf T}P^{\mathsf T}$: the same numbers with rows and columns permuted. The softmax normalizes each row on its own. Permuting the rows only moves the results, and permuting the columns changes neither the sum in the denominator nor which numerator belongs to which score. So with $A=\operatorname{softmax}(QK^{\mathsf T}/\sqrt{d_k})$ the new weights are $PAP^{\mathsf T}$. Therefore $f(PX)=PAP^{\mathsf T}PV=PAV=Pf(X)$, since $P^{\mathsf T}P=I$. ∎
+
+In words: shuffle the tokens, and each token gets the same answer as before. "Dog bites man" and "man bites dog" give `man` the same vector. For a *set* of objects, such as the particles in a collision, that is exactly right, and Lesson 24 uses it. For text it is a disaster.
+
+The cure is simple: put the position into the vectors. A table of learned vectors $p_t$, one per position, is added to the embedding: $x_t=e_{w_t}+p_t$. (Newer models rotate queries and keys by an angle proportional to the position, so that scores depend on the *distance* $t-s$. This is called RoPE.)
+
+The theorem needs "without a mask". The causal mask itself breaks the symmetry: the first token sees one token, the tenth sees ten. We'll see below that this helps, but not enough.
+%%% code
+X = torch.randn(5, 8); perm = torch.tensor([3, 0, 4, 1, 2]); f = lambda X: attention(X, X, X)[0]; g = lambda X: attention(X, X, X, causal_mask(5))[0]
+no_mask_error, mask_error = (f(X[perm]) - f(X)[perm]).abs().max().item(), (g(X[perm]) - g(X)[perm]).abs().max().item(); print(f"largest difference between f(PX) and P f(X): {no_mask_error:.1e} without a mask, {mask_error:.2f} with the causal mask")
+%%% md
+## 5. Several questions at once
+
+One attention gives each token one question. **Multi-head attention** splits the $d$ numbers into $h$ groups of $d/h$, runs attention separately in each group with its own weights, joins the results, and mixes them with a matrix $W_O$. The cost is nearly the same as for one head.
+
+### Task 3. Multi-head attention
+
+`self.qkv` produces $Q,K,V$ at once, each of shape `(B, T, d)`. To give each head its own part you need the shape `(B, h, T, d/h)`: first `.view(B, T, h, d//h)`, then `.transpose(1, 2)`. A direct `.view(B, h, T, d//h)` has the right shape but mixes up tokens and heads. After `attention`, undo both steps: `.transpose(1, 2).reshape(B, T, d)`. Save the weights in `self.w`, and return `self.out(...)` of the result.
+%%% code
+class MultiHead(nn.Module):
+    def __init__(self, d, h):
+        super().__init__(); self.h = h
+        self.qkv, self.out = nn.Linear(d, 3*d, bias=False), nn.Linear(d, d, bias=False)
+
+    def forward(self, x, mask=None):
+        B, T, d = x.shape; Q, K, V = self.qkv(x).chunk(3, dim=-1)
+#@blank
+        return None   # your code here (about 3 lines)
+#@solution
+        Q, K, V = [a.view(B, T, self.h, d//self.h).transpose(1, 2) for a in (Q, K, V)]
+        y, self.w = attention(Q, K, V, mask)
+        return self.out(y.transpose(1, 2).reshape(B, T, d))
+#@end
+%%% code
+# Check 3: compare with a slow version, one head at a time
+torch.manual_seed(0); mh = MultiHead(12, 3); x = torch.randn(2, 7, 12); out = mh(x, causal_mask(7)); assert out is not None, "MultiHead.forward still returns None: write Task 3 first."
+q_, k_, v_ = mh.qkv(x).chunk(3, dim=-1); slow = torch.cat([attention(q_[..., i:i+4], k_[..., i:i+4], v_[..., i:i+4], causal_mask(7))[0] for i in (0, 4, 8)], dim=-1)
+assert out.shape == x.shape and torch.allclose(out, mh.out(slow), atol=1e-6), "This differs from running the heads one at a time. Check the order of view and transpose."
+print("Task 3 is correct.")
+%%% md
+## 6. What attention can do that a fixed window cannot
+
+A test with a known answer. Each sequence repeats a random pattern of length $L$ between 4 and 14: for $L=5$ something like `k r a a z k r a a z k r ...`. Pattern and length are new every time, so nothing can be learned by heart. To predict the next token, the model must find out *where the same thing happened before* and copy what came next.
+
+**The best possible loss** can be worked out. The model predicts 31 tokens. The $L-1$ tokens after the first are random among 32, at $\ln32$ nats each. On top of that, it must find out $L$ itself, one of 11 equally likely values, at $\ln 11$ nats in total. Everything else is determined (ignoring accidental repetitions). With an average $L$ of 9:
+$$ L_{\min}\approx\frac{8\ln32+\ln11}{31}\approx0.97 . $$
+
+**Predict:** a model with one layer of attention against a model with two. (Only attention, with residual connections. There is no MLP.)
+%%% code
+SYMBOLS, LENGTH = 32, 32
+def patterns(B):
+    L = torch.randint(4, 15, (B, 1)); base = torch.randint(SYMBOLS, (B, LENGTH)); return base.gather(1, torch.arange(LENGTH)[None] % L), L
+class AttentionOnly(nn.Module):
+    def __init__(self, layers, d=64, h=2, positions=True, masked=True):
+        super().__init__(); self.positions, self.masked = positions, masked; self.tok, self.pos = nn.Embedding(SYMBOLS, d), nn.Embedding(LENGTH, d)
+        self.att, self.norm, self.last = nn.ModuleList(MultiHead(d, h) for _ in range(layers)), nn.ModuleList(nn.LayerNorm(d) for _ in range(layers + 1)), nn.Linear(d, SYMBOLS)
+    def forward(self, x):
+        T = x.shape[1]; z = self.tok(x) + (self.pos(torch.arange(T)) if self.positions else 0); mask = causal_mask(T) if self.masked else None
+        for att, norm in zip(self.att, self.norm): z = z + att(norm(z), mask)
+        return self.last(self.norm[-1](z))
+%%% code
+#@slow
+def run(steps=2500, **kw):
+    torch.manual_seed(SEED); model = AttentionOnly(**kw); opt = torch.optim.AdamW(model.parameters(), lr=3e-3); losses = []
+    for _ in range(steps):
+        x, _ = patterns(128); loss = F.cross_entropy(model(x[:, :-1]).flatten(0, 1), x[:, 1:].flatten()); opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); losses.append(loss.item())
+    with torch.no_grad(): x, L = patterns(3000); right = model(x[:, :-1]).argmax(-1) == x[:, 1:]; known = (torch.arange(1, LENGTH)[None] > L).expand_as(right)   # the pattern has started to repeat
+    return model, np.array(losses), right[known].float().mean().item()
+floor = (8*np.log(32) + np.log(11))/31; runs = {"one layer": run(layers=1), "two layers, no positions": run(layers=2, positions=False), "two layers": run(layers=2)}
+fig, ax = plt.subplots(figsize=(6.4, 3.3)); sm = lambda v: np.convolve(v, np.ones(50)/50, "valid")
+for (name, (_, l, acc)), c in zip(runs.items(), (ORANGE, PURPLE, BLUE)): ax.plot(sm(l), color=c, label=name); print(f"{name:26s} loss {l[-200:].mean():.2f}   correct once the pattern repeats: {100*acc:.1f}%")
+ax.axhline(floor, color=INK, lw=1, ls=":"); ax.text(1200, floor - .17, "best possible", color=INK, fontsize=9); ax.set_ylim(.7, 3.6); ax.set_xlabel("step"); ax.set_ylabel("loss"); ax.legend(); plt.tight_layout(); plt.show()
+%%% md
+Two layers solve it and come close to the exact bound. One layer cannot. Why two? Follow the information. To continue `... k r ... k`, the model needs to find a token that *comes after* a `k`. But a key is computed from one token's own vector, and `r` does not know that `k` came before it. So:
+
+1. In layer 1, each token looks at its **left neighbour** and stores what it was.
+2. In layer 2, the current token asks "whose left neighbour is like me?", finds `r`, and copies it.
+
+This two-step circuit is called an **induction head** (Olsson and others, 2022). It has been found in real language models as well. We can check whether our model works like that. For each token $t$ we measure how much weight layer 1 puts on $t-1$, and how much layer 2 puts on $t-L+1$, the place to copy from.
+%%% code
+#@slow
+model = runs["two layers"][0]
+with torch.no_grad(): x, L = patterns(500); model(x)
+def weight_on(layer, target, start):                                                            # mean weight that rows t >= start put on position target(t), for the best head
+    w = model.att[layer].w; best = []
+    for h in range(w.shape[1]): best.append(np.mean([w[b, h, t, target(t, L[b].item())].item() for b in range(200) for t in range(start(L[b].item()), LENGTH)]))
+    return max(best)
+prev, copy = weight_on(0, lambda t, L: t - 1, lambda L: 1), weight_on(1, lambda t, L: t - L + 1, lambda L: L); print(f"layer 1, weight on the left neighbour: {prev:.2f}\nlayer 2, weight on the place to copy from: {copy:.2f}   (evenly spread attention would give about 0.05)")
+example = int((L[:, 0] == 9).nonzero()[0]); fig, axes = plt.subplots(1, 2, figsize=(8, 3.9))
+for ax, layer in zip(axes, (0, 1)):
+    w = model.att[layer].w[example]; ax.imshow(w.max(dim=0).values, cmap="Blues", vmin=0, vmax=1); ax.set_title(f"layer {layer + 1}, pattern of length 9"); ax.set_xlabel("looks at position"); ax.set_ylabel("token at position")
+plt.tight_layout(); plt.show()
+%%% md
+The pictures agree with the story: a line just below the diagonal in layer 1, and lines displaced by about the length of the pattern in layer 2. (More than one in the later rows, since the pattern has then occurred several times, and any of the copies will do. In the first rows, where there is nothing to copy yet, layer 2 parks its attention on token 0. Large models do this too.)
+
+This is a good way to use attention maps: to test a specific hypothesis. A map on its own explains little. In deeper models the vectors that are being averaged already contain information from many tokens, and quite different weights can give the same output (Jain and Wallace, 2019, made this point under the title "Attention is not Explanation").
+
+## 7. Where it breaks
+
+**Forgetting the mask.** We train the same model without it. **Predict:** what will the loss do?
+%%% code
+#@slow
+_, cheat, cheat_acc = run(layers=2, masked=False, steps=1200); print(f"loss without a mask: {cheat[-100:].mean():.3f}   best possible for an honest model: {floor:.2f}")
+%%% md
+The loss is far *below* the bound we computed, so it must be a mistake: the model predicts random numbers. Row $t$ simply looks at position $t+1$ and copies the answer. In real work you rarely know the bound. But "too good to be true" is the most useful warning sign there is, and the test after Task 2 catches this mistake directly.
+
+**The cost.** The score matrix has $T^2$ entries. Twice the context means four times the work and, if you store the weights, four times the memory. Much engineering in large models is about this square.
+
+## 8. Check yourself
+
+**1.** All keys are equal. What does attention return?
+
+<details><summary>Answer</summary>
+
+All scores are equal, so each weight is $1/T$: the plain average of the values. The query does not matter.
+
+</details>
+
+<br>
+
+**2.** You multiply $W_Q$ by 10. What happens to the attention weights, and what corresponds to it in physics?
+
+<details><summary>Answer</summary>
+
+All scores grow by a factor of 10 and the weights concentrate on the largest score. It is like lowering the temperature by a factor of 10.
+
+</details>
+
+<br>
+
+**3.** Why can the model of Section 6 without positions still get most of the answers right?
+
+<details><summary>Answer</summary>
+
+The causal mask gives away some order: every token averages over a different number of predecessors, so its vector carries traces of what came before. That is a blurred version of "my left neighbour", and it is often enough.
+
+</details>
+
+<br>
+
+**4.** Attention computes a *weighted average* of values. Which simple function of a token's own vector can a stack of attention layers without MLPs not compute well?
+
+<details><summary>Answer</summary>
+
+General nonlinear functions of one token's vector. The only nonlinearity acts on the weights; for given weights the output is linear in the values. This is one reason why a transformer has an MLP in every layer, which is the next lesson.
+
+</details>
+
+<br>
+
+**5.** A colleague predicts tomorrow's price from a time series and normalizes each series by its mean over the whole period. What would the test of Task 2 say?
+
+<details><summary>Answer</summary>
+
+If you change a future value, the mean changes, and so do the inputs at earlier times. The test fails: the future leaks into the past through the normalization.
+
+</details>
+
+<br>
+
+## 9. What to take away
+
+1. Attention is a soft lookup: a softmax over dot products, then an average of the values. Its weights do not depend on the length.
+2. Divide by $\sqrt{d_k}$, or most softmaxes saturate.
+3. Without mask and positions it is blind to order. For sets that is a feature.
+4. The causal mask stops the model from looking ahead. Test it by changing the future.
+5. Two layers can find "the last time this happened" and copy what followed. That is the start of learning from context.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, sections 12.1 to 12.3.
+- Vaswani and others, *Attention Is All You Need* (2017), section 3. You can read it now.
+
+**Next:** attention plus an MLP, stacked: the transformer.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
