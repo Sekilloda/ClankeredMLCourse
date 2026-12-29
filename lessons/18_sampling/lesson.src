@@ -1,0 +1,273 @@
+%%% md
+# Lesson 18. Sampling
+
+**The question:** how do you draw from a distribution that you can only evaluate up to a constant?
+
+Part IV is about **generative models**: models that produce new examples. Here is the simplest version of the problem. You know $p(x)\propto e^{-U(x)}$, but not the normalization. In physics $U$ is an energy over temperature; in statistics it is minus the log of likelihood times prior. You used the standard answer in Project 2. Now you prove that it works, and learn how it fails.
+
+**You need:** Lessons 2 and 3. Project 2 helps.
+
+**From last time.** What does a sampling temperature do to the probabilities of a language model?
+
+<details><summary>Answer</summary>
+
+It divides the scores by $\tau$ before the softmax. Small $\tau$ favours the likeliest tokens, large $\tau$ evens them out.
+
+</details>
+%%% code
+#@setup
+%%% md
+## 1. Why sample at all?
+
+We usually want averages, $\langle f\rangle=\int f(x)\,p(x)\,dx$. With $n$ independent draws $x_i\sim p$, use $\bar f=\frac1n\sum_if(x_i)$. Its expected value is $\langle f\rangle$, and since variances of independent terms add,
+$$ \operatorname{Var}(\bar f)=\frac1{n^2}\sum_i\operatorname{Var}(f)=\frac{\sigma_f^2}{n} . $$
+The error is $\sigma_f/\sqrt n$, and **the dimension of $x$ does not appear**. A grid with 10 points per axis needs $10^d$ points, which is hopeless beyond $d\approx8$. Sampling is not.
+
+So the integral is easy *if* we can draw from $p$. That is the hard part.
+
+## 2. Markov chains and detailed balance
+
+We construct a random walk that visits each state $x$ in proportion to $p(x)$. A **Markov chain** is given by transition probabilities $T(x\to y)$ with $\sum_yT(x\to y)=1$. A distribution $p$ is **stationary** if one step does not change it: $\sum_xp(x)T(x\to y)=p(y)$.
+
+**Theorem.** If $p(x)T(x\to y)=p(y)T(y\to x)$ for all $x,y$ (**detailed balance**), then $p$ is stationary.
+
+*Proof.* Sum over $x$: $\sum_xp(x)T(x\to y)=\sum_xp(y)T(y\to x)=p(y)\sum_xT(y\to x)=p(y)$. ∎
+
+**The Metropolis rule.** Propose a move $x\to y$ with a symmetric probability $q(x\to y)=q(y\to x)$. Accept it with probability $a(x\to y)=\min\big(1,p(y)/p(x)\big)$. If it is rejected, stay at $x$, and *count $x$ again*.
+
+**Theorem.** The Metropolis rule satisfies detailed balance.
+
+*Proof.* For $x\ne y$: $p(x)\,q(x\to y)\min\!\big(1,\tfrac{p(y)}{p(x)}\big)=q(x\to y)\min\big(p(x),p(y)\big)$. This expression is symmetric in $x$ and $y$. For $x=y$ there is nothing to show. ∎
+
+Only the ratio $p(y)/p(x)=e^{-(U(y)-U(x))}$ appears, so the unknown normalization cancels. That is the whole trick.
+
+Stationary is not enough: does the chain *get* there from any start? Yes, if every state can be reached from every other and the chain does not run in strict cycles. (This is a standard theorem that we don't prove. For finitely many states it is a statement about the largest eigenvalue of the matrix $T$.) The theorem says "eventually". Section 6 is about that word.
+
+### Task 1. Metropolis
+
+`x` holds many independent chains, shape `(chains, d)`. Propose `x + step*noise` with standard normal noise. Accept each chain's move with probability $\min(1,e^{-(U_{\text{new}}-U_{\text{old}})})$: compare `np.log(rng.random(chains))` with the difference. Return the new `x`.
+%%% code
+def metropolis_step(x, U, step, rng):
+#@blank
+    return None   # your code here (about 3 lines; np.where(accept[:, None], new, x) selects row by row)
+#@solution
+    new = x + step*rng.normal(size=x.shape)
+    accept = np.log(rng.random(len(x))) < U(x) - U(new)
+    return np.where(accept[:, None], new, x)
+#@end
+%%% code
+# Check 1: a double well with p(x) ~ exp(-U)
+U_test = lambda x: (x[:, 0]**2 - 1)**2*2 + 0.3*x[:, 0]
+x = np.random.default_rng(0).normal(size=(4000, 1)); r_ = np.random.default_rng(1); out = metropolis_step(x, U_test, 1.0, r_); assert out is not None, "metropolis_step still returns None: write Task 1 first."
+assert out.shape == x.shape
+for _ in range(300): x = metropolis_step(x, U_test, 1.0, r_)
+g = np.linspace(-3, 3, 2001); w = np.exp(-U_test(g[:, None])); w /= w.sum(); target = (w*(g < 0)).sum(), (w*g**2).sum()
+assert abs((x < 0).mean() - target[0]) < 0.03 and abs((x**2).mean() - target[1]) < 0.05, f"Expected P(x<0) = {target[0]:.2f} and <x^2> = {target[1]:.2f}; your chains give {(x < 0).mean():.2f} and {(x**2).mean():.2f}."
+print("Task 1 is correct.")
+%%% md
+## 3. The samples are not independent
+
+Successive states of a chain are similar. How large is the error of $\bar f$ now? Let $\rho_t$ be the correlation between $f(x_i)$ and $f(x_{i+t})$. Then
+$$ \operatorname{Var}(\bar f)=\frac{1}{n^2}\sum_{i,j}\sigma_f^2\,\rho_{|i-j|}=\frac{\sigma_f^2}{n}\Big[1+2\sum_{t=1}^{n-1}\Big(1-\frac tn\Big)\rho_t\Big]\approx\frac{\sigma_f^2}{n}\underbrace{\Big[1+2\sum_{t\ge1}\rho_t\Big]}_{\textstyle\tau} , $$
+since the lag $t$ occurs $2(n-t)$ times in the double sum. So $n$ correlated samples are worth $n/\tau$ independent ones. $\tau$ is the **integrated autocorrelation time**. (Many physics books define half of this.) Without it, an error bar from a Markov chain is meaningless.
+
+### Task 2. Measure $\tau$
+
+Given a series `f`, estimate $\rho_t$ for $t=1,2,\dots$ by the mean of the product of deviations at distance $t$, divided by the variance. Add them up, and stop at the first $\rho_t<0.02$: beyond that, you only add noise.
+%%% code
+def autocorrelation_time(f):
+    d = f - f.mean(); tau = 1.0
+    for t in range(1, len(f)//2):
+#@blank
+        return None   # your code here (3 lines). Remove this return.
+#@solution
+        rho = np.mean(d[:-t]*d[t:])/np.mean(d**2)
+        if rho < 0.02: break
+        tau += 2*rho
+#@end
+    return tau
+%%% code
+# Check 2: z_{i+1} = a z_i + noise has rho_t = a^t, so tau = (1+a)/(1-a)
+z = np.zeros(200000); e = np.random.default_rng(2).normal(size=len(z))
+for i in range(1, len(z)): z[i] = 0.9*z[i-1] + e[i]
+out = autocorrelation_time(z); assert out is not None, "autocorrelation_time still returns None: write Task 2 first."
+assert abs(out - 19) < 2, f"For a = 0.9 the exact value is (1 + a)/(1 - a) = 19. Yours: {out:.1f}"
+print("Task 2 is correct.")
+%%% md
+**Predict:** a Gaussian target in $d=20$ dimensions. We try small and large steps. Which step size gives the smallest $\tau$? What fraction of moves should be accepted?
+%%% code
+d = 20; U_gauss = lambda x: 0.5*(x**2).sum(axis=1); steps_, taus, rates = np.geomspace(0.05, 1.2, 9), [], []
+for s in steps_:
+    x = rng.normal(size=(200, d)); trace = []; moved = 0
+    for _ in range(3000): new = metropolis_step(x, U_gauss, s, rng); moved += (new[:, 0] != x[:, 0]).mean(); x = new; trace.append(x[:, 0].copy())
+    trace = np.array(trace); taus.append(np.mean([autocorrelation_time(trace[:, k]) for k in range(40)])); rates.append(moved/3000)
+best = int(np.argmin(taus)); fig, axes = plt.subplots(1, 2, figsize=(9, 3)); axes[0].loglog(steps_, taus, "-o", ms=4, color=BLUE); axes[0].set_xlabel("step size"); axes[0].set_title("autocorrelation time")
+axes[1].semilogx(steps_, rates, "-o", ms=4, color=ORANGE); axes[1].set_xlabel("step size"); axes[1].set_title("fraction accepted"); axes[1].axhline(.234, color=GREY, lw=1, ls="--"); plt.tight_layout(); plt.show(); print(f"best step {steps_[best]:.2f}: tau = {taus[best]:.0f}, {100*rates[best]:.0f}% accepted")
+%%% md
+Small steps are always accepted and go nowhere. Large steps would go far and are nearly always rejected. The best is in between. In high dimensions the best acceptance rate for this kind of problem is about 0.23 (dashed; a theorem of Roberts, Gelman and Gilks, 1997). A high acceptance rate is *not* a sign of quality.
+
+## 4. Use the gradient: Langevin dynamics
+
+Metropolis proposes blindly. If we know $\nabla U$, we can drift towards high probability while adding noise:
+$$ x'=x-\eta\,\nabla U(x)+\sqrt{2\eta}\;\xi,\qquad\xi\sim\mathcal N(0,I). $$
+This is gradient descent plus noise of a definite size. For $\eta\to0$ it becomes the Langevin equation $dx=-\nabla U\,dt+\sqrt2\,dW$. Its density $\rho$ obeys the Fokker-Planck equation
+$$ \partial_t\rho=\nabla\!\cdot(\rho\,\nabla U)+\nabla^2\rho=\nabla\!\cdot\big(\rho\,\nabla(U+\ln\rho)\big), $$
+and $\rho=e^{-U}/Z$ makes $U+\ln\rho$ constant, so $\partial_t\rho=0$. **The Boltzmann distribution is stationary.** (Lesson 21 derives the Fokker-Planck equation and runs this backwards in time.)
+
+**A finite step gives a biased answer.** Take $U=x^2/2$, so the target has variance 1. The update is $x'=(1-\eta)x+\sqrt{2\eta}\,\xi$. In the stationary state the variance $v$ must satisfy $v=(1-\eta)^2v+2\eta$, hence
+$$ v=\frac{2\eta}{1-(1-\eta)^2}=\frac{1}{1-\eta/2} . $$
+Not 1. The chain converges happily to the wrong distribution, and *running it longer does not help*. The cure is to use the move as a proposal in a Metropolis step (then the proposal is not symmetric, and the acceptance rule needs the ratio of both directions), or to extrapolate to $\eta\to0$.
+
+### Task 3. The Langevin step
+%%% code
+def langevin_step(x, grad_U, eta, rng):
+#@blank
+    return None   # your code here (1 line)
+#@solution
+    return x - eta*grad_U(x) + np.sqrt(2*eta)*rng.normal(size=x.shape)
+#@end
+%%% code
+# Check 3: the predicted (wrong) variance
+x = np.zeros((40000, 1)); r_ = np.random.default_rng(3); assert langevin_step(x, lambda x: x, 0.5, r_) is not None, "langevin_step still returns None: write Task 3 first."
+for _ in range(60): x = langevin_step(x, lambda x: x, 0.5, r_)
+assert abs(x.var() - 4/3) < 0.05, f"For eta = 0.5 theory says variance 1/(1 - 0.25) = 1.333. Yours: {x.var():.3f}. Is the noise sqrt(2*eta)?"
+print("Task 3 is correct.")
+%%% md
+**Hamiltonian Monte Carlo** goes one step further. Give $x$ a random momentum $\pi$, follow the equations of motion for $H=U(x)+\pi^2/2$ for a while, then draw a new momentum. A good integrator nearly conserves $H$, so even far moves are accepted with probability $\min(1,e^{-\Delta H})$. It was invented for lattice QCD (Duane and others, 1987) and is now the standard for Bayesian statistics. Three ingredients make it exact: the leapfrog integrator conserves phase-space volume, it is reversible, and the last step is a Metropolis test.
+%%% code
+def hmc_step(x, U, grad_U, eps, n_leap, rng):
+    pi = rng.normal(size=x.shape); H0 = U(x) + 0.5*(pi**2).sum(axis=1); y = x.copy(); pi = pi - eps/2*grad_U(y)
+    for i in range(n_leap): y = y + eps*pi; pi = pi - (eps if i < n_leap - 1 else eps/2)*grad_U(y)
+    accept = np.log(rng.random(len(x))) < H0 - U(y) - 0.5*(pi**2).sum(axis=1); return np.where(accept[:, None], y, x), accept.mean()
+width = np.geomspace(0.1, 1, d); U_n, g_n = lambda x: 0.5*((x/width)**2).sum(axis=1), lambda x: x/width**2          # 20 dimensions, from narrow (0.1) to wide (1)
+cost = {}
+for name, move, per_step in (("Metropolis", lambda x: metropolis_step(x, U_n, 0.09, rng), 1), ("HMC", lambda x: hmc_step(x, U_n, g_n, 0.13, 12, rng)[0], 12)):
+    x = width*rng.normal(size=(60, d)); tr = []
+    for _ in range(12000//per_step): x = move(x); tr.append(x[:, -1].copy())
+    cost[name] = per_step*np.mean([autocorrelation_time(c) for c in np.array(tr).T]); print(f"{name:10s} evaluations of U or its gradient per independent sample of the widest direction: {cost[name]:.0f}")
+%%% md
+When some directions are narrow and others wide, a random walk must take steps of the narrow size and needs (wide/narrow)$^2$ of them to cross the wide direction. HMC moves in a straight line for many steps, like a ball rolling along a valley.
+
+## 5. Learning an energy from data
+
+So far $U$ was given. Now suppose we have data and want to *learn* $U_\theta$. This is an **energy-based model**, $p_\theta(x)=e^{-U_\theta(x)}/Z_\theta$. Maximum likelihood needs the gradient of
+$$ \ln p_\theta(x)=-U_\theta(x)-\ln Z_\theta,\qquad \frac{\partial\ln Z_\theta}{\partial\theta}=\frac1{Z_\theta}\int\Big(-\frac{\partial U_\theta}{\partial\theta}\Big)e^{-U_\theta}dx=-\Big\langle\frac{\partial U_\theta}{\partial\theta}\Big\rangle_{p_\theta}. $$
+So, averaged over the data,
+$$ \frac{\partial}{\partial\theta}\big\langle\ln p_\theta\big\rangle_{\text{data}}=-\Big\langle\frac{\partial U_\theta}{\partial\theta}\Big\rangle_{\text{data}}+\Big\langle\frac{\partial U_\theta}{\partial\theta}\Big\rangle_{p_\theta} . $$
+Lower the energy where the data are, raise it where the *model* puts its samples, until the two averages agree. For the first term we need data, for the second one samples from the current model: a Markov chain at every training step.
+
+If $U_\theta=\sum_k\theta_kf_k(x)$ with fixed functions $f_k$, here the powers $x,\dots,x^6$, then the condition at the optimum reads: the averages $\langle f_k\rangle$ of model and data agree. The second derivative of $\ln Z$ is the covariance matrix of the $f_k$ (differentiate once more), so we can use Newton steps and divide by that matrix. The powers are strongly correlated, and plain gradient descent would crawl.
+%%% code
+data = np.where(rng.random(5000) < 0.7, rng.normal(-1, .45, 5000), rng.normal(1.2, .3, 5000)); feats = lambda x: np.stack([x, x**2, x**3, x**4, x**5/5, x**6/6], axis=1)   # U = theta . feats
+theta = np.array([0, 0.5, 0, 0, 0, 0.1]); goal = feats(data).mean(axis=0); C_inv = np.linalg.inv(np.cov(feats(data).T) + 1e-4*np.eye(6)); x = rng.normal(size=(2000, 1))
+for i in range(6000):
+    for _ in range(3): x = metropolis_step(x, lambda x: feats(x[:, 0]) @ theta, 0.8, rng)
+    theta = theta - 0.1/(1 + i/1000)*C_inv @ (goal - feats(x[:, 0]).mean(axis=0)); theta[-1] = max(theta[-1], 0.01)
+g = np.linspace(-3, 3, 400); dens = np.exp(-feats(g) @ theta); dens /= dens.sum()*(g[1] - g[0]); fig, ax = plt.subplots(figsize=(5.6, 2.9)); hist = ax.hist(data, 60, density=True, color=GREY, alpha=.4, label="data"); ax.plot(g, dens, color=BLUE, label="$e^{-U_\\theta}/Z$, learned"); ax.legend(); plt.tight_layout(); plt.show()
+true_dens = .7*np.exp(-(g + 1)**2/2/.45**2)/.45/np.sqrt(2*np.pi) + .3*np.exp(-(g - 1.2)**2/2/.3**2)/.3/np.sqrt(2*np.pi); overlap = np.minimum(dens, true_dens).sum()*(g[1] - g[0]); print(f"overlap of the learned with the true density: {overlap:.2f}")
+model_avg = (dens[:, None]*feats(g)).sum(axis=0)*(g[1] - g[0]); print("averages, data: ", goal.round(2), "\naverages, model:", model_avg.round(2))
+%%% md
+The six averages agree, so the training has done its job. The density still does not fit in the valley: a polynomial of degree 6 cannot be flat there and steep next to it. Matching averages is not matching distributions. A richer $U_\theta$, such as a network, can do better.
+
+> **Same mathematics: the inverse problem of statistical mechanics.** Given measured averages, find the couplings that reproduce them.
+> *Where it stops:* with a neural network for $U_\theta$ there is no list of a few physical couplings, and different networks can describe the same distribution.
+
+For images, a chain at every training step is slow and unreliable. The next four lessons are four ways around it.
+
+## 6. Where it breaks
+
+**Predict:** the density below has two peaks of equal weight. We run one long chain from the left one. What will the chain tell us about the mean of $x$, and will $\tau$ warn us?
+%%% code
+def two_peaks(D): return lambda x: -np.logaddexp(-(x[:, 0] - D)**2/2, -(x[:, 0] + D)**2/2)
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 2.9)); report = {}
+for ax, D in zip(axes, (2.0, 5.5)):
+    x = np.array([[-D]]); path = []
+    for _ in range(20000): x = metropolis_step(x, two_peaks(D), 1.0, rng); path.append(x[0, 0])
+    path = np.array(path); tau = autocorrelation_time(path); report[D] = (path.mean(), path.std()*np.sqrt(tau/len(path)), tau); ax.plot(path[::10], lw=.5, color=BLUE); ax.set_ylim(-9, 9); ax.set_title(f"peaks at $\\pm${D}: mean = {path.mean():.2f} $\\pm$ {report[D][1]:.2f}"); ax.set_xlabel("step / 10")
+plt.tight_layout(); plt.show(); print("tau:", {k: round(v[2], 1) for k, v in report.items()}, "  the true mean is 0 in both cases")
+%%% md
+On the right, the chain never crossed. It reports a precise result with a small error bar and a *short* autocorrelation time, and it is completely wrong. **A chain cannot tell you about places it has never been.** The time to cross a barrier grows like $e^{\Delta U}$, the Arrhenius law. At $D=5.5$ the barrier is about 14.
+
+The best defence is cheap: **start several chains at very different places, and compare them.** If they disagree, none of them is right.
+%%% code
+ends = {}
+for D in (2.0, 5.5):
+    x = np.linspace(-8, 8, 8)[:, None]; tr = []
+    for _ in range(5000): x = metropolis_step(x, two_peaks(D), 1.0, rng); tr.append(x[:, 0])
+    ends[D] = np.array(tr[500:]).mean(axis=0); print(f"peaks at +-{D}: means of 8 chains:", np.round(ends[D], 1))
+%%% md
+Agreement is necessary, not sufficient: all chains could miss the same peak. Other cures are longer jumps between known peaks, and **tempering**, where chains at higher temperature cross easily and exchange states with the cold one.
+
+## 7. Check yourself
+
+**1.** Why must a rejected move count the old state again?
+
+<details><summary>Answer</summary>
+
+The probability to stay is part of $T(x\to x)$. If you skip the repeats, states with high probability, which reject most moves, are counted too rarely.
+
+</details>
+
+<br>
+
+**2.** A chain of 100,000 steps has $\tau=500$. How many independent samples is that, and how large is the relative error of a mean, compared with $\sigma_f$?
+
+<details><summary>Answer</summary>
+
+200 samples, so the error is $\sigma_f/\sqrt{200}\approx0.07\,\sigma_f$.
+
+</details>
+
+<br>
+
+**3.** Langevin steps with $\eta=0.1$ on a Gaussian target of variance 1 have run for a week. How large is the variance of the samples?
+
+<details><summary>Answer</summary>
+
+$1/(1-0.05)\approx1.053$, a systematic error of 5%, no matter how long it runs.
+
+</details>
+
+<br>
+
+**4.** Gradient descent with small random batches also has noise in every step. Does it sample from $e^{-L/T}$?
+
+<details><summary>Answer</summary>
+
+Not in general. That needs noise of the same strength in every direction and at every point, with variance $2\eta T$. Batch noise is scaled by $\eta^2$, depends on the position, and differs between directions. The comparison is a useful picture at best.
+
+</details>
+
+<br>
+
+**5.** You cannot compute $Z$. Which of these can you still get from a chain: averages, differences of free energy, $Z$ itself?
+
+<details><summary>Answer</summary>
+
+Averages directly. Differences of free energy between two systems indirectly, since a ratio $Z_2/Z_1=\langle e^{-(U_2-U_1)}\rangle_1$ is an average. $Z$ alone only by connecting to a system whose $Z$ is known.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. Averages by sampling have an error $\sigma/\sqrt n$, in any dimension.
+2. Detailed balance makes $p$ stationary. Metropolis needs only ratios of $p$.
+3. Always report $\tau$. Correlated samples are worth $n/\tau$.
+4. Gradients help: Langevin and HMC. A finite Langevin step has a bias that time does not cure.
+5. A stuck chain looks perfect. Start several from different places.
+
+**The same ground, explained by others**
+- MacKay, *Information Theory, Inference, and Learning Algorithms*, chapters 29 and 30. Free online, written by a physicist.
+- Betancourt, *A Conceptual Introduction to Hamiltonian Monte Carlo* (2017), if you want to know more about HMC.
+
+**Next:** models with hidden variables, where the free energy becomes a loss function.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
