@@ -1,0 +1,322 @@
+%%% md
+# Lesson 13. Text as data
+
+**The question:** how does text become numbers, and how good is a simple baseline?
+
+A **language model** predicts the next piece of text from the pieces before it. That sounds modest. Part III shows how far it goes. We start with counting, which needs no network at all, and find out exactly where counting runs out.
+
+**You need:** Lessons 2 and 8.
+
+**From last time.** A model has exactly as many parameters as there are data points and no regularization. What do you expect?
+
+<details><summary>Answer</summary>
+
+The worst case: the peak of double descent. One exact fit exists, and it follows the noise.
+
+</details>
+%%% code
+#@setup torch
+text = open("../data/tinyshakespeare.txt").read()
+print(len(text), "characters\n"); print(text[:230])
+%%% md
+## 1. What a language model is
+
+Let $w_1w_2\dots w_T$ be a sequence of **tokens** (characters, for now). By the definition of conditional probability, any distribution over sequences factorizes exactly:
+$$ p(w_1\dots w_T)=\prod_{t=1}^Tp(w_t\mid w_1\dots w_{t-1}) . $$
+So a model of the *next* token, given what came before, is a model of whole texts. The loss is the cross-entropy of Lesson 2, averaged over positions. Two equivalent ways to state it:
+
+- **bits per character**: the loss with $\log_2$, that is $L/\ln2$
+- **perplexity** $e^L$: the number of equally likely choices that would give the same loss
+
+**How to split.** We hold out the *last* 10% of the text, not random characters. If we held out scattered characters, their neighbours would be in the training set: Lesson 5's grouped data again.
+%%% code
+chars = sorted(set(text)); index = {c: i for i, c in enumerate(chars)}; V = len(chars)
+ids = np.array([index[c] for c in text]); cut = int(0.9*len(ids)); train_ids, val_ids = ids[:cut], ids[cut:]
+print(V, "different characters:", repr("".join(chars)))
+print(f"knowing nothing: {np.log2(V):.2f} bits per character")
+%%% md
+## 2. Counting
+
+**The best conditional probabilities are the observed fractions.** Fix one context $c$, and let $n_k$ be how often token $k$ followed it. We look for probabilities $p_k$ that maximize the log-likelihood $\sum_kn_k\ln p_k$ subject to $\sum_kp_k=1$. With a Lagrange multiplier:
+$$ \frac{\partial}{\partial p_k}\Big[\sum_jn_j\ln p_j-\lambda\big(\sum_jp_j-1\big)\Big]=\frac{n_k}{p_k}-\lambda=0\;\Rightarrow\;p_k=\frac{n_k}{\lambda},\qquad\lambda=\sum_jn_j . $$
+
+If the context is the single previous character, this is the **bigram** model, a Markov chain. With the previous $n-1$ characters it is an **$n$-gram** model.
+
+**The problem with zeros.** A pair that never occurred gets probability 0. If it occurs in the validation text, the loss is infinite. The cure is a prior, as in Lesson 4: pretend that every token was seen $\alpha$ extra times after every context,
+$$ p_k=\frac{n_k+\alpha}{\sum_jn_j+\alpha V}. $$
+
+### Task 1. The bigram model
+
+`count_pairs` returns a `(V, V)` array: entry `[a, b]` is how often `b` follows `a`. (`np.add.at(C, (rows, cols), 1)` counts correctly when pairs repeat, while `C[rows, cols] += 1` does not.) `to_probabilities` adds `alpha` and normalizes each row.
+%%% code
+def count_pairs(ids, V):
+    C = np.zeros((V, V))
+#@blank
+    return None   # your code here (2 lines)
+#@solution
+    np.add.at(C, (ids[:-1], ids[1:]), 1)
+    return C
+#@end
+
+def to_probabilities(C, alpha):
+#@blank
+    return None   # your code here (1 or 2 lines)
+#@solution
+    return (C + alpha) / (C + alpha).sum(axis=1, keepdims=True)
+#@end
+%%% code
+# Check 1: the text "0 1 0 1 1"
+C = count_pairs(np.array([0, 1, 0, 1, 1]), 2)
+assert C is not None, "count_pairs still returns None: write Task 1 first."
+assert np.array_equal(C, [[0, 2], [1, 1]]), f"0 is followed by 1 twice, 1 by 0 once and by 1 once. Yours: {C.tolist()}"
+P = to_probabilities(C, 1.0); assert P is not None, "to_probabilities still returns None: write Task 1 first."
+assert np.allclose(P, [[.25, .75], [.5, .5]]), f"With alpha = 1 expect [[0.25, 0.75], [0.5, 0.5]], yours {P.tolist()}"
+print("Task 1 is correct.")
+%%% code
+P = to_probabilities(count_pairs(train_ids, V), 0.1); bits = lambda q: -np.log2(q).mean()
+bigram_bits = bits(P[val_ids[:-1], val_ids[1:]]); print(f"bigram model: {bigram_bits:.2f} bits per character on held-out text")
+def sample_bigram(n):
+    out = [index["\n"]]
+    for _ in range(n): out.append(rng.choice(V, p=P[out[-1]]))
+    return "".join(chars[i] for i in out)
+print(sample_bigram(200))
+%%% md
+> **Same mathematics: a one-dimensional spin chain.** $p(w_1\dots w_T)\propto\prod_tP_{w_{t-1}w_t}$ is a chain with nearest-neighbour coupling, and $P$ is its transfer matrix. Correlations decay exponentially, with a length set by the second-largest eigenvalue of $P$ in absolute value.
+> *Where it stops:* language has no such finite length. The start of a sentence, or of a play, still matters much later. That is why this model family is hopeless for text, however good its counts.
+
+## 3. Longer contexts, and why counting fails
+
+**Predict:** we extend the context to 2, 3, ... 9 characters. How do the training and the held-out losses change?
+%%% code
+#@slow
+def ngram_bits(context, alpha=0.05):
+    """Count continuations of each context in the training text. Back off: use the shorter context as the prior."""
+    from collections import defaultdict
+    prior = [np.full(V, 1/V)]; tables = []
+    for c in range(context + 1):
+        tab = defaultdict(lambda: np.zeros(V))
+        key = np.zeros(len(train_ids) - c, dtype=np.int64)
+        for j in range(c): key = key*V + train_ids[j:len(train_ids) - c + j]
+        uniq, inv = np.unique(key, return_inverse=True); flat = np.bincount(inv*V + train_ids[c:], minlength=0)
+        tables.append((uniq, flat, c))
+    def evaluate(seq, start):
+        pos = np.arange(start, len(seq)); q = np.full(len(pos), 1/V); seen = None
+        for uniq, flat, c in tables:                                             # from no context to the full one
+            key = np.zeros(len(pos), dtype=np.int64)
+            for j in range(c): key = key*V + seq[pos - c + j]
+            where = np.clip(np.searchsorted(uniq, key), 0, len(uniq) - 1); seen = uniq[where] == key
+            code = where*V + seq[pos]; n = np.where(seen & (code < len(flat)), flat[np.minimum(code, len(flat) - 1)], 0)
+            row = np.add.reduceat(np.r_[flat, np.zeros(-len(flat) % V, int)], np.arange(0, len(uniq)*V, V)); total = np.where(seen, row[where], 0)
+            q = (n + STRENGTH*q)/(total + STRENGTH)                              # prior = the model with one character less
+        return bits(q), seen.mean()
+    return evaluate(train_ids, context)[0], *evaluate(val_ids, context)
+STRENGTH = 5.0
+orders = list(range(10)); ng = np.array([ngram_bits(c) for c in orders])
+fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.1)); axes[0].plot(orders, ng[:, 0], "-o", ms=4, color=ORANGE, label="training text"); axes[0].plot(orders, ng[:, 1], "-o", ms=4, color=BLUE, label="held-out text")
+axes[0].set_xlabel("characters of context"); axes[0].set_ylabel("bits per character"); axes[0].legend(); axes[1].plot(orders, 100*ng[:, 2], "-o", ms=4, color=BLUE); axes[1].set_xlabel("characters of context"); axes[1].set_title("held-out contexts that occur in training (%)"); plt.tight_layout(); plt.show()
+best_ngram = ng[:, 1].min(); print(f"best n-gram: {ng[:, 1].argmin()} characters of context, {best_ngram:.2f} bits per character")
+%%% md
+(This version is smarter than adding $\alpha$: its prior for a long context is the model with one character less. If a long context was never seen, it falls back on the shorter one.)
+
+The training loss keeps falling: overfitting, in its purest form. The held-out loss stops improving after a few characters, and the right panel shows why. The number of possible contexts grows like $V^{c}$. At nine characters, about two thirds of the contexts in new text have never been seen, and most of the others were seen only once or twice. **Counting treats every context as unrelated to every other.** Having seen "the king said" teaches it nothing about "the queen said".
+
+What we need is *similarity between contexts*. That is what networks bring.
+
+## 4. Embeddings: tokens as vectors
+
+Give every token $k$ a vector $e_k\in\mathbb R^d$ of adjustable numbers, its **embedding**. The table $E$ has shape $(V,d)$. Looking up row $k$ is the same as multiplying a one-hot vector by $E$, so it is just a linear layer, and the gradient reaches $E$ as usual. Tokens that behave alike can get similar vectors, and what is learned about one then helps the other.
+
+The first neural language model of this kind (Bengio and others, 2003): take the last $c$ characters, look up their embeddings, join them into one vector, and feed it to an MLP that outputs $V$ scores.
+
+### Task 2. The model
+
+`self.table = nn.Embedding(V, d)`: `self.table(x)` turns integers of shape `(B, c)` into vectors `(B, c, d)`. Join them with `.flatten(1)` to `(B, c*d)`. Then a linear layer to `hidden`, ReLU, and a linear layer to `V` scores.
+%%% code
+class ContextMLP(nn.Module):
+    def __init__(self, V, context, d=24, hidden=512):
+        super().__init__(); self.context = context
+#@blank
+        # your layers here
+
+    def forward(self, x):
+        return None   # your code here
+#@solution
+        self.table = nn.Embedding(V, d)
+        self.first, self.last = nn.Linear(context*d, hidden), nn.Linear(hidden, V)
+
+    def forward(self, x):
+        return self.last(F.relu(self.first(self.table(x).flatten(1))))
+#@end
+%%% code
+# Check 2
+m = ContextMLP(11, 4, d=5, hidden=7); out = m(torch.randint(0, 11, (3, 4)))
+assert out is not None, "ContextMLP.forward still returns None: write Task 2 first."
+assert out.shape == (3, 11), f"Expected scores of shape (3, 11), got {tuple(out.shape)}."
+assert sum(p.numel() for p in m.parameters()) == 11*5 + 20*7+7 + 7*11+11, "The number of parameters does not match: embedding, two linear layers."
+a = torch.tensor([[1, 2, 3, 4]]); assert not torch.allclose(m(a), m(a.flip(1))), "The order of the characters should matter. Are the vectors joined, not summed?"
+print("Task 2 is correct.")
+%%% code
+#@slow
+tr_t, va_t = torch.from_numpy(train_ids), torch.from_numpy(val_ids)
+def windows(data, pos, c): return data[pos[:, None] + torch.arange(-c, 0)], data[pos]          # the c characters before each position, and the target
+def train_lm(model, steps=6000, batch=1024, lr=4e-3):
+    opt = torch.optim.AdamW(model.parameters(), lr=lr); sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    for _ in range(steps):
+        x, y = windows(tr_t, torch.randint(model.context, len(tr_t), (batch,)), model.context); loss = F.cross_entropy(model(x), y); opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+    return model
+def lm_bits(model, data):
+    with torch.no_grad(): pos = torch.arange(model.context, len(data)); return np.mean([F.cross_entropy(model(windows(data, p, model.context)[0]), data[p]).item() for p in pos.split(5000)[:20]])/np.log(2)
+neural, nets = {}, {}
+for c in (1, 4, 8, 16):
+    torch.manual_seed(SEED); nets[c] = train_lm(ContextMLP(V, c)); neural[c] = lm_bits(nets[c], va_t); print(f"context {c:2d}: {neural[c]:.2f} bits per character on held-out text, {lm_bits(nets[c], tr_t):.2f} on training text, {sum(p.numel() for p in nets[c].parameters())} parameters")
+print(f"for comparison on held-out text: bigram {bigram_bits:.2f}, best n-gram {best_ngram:.2f}"); net = nets[8]
+%%% md
+With one character of context, the network does what the bigram table does. No network can beat the right table there, as Section 2 proved for the training text. With 8 characters it beats the best table, though not by much: the well-made $n$-gram is a strong baseline, and a careless network loses to it. (With a smaller network and shorter training, mine did.)
+
+But doubling the context from 8 to 16 made the held-out result *worse*, although the model sees strictly more. Joining the vectors gives each position its own weights. What the network learns about "th" at positions 3 and 4 it must learn again at positions 7 and 8. The extra weights mostly help it to fit the training text. The next lessons fix that.
+
+**What did the embeddings learn?** We compare tokens by the cosine of the angle between their vectors (after subtracting the mean vector). **Predict:** which pairs of characters will be similar?
+%%% code
+#@slow
+E = net.table.weight.detach().numpy(); E = E - E.mean(axis=0); unit = E/np.linalg.norm(E, axis=1, keepdims=True); sim = unit @ unit.T
+letters = "abcdefghiklmnoprstuvwy"; low, up = [index[c] for c in letters], [index[c.upper()] for c in letters]; block = sim[np.ix_(low, up)]
+fig, ax = plt.subplots(figsize=(5.2, 4.4)); im = ax.imshow(block, cmap="RdBu_r", vmin=-.9, vmax=.9); ax.set_xticks(range(len(letters)), letters.upper()); ax.set_yticks(range(len(letters)), letters)
+ax.set_title("cosine between small letters and capitals"); plt.colorbar(im, fraction=.046); plt.tight_layout(); plt.show()
+off = ~np.eye(len(letters), dtype=bool); same_letter, other_letter = np.diag(block).mean(), block[off].mean(); print(f"average cosine: same letter {same_letter:.2f}, different letters {other_letter:.2f}")
+vow, con = [index[c] for c in "aeiou"], [index[c] for c in "bcdfghklmnprstvwy"]; within, between = sim[np.ix_(vow, vow)][~np.eye(5, dtype=bool)].mean(), sim[np.ix_(vow, con)].mean(); print(f"vowel with vowel {within:.2f}, vowel with consonant {between:.2f}")
+%%% md
+The diagonal: nobody told the model that `T` belongs to `t`. For the model they were two unrelated integers. For about half of the letters it placed the two close together, because similar letters follow both. (I also expected vowels to form a group. They do so only weakly, as the last line shows. A famous-looking pattern in embeddings deserves a number before you repeat it.)
+
+## 5. Tokens that are neither characters nor words
+
+Characters make long sequences. Whole words make a huge table and leave no answer for new words. Modern models use pieces in between, found by **byte-pair encoding** (BPE): start with single characters, find the *most frequent neighbouring pair*, make it a new token, repeat.
+
+### Task 3. One merge
+
+`most_frequent_pair` returns the most common neighbouring pair as a tuple. `merge` replaces each occurrence of `pair`, from left to right, by the single new token `new`. Tokens are strings in a list.
+%%% code
+from collections import Counter
+def most_frequent_pair(tokens):
+#@blank
+    return None   # your code here (1 line, with Counter and zip)
+#@solution
+    return Counter(zip(tokens, tokens[1:])).most_common(1)[0][0]
+#@end
+
+def merge(tokens, pair, new):
+#@blank
+    return None   # your code here (about 8 lines)
+#@solution
+    out, i = [], 0
+    while i < len(tokens):
+        if i + 1 < len(tokens) and (tokens[i], tokens[i+1]) == pair:
+            out.append(new); i += 2
+        else:
+            out.append(tokens[i]); i += 1
+    return out
+#@end
+%%% code
+# Check 3
+assert most_frequent_pair(list("abcabdab")) is not None, "most_frequent_pair still returns None: write Task 3 first."
+assert most_frequent_pair(list("abcabdab")) == ("a", "b")
+out = merge(list("aaabab"), ("a", "b"), "ab"); assert out is not None, "merge still returns None: write Task 3 first."
+assert out == ["a", "a", "ab", "ab"], f"Expected ['a', 'a', 'ab', 'ab'], got {out}."
+assert merge(list("aaa"), ("a", "a"), "aa") == ["aa", "a"], "A token may not be used twice: 'aaa' becomes 'aa', 'a'."
+print("Task 3 is correct.")
+%%% code
+tokens = list(text[:60000]); start_len = len(tokens); learned = []
+for _ in range(200): pair = most_frequent_pair(tokens); learned.append("".join(pair)); tokens = merge(tokens, pair, learned[-1])
+print("the first 20 merges:", learned[:20]); print("later ones:        ", learned[-12:]); print(f"{start_len} characters became {len(tokens)} tokens\n"); print("|".join(tokens[300:345]))
+%%% md
+Common words become single tokens, rare ones are spelled out in pieces, and nothing is ever unknown. This explains some odd behaviour of large models: one that sees `strawberry` as two or three tokens does not see its letters, so counting them is hard.
+
+**Compare only like with like.** Bits per *token* depends on the tokenizer: longer tokens mean fewer, harder predictions. Convert to bits per character before you compare models. In the rest of Part III we stay with characters, because the models are small.
+
+## 6. Where it breaks
+
+**Predict:** we use the best small network to write text. What will be right about it and what will be wrong?
+%%% code
+#@slow
+def write(model, n, prompt="\nKING"):
+    ids_ = [index[c] for c in ("\n"*model.context + prompt)]
+    with torch.no_grad():
+        for _ in range(n): ids_.append(torch.multinomial(F.softmax(model(torch.tensor([ids_[-model.context:]])), 1)[0], 1).item())
+    return "".join(chars[i] for i in ids_[model.context:])
+torch.manual_seed(1); sample = write(net, 400); print(sample)
+%%% md
+Spelling, line breaks and the names-with-colons layout come out roughly right. Meaning does not, and nothing connects one line to the next: this model cannot see further back than 8 characters. To make the window longer, this design needs more weights *per position*. Something else is needed.
+
+How far is there to go? Shannon let people guess letters and estimated about 1 bit per character for English (1951). Large models reach similar values on ordinary text.
+
+## 7. Check yourself
+
+**1.** A model has perplexity 8 per character. How many bits per character is that?
+
+<details><summary>Answer</summary>
+
+$\log_2 8=3$.
+
+</details>
+
+<br>
+
+**2.** Why is the training loss of a 9-character context so low, and why is that worthless?
+
+<details><summary>Answer</summary>
+
+Most 9-character contexts occur only once in training, so the table simply stores what came next: the lookup table of Lesson 1. New text consists mostly of contexts it has not seen.
+
+</details>
+
+<br>
+
+**3.** A bigram network (context 1) has an embedding of size 24. Which restriction does this put on the $V\times V$ table of scores, if there is no hidden layer?
+
+<details><summary>Answer</summary>
+
+Scores $=EW$ with $E$ of shape $(V,24)$, so the table has rank at most 24. Characters must share patterns, which acts as regularization.
+
+</details>
+
+<br>
+
+**4.** Someone tests a language model on well-known books and reports an excellent loss. What do you ask?
+
+<details><summary>Answer</summary>
+
+Whether those books were in the training data. For models trained on much of the internet they almost certainly were. This is leakage on a grand scale, called *contamination*.
+
+</details>
+
+<br>
+
+**5.** Why must the sampling step draw from the probabilities and not simply take the most likely character?
+
+<details><summary>Answer</summary>
+
+Always taking the most likely character gives typical loops ("the the the" or "and the world, and the world"): the most likely next step, repeated, is not a likely *text*. Sampling reproduces the variety. Lesson 16 looks at the options between the two.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. Predicting the next token is modelling the whole text.
+2. Counting is optimal for contexts seen often, and useless for unseen ones, which is what most long ones are.
+3. Embeddings place similar tokens near each other, and let knowledge transfer.
+4. BPE finds pieces between characters and words. It shapes what the model can see.
+5. Always compare with an $n$-gram, in bits per character, on a held-out stretch of text.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, section 12.5 onwards, for embeddings and tokenization.
+
+**Next:** a layer that can look back any distance without extra weights. That is attention.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
