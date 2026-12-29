@@ -1,0 +1,222 @@
+%%% md
+# Project 2. What did the network learn?
+
+Train a network to recognize whether a magnet is above or below its critical temperature. It will reach a high accuracy quickly. **That is where the project starts.** Your real job is to find out *what* it uses: the physics of ordering, or a shortcut.
+
+The idea comes from a well-known paper, Carrasquilla and Melko, "Machine learning phases of matter" (2017, arXiv:1605.01735). Read it afterwards and compare.
+
+**You need:** Lessons 5, 8, 10, 11. **Time:** perhaps 6 to 10 hours.
+
+**The system.** The two-dimensional Ising model: spins $s_i=\pm1$ on an $L\times L$ square lattice with periodic boundaries and energy $E=-J\sum_{\langle ij\rangle}s_is_j$ over nearest neighbours. We set $J=k_B=1$. For an infinite lattice the critical temperature is known exactly, $T_c=2/\ln(1+\sqrt2)\approx2.269$, and so is the magnetization per spin below it (Onsager, Yang): $m=\big(1-\sinh^{-4}(2/T)\big)^{1/8}$.
+%%% code
+#@setup torch
+Tc = 2 / np.log(1 + 2**0.5); SIZE = 16
+print(f"Tc = {Tc:.4f}")
+%%% md
+## Stage 0. Think before computing
+
+1. Below $T_c$ the total magnetization is large, up or down. If a network only computed $|m|$ and compared it with a threshold, how well would it do?
+2. How could you *tell* whether that is all it does? Try to invent two test configurations in which "large $|m|$" and "locally ordered" disagree.
+3. The energy does not change when all spins flip. Should the network's answer?
+
+Write down your ideas now. Stage 5 needs them.
+
+## Stage 1. Make the data, and check it
+
+**Metropolis** (derived in Lesson 18; here we use it as a tool): propose to flip one spin, compute the energy change $\Delta E=2s_i\sum_{j\sim i}s_j$, and accept with probability $\min(1,e^{-\Delta E/T})$.
+
+Spins on the "black" squares of a chessboard have only "white" neighbours, so all black spins can be updated at the same time, then all white ones. `spins` has shape `(R, L, L)`: `R` independent lattices, each with its own temperature `T` of shape `(R,)`.
+%%% code
+def neighbour_sum(spins):
+    """Sum of the four neighbours of every spin, with periodic boundaries. Same shape as spins."""
+#@blank
+    return None   # your code here: np.roll along axis 1 and axis 2, in both directions
+#@solution
+    return sum(np.roll(spins, shift, axis) for axis in (1, 2) for shift in (1, -1))
+#@end
+
+def sweep(spins, T):
+    L = spins.shape[1]; board = np.add.outer(np.arange(L), np.arange(L)) % 2
+    for colour in (0, 1):
+        dE = 2 * spins * neighbour_sum(spins)
+        flip = (rng.random(spins.shape) < np.exp(-np.clip(dE, 0, None) / T[:, None, None])) & (board == colour)
+        spins = np.where(flip, -spins, spins)
+    return spins
+
+def energy_per_spin(spins): return -(spins * neighbour_sum(spins)).mean(axis=(1, 2)) / 2      # each bond is counted twice
+%%% code
+# Check: one lattice by hand
+one = -np.ones((1, 4, 4)); one[0, 1, 1] = 1; out = neighbour_sum(one)
+assert out is not None, "neighbour_sum still returns None: write Task 1 (this function) first."
+assert out[0, 1, 1] == -4 and out[0, 1, 2] == -2 and out[0, 3, 3] == -4 and np.isclose(energy_per_spin(np.ones((1, 4, 4)))[0], -2), "Wrong neighbours. Is each neighbour counted once, in all four directions, with wrap-around?"
+print("neighbour_sum is correct.")
+%%% code
+#@slow
+def simulate(T, L=SIZE, sweeps=600):
+    """One configuration per entry of T. Cold ones start fully ordered (up or down at random), hot ones start random."""
+    R = len(T); start = np.where((T < Tc)[:, None, None], rng.choice([-1, 1], R)[:, None, None], rng.choice([-1, 1], (R, L, L)))
+    spins = start.astype(float)
+    for _ in range(sweeps): spins = sweep(spins, T)
+    return spins
+
+# compare with the exact infinite-lattice results
+Ts = np.array([1.5, 1.8, 2.0, 2.1, 2.27, 2.6, 3.0, 3.5]); m_measured, e_measured = [], []
+for T in Ts: s = simulate(np.full(200, T), L=32); m_measured.append(np.abs(s.mean(axis=(1, 2))).mean()); e_measured.append(energy_per_spin(s).mean())
+line = np.linspace(1.4, 3.6, 300); exact = np.where(line < Tc, np.clip(1 - np.sinh(2/line)**-4, 0, None)**0.125, 0)
+fig, axes = plt.subplots(1, 4, figsize=(11, 2.7), gridspec_kw=dict(width_ratios=[1, 1, 1, 1.7]))
+for ax, T in zip(axes, (1.8, 2.27, 3.5)): ax.imshow(simulate(np.array([T]), L=64, sweeps=1500)[0], cmap="gray", vmin=-1, vmax=1); ax.set_title(f"T = {T}"); ax.set_xticks([]); ax.set_yticks([])
+axes[3].plot(line, exact, color=GREY, label="exact, infinite lattice"); axes[3].plot(Ts, m_measured, "o", color=BLUE, label="simulated, L = 32"); axes[3].set_title("magnetization |m|"); axes[3].set_xlabel("T"); axes[3].legend(fontsize=8); plt.tight_layout(); plt.show()
+%%% md
+Below $T_c$ the points should lie on the exact curve. Near and above $T_c$ a finite lattice has some leftover $|m|$, so there they lie above it. **If your simulation disagrees at low temperature, stop and fix it.** No network can repair wrong data.
+
+## Stage 2. Data sets and a baseline
+
+Draw temperatures uniformly between 1.5 and 3.5. The label is 1 for $T<T_c$ ("ordered"). Then build the simplest baseline: a threshold on $|m|$, chosen on the training data.
+%%% code
+#@slow
+def dataset(n): T = rng.uniform(1.5, 3.5, n); return simulate(T), T, (T < Tc).astype(int)
+S_train, T_train, y_train = dataset(6000); S_val, T_val, y_val = dataset(1500)
+absm = lambda S: np.abs(S.mean(axis=(1, 2)))
+#@blank
+# find the best threshold on absm(S_train), then measure its accuracy on the validation set
+#@solution nohint
+cuts = np.linspace(0, 1, 201); best_cut = cuts[np.argmax([np.mean((absm(S_train) > c) == y_train) for c in cuts])]
+baseline = np.mean((absm(S_val) > best_cut) == y_val); print(f"|m| > {best_cut:.2f}: validation accuracy {100*baseline:.1f}%")
+#@end
+%%% md
+Even with a perfect model the accuracy cannot be 100%: near $T_c$, configurations from just above and just below look alike.
+
+## Stage 3. Train the network
+
+A fully connected network with one hidden layer, as in the paper. Use your loop from Lesson 8 or the one here.
+%%% code
+#@slow
+to_t = lambda S: torch.tensor(S, dtype=torch.float32)
+def fit(model, S, y, epochs=15, lr=1e-3, decay=1e-3):
+    X, t = to_t(S), torch.tensor(y); opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=decay)
+    for _ in range(epochs):
+        for i in torch.randperm(len(t)).split(100): loss = F.cross_entropy(model(X[i]), t[i]); opt.zero_grad(); loss.backward(); opt.step()
+    return model.eval()
+def p_ordered(model, S):
+    with torch.no_grad(): return F.softmax(model(to_t(S)), dim=1)[:, 1].numpy()
+#@blank
+# build and train your fully connected network here, call it `dense`, and print its validation accuracy
+#@solution nohint
+torch.manual_seed(SEED); dense = fit(nn.Sequential(nn.Flatten(), nn.Linear(SIZE**2, 100), nn.ReLU(), nn.Linear(100, 2)), S_train, y_train)
+dense_acc = np.mean((p_ordered(dense, S_val) > 0.5) == y_val); print(f"dense network: validation accuracy {100*dense_acc:.1f}%   (|m| alone: {100*baseline:.1f}%)")
+#@end
+%%% md
+<details><summary>First suspicion</summary>
+
+The network does about as well as the threshold on $|m|$. That does not prove that it uses $|m|$. But it means that accuracy gives you no reason to think it does anything more.
+
+</details>
+
+## Stage 4. Find the transition
+
+Plot the average $P(\text{ordered})$ against temperature on fresh data. Where does it cross ½? The paper does this for several lattice sizes and extrapolates to the infinite lattice.
+%%% code
+#@slow
+#@blank
+# your plot here
+#@solution nohint
+scan_T = np.linspace(1.6, 3.4, 19); scan = np.array([p_ordered(dense, simulate(np.full(150, T))).mean() for T in scan_T])
+crossing = np.interp(0.5, scan[::-1], scan_T[::-1])
+fig, ax = plt.subplots(figsize=(6, 3)); ax.plot(scan_T, scan, "-o", ms=4, color=BLUE); ax.axvline(Tc, color=GREY, lw=1, ls="--"); ax.axhline(0.5, color=GREY, lw=1, ls=":"); ax.set_xlabel("T"); ax.set_ylabel("average P(ordered)"); plt.tight_layout(); plt.show()
+print(f"crosses 1/2 at T = {crossing:.2f}   (Tc = {Tc:.2f})")
+#@end
+%%% md
+Impressive? Careful. We *told* the network where $T_c$ is, through the labels. That it changes its mind there shows only that it learned our labels.
+
+## Stage 5. The interrogation
+
+Now find out what it uses. Design inputs on which different hypotheses predict different answers. At least these four, plus your own ideas from Stage 0:
+
+| Test configuration | If it uses $\lvert m\rvert$ | If it uses local order |
+|---|---|---|
+| **Flipped:** an ordered configuration, all spins reversed | ordered | ordered |
+| **Shuffled:** an ordered configuration with its spins randomly rearranged: the same $m$, no correlations | ordered | disordered |
+| **Two domains:** cold, but the left half up and the right half down: $m\approx0$, perfect local order | disordered | ordered |
+| **Antiferromagnet:** reverse every second spin of an ordered configuration, like a chessboard | disordered | depends |
+
+**Before you trust a probe, check that it separates the hypotheses.** For each set, compute the two competing quantities themselves, $|m|$ and the energy per spin. One of the probes above is weaker than it looks. Which one, and why?
+%%% code
+#@slow
+#@blank
+# build the four sets from simulate(np.full(300, 1.8)) and print the average P(ordered) for each
+#@solution nohint
+cold, hot = simulate(np.full(300, 2.0)), simulate(np.full(300, 3.3)); board = np.add.outer(np.arange(SIZE), np.arange(SIZE)) % 2
+shuffled = np.array([rng.permutation(s.ravel()).reshape(SIZE, SIZE) for s in cold])
+sign = np.sign(cold.mean(axis=(1, 2)))[:, None, None]; domains = cold * sign; domains[:, :, SIZE//2:] *= -1
+probes = {"cold": cold, "hot": hot, "cold, flipped": -cold, "cold, shuffled": shuffled, "cold, two domains": domains, "cold, chessboard": cold * np.where(board, -1, 1)}
+def interrogate(model):
+    return {name: p_ordered(model, S).mean() for name, S in probes.items()}
+answers = {"dense": interrogate(dense)}
+print(f"{'':20s}{'|m|':>7s}{'energy':>9s}{'P(ordered)':>12s}")
+for name, S in probes.items(): print(f"{name:20s}{absm(S).mean():7.2f}{energy_per_spin(S).mean():9.2f}{answers['dense'][name]:12.2f}")
+#@end
+%%% md
+<details><summary>Reading the table</summary>
+
+**The weak probe is the shuffled one.** After shuffling, neighbours are independent, so $\langle s_is_j\rangle=m^2$ and the energy is about $-2m^2$. With $|m|=0.91$ that is $-1.66$, hardly different from the original $-1.75$: if nearly all spins point up, nearly all neighbours agree, shuffled or not. So "ordered" is the right answer under *both* hypotheses, and the probe says nothing. It looked clever and tests nothing. That is common, and only the check reveals it.
+
+**The two-domain probe is decisive.** The energy stays low, and $|m|$ drops to zero. The network says "disordered" with full confidence. It follows $|m|$ and ignores the local order. **It is a magnetization meter.** One hidden layer makes that easy: one group of units responds to "mostly up", another to "mostly down".
+
+Is that wrong? The magnetization *is* the order parameter of this transition, so for the ferromagnet it is an excellent answer. But it was an answer to "which of my two labels", not a discovery of what ordering means. On a system whose order parameter is not visible in the average, it would fail.
+
+</details>
+
+Make one more plot: $P(\text{ordered})$ against $m$ for all validation configurations. If the points fall on one curve, $m$ explains everything the network does.
+%%% code
+#@slow
+#@blank
+# your plot here
+#@solution nohint
+fig, axes = plt.subplots(1, 2, figsize=(9, 3)); p = p_ordered(dense, S_val)
+axes[0].scatter(S_val.mean(axis=(1, 2)), p, s=6, c=T_val, cmap="coolwarm"); axes[0].set_xlabel("magnetization m"); axes[0].set_ylabel("P(ordered), dense network")
+axes[1].scatter(energy_per_spin(S_val), p, s=6, c=T_val, cmap="coolwarm"); axes[1].set_xlabel("energy per spin"); plt.tight_layout(); plt.show()
+#@end
+%%% md
+## Stage 6. Can you make it learn something else?
+
+Architecture is an assumption (Lesson 11). Build a small convolutional network with circular padding and *global average pooling*. Its output is an average of local quantities, so it can easily compute the energy. Train it on the same data and interrogate it.
+
+**Predict** its four answers before you run it. Then try to change what is learned by changing the *data* instead: train the dense network on a set that also contains two-domain configurations, with the wall at random places, labelled "ordered".
+%%% code
+#@slow
+#@blank
+# your convolutional network and your retrained dense network here
+#@solution nohint
+class Local(nn.Module):
+    def __init__(self):
+        super().__init__(); self.a, self.b, self.out = nn.Conv2d(1, 16, 3, padding=1, padding_mode="circular"), nn.Conv2d(16, 16, 1), nn.Linear(16, 2)
+    def forward(self, x): return self.out(F.relu(self.b(F.relu(self.a(x[:, None])))).mean(dim=(2, 3)))
+torch.manual_seed(SEED); conv = fit(Local(), S_train, y_train, epochs=25, lr=3e-3)
+def with_wall(s):
+    s = s.copy(); s[:, :SIZE//2] *= -1; s = np.roll(s, rng.integers(SIZE), axis=1); return s if rng.random() < 0.5 else s.T
+extra = np.array([with_wall(s) for s in S_train[y_train == 1]])
+retrained = fit(nn.Sequential(nn.Flatten(), nn.Linear(SIZE**2, 100), nn.ReLU(), nn.Linear(100, 2)), np.concatenate([S_train, extra]), np.r_[y_train, np.ones(len(extra), int)], epochs=25)
+answers["convolutional"], answers["dense, retrained"] = interrogate(conv), interrogate(retrained)
+accs = {name: np.mean((p_ordered(m, S_val) > 0.5) == y_val) for name, m in (("dense", dense), ("convolutional", conv), ("dense, retrained", retrained))}
+print(f"{'P(ordered)':20s}" + "".join(f"{k:>18s}" for k in answers)); print(f"{'validation accuracy':20s}" + "".join(f"{100*accs[k]:17.1f}%" for k in answers))
+for name in probes: print(f"{name:20s}" + "".join(f"{a[name]:18.2f}" for a in answers.values()))
+#@end
+%%% md
+<details><summary>What we found</summary>
+
+The convolutional network reaches a similar accuracy by a different route. It is far more willing to call two domains "ordered": it measures local order, roughly the energy. (Not perfectly, because the two walls cost energy, so these configurations look a little hotter than they are.) So **two networks with similar accuracy, trained on the same data, disagree outside it.** The validation set could not tell them apart, because in it $|m|$ and the energy always go together.
+
+The retrained dense network can no longer rely on $|m|$, and now recognizes two domains. Look at its accuracy on ordinary configurations too. Changing the data and changing the architecture are both ways of telling the model what matters. But the retrained network was only taught about *this* kind of domain. Try four domains, or a round one.
+
+</details>
+
+## Stage 7. Write it up
+
+One page:
+
+- What did you train, and how well did it do compared with one number, $|m|$?
+- What does each network use? Give the *evidence*, not the impression. Which experiment was decisive?
+- A colleague writes: "The network discovered the phase transition without knowing any physics." Which parts of this sentence would you change?
+- Which test would you demand before using such a network on a system whose order you do *not* know?
+
+**Going further.** The paper also treats a system with no local order parameter at all (the Ising lattice gauge theory). Why would a fully connected network struggle there, and which architecture does the paper use? Read it and check your prediction.
