@@ -1,0 +1,290 @@
+%%% md
+# Lesson 19. Latent variables and free energy
+
+**The question:** how do you train a model whose most important variables are never observed?
+
+A picture of a digit has 64 pixels, but it was made from few decisions: which digit, how slanted, how thick. Such unobserved variables are called **latent**. A model that contains them can generate: choose the latent variables, then produce the picture. The difficulty is the likelihood, which needs a sum over everything that was not observed. Physics has a tool for sums that are too hard: the variational free energy.
+
+**You need:** Lessons 2, 8 and 18.
+
+**From last time.** A Markov chain gives a mean of $3.20\pm0.02$ with a short autocorrelation time. Why might it still be badly wrong?
+
+<details><summary>Answer</summary>
+
+There may be another peak that the chain has never reached. Neither the error bar nor $\tau$ can know about it. Start several chains at different places.
+
+</details>
+%%% code
+#@setup torch
+%%% md
+## 1. The problem
+
+Let $z$ be the latent variable, with a distribution $p(z)$ that we choose, and let $p_\theta(x\mid z)$ say how the data arise from it. The likelihood of an observed $x$ is
+$$ p_\theta(x)=\int p_\theta(x\mid z)\,p(z)\,dz . $$
+For all but the simplest models this integral cannot be done. It has the form of a partition function: with the "energy" $E(z)=-\ln\big[p_\theta(x\mid z)\,p(z)\big]$ for fixed $x$,
+$$ p_\theta(x)=\int e^{-E(z)}dz=Z,\qquad -\ln p_\theta(x)=-\ln Z . $$
+The negative log-likelihood is an equilibrium free energy (at temperature 1). The equilibrium distribution of $z$ is $e^{-E(z)}/Z=p_\theta(z\mid x)$, which is the **posterior**: what we know about $z$ after seeing $x$.
+
+## 2. The variational bound
+
+Take *any* distribution $q(z)$ and define its free energy, energy minus entropy:
+$$ \mathcal F[q]=\langle E\rangle_q-S[q]=\int q(z)\big[E(z)+\ln q(z)\big]dz . $$
+
+**Theorem.** $\mathcal F[q]=-\ln p_\theta(x)+\mathrm{KL}\big(q\,\Vert\,p_\theta(z\mid x)\big)$. So $\mathcal F[q]\ge-\ln p_\theta(x)$, with equality only for the exact posterior.
+
+*Proof.* Since $e^{-E(z)}=Z\,p_\theta(z\mid x)$, we have $E(z)=-\ln Z-\ln p_\theta(z\mid x)$. Insert it:
+$$ \mathcal F[q]=-\ln Z+\int q(z)\ln\frac{q(z)}{p_\theta(z\mid x)}\,dz . $$
+The integral is the KL divergence, which is never negative (Lesson 2). ∎
+
+> **Same mathematics: the variational principle of statistical mechanics** (Gibbs, Bogoliubov, and mean-field theory). Every trial distribution gives an upper bound on the free energy.
+> *Where it stops:* in physics, $E$ is given and only $q$ varies. Here we also change $E$, through $\theta$, to lower the free energy of the data.
+
+In machine learning, $-\mathcal F$ is called the **evidence lower bound**, ELBO. Insert the definition of $E$, and it splits into two readable parts:
+$$ \mathcal F[q]=\underbrace{-\big\langle\ln p_\theta(x\mid z)\big\rangle_{q}}_{\text{reconstruction}}+\underbrace{\mathrm{KL}\big(q(z)\,\Vert\,p(z)\big)}_{\text{cost of information about }z}. $$
+
+**The strategy:** minimize $\mathcal F$ over both $q$ and $\theta$. We never need $Z$.
+
+## 3. An example with exact steps: mixtures
+
+A mixture of Gaussians: $z\in\{1,\dots,K\}$ with probabilities $\pi_k$, and $x\mid z=k\sim\mathcal N(\mu_k,\sigma_k^2)$. Here both minimizations can be done exactly, in turns.
+
+**Step E** (over $q$, one $q_n$ for each data point): by the theorem, the best $q_n$ is the posterior,
+$$ r_{nk}=q_n(k)=\frac{\pi_k\,\mathcal N(x_n;\mu_k,\sigma_k^2)}{\sum_j\pi_j\,\mathcal N(x_n;\mu_j,\sigma_j^2)} . $$
+
+**Step M** (over $\theta$): minimize $\sum_{nk}r_{nk}\big[-\ln\pi_k+\ln\sigma_k+\frac{(x_n-\mu_k)^2}{2\sigma_k^2}\big]$. Setting derivatives to zero (with a Lagrange multiplier for $\sum_k\pi_k=1$) gives weighted averages, with $R_k=\sum_nr_{nk}$:
+$$ \pi_k=\frac{R_k}{n},\qquad\mu_k=\frac1{R_k}\sum_nr_{nk}x_n,\qquad\sigma_k^2=\frac1{R_k}\sum_nr_{nk}(x_n-\mu_k)^2 . $$
+
+This is the **EM algorithm**. *The likelihood never gets worse:* after step E, $\mathcal F=-\ln p_\theta$. Step M can only lower $\mathcal F$. And $\mathcal F$ is an upper bound on the new $-\ln p_\theta$. Chain the three. ∎
+
+### Task 1. EM
+
+*Shapes:* `x` is `(n,)`; `pi, mu, sig` are `(K,)`; `r` is `(n, K)`. With `x[:, None]` the shapes fit. Return the new `pi, mu, sig`, *and* the average of $-\ln p_\theta(x_n)$ for the *old* parameters: the logarithm of the denominator above.
+%%% code
+def em_step(x, pi, mu, sig):
+    joint = pi*np.exp(-(x[:, None] - mu)**2/(2*sig**2))/(np.sqrt(2*np.pi)*sig)      # (n, K): pi_k N(x_n; mu_k, sigma_k^2)
+#@blank
+    return None   # your code here (about 6 lines)
+#@solution
+    total = joint.sum(axis=1)
+    r = joint/total[:, None]
+    R = r.sum(axis=0)
+    new_mu = (r*x[:, None]).sum(axis=0)/R
+    new_sig = np.sqrt((r*(x[:, None] - new_mu)**2).sum(axis=0)/R)
+    return R/len(x), new_mu, new_sig, -np.log(total).mean()
+#@end
+%%% code
+# Check 1
+r_ = np.random.default_rng(0); x_ = np.concatenate([r_.normal(-2, .5, 3000), r_.normal(1, 1, 7000)]); par = (np.array([.5, .5]), np.array([-1., 0.]), np.array([1., 1.])); out = em_step(x_, *par)
+assert out is not None, "em_step still returns None: write Task 1 first."
+r1 = np.array([[.5*np.exp(-(x - m)**2/2) for m in (-1., 0.)] for x in x_]); r1 /= r1.sum(axis=1, keepdims=True); m1 = (r1*x_[:, None]).sum(0)/r1.sum(0); s1 = np.sqrt((r1*(x_[:, None] - m1)**2).sum(0)/r1.sum(0))
+assert np.allclose(out[1], m1) and np.allclose(out[2], s1), f"After one step the means should be {m1.round(3)} and the widths {s1.round(3)}; yours {np.round(out[1], 3)} and {np.round(out[2], 3)}. Use the new means for the widths."
+hist = []
+for _ in range(200): *par, l = em_step(x_, *par); hist.append(l)
+assert np.all(np.diff(hist) < 1e-9), "The negative log-likelihood went up. That is impossible for a correct EM step."
+assert np.allclose(par[0], [.3, .7], atol=.03) and np.allclose(par[1], [-2, 1], atol=.08) and np.allclose(par[2], [.5, 1], atol=.06), f"Expected weights (0.3, 0.7), means (-2, 1), widths (0.5, 1). Yours: {[p.round(2) for p in par]}"
+print("Task 1 is correct.")
+%%% md
+## 4. The direction of KL matters
+
+Lesson 2 promised this. We minimize $\mathrm{KL}(q\Vert p)$, with the approximation first. Maximum likelihood minimizes $\mathrm{KL}(p\Vert q)$, with the truth first. **Predict:** $p$ has two peaks, and $q$ may only be a single Gaussian. What do the two directions give?
+%%% code
+g = np.linspace(-7, 7, 2001); dg = g[1] - g[0]; gauss = lambda m, s: np.exp(-(g - m)**2/(2*s**2))/(np.sqrt(2*np.pi)*s); p = .6*gauss(-2, .6) + .4*gauss(2, .6)
+def kl_div(a, b): return np.sum(np.where(a > 1e-300, a*(np.log(a + 1e-300) - np.log(b + 1e-300)), 0))*dg
+ms, ss = np.linspace(-3, 3, 121), np.linspace(.3, 3.5, 129); qp = np.array([[kl_div(gauss(m, s), p) for s in ss] for m in ms]); pq = np.array([[kl_div(p, gauss(m, s)) for s in ss] for m in ms])
+best_qp, best_pq = [(ms[i], ss[j]) for i, j in (np.unravel_index(a.argmin(), a.shape) for a in (qp, pq))]
+fig, ax = plt.subplots(figsize=(6, 2.9)); ax.fill_between(g, p, color=GREY, alpha=.35, lw=0, label="$p$"); ax.plot(g, gauss(*best_qp), color=BLUE, label="min KL$(q\\Vert p)$"); ax.plot(g, gauss(*best_pq), color=ORANGE, label="min KL$(p\\Vert q)$"); ax.legend(); plt.tight_layout(); plt.show()
+print("KL(q||p): mean {:.2f}, width {:.2f}      KL(p||q): mean {:.2f}, width {:.2f}".format(*best_qp, *best_pq))
+%%% md
+- $\mathrm{KL}(q\Vert p)=\int q\ln\frac qp$ punishes $q$ for being where $p\approx0$. It picks *one* peak and is too sure of itself.
+- $\mathrm{KL}(p\Vert q)=\int p\ln\frac pq$ punishes $q$ for *not* being where $p$ is. It covers both peaks, and the empty space between them.
+
+So variational methods tend to **underestimate uncertainty**. Keep that in mind when somebody presents a variational posterior as an error bar.
+
+## 5. The variational autoencoder
+
+For a rich model, let $p_\theta(x\mid z)$ be given by a network, the **decoder**, and $p(z)=\mathcal N(0,I)$. Now the exact posterior is out of reach. Two ideas (Kingma and Welling, 2013) make training possible.
+
+**1. Amortize.** Instead of one $q_n$ per data point, train a second network, the **encoder**, that maps $x$ to the mean and variance of a Gaussian: $q_\phi(z\mid x)=\mathcal N(\mu(x),\operatorname{diag}\sigma^2(x))$.
+
+**2. Reparametrize.** We need the gradient of $\langle f(z)\rangle_{q_\phi}$ with respect to $\phi$, but $\phi$ sits in the distribution. Write $z=\mu+\sigma\epsilon$ with $\epsilon\sim\mathcal N(0,I)$. Then $\langle f(z)\rangle_{q_\phi}=\langle f(\mu+\sigma\epsilon)\rangle_\epsilon$: the randomness no longer depends on $\phi$, and we can differentiate inside the average. Backpropagation does the rest.
+
+**The KL term in closed form.** In one dimension, using $\langle z^2\rangle_q=\mu^2+\sigma^2$ and $\langle(z-\mu)^2\rangle_q=\sigma^2$:
+$$ \mathrm{KL}=\Big\langle-\ln\sigma-\frac{(z-\mu)^2}{2\sigma^2}+\frac{z^2}2\Big\rangle_q=\frac12\big(\mu^2+\sigma^2-1-\ln\sigma^2\big), $$
+summed over the dimensions.
+
+**The noise model.** The data are the 8x8 digits. Each pixel is an integer from 0 to 16, because it counts the black dots in a block of 4x4 dots. The natural choice (Lesson 2!) is a **binomial** distribution with 16 trials and probability $\pi=\sigma(\ell)$, where the decoder gives the score $\ell$:
+$$ -\ln p(x\mid\ell)=-\ln\binom{16}{x}-x\ln\sigma(\ell)-(16-x)\ln\sigma(-\ell). $$
+
+### Task 2. The free energy of a batch
+
+`encoder(x)` returns `mu` and `logvar` ($=\ln\sigma^2$), both `(B, k)`. Draw `z`, compute the KL term for each image and dimension, `(B, k)`, and return `(reconstruction, kl)`, where `reconstruction = binomial_nll(x, decoder(z))` has shape `(B,)`.
+%%% code
+from sklearn.datasets import load_digits
+images, digit = load_digits(return_X_y=True); images = torch.tensor(images, dtype=torch.float32); digit = torch.tensor(digit); torch.manual_seed(SEED); order = torch.randperm(len(images)); tr, te, te_digit = images[order[:1400]], images[order[1400:]], digit[order[1400:]]
+log_binom = lambda x: torch.lgamma(torch.tensor(17.)) - torch.lgamma(x + 1) - torch.lgamma(17 - x)
+def binomial_nll(x, score): return -(log_binom(x) + x*F.logsigmoid(score) + (16 - x)*F.logsigmoid(-score)).sum(-1)
+
+def free_energy(x, encoder, decoder):
+    mu, logvar = encoder(x)
+#@blank
+    return None   # your code here (about 3 lines)
+#@solution
+    z = mu + torch.exp(0.5*logvar)*torch.randn_like(mu)
+    kl = 0.5*(mu**2 + logvar.exp() - 1 - logvar)
+    return binomial_nll(x, decoder(z)), kl
+#@end
+%%% code
+# Check 2: an encoder and a decoder for which everything is known
+enc = lambda x: (torch.full((len(x), 1), 0.7), torch.full((len(x), 1), 2*np.log(0.5))); seen = []
+def dec(z): seen.append(z); return torch.zeros(len(z), 64) + 0*z[:, :1]
+torch.manual_seed(0); out = free_energy(tr[:1000], enc, dec); assert out is not None, "free_energy still returns None: write Task 2 first."
+rec, kl = out; exact = torch.distributions.kl_divergence(torch.distributions.Normal(0.7, 0.5), torch.distributions.Normal(0., 1.)).item()
+assert kl.shape == (1000, 1) and abs(kl.mean().item() - exact) < 1e-5, f"KL should be {exact:.4f} for mean 0.7 and sigma 0.5, yours {kl.mean().item():.4f}. Remember: logvar is the log of the variance."
+assert abs(seen[0].mean().item() - .7) < .06 and abs(seen[0].std().item() - .5) < .04, f"z should have mean 0.7 and standard deviation 0.5; yours {seen[0].mean():.2f} and {seen[0].std():.2f}."
+assert torch.allclose(rec, binomial_nll(tr[:1000], torch.zeros(1000, 64)))
+print("Task 2 is correct.")
+%%% code
+#@slow
+class VAE(nn.Module):
+    def __init__(self, k, h=256):
+        super().__init__(); self.k = k; self.enc = nn.Sequential(nn.Linear(64, h), nn.ReLU(), nn.Linear(h, 2*k)); self.decode = nn.Sequential(nn.Linear(k, h), nn.ReLU(), nn.Linear(h, h), nn.ReLU(), nn.Linear(h, 64))
+    def encode(self, x): return self.enc(x/8 - 1).chunk(2, dim=-1)
+def train_vae(k, steps=3000):
+    torch.manual_seed(SEED); m = VAE(k); opt = torch.optim.AdamW(m.parameters(), lr=1e-3, weight_decay=1e-3)
+    for _ in range(steps): rec, kl = free_energy(tr[torch.randint(len(tr), (128,))], m.encode, m.decode); loss = (rec + kl.sum(-1)).mean(); opt.zero_grad(); loss.backward(); opt.step()
+    return m
+vaes = {k: train_vae(k) for k in (2, 16)}; F_test, kls = {}, {}
+base = binomial_nll(te, torch.logit((tr.mean(0)/16).clamp(1e-3, 1 - 1e-3))).mean().item(); print(f"each pixel on its own: {base:.0f} nats per image")
+with torch.no_grad():
+    for k, m in vaes.items(): rec, kl = free_energy(te.repeat(20, 1), m.encode, m.decode); F_test[k] = (rec + kl.sum(-1)).mean().item(); kls[k] = kl.mean(0).numpy(); print(f"{k:2d} latent dimensions: free energy {F_test[k]:.0f} = reconstruction {rec.mean():.0f} + KL {kl.sum(-1).mean():.0f}")
+%%% code
+#@slow
+fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.2)); m2 = vaes[2]
+with torch.no_grad():
+    mu = m2.encode(te)[0]; q = torch.distributions.Normal(0., 1.).icdf(torch.linspace(.03, .97, 12)); grid = torch.stack(torch.meshgrid(q, q.flip(0), indexing="xy"), -1).view(-1, 2); pics = torch.sigmoid(m2.decode(grid)).view(12, 12, 8, 8).permute(0, 2, 1, 3).reshape(96, 96)
+for n in range(10): sel = te_digit == n; axes[0].scatter(*mu[sel].T, s=0); [axes[0].text(*p, str(n), fontsize=7, color=plt.cm.tab10(n), ha="center", va="center") for p in mu[sel].numpy()]
+axes[0].set_title("held-out digits in the latent plane"); axes[0].set_xlabel("$z_1$"); axes[0].set_ylabel("$z_2$"); axes[1].imshow(pics, cmap="Greys"); axes[1].axis("off"); axes[1].set_title("what the decoder draws across that plane"); plt.tight_layout(); plt.show()
+%%% md
+The model was never told which digit is which. It arranged them by itself, because similar pictures are cheaper to describe with similar $z$.
+
+### Task 3. How tight is the bound?
+
+$\mathcal F$ is only an upper bound on $-\ln p_\theta(x)$. We can estimate $p_\theta(x)$ itself by **importance sampling**: for any $q$,
+$$ p_\theta(x)=\int q(z)\,\frac{p_\theta(x\mid z)p(z)}{q(z)}\,dz\approx\frac1S\sum_{s=1}^Sw_s,\qquad w_s=\frac{p_\theta(x\mid z_s)\,p(z_s)}{q(z_s)},\quad z_s\sim q . $$
+Work with logarithms, or you get 0/0: $\ln w_s$ is given below. Return $\ln\frac1S\sum_se^{\ln w_s}$ for each image, with `torch.logsumexp`.
+%%% code
+def log_mean_exp(logw):
+    # logw has shape (S, B): S samples for each of B images. Return shape (B,).
+#@blank
+    return None   # your code here (1 line)
+#@solution
+    return torch.logsumexp(logw, dim=0) - np.log(logw.shape[0])
+#@end
+
+def log_likelihood(m, x, S=300):
+    mu, logvar = m.encode(x); eps = torch.randn(S, *mu.shape); z = mu + torch.exp(.5*logvar)*eps
+    return log_mean_exp(-binomial_nll(x, m.decode(z)) - .5*(z**2).sum(-1) + .5*(eps**2 + logvar).sum(-1))       # ln p(x|z) + ln p(z) - ln q(z); the 2 pi's cancel
+%%% code
+# Check 3
+a = torch.log(torch.tensor([[1., 2.], [3., 2.], [5., 2.]])); out = log_mean_exp(a); assert out is not None, "log_mean_exp still returns None: write Task 3 first."
+assert torch.allclose(out, torch.log(torch.tensor([3., 2.]))), "The mean of 1, 3, 5 is 3, and of 2, 2, 2 is 2."
+assert torch.allclose(log_mean_exp(a - 900), torch.log(torch.tensor([3., 2.])) - 900), "With very small weights this gives a wrong result. Do not take exp of the log-weights."
+print("Task 3 is correct.")
+%%% code
+#@slow
+with torch.no_grad(): ll = {k: -log_likelihood(m, te).numpy() for k, m in vaes.items()}
+for k in vaes: print(f"{k:2d} latent dimensions: -ln p(x) = {ll[k].mean():.0f} nats, bound {F_test[k]:.0f}, gap {F_test[k] - ll[k].mean():.0f}")
+m = vaes[16]; torch.manual_seed(2)
+with torch.no_grad(): new = torch.sigmoid(m.decode(torch.randn(16, 16)))
+fig, axes = plt.subplots(2, 16, figsize=(10, 1.6))
+for i in range(16): axes[0, i].imshow(te[i].view(8, 8), cmap="Greys"); axes[1, i].imshow(new[i].view(8, 8), cmap="Greys"); axes[0, i].axis("off"); axes[1, i].axis("off")
+axes[0, 0].set_title("real digits", loc="left", fontsize=10); axes[1, 0].set_title("new, from random $z$ (16 dimensions)", loc="left", fontsize=10); plt.show()
+%%% md
+With 16 dimensions the likelihood is much better. Many of the new pictures would pass for real ones. Others are blends of two digits or no digit at all: random points $z$ often fall *between* the regions that real digits occupy, and nothing taught the decoder what to do there. This is a typical weakness of VAEs, and one reason why diffusion models (Lesson 21) took over.
+
+## 6. Where it breaks: likelihood is not normality
+
+A tempting application, also in particle physics: train a generative model on normal events, and call an event **anomalous** if its likelihood is low. **Predict:** which gets a higher likelihood from our digit model, a typical held-out digit or a completely blank image?
+%%% code
+#@slow
+with torch.no_grad(): blank, noise, faint = [-log_likelihood(m, x).numpy() for x in (torch.zeros(20, 64), te[:, torch.randperm(64)], (te/2).round())]
+frac = (ll[16] > blank.mean()).mean(); fig, ax = plt.subplots(figsize=(6.4, 2.8)); ax.hist(-ll[16], 50, color=BLUE, alpha=.7); ax.axvline(-blank.mean(), color=ORANGE, lw=2); ax.text(-blank.mean() - 1.5, ax.get_ylim()[1]*.9, "blank image", color=INK, fontsize=9, ha="right"); ax.set_xlabel("$\\ln p(x)$ of held-out digits"); plt.tight_layout(); plt.show()
+print(f"-ln p: digits {ll[16].mean():.0f}, blank {blank.mean():.0f}, half as dark {faint.mean():.0f}, pixels shuffled {noise.mean():.0f} nats.  {100*frac:.0f}% of the real digits are less likely than the blank image.")
+%%% md
+Shuffled pixels are recognized as strange. The blank image is not: a good part of the real digits get a *lower* likelihood. The reason is simple. $p(x)$ is a density over pictures. A blank image is easy to predict, pixel by pixel, while every real digit contains many details that could have been different. High probability of the single point does not mean that such points are typical, just as the most likely microstate of a gas is not a typical one.
+
+The effect also occurs for large models of photographs (Nalisnick and others, 2019). If you want to find anomalies, test your method on many *kinds* of anomaly, including boring ones.
+
+## 7. Check yourself
+
+**1.** Which part of the free energy would a VAE minimize if the decoder ignored $z$ altogether?
+
+<details><summary>Answer</summary>
+
+The KL part can be made exactly 0 with $q(z\mid x)=p(z)$, and the decoder models all images with one distribution. This does happen when the decoder is so strong that it does not need $z$. It is called **posterior collapse**.
+
+</details>
+
+<br>
+
+**2.** Why can EM get stuck, although the likelihood never gets worse?
+
+<details><summary>Answer</summary>
+
+It moves downhill in $\mathcal F$ and can end in a local minimum: two components sharing one cluster, for instance. Start several times.
+
+</details>
+
+<br>
+
+**3.** Somebody trains with $\mathcal F=\text{reconstruction}+4\cdot\mathrm{KL}$. Is it still a bound on $-\ln p(x)$?
+
+<details><summary>Answer</summary>
+
+Yes, since the KL term is not negative, the sum is even larger. But it is a looser bound. One pays more for information in $z$, and usually gets blurrier pictures and simpler latent variables ("$\beta$-VAE").
+
+</details>
+
+<br>
+
+**4.** What does the KL term of an image tell you, in units?
+
+<details><summary>Answer</summary>
+
+How many nats of information $z$ carries about the image, compared with knowing only $p(z)$. Divide by $\ln2$ for bits.
+
+</details>
+
+<br>
+
+**5.** Why does the importance-sampling estimate of Task 3 tend to give too *large* values of $-\ln p$?
+
+<details><summary>Answer</summary>
+
+The mean of the weights is unbiased, but the logarithm is concave: by Jensen's inequality, $\langle\ln\bar w\rangle\le\ln\langle\bar w\rangle=\ln p(x)$. The bias shrinks with $S$. For $S=1$ it is exactly the ELBO.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. $-\ln p(x)$ is a free energy. Every trial distribution $q$ gives an upper bound, exact for the posterior.
+2. EM and VAEs minimize the same free energy, over $q$ and over the model.
+3. $\mathrm{KL}(q\Vert p)$ picks a peak and is overconfident. $\mathrm{KL}(p\Vert q)$ covers everything.
+4. Reparametrization moves the randomness out of the way of the derivative.
+5. High likelihood does not mean "typical". Be careful with anomaly detection.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 17.
+- MacKay, *Information Theory, Inference, and Learning Algorithms*, chapter 33, for variational free energy in a physicist's words.
+
+**Next:** a model with an *exact* likelihood, built from invertible maps.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
