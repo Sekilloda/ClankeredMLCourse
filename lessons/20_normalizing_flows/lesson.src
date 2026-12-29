@@ -1,0 +1,292 @@
+%%% md
+# Lesson 20. Normalizing flows
+
+**The question:** can a network represent a probability density *exactly*, normalization included?
+
+The VAE only gave a bound on the likelihood. Here is a model with an exact one. The idea is old: a change of variables. Take a simple distribution and deform it with an invertible map. The art is to build maps that are flexible, invertible *and* have a determinant that costs nothing.
+
+**You need:** Lessons 2, 8, 18 and 19.
+
+**From last time.** You fit a single Gaussian $q$ to a density $p$ with two peaks by minimizing $\mathrm{KL}(q\Vert p)$. What do you get?
+
+<details><summary>Answer</summary>
+
+One of the peaks, with a width that is far too small for the whole distribution.
+
+</details>
+%%% code
+#@setup torch
+%%% md
+## 1. Change of variables
+
+Let $f:\mathbb R^d\to\mathbb R^d$ be smooth and invertible, and let $z=f(x)$ have the density $p_z$. The probability in a small volume $dx$ around $x$ equals that in its image, which has the volume $|\det\partial f/\partial x|\,dx$. So
+$$ p_x(x)=p_z\big(f(x)\big)\,\Big|\det\frac{\partial f}{\partial x}\Big| . $$
+With a standard normal $p_z$ and a chain of maps $f=f_L\circ\dots\circ f_1$, the determinants multiply, and their logarithms add:
+$$ \ln p_x(x)=-\tfrac12\lVert f(x)\rVert^2-\tfrac d2\ln2\pi+\sum_l\ln\Big|\det\frac{\partial f_l}{\partial x_{l-1}}\Big| . $$
+
+- **To evaluate the density** at $x$, run $f$ and add up the log-determinants.
+- **To draw a sample**, draw $z\sim\mathcal N(0,I)$ and run the inverse, $x=f^{-1}(z)$.
+
+A determinant of a general $d\times d$ matrix costs about $d^3$ operations, and the inverse of a general network is out of reach. So the maps must be special.
+
+> **Same mathematics: a canonical transformation, or any change of coordinates in a path integral.** The Jacobian is the price of the new coordinates.
+> *Where it stops:* the maps here are chosen by gradient descent and preserve nothing in particular, neither volume nor energy.
+
+## 2. Coupling layers
+
+Split $x$ into two parts $(a,b)$. Leave $a$ alone, and shift and stretch $b$ by amounts that depend on $a$:
+$$ a'=a,\qquad b'=b\,e^{s(a)}+t(a). $$
+
+**It is invertible for any functions $s$ and $t$**, however complicated: since $a$ is known on both sides, $b=(b'-t(a'))\,e^{-s(a')}$. The networks $s$ and $t$ are never inverted.
+
+**The determinant is trivial.** The Jacobian has the block form
+$$ \frac{\partial(a',b')}{\partial(a,b)}=\begin{pmatrix}I&0\\ \ast&\operatorname{diag}(e^{s(a)})\end{pmatrix},\qquad\ln\det=\sum_is_i(a). $$
+It is triangular, so the complicated block $\ast$, which contains the derivatives of the networks, drops out.
+
+One layer changes only $b$. The next one exchanges the roles.
+
+### Task 1. A coupling layer in two dimensions
+
+`a` and `b` have shape `(n, 1)`, and `self.s_t(a)` returns `s` and `t` of the same shape. `forward` returns the new `b` and the log-determinant, `inverse` returns the old `b` and the log-determinant *of the inverse map*. Both log-determinants have shape `(n,)`.
+%%% code
+class Coupling(nn.Module):
+    def __init__(self, hidden=64):
+        super().__init__(); self.net = nn.Sequential(nn.Linear(1, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU(), nn.Linear(hidden, 2))
+        nn.init.zeros_(self.net[-1].weight); nn.init.zeros_(self.net[-1].bias)                  # start as the identity map
+    def s_t(self, a): out = self.net(a); return 2*torch.tanh(out[:, :1]/2), out[:, 1:]          # |s| < 2 keeps the training stable
+
+    def forward(self, a, b):
+        s, t = self.s_t(a)
+#@blank
+        return None, None   # your code here
+#@solution
+        return b*torch.exp(s) + t, s[:, 0]
+#@end
+
+    def inverse(self, a, b):
+        s, t = self.s_t(a)
+#@blank
+        return None, None   # your code here
+#@solution
+        return (b - t)*torch.exp(-s), -s[:, 0]
+#@end
+%%% code
+# Check 1: inverse, and the determinant from automatic differentiation
+torch.manual_seed(0); c = Coupling(); nn.init.normal_(c.net[-1].weight, 0, .5); a, b = torch.randn(6, 1), torch.randn(6, 1); y, ld = c(a, b); assert y is not None, "Coupling.forward still returns None: write Task 1 first."
+back, ld_inv = c.inverse(a, y); assert back is not None, "Coupling.inverse still returns None: write Task 1 first."
+assert torch.allclose(back, b, atol=1e-5), "inverse(forward(b)) should give b back."
+b_ = b.clone().requires_grad_(); slope = torch.autograd.grad(c(a, b_)[0].sum(), b_)[0][:, 0]; assert ld.shape == (6,) and torch.allclose(ld, torch.log(slope), atol=1e-5), "The log-determinant should be ln(db'/db)."
+assert torch.allclose(ld_inv, -ld, atol=1e-6), "The inverse map has the opposite log-determinant."
+print("Task 1 is correct.")
+%%% md
+### Task 2. The density of a whole flow
+
+Go through the layers and add up the log-determinants, then add $\ln p_z$ of the final point. In layer `i`, `a` is column `i % 2` and `b` is the other column. (`sample` is given. It runs the layers backwards and also returns $\ln q$ of its samples.)
+%%% code
+class Flow(nn.Module):
+    def __init__(self, layers=8): super().__init__(); self.layers = nn.ModuleList(Coupling() for _ in range(layers))
+    def log_prob(self, x):
+        cols, total = [x[:, :1], x[:, 1:]], torch.zeros(len(x))
+        for i, layer in enumerate(self.layers):
+#@blank
+            return None   # your code here (2 lines). Remove this return.
+#@solution
+            cols[1 - i % 2], ld = layer(cols[i % 2], cols[1 - i % 2])
+            total = total + ld
+#@end
+        z = torch.cat(cols, dim=1)
+#@blank
+        return None   # your code here (1 line)
+#@solution
+        return total - 0.5*(z**2).sum(dim=1) - np.log(2*np.pi)
+#@end
+    def sample(self, n):
+        z = torch.randn(n, 2); cols = [z[:, :1], z[:, 1:]]; logq = -0.5*(z**2).sum(1) - np.log(2*np.pi)
+        for i in reversed(range(len(self.layers))): cols[1 - i % 2], ld = self.layers[i].inverse(cols[i % 2], cols[1 - i % 2]); logq = logq - ld
+        return torch.cat(cols, dim=1), logq
+%%% code
+# Check 2: a density must integrate to 1, and agree with the one that sample() reports
+torch.manual_seed(1); fl = Flow(4)
+for l in fl.layers: nn.init.normal_(l.net[-1].weight, 0, .15)
+assert fl.log_prob(torch.zeros(3, 2)) is not None, "Flow.log_prob still returns None: write Task 2 first."
+g = torch.linspace(-15, 15, 901); G = torch.stack(torch.meshgrid(g, g, indexing="ij"), -1).view(-1, 2)
+with torch.no_grad(): total = fl.log_prob(G).exp().sum().item()*(g[1] - g[0]).item()**2; xs, lq = fl.sample(500); lp = fl.log_prob(xs)
+assert abs(total - 1) < .02, f"Your density integrates to {total:.3f}."
+assert torch.allclose(lp, lq, atol=1e-3), "log_prob disagrees with the density of the samples."
+print("Task 2 is correct.")
+%%% md
+**No partition function anywhere**: the density integrates to 1 by construction, for any weights.
+
+## 3. Learning from data
+
+Maximum likelihood works directly: minimize $-\ln p_\theta(x)$ averaged over the data. We use two data sets for which we know the true density $p$, so we can measure what is usually unknown: $\mathrm{KL}(p\Vert p_\theta)=\langle\ln p-\ln p_\theta\rangle_p$, the distance to perfection.
+
+**Predict:** one set is a single bent cloud, the other consists of six separate blobs. Which one is harder for a flow, and what will go wrong?
+%%% code
+#@slow
+def bent(n): z = torch.randn(n, 2); x = 2*z[:, 0]; return torch.stack([x, .4*z[:, 1] + x**2/4 - 1], 1)
+def bent_logp(x): return -(x[:, 0]/2)**2/2 - ((x[:, 1] - x[:, 0]**2/4 + 1)/.4)**2/2 - np.log(2*np.pi*2*.4)
+angle = torch.arange(6)*np.pi/3; centres = 3*torch.stack([torch.cos(angle), torch.sin(angle)], 1)
+def blobs(n): return centres[torch.randint(6, (n,))] + .35*torch.randn(n, 2)
+def blobs_logp(x): return torch.logsumexp(-((x[:, None] - centres)**2).sum(-1)/2/.35**2, 1) - np.log(6*2*np.pi*.35**2)
+def fit(draw, steps=3000):
+    torch.manual_seed(SEED); m = Flow(); opt = torch.optim.Adam(m.parameters(), lr=2e-3); sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    for _ in range(steps): loss = -m.log_prob(draw(256)).mean(); opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(m.parameters(), 5.); opt.step(); sched.step()
+    return m
+gx = torch.linspace(-5, 5, 220); GG = torch.stack(torch.meshgrid(gx, gx, indexing="xy"), -1).view(-1, 2); fig, axes = plt.subplots(1, 4, figsize=(11, 2.9)); quality = {}
+for j, (name, draw, logp) in enumerate((("bent", bent, bent_logp), ("blobs", blobs, blobs_logp))):
+    m = fit(draw)
+    with torch.no_grad(): x = draw(20000); kl = (logp(x) - m.log_prob(x)).mean().item(); s, _ = m.sample(20000); between = (logp(s) < torch.quantile(logp(x), .001)).float().mean().item(); dens = m.log_prob(GG).view(220, 220)
+    quality[name] = (kl, between); axes[2*j].scatter(*x[:1500].T, s=1, color=GREY); axes[2*j].set_title(f"{name}: data"); axes[2*j + 1].imshow(dens.clamp(-9), origin="lower", extent=(-5, 5, -5, 5), cmap="Blues"); axes[2*j + 1].set_title("ln density of the flow"); print(f"{name}: KL = {kl:.4f} nats; {100*between:.2f}% of the flow's samples lie where only 0.1% of the data do")
+for ax in axes: ax.set_xticks([]); ax.set_yticks([]); ax.set_xlim(-5, 5); ax.set_ylim(-5, 5); ax.set_aspect("equal")
+plt.tight_layout(); plt.show()
+%%% md
+The bent cloud is learned almost perfectly. The blobs are learned well too, but look at the thin bridges between them. More training will not remove them:
+
+**Theorem.** The region where a flow has positive density is connected. In particular, a flow with $p_z$ normal has positive density *everywhere*, and it can never cut its probability into separate pieces.
+
+*Proof.* The region is $f^{-1}(\mathbb R^d)$, the image of a connected set under a continuous map, and such images are connected. (Since $f$ is a bijection of $\mathbb R^d$ and the normal density and the determinant are positive, the region is all of $\mathbb R^d$.) ∎
+
+The model can make the bridges thin, at the price of enormous stretching, but not remove them. The same holds for holes: a flow cannot make a true ring from a Gaussian. This limits every model that maps a Gaussian continuously and invertibly to the data, including those of Lesson 22.
+
+A second restriction: $x$ and $z$ have the same dimension. A flow cannot compress the way a VAE does.
+
+## 4. Learning from an energy, without data
+
+In physics one often has no data but a known energy $U(x)$, and wants samples from $p=e^{-U}/Z$. Turn Lesson 19 around: use the flow as a trial distribution $q_\theta$ and minimize its free energy,
+$$ \mathcal F[q_\theta]=\langle U+\ln q_\theta\rangle_{q_\theta}=-\ln Z+\mathrm{KL}(q_\theta\Vert p) . $$
+Samples come from the flow itself, with known $\ln q_\theta$, and gradients pass through the sampling because $x=f^{-1}(z)$ is a reparametrization.
+
+Our test case is a double well with a barrier, so that a Metropolis chain gets stuck: $U(x,y)=\frac14(x^2-c^2)^2+2(y-x)^2+0.1\,x$ with $c=2.5$. The barrier is about 10, which a Metropolis chain crosses once in tens of thousands of steps.
+%%% code
+#@slow
+U = lambda x: (x[:, 0]**2 - 6.25)**2/4 + 2*(x[:, 1] - x[:, 0])**2 + 0.1*x[:, 0]
+g2 = torch.linspace(-6, 6, 1601); W = torch.exp(-U(torch.stack(torch.meshgrid(g2, g2, indexing="ij"), -1).view(-1, 2)).double()).view(1601, 1601); lnZ = np.log(W.sum().item()*(g2[1] - g2[0]).item()**2); left = (W[g2 < 0].sum()/W.sum()).item()   # exact, on a grid
+def fit_energy(steps=2000):
+    torch.manual_seed(SEED); m = Flow(); opt = torch.optim.Adam(m.parameters(), lr=2e-3); sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps); trace = []
+    for i in range(steps): x, logq = m.sample(256); beta = 0.02**max(0., 1 - i/(.6*steps)); loss = (logq + beta*U(x)).mean(); opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(m.parameters(), 5.); opt.step(); sched.step(); trace.append((logq + U(x)).mean().item())
+    return m, trace
+boltz, trace = fit_energy()
+with torch.no_grad(): x_q, logq = boltz.sample(20000)
+F_q, left_q = (logq + U(x_q)).mean().item(), (x_q[:, 0] < 0).float().mean().item(); print(f"-ln Z = {-lnZ:.3f} (exact), free energy of the flow {F_q:.3f}\nprobability of the left well: {left:.3f} (exact), {left_q:.3f} (flow)")
+%%% md
+(We start with a small $\beta$ in front of $U$ and raise it to 1: annealing. If we started at $\beta=1$, the flow might settle in one well and never find the other, since $\mathrm{KL}(q\Vert p)$ allows that. Try it.)
+
+The flow is good, not perfect. In physics "almost the right distribution" is often not acceptable. But we know $q_\theta$ exactly, and that makes an **exact correction** possible. Use the flow as the proposal in a Metropolis chain: propose $x'\sim q$, *independently of the current state $x$*. What must the acceptance probability be? Detailed balance asks for $p(x)\,q(x')\,a(x\to x')=p(x')\,q(x)\,a(x'\to x)$. With $w(x)=p(x)/q(x)$ this is $w(x)\,a(x\to x')=w(x')\,a(x'\to x)$ (divide by $q(x)q(x')$), solved by
+$$ a(x\to x')=\min\Big(1,\frac{w(x')}{w(x)}\Big),\qquad\ln w=-U-\ln q+\text{const}. $$
+
+### Task 3. The corrected chain
+
+Given a list of proposals with their `logw`, run the chain: start at proposal 0; at each step `i`, move to proposal `i` with the probability above, or stay. Return the indices of the visited proposals, an integer array of the same length.
+%%% code
+def independence_chain(logw, rng):
+    here, visited = 0, [0]
+    for i in range(1, len(logw)):
+#@blank
+        return None   # your code here (3 lines). Remove this return.
+#@solution
+        if np.log(rng.random()) < logw[i] - logw[here]:
+            here = i
+        visited.append(here)
+#@end
+    return np.array(visited)
+%%% code
+# Check 3: proposals uniform on {0, 1, 2}, target probabilities 0.1, 0.3, 0.6
+r_ = np.random.default_rng(0); states = r_.integers(0, 3, 60000); out = independence_chain(np.log(np.array([.1, .3, .6]))[states], r_); assert out is not None, "independence_chain still returns None: write Task 3 first."
+assert len(out) == 60000, "A rejected step must repeat the current state."
+freq = np.bincount(states[out], minlength=3)/60000; assert np.allclose(freq, [.1, .3, .6], atol=.015), f"Expected frequencies 0.1, 0.3, 0.6, yours {freq.round(3)}"
+print("Task 3 is correct.")
+%%% code
+#@slow
+early = Flow(); torch.manual_seed(SEED); early, _ = fit_energy(150); chain_report = {}                       # a flow that was trained much too briefly
+for name, m in (("well trained", boltz), ("poorly trained", early)):
+    with torch.no_grad(): xs, lq = m.sample(60000); lw = (-U(xs) - lq).numpy()
+    v = independence_chain(lw, rng); acc = (np.diff(v) != 0).mean(); raw = (xs[:, 0] < 0).float().mean().item(); fixed = (xs[v, 0] < 0).float().mean().item(); z_est = np.logaddexp.reduce(lw.astype(float)) - np.log(len(lw)); chain_report[name] = (acc, raw, fixed, z_est)
+    print(f"{name:15s} accepted {100*acc:3.0f}%   P(left): flow alone {raw:.3f}, corrected {fixed:.3f}, exact {left:.3f}    ln Z: estimated {z_est:.3f}, exact {lnZ:.3f}")
+%%% md
+Even the poorly trained flow gives the right answer after the correction, only less efficiently. That is the general pattern for safe use of machine learning in computations: **let the network propose, and let an exact rule decide.** The network's quality then affects the *cost*, not the *correctness*. It is used in this way in lattice field theory (Albergo, Kanwar and Shanahan, 2019) and for molecules ("Boltzmann generators", Noé and others, 2019).
+
+As a bonus we get $\ln Z$ itself, from $Z=\langle e^{-U}/q\rangle_q$. A Markov chain alone cannot provide that.
+
+## 5. Where it breaks
+
+The correction is exact in the long run, but it relies on the proposals reaching every important region. **Predict:** suppose the flow has found only one of the two wells. What do the acceptance rate and the estimate of $\ln Z$ look like?
+%%% code
+half = lambda n: (torch.randn(n, 2)*torch.tensor([.29, .5]) @ torch.tensor([[1., 1.], [0., 1.]]) + torch.tensor([-2.5, -2.5]))        # a good fit of the left well only
+xs = half(60000); u = xs + 2.5; e1, e2 = u[:, 0]/.29, (u[:, 1] - u[:, 0])/.5; lw = (-U(xs) + .5*(e1**2 + e2**2) + np.log(2*np.pi*.29*.5)).numpy()
+v = independence_chain(lw, rng); half_acc, half_lnZ = (np.diff(v) != 0).mean(), np.logaddexp.reduce(lw.astype(float)) - np.log(len(lw)); print(f"accepted: {100*half_acc:.0f}%   ln Z: estimated {half_lnZ:.3f}, exact {lnZ:.3f}   P(left): estimated {(xs[v, 0] < 0).float().mean():.3f}, exact {left:.3f}")
+%%% md
+A healthy acceptance rate, a stable estimate of $\ln Z$, and everything is wrong: the right-hand well is missing completely. This is Lesson 18's stuck chain in new clothes. No diagnostic that uses only the model's own samples can discover it. You need outside knowledge: a symmetry, a start from known configurations, or annealing from a high temperature.
+
+## 6. Check yourself
+
+**1.** $x$ is uniform on $[0,1]$ and $y=x^2$. What is the density of $y$?
+
+<details><summary>Answer</summary>
+
+With $x=f(y)=\sqrt y$: $p(y)=1\cdot\frac{1}{2\sqrt y}$ on $(0,1]$.
+
+</details>
+
+<br>
+
+**2.** Why must $s(a)$ not depend on $b$?
+
+<details><summary>Answer</summary>
+
+Then the inverse would need $b$ to compute $s$, while $b$ is what we look for. And the Jacobian would no longer be so simple.
+
+</details>
+
+<br>
+
+**3.** How many layers does a flow in two dimensions need at least before both coordinates can influence each other?
+
+<details><summary>Answer</summary>
+
+Two. In the first layer, $b$ depends on $a$; only in the second does $a$ depend on $b$.
+
+</details>
+
+<br>
+
+**4.** The acceptance rate of an independence chain is 2% in 4 dimensions with a flow whose error per dimension is moderate. What do you expect in 400 dimensions with the same error per dimension?
+
+<details><summary>Answer</summary>
+
+Practically zero. $\ln w$ is a sum over dimensions, so its fluctuations grow like $\sqrt d$ and its mean gap like $d$. This scaling is the main obstacle for flows on large lattices.
+
+</details>
+
+<br>
+
+**5.** What do you compare to decide whether a flow has a better likelihood than a VAE on the same images?
+
+<details><summary>Answer</summary>
+
+$-\ln p(x)$ on held-out images: exact for the flow, importance-sampled for the VAE. Both must use the same kind of density. A continuous density on discrete pixels is not comparable with a probability of discrete values.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. An invertible map with a cheap determinant gives an exact, normalized density.
+2. Coupling layers are invertible whatever their networks compute.
+3. Continuous invertible maps cannot tear or glue. Separate clusters stay connected by bridges.
+4. With a known energy, a flow can be trained without data, and corrected exactly by Metropolis.
+5. The correction cannot find regions that the flow never proposes.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 16.
+
+**Next:** diffusion models. They give up the exact determinant and win on almost everything else.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
