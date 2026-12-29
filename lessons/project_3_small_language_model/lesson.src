@@ -1,0 +1,191 @@
+%%% md
+# Project 3. One change at a time
+
+Thousands of papers claim that some change to the transformer makes it better. In this project you make such claims yourself, and find out how much work it is to make them *true*. You build a small language model from memory, measure how noisy your measurement is, and only then start changing things.
+
+**You need:** Lessons 5, 9, 13 to 16. **Time:** perhaps 6 to 10 hours, of which about one is waiting for the computer.
+
+**Rules of the game**
+1. One change at a time. Everything else stays equal, including the number of training steps.
+2. Write down your prediction before each run.
+3. At least three seeds for each version. No number without its uncertainty.
+4. You may only choose things by looking at the validation text. There is a separate test text, which you use once, at the end.
+%%% code
+#@setup torch
+text = open("../data/tinyshakespeare.txt").read(); chars = sorted(set(text)); index = {c: i for i, c in enumerate(chars)}; V = len(chars); ids = torch.tensor([index[c] for c in text])
+n = len(ids); train_ids, val_ids, test_ids = ids[:int(.85*n)], ids[int(.85*n):int(.925*n)], ids[int(.925*n):]
+print(f"{V} characters; training {len(train_ids)}, validation {len(val_ids)}, test {len(test_ids)}")
+%%% md
+## Stage 0. Predict
+
+Rank these changes by how much you think they will matter for the held-out loss, and in which direction:
+
+- no layer norms
+- ReLU instead of GELU in the MLPs
+- one attention head instead of four
+- positions given by rotating queries and keys (Stage 3) instead of adding a learned vector
+
+Put a number next to each: how many hundredths of a bit?
+
+## Stage 1. Build it from memory
+
+Write a small transformer without looking at Lesson 15. It must accept options, so that you can switch parts on and off *in one place*. Suggested interface: `LM(T_max=64, d=96, layers=2, heads=4, norm=True, act=nn.GELU, positions="learned")`, called with integers `(B, T)`, returning scores `(B, T, V)`. For `positions="rotary"` leave a gap for now.
+
+Then run the tests in the next cell. If you get stuck for more than half an hour, look at Lesson 15.
+%%% code
+#@blank
+LM = None   # write the class LM (and any helper classes) here
+#@solution nohint
+class Block(nn.Module):
+    def __init__(self, d, heads, norm, act, positions):
+        super().__init__(); self.heads, self.positions = heads, positions; self.norm1, self.norm2 = (nn.LayerNorm(d), nn.LayerNorm(d)) if norm else (nn.Identity(), nn.Identity())
+        self.qkv, self.out, self.mlp = nn.Linear(d, 3*d), nn.Linear(d, d), nn.Sequential(nn.Linear(d, 4*d), act(), nn.Linear(4*d, d))
+    def forward(self, x):
+        B, T, d = x.shape; q, k, v = [a.view(B, T, self.heads, d//self.heads).transpose(1, 2) for a in self.qkv(self.norm1(x)).chunk(3, -1)]
+        if self.positions == "rotary": q, k = rotate(q), rotate(k)
+        x = x + self.out(F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(B, T, d)); return x + self.mlp(self.norm2(x))
+
+class LM(nn.Module):
+    def __init__(self, T_max=64, d=96, layers=2, heads=4, norm=True, act=nn.GELU, positions="learned"):
+        super().__init__(); self.T_max, self.positions = T_max, positions; self.tok, self.pos = nn.Embedding(V, d), nn.Embedding(4*T_max, d)      # position vectors for longer texts exist, but are never trained
+        self.blocks, self.norm, self.head = nn.Sequential(*[Block(d, heads, norm, act, positions) for _ in range(layers)]), nn.LayerNorm(d), nn.Linear(d, V)
+        for m in self.modules():
+            if isinstance(m, (nn.Linear, nn.Embedding)): nn.init.normal_(m.weight, 0, .02)
+    def forward(self, idx):
+        x = self.tok(idx)
+        if self.positions == "learned": x = x + self.pos(torch.arange(idx.shape[1]))
+        return self.head(self.norm(self.blocks(x)))
+#@end
+%%% code
+# Check: the tests that every language model should pass
+assert LM is not None, "LM is still None: write Task 1 (the model) first."
+def windows(data, batch, T): return data[torch.randint(len(data) - T, (batch, 1)) + torch.arange(T)]
+def lm_loss(model, w): return F.cross_entropy(model(w[:, :-1]).flatten(0, 1), w[:, 1:].flatten())
+def basic_tests(**options):
+    torch.manual_seed(0); m = LM(**options); w = windows(train_ids, 8, 65); out = m(w[:, :-1]); assert out.shape == (8, 64, V), f"Expected shape (8, 64, {V}), got {tuple(out.shape)}"
+    assert abs(lm_loss(m, w).item() - np.log(V)) < .2, "The first loss should be close to ln V."
+    changed = w[:, :-1].clone(); changed[:, 40:] = 0; assert torch.allclose(m(changed)[:, :40], out[:, :40], atol=1e-4), "The model looks into the future."
+    opt = torch.optim.AdamW(m.parameters(), lr=3e-3)
+    for _ in range(150): l = lm_loss(m, w); opt.zero_grad(); l.backward(); opt.step()
+    assert l.item() < .6, f"It cannot learn 8 windows by heart (loss {l.item():.2f}): something is broken."
+basic_tests(); print("The model passes the basic tests.")
+%%% md
+## Stage 2. How good is your ruler?
+
+Fix a budget: here 1000 steps with 32 windows of 64 characters. Train the *same* model with three different seeds. The spread tells you which differences you can hope to see.
+%%% code
+#@slow
+def train(model, seed, steps=1000, batch=32, lr=3e-3):
+    torch.manual_seed(1000 + seed); opt = torch.optim.AdamW(model.parameters(), lr=lr); sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=.05)
+    for _ in range(steps): loss = lm_loss(model, windows(train_ids, batch, model.T_max + 1)); opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(model.parameters(), 1.); opt.step(); sched.step()
+    return model
+@torch.no_grad()
+def bits(model, data, T=64, skip=16):
+    n = (len(data) - 1)//T; X, Y = data[:n*T].view(n, T), data[1:n*T + 1].view(n, T); return torch.cat([F.cross_entropy(model(x).transpose(1, 2), y, reduction="none") for x, y in zip(X.split(200), Y.split(200))])[:, skip:].mean().item()/np.log(2)
+SEEDS3 = [SEED, SEED + 1, SEED + 2]; results, trained = {}, {}
+def experiment(name, **options):
+    runs = []
+    for s in SEEDS3: torch.manual_seed(s); m = train(LM(**options), s); runs.append(bits(m, val_ids)); trained[name] = m
+    results[name] = np.array(runs); print(f"{name:24s} {np.mean(runs):.3f} bits per character   single runs: {np.round(runs, 3)}")
+experiment("baseline")
+%%% md
+<details><summary>Discussion</summary>
+
+Our three runs differ by one or two hundredths of a bit. With three runs per version, the difference of two means has an uncertainty of about $s\sqrt{2/3}\approx0.8\,s$, with $s$ the spread of single runs. So effects below about 0.02 bits are invisible here. Many published improvements are smaller than this in relative terms. They need more seeds or longer runs.
+
+Pairing helps: if both versions use the same seed for the *batches*, a part of the noise is common to both and cancels in the difference. The code does that.
+
+</details>
+
+## Stage 3. A change worth understanding: rotary positions
+
+A learned position vector says "I am at place 17". For language, "three places to your left" would be more useful. **Rotary positions** (Su and others, 2021) build this in. Split each query and key into pairs of numbers, and treat each pair as a vector in a plane. Rotate the pair number $j$ of a token at position $t$ by the angle $t\,\omega_j$.
+
+**Why this depends only on distance.** Let $R(\varphi)$ be the rotation by $\varphi$. For one pair, with the query at position $t$ and the key at position $s$:
+$$ \big(R(t\omega)q\big)\cdot\big(R(s\omega)k\big)=q^{\mathsf T}R(t\omega)^{\mathsf T}R(s\omega)k=q^{\mathsf T}R\big((s-t)\omega\big)k, $$
+because $R^{\mathsf T}(\varphi)=R(-\varphi)$, and rotations in a plane add. The score depends on $s-t$ alone. The frequencies are spread out geometrically, $\omega_j=100^{-2j/d_k}$ for $j=0,1,\dots$, so that some pairs notice single steps and others long distances.
+
+Write `rotate(q)` for `q` of shape `(..., T, dk)`: pairs are the entries `(2j, 2j+1)`.
+%%% code
+def rotate(q):
+    T, dk = q.shape[-2:]; angle = torch.arange(T)[:, None]*100.0**(-torch.arange(0, dk, 2)/dk)      # (T, dk/2)
+#@blank
+    return None   # your code here: rotate each pair (x, y) -> (x cos - y sin, x sin + y cos)
+#@solution
+    x, y = q[..., 0::2], q[..., 1::2]
+    return torch.stack([x*angle.cos() - y*angle.sin(), x*angle.sin() + y*angle.cos()], dim=-1).flatten(-2)
+#@end
+%%% code
+# Check
+torch.manual_seed(0); q1, k1 = torch.randn(8), torch.randn(8); same_q, same_k = q1.expand(10, 8), k1.expand(10, 8); out = rotate(same_q); assert out is not None, "rotate still returns None: write Task 2 (rotary positions) first."
+S = out @ rotate(same_k).T; assert out.shape == (10, 8) and torch.allclose(S[2, 5], S[6, 9], atol=1e-5) and torch.allclose(S[7, 3], S[4, 0], atol=1e-5), "The score should depend only on the distance between the two positions."
+assert not torch.allclose(S[2, 5], S[5, 2], atol=1e-3), "Three to the left should differ from three to the right."
+assert torch.allclose(out.norm(dim=-1), same_q.norm(dim=-1), atol=1e-5) and torch.allclose(out[0], q1), "Rotations keep the length, and position 0 is not rotated."
+basic_tests(positions="rotary"); print("Rotary positions work, and the model still passes the basic tests.")
+%%% md
+## Stage 4. The experiments
+
+Run your list from Stage 0, three seeds each. (About ten minutes.) Make a table or a figure with error bars. Which effects are real?
+%%% code
+#@slow
+#@blank
+# your experiments here, for example: experiment("no norms", norm=False)
+#@solution nohint
+experiment("rotary positions", positions="rotary"); experiment("ReLU", act=nn.ReLU); experiment("one head", heads=1); experiment("no norms", norm=False)
+names = [k for k in results if k != "baseline"]; diff = {k: results[k] - results["baseline"] for k in names}; mean = {k: v.mean() for k, v in diff.items()}; err = {k: v.std(ddof=1)/np.sqrt(3) for k, v in diff.items()}
+fig, ax = plt.subplots(figsize=(6.4, 2.6)); ax.errorbar([mean[k] for k in names], range(len(names)), xerr=[2*err[k] for k in names], fmt="o", color=BLUE, capsize=3); ax.axvline(0, color=GREY, lw=1); ax.set_yticks(range(len(names)), names); ax.set_ylim(len(names) - .5, -.5); ax.set_xlabel("change of the held-out loss in bits (left is better), 2 standard errors"); plt.tight_layout(); plt.show()
+#@end
+%%% md
+<details><summary>What we found</summary>
+
+- Removing the norms costs several tenths of a bit. No statistics needed.
+- Rotary positions *improve* the result by 0.06 to 0.09 bits, depending on the seeds, which is well above the noise.
+- ReLU and one head change the result by a few hundredths. Here you need the error bars, and with three seeds the error bars themselves are uncertain (by about a half!). An honest summary is "small, and we cannot say much about its size".
+
+Did your ranking hold? Most people overestimate the activation function, which is discussed a lot, and underestimate the way positions are represented.
+
+</details>
+
+## Stage 5. Test the *reason*, not only the effect
+
+We argued that rotary positions are better because they encode distance. If this is the reason, something else must follow: a rotary model should cope with texts *longer* than those it was trained on. A model with learned positions has never seen position 65.
+
+Predict the loss of both models on windows of 128 characters, counting only positions 65 to 128. Then measure it.
+%%% code
+#@slow
+#@blank
+# your experiment here
+#@solution nohint
+longer = {k: (bits(trained[k], val_ids, T=64, skip=32), bits(trained[k], val_ids, T=128, skip=64)) for k in ("baseline", "rotary positions")}
+for k, (a, b) in longer.items(): print(f"{k:18s} positions 33-64: {a:.2f}   positions 65-128: {b:.2f} bits per character")
+#@end
+%%% md
+<details><summary>What we found</summary>
+
+The learned positions fail completely beyond position 64. That is no surprise: their vectors there still have their random start values. The rotary model does much better, but it does *not* pass the test: its loss rises by about half a bit. So the argument "scores depend only on distance, therefore any length works" has a gap. Distances above 64 never occurred in training either, and some of the rotation angles for these distances are new. In addition, the softmax now shares its weight among more tokens.
+
+This is the most instructive kind of result. The prediction was half right, and the half that failed taught us more. (What could you try? Forbid attention to more than 64 characters back, for example.)
+
+</details>
+
+## Stage 6. The test text, once
+
+Choose your best model by the *validation* results. Then measure it once on `test_ids`.
+%%% code
+#@slow
+#@blank
+# your final measurement here
+#@solution nohint
+winner = min(results, key=lambda k: results[k].mean()); final = bits(trained[winner], test_ids), bits(trained["baseline"], test_ids); print(f"chosen on the validation text: {winner}\ntest text: {final[0]:.3f} bits per character, baseline {final[1]:.3f}")
+#@end
+%%% md
+## Stage 7. Write it up
+
+One page, for a reader who has not seen your code:
+
+- The question, the model and the budget, in four sentences.
+- One figure or table with uncertainties.
+- One claim that your data support, and one that you *wanted* to make and cannot.
+- What would change if someone trained 100 times longer? Which of your results do you trust to survive, and why?
+
+**Going further.** Choose any change that interests you: tied input and output embeddings, dropout, more layers and a smaller $d$ with the same number of parameters, a different learning rate for each version (this one matters: a comparison at a learning rate tuned for only *one* of the versions is unfair). Or train on another text. The best projects answer a question that you really have.
