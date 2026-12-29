@@ -1,0 +1,336 @@
+%%% md
+# Lesson 8. PyTorch and the training loop
+
+**The question:** how is this done in practice?
+
+In Lesson 7 you wrote a program that differentiates. **PyTorch** is that program, made fast and convenient. This lesson is a short tour of its few essential parts, then the training loop that every later lesson uses, and then the silent mistakes that cost beginners days.
+
+**You need:** Lessons 3 and 7. Project 1 helps, because we return to the telescope data.
+
+**From last time.** Why does your `Tensor` use `+=` for the gradient, and what must you therefore do before each backward pass?
+
+<details><summary>Answer</summary>
+
+A value used in several places collects contributions from each. So old gradients must be cleared, or they are added to the new ones. PyTorch behaves in exactly the same way.
+
+</details>
+%%% code
+#@setup torch
+import time
+%%% md
+## 1. Tensors
+
+A PyTorch **tensor** is a NumPy array with two extras: it can record operations for differentiation, and it can live on a graphics processor. Shapes, indexing, broadcasting and `@` work as you know them. The main differences:
+
+| NumPy | PyTorch |
+|---|---|
+| `x.sum(axis=1, keepdims=True)` | `x.sum(dim=1, keepdim=True)` |
+| `np.array(...)`, 64-bit by default | `torch.tensor(...)`; networks use 32-bit |
+| `x.max(axis=1)` returns values | `x.max(dim=1)` returns `(values, indices)` |
+| `x.copy()` | `x.clone()` |
+
+`torch.from_numpy(a)` and `t.numpy()` convert. They *share memory*, so changing one changes the other.
+%%% code
+a = torch.tensor([[1., 2.], [3., 4.]])
+print(a.sum(dim=0), a @ a, a.dtype, a.shape, sep="\n")
+%%% md
+## 2. Automatic differentiation
+
+Mark a tensor with `requires_grad=True` and PyTorch records every operation on it, just like your `parents` and `backward_step`. Call `.backward()` on a single number, and the gradients appear in `.grad`. Here is the hand calculation of Lesson 7:
+%%% code
+w, b = torch.tensor(2., requires_grad=True), torch.tensor(1., requires_grad=True)
+L = (w*3 + b - 5)**2
+L.backward()
+print("dL/dw =", w.grad.item(), "  dL/db =", b.grad.item(), "   (by hand: 12 and 4)")
+%%% md
+Two tools control the recording. Inside `with torch.no_grad():` nothing is recorded: use it to change parameters and to evaluate. And `t.item()` turns a one-element tensor into an ordinary number, `t.detach()` gives a copy of the handle without its history.
+
+### Task 1. Gradient descent without deriving anything
+
+Minimize `f` starting from `x0`, using only `.backward()`. In each step: compute `f(x)`, go backward, change `x` inside `torch.no_grad()`, clear the gradient with `x.grad.zero_()`. Return the final `x`, detached.
+%%% code
+def minimize(f, x0, eta, steps):
+    x = x0.clone().requires_grad_(True)
+#@blank
+    # your code here (about 6 lines)
+    return None
+#@solution
+    for _ in range(steps):
+        f(x).backward()
+        with torch.no_grad():
+            x -= eta * x.grad
+        x.grad.zero_()
+    return x.detach()
+#@end
+%%% code
+# Check 1
+out = minimize(lambda x: ((x - torch.tensor([1., -2.]))**2).sum(), torch.zeros(2), 0.1, 200)
+assert out is not None, "minimize still returns None: write Task 1 first."
+assert torch.allclose(out, torch.tensor([1., -2.]), atol=1e-4), f"The minimum is at (1, -2), yours ends at {out}. Is the gradient cleared in every step?"
+one = minimize(lambda x: (x**2).sum(), torch.tensor([1.]), 0.1, 2); assert torch.allclose(one, torch.tensor([0.64])), "After two steps from 1 with rate 0.1 on x² it should be at 0.64."
+print("Task 1 is correct.")
+%%% md
+## 3. Models, losses, optimizers
+
+Writing out every weight matrix gets tedious. PyTorch offers building blocks.
+
+- **`nn.Module`**: an object that owns parameters. `nn.Linear(64, 50)` holds a weight matrix and a bias and computes $xW^\top+b$. You combine modules in a class with two methods: `__init__` creates the parts, `forward` says how data flows through them. Then `model(x)` runs it and `model.parameters()` lists all parameters.
+- **Loss functions**: `F.cross_entropy(scores, labels)` takes the raw **scores**, not probabilities. It applies the softmax itself.
+- **Optimizers**: `opt = torch.optim.SGD(model.parameters(), lr=0.1)`. Then `opt.step()` changes all parameters using their `.grad`, and `opt.zero_grad()` clears them.
+
+### Task 2. A network as a module
+
+A network with two hidden layers of `width` units and ReLU. Use `nn.Linear` three times. The output has shape `(n, n_out)`: scores, with no ReLU or softmax at the end.
+%%% code
+class MLP(nn.Module):                     # "multilayer perceptron", the traditional name
+    def __init__(self, n_in, width, n_out):
+        super().__init__()                # always the first line: it sets up the bookkeeping
+#@blank
+        # create three nn.Linear layers here, as self.something
+
+    def forward(self, x):
+        return None   # your code here
+#@solution
+        self.first = nn.Linear(n_in, width)
+        self.second = nn.Linear(width, width)
+        self.last = nn.Linear(width, n_out)
+
+    def forward(self, x):
+        x = F.relu(self.first(x))
+        x = F.relu(self.second(x))
+        return self.last(x)
+#@end
+%%% code
+# Check 2
+m = MLP(10, 32, 2); out = m(torch.randn(7, 10))
+assert out is not None, "MLP.forward still returns None: write Task 2 first."
+assert out.shape == (7, 2), f"For 7 inputs the output should be (7, 2), yours is {tuple(out.shape)}."
+count = sum(p.numel() for p in m.parameters())
+assert count == 10*32+32 + 32*32+32 + 32*2+2, f"It should have 1474 parameters, yours has {count}."
+big = m(100*torch.randn(500, 10)); assert (big < 0).any() and not torch.allclose(m(torch.ones(1, 10)*2) + m(torch.zeros(1, 10)), 2*m(torch.ones(1, 10))), "Is there a ReLU after each hidden layer, and none at the end?"
+print("Task 2 is correct.")
+%%% md
+## 4. The training loop
+
+The data: the telescope events of Project 1, standardized with the *training* statistics.
+%%% code
+import pandas as pd
+table = pd.read_csv("../data/magic_telescope.csv.gz").drop_duplicates()
+X_all, y_all = table.iloc[:, :10].to_numpy(np.float32), (table["class"] == "gamma").to_numpy().astype(np.int64)
+order = rng.permutation(len(y_all)); cut1, cut2 = int(0.6*len(order)), int(0.8*len(order))
+train, val = order[:cut1], order[cut1:cut2]                       # the last 20% stays untouched
+mean, std = X_all[train].mean(axis=0), X_all[train].std(axis=0)
+X = torch.from_numpy((X_all - mean) / std); y = torch.from_numpy(y_all)
+X_train, y_train, X_val, y_val = X[train], y[train], X[val], y[val]
+print(X_train.shape, X_train.dtype, y_train.dtype)
+%%% md
+Every training loop in this course has the same skeleton:
+
+```
+for epoch in range(epochs):
+    model.train()                          # training mode
+    for each minibatch (xb, yb):
+        loss = loss_function(model(xb), yb)    # 1. forward
+        opt.zero_grad()                        # 2. clear old gradients
+        loss.backward()                        # 3. backward
+        opt.step()                             # 4. change the parameters
+    model.eval()                           # evaluation mode
+    with torch.no_grad():
+        measure the loss on validation data
+```
+
+`train()` and `eval()` matter for layers that behave differently in the two situations (dropout and batch normalization, Lessons 9 and 12). Get used to them now.
+
+### Task 3. One epoch
+
+Go once through the data in random minibatches. `torch.randperm(n).split(batch)` gives a random order cut into pieces. Return the average training loss over the epoch as an ordinary number: use `loss.item()`.
+%%% code
+def train_one_epoch(model, opt, X, y, batch=128):
+    model.train(); losses = []
+#@blank
+    # your code here (about 6 lines)
+    return None
+#@solution
+    for idx in torch.randperm(len(y)).split(batch):
+        loss = F.cross_entropy(model(X[idx]), y[idx])
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+    return np.mean(losses)
+#@end
+
+def evaluate(model, X, y):
+    """Loss and accuracy, without recording gradients."""
+    model.eval()
+    with torch.no_grad():
+        scores = model(X)
+        return F.cross_entropy(scores, y).item(), (scores.argmax(dim=1) == y).float().mean().item()
+%%% code
+# Check 3
+torch.manual_seed(1); m = nn.Linear(2, 2); o = torch.optim.SGD(m.parameters(), lr=0.5)
+xt = torch.randn(300, 2); yt = (xt[:, 0] > 0).long(); first = train_one_epoch(m, o, xt, yt, 50)
+assert first is not None, "train_one_epoch still returns None: write Task 3 first."
+assert isinstance(first, float), "Return an ordinary number: collect loss.item(), then average."
+for _ in range(10): last = train_one_epoch(m, o, xt, yt, 50)
+assert last < 0.25 and evaluate(m, xt, yt)[1] > 0.97, f"After 11 epochs on an easy problem the loss should be below 0.25, yours is {last:.2f}."
+gsum = sum(p.grad.abs().sum().item() for p in m.parameters()); loss = F.cross_entropy(m(xt), yt); m.zero_grad(); loss.backward()
+assert gsum < 3*max(sum(p.grad.abs().sum().item() for p in m.parameters()), 0.2), "Gradients seem to pile up: is opt.zero_grad() called in every step?"
+print("Task 3 is correct.")
+%%% md
+Now the full loop with **early stopping** (Lesson 4): keep a copy of the parameters from the best epoch so far. `state_dict()` returns all parameters by name.
+%%% code
+def fit(model, opt, epochs, X_train=X_train, y_train=y_train, batch=128):
+    history, best = [], (np.inf, None)
+    for epoch in range(epochs):
+        tr = train_one_epoch(model, opt, X_train, y_train, batch)
+        va, acc = evaluate(model, X_val, y_val); history.append((tr, va, acc))
+        if va < best[0]: best = (va, {k: v.clone() for k, v in model.state_dict().items()})
+    model.load_state_dict(best[1])                              # go back to the best epoch
+    return np.array(history)
+
+torch.manual_seed(SEED); model = MLP(10, 128, 2); start = time.time()
+history = fit(model, torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9), epochs=60)
+best_epoch = history[:, 1].argmin()
+print(f"{time.time()-start:.0f} s.   best epoch {best_epoch}: validation loss {history[best_epoch, 1]:.3f}, accuracy {100*history[best_epoch, 2]:.1f}%")
+
+fig, ax = plt.subplots(figsize=(6.3, 3.2)); ax.plot(history[:, 0], color=ORANGE, label="training"); ax.plot(history[:, 1], color=BLUE, label="validation")
+ax.axvline(best_epoch, color=GREY, lw=1, ls="--"); ax.set_xlabel("epoch"); ax.set_ylabel("cross-entropy"); ax.legend(); plt.tight_layout(); plt.show()
+%%% md
+You know every part of this picture: the training loss keeps falling, the validation loss stops falling and turns up, and early stopping picks the bottom.
+
+How does it compare with Project 1? Use the efficiency at 5% background, and boosted trees trained on the same events.
+%%% code
+from sklearn.ensemble import HistGradientBoostingClassifier
+def efficiency_at(scores, y, alpha): return np.mean(scores[y == 1] > np.quantile(scores[y == 0], 1 - alpha))
+
+with torch.no_grad(): net_score = F.softmax(model(X_val), dim=1)[:, 1].numpy()
+tree = HistGradientBoostingClassifier(max_leaf_nodes=31, learning_rate=0.05, max_iter=300, early_stopping=True, random_state=SEED).fit(X_train.numpy(), y_train.numpy())
+tree_score = tree.predict_proba(X_val.numpy())[:, 1]; compare = {}
+for name, s in (("network", net_score), ("boosted trees", tree_score), ("average of both", (net_score + tree_score)/2)):
+    compare[name] = efficiency_at(s, y_val.numpy(), 0.05); print(f"{name:16s} efficiency at 5% background {100*compare[name]:.1f}%   accuracy {100*np.mean((s > 0.5) == y_val.numpy()):.1f}%")
+%%% md
+About the same. On tables of a few well-chosen quantities, networks rarely beat boosted trees by much. Networks win where the inputs are raw and structured: images, text, point clouds. The next lessons go there.
+
+## 5. Saving, loading, repeating
+
+- **Save the parameters, not the object:** `torch.save(model.state_dict(), "model.pt")`. To load, create the model with the same code and call `model.load_state_dict(torch.load("model.pt"))`. Save the standardization `mean` and `std` too: without them the model is useless.
+- **Fix the random seeds** with `torch.manual_seed` and NumPy's generator. Results then repeat on the same machine and version, up to tiny rounding differences.
+- **But one seed is one sample.** Before you believe that a change helps, run several seeds of both versions. We look at the spread now.
+%%% code
+#@slow
+finals = []
+for s in range(5):
+    torch.manual_seed(s); m = MLP(10, 128, 2); h = fit(m, torch.optim.SGD(m.parameters(), lr=0.1, momentum=0.9), epochs=25); finals.append(h[:, 1].min())
+print("best validation loss for 5 seeds:", np.round(finals, 4), f"   spread {np.std(finals):.4f}")
+%%% md
+An "improvement" smaller than this spread is not evidence of anything.
+
+## 6. Where it breaks: errors that raise no error
+
+The worst bugs let the program run. Three classics. **For each, predict what goes wrong before reading on.**
+
+**A. Softmax twice.** The model ends with `F.softmax`, and then `F.cross_entropy` applies another one.
+
+**B. A shape that broadcasts.** For regression, the model returns `(n, 1)` and the target has shape `(n,)`. You compute `((pred - target)**2).mean()`.
+
+**C. No `zero_grad`.**
+%%% code
+class SoftmaxTwice(MLP):
+    def forward(self, x): return F.softmax(super().forward(x), dim=1)
+
+torch.manual_seed(0); good, bad = MLP(10, 64, 2), SoftmaxTwice(10, 64, 2); bad.load_state_dict(good.state_dict())
+for m in (good, bad): fit(m, torch.optim.SGD(m.parameters(), lr=0.1, momentum=0.9), epochs=10)
+bug_a = [evaluate(m, X_val, y_val) for m in (good, bad)]
+print(f"A. correct: loss {bug_a[0][0]:.3f}, accuracy {100*bug_a[0][1]:.1f}%.   softmax twice: loss {bug_a[1][0]:.3f}, accuracy {100*bug_a[1][1]:.1f}%")
+
+xr = torch.randn(200, 1); target = 3*xr[:, 0] + 1
+def regression(fix):
+    m = nn.Linear(1, 1); o = torch.optim.SGD(m.parameters(), lr=0.1)
+    for _ in range(300):
+        pred = m(xr); pred = pred[:, 0] if fix else pred
+        loss = ((pred - target)**2).mean(); o.zero_grad(); loss.backward(); o.step()
+    return m.weight.item(), m.bias.item(), loss.item()
+bug_b = regression(True), regression(False)
+print(f"B. truth: slope 3, intercept 1.   correct shapes: {bug_b[0][0]:.2f}, {bug_b[0][1]:.2f}   (n,1) minus (n,): {bug_b[1][0]:.2f}, {bug_b[1][1]:.2f}   shape of the difference: {tuple((m_ := torch.zeros(200, 1) - target).shape)}")
+%%% md
+**A** trains and even reaches a similar accuracy, which is what makes it dangerous. But the second softmax receives numbers between 0 and 1, so the most extreme probability it can state for two classes is $e/(e+1)=0.73$. The loss cannot go below $\ln(1+e^{-1})=0.31$, and the probabilities are meaningless.
+
+**B** is the trap from the NumPy warm-up. `(n, 1) - (n,)` broadcasts to `(n, n)`: every prediction is compared with *every* target. The best answer to that question is the average target, for every input. So the slope goes to zero. A warning appears if you use `F.mse_loss`, but not with hand-written code.
+
+**C** you analysed in Lesson 7.
+
+**Habits that catch these:** print shapes once, check that the starting loss is $\ln(\text{number of classes})$, and make sure the model can memorize ten examples. Lesson 10 turns this into a procedure.
+
+## 7. Check yourself
+
+**1.** Why is `model.eval()` not enough to stop gradient recording, and `torch.no_grad()` not enough to evaluate correctly?
+
+<details><summary>Answer</summary>
+
+They do different jobs. `eval()` switches the behaviour of certain layers (dropout off, batch normalization uses stored averages). `no_grad()` stops the recording, which saves memory and time. For evaluation you want both.
+
+</details>
+
+<br>
+
+**2.** You collect `losses.append(loss)` instead of `losses.append(loss.item())`. What happens in a long run?
+
+<details><summary>Answer</summary>
+
+Each `loss` tensor is still attached to its recorded computation, so PyTorch may keep it alive, and the memory use grows step by step.
+
+</details>
+
+<br>
+
+**3.** Which of these belongs in the saved file: parameters, the standardization mean, the validation set, the learning rate?
+
+<details><summary>Answer</summary>
+
+Parameters and the standardization are needed to *use* the model. The learning rate and the random seed are needed to *repeat* the training, so note them as well. The validation set does not belong there, but record how it was chosen.
+
+</details>
+
+<br>
+
+**4.** Why does `F.cross_entropy` want scores and not probabilities?
+
+<details><summary>Answer</summary>
+
+Numerical safety. From scores it computes $-z_y+\ln\sum_ke^{z_k}$ directly, with the largest score subtracted first. A probability can underflow to 0, and then its logarithm is $-\infty$.
+
+</details>
+
+<br>
+
+**5.** Your loss is `nan` after 30 steps. Name two likely causes.
+
+<details><summary>Answer</summary>
+
+A learning rate that is too high (Lesson 3: beyond the stability limit the parameters explode), or an invalid operation such as `log(0)`, `0/0` or a missing value in the data. Lower the rate tenfold, and check the inputs with `torch.isfinite(X).all()`.
+
+</details>
+
+<br>
+
+## 8. What to take away
+
+1. PyTorch = arrays + recorded operations + a backward sweep.
+2. The loop: forward, zero_grad, backward, step. Then evaluate in `eval()` mode without gradients.
+3. Keep the parameters of the best validation epoch.
+4. One seed is one sample. Know the spread before you claim an improvement.
+5. The dangerous bugs are silent. Check shapes, the starting loss, and that the model can memorize a few examples.
+
+**The same ground, explained by others**
+- The official tutorial "Learn the Basics" on pytorch.org. Save the pages before you go offline.
+
+**Next:** we used `momentum=0.9` without asking what it does. Lesson 9 explains the machinery that makes deep networks trainable.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
