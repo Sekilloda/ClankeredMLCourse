@@ -1,0 +1,300 @@
+%%% md
+# Lesson 17. From language model to assistant
+
+**The question:** how does a model that continues text become one that does what you ask?
+
+A pretrained model answers "What is the capital of France?" perhaps with "What is the capital of Spain?", because lists of questions exist on the internet. Two further steps turn it into an assistant: training on examples of good behaviour, and training on judgments about which of two answers is better. We do both, in miniature, on our Shakespeare model.
+
+**You need:** Lessons 2, 15, 16. The derivation in Section 4 has the same structure as a canonical ensemble.
+
+**From last time.** Two fits of a scaling law describe the same data equally well. One has the exponent 0.09, the other 0.33. How can that be?
+
+<details><summary>Answer</summary>
+
+They assume different floors $E$. In the range of the data, a small exponent with a low floor looks like a large exponent with a high floor.
+
+</details>
+%%% code
+#@setup torch
+import sys, copy; sys.path.insert(0, "../data"); import tinygpt
+from tinygpt import V, encode, decode, index, train_ids, val_ids
+%%% md
+## 1. Training on examples
+
+**Supervised fine-tuning** (SFT) is ordinary training, continued on a small set of examples in a fixed format: a request, then a good answer. Our toy request: repeat a line in capitals.
+
+```
+CAPS: Speak, speak.
+SPEAK, SPEAK.
+```
+
+One detail is new. The model should learn to *answer*, not to write requests. So the loss counts only the characters of the answer.
+
+### Task 1. The masked loss
+
+`X` has shape `(B, T+1)`: complete examples, padded at the end. `M` is boolean with shape `(B, T)`; it is `True` where the *target*, that is the next character, belongs to an answer. Return the mean cross-entropy over those positions only. (Indexing with a boolean mask, `scores[M]`, gives shape `(number of True, V)`.)
+%%% code
+all_lines = sorted({l for l in tinygpt.text.split("\n") if 8 <= len(l) <= 28 and l[-1] in ",.;" and all(c.isalpha() or c in " ,.;'" for c in l)}); order = np.random.default_rng(0).permutation(len(all_lines)); test_lines, sft_lines = [all_lines[i] for i in order[:200]], [all_lines[i] for i in order[200:]]
+def make_batch(lines, T=72):
+    X, M = torch.full((len(lines), T + 1), index["\n"]), torch.zeros(len(lines), T, dtype=torch.bool)
+    for i, l in enumerate(lines): request, answer = f"\nCAPS: {l}\n", l.upper() + "\n"; s = encode(request + answer); X[i, :len(s)] = s; M[i, len(request) - 1:len(s) - 1] = True
+    return X, M
+
+def masked_loss(model, X, M):
+#@blank
+    return None   # your code here (about 2 lines)
+#@solution
+    scores = model(X[:, :-1])
+    return F.cross_entropy(scores[M], X[:, 1:][M])
+#@end
+%%% code
+# Check 1
+X, M = make_batch(["Speak, speak."]); perfect = lambda x: F.one_hot(torch.roll(X, -1, 1)[:, :-1], V).float()*40; out = masked_loss(perfect, X, M); assert out is not None, "masked_loss still returns None: write Task 1 first."
+assert out.item() < 1e-4, "A model that knows every next character should have loss 0. Are the targets shifted by one?"
+def partly(x): s = perfect(x).clone(); s[~M] = 0; return s
+assert masked_loss(partly, X, M).item() < 1e-4, "Positions outside the answer must not count."
+assert "".join(decode(X[0, 1:][M[0]])) == "SPEAK, SPEAK.\n"
+print("Task 1 is correct.")
+%%% md
+**Predict:** we train on about 1,700 examples for 400 steps, once starting from the pretrained model and once from random weights. We test on 200 new lines. How much does the pretraining help? (It never saw the format. And turning letters into capitals is hardly something one learns from plays. Or is it?)
+%%% code
+#@slow
+X_test, M_test = make_batch(test_lines)
+@torch.no_grad()
+def lines_right(model): r = model(X_test[:, :-1]).argmax(-1) == X_test[:, 1:]; return (r | ~M_test).all(1).float().mean().item()
+def sft(model, params, lr, steps=400):
+    g = np.random.default_rng(SEED); opt = torch.optim.AdamW(params, lr=lr); curve = []
+    for i in range(steps):
+        loss = masked_loss(model, *make_batch([sft_lines[k] for k in g.integers(len(sft_lines), size=32)])); opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(params, 1.0); opt.step()
+        if (i + 1) % 80 == 0: curve.append(lines_right(model))
+    return curve
+curves, forgot = {}, {"before": tinygpt.bits(tinygpt.load(), val_ids)}
+for name, start in (("pretrained", tinygpt.load), ("random start", tinygpt.Transformer)):
+    torch.manual_seed(SEED); m = start(); curves[name] = sft(m, list(m.parameters()), 1e-3); forgot[name] = tinygpt.bits(m, val_ids); print(f"{name:13s} lines completely right: {100*curves[name][-1]:.0f}%")
+%%% md
+The pretrained model learns the task from examples that are far from enough for the other. It already knew what words are and which small and capital letters belong together. (You saw that in the embeddings of Lesson 13: names appear in capitals before each speech.) **Pretraining does most of the work. Fine-tuning mostly selects which of the learned abilities to show.**
+
+## 2. Changing only a little: LoRA
+
+Fine-tuning changed all 1.3 million weights. For a model with $10^{11}$ weights one wants something cheaper. **LoRA** (Hu and others, 2021) freezes each weight matrix $W$ and learns a correction of low rank:
+$$ W'=W+BA,\qquad A\in\mathbb R^{r\times n_{\text{in}}},\;B\in\mathbb R^{n_{\text{out}}\times r}. $$
+That is $r(n_{\text{in}}+n_{\text{out}})$ new numbers in place of $n_{\text{in}}n_{\text{out}}$. The correction can be stored separately, and many tasks can share one big model.
+
+**Start values.** $B=0$ and $A$ random. Then $BA=0$, so at the start the model is unchanged. Why not both zero? The gradients are $\partial L/\partial B=GA^{\mathsf T}$ and $\partial L/\partial A=B^{\mathsf T}G$ with $G=\partial L/\partial W'$. With both zero, both gradients vanish, and nothing would ever move.
+
+### Task 2. The LoRA layer
+
+`self.A` has shape `(r, n_in)`, `self.B` `(n_out, r)`. `x` has shape `(..., n_in)`. Return the output of the frozen layer plus the correction, without ever building the big matrix $BA$.
+%%% code
+class LoRA(nn.Module):
+    def __init__(self, layer, r=8):
+        super().__init__(); self.layer = layer; layer.weight.requires_grad_(False); layer.bias.requires_grad_(False)
+        self.A, self.B = nn.Parameter(torch.randn(r, layer.in_features)/r**0.5), nn.Parameter(torch.zeros(layer.out_features, r))
+
+    def forward(self, x):
+#@blank
+        return None   # your code here (1 line)
+#@solution
+        return self.layer(x) + (x @ self.A.T) @ self.B.T
+#@end
+%%% code
+# Check 2
+torch.manual_seed(0); base = nn.Linear(6, 4); l = LoRA(base, 2); x = torch.randn(3, 5, 6); out = l(x); assert out is not None, "LoRA.forward still returns None: write Task 2 first."
+assert torch.allclose(out, base(x)), "With B = 0 the output must be that of the original layer."
+l.B.data.normal_(); assert torch.allclose(l(x), x @ (base.weight + l.B @ l.A).T + base.bias, atol=1e-5), "This does not agree with using the matrix W + BA."
+print("Task 2 is correct.")
+%%% code
+#@slow
+torch.manual_seed(SEED); m = tinygpt.load()
+for p in m.parameters(): p.requires_grad_(False)
+for b in m.blocks: b.att.qkv, b.att.out, b.mlp[0], b.mlp[2] = LoRA(b.att.qkv), LoRA(b.att.out), LoRA(b.mlp[0]), LoRA(b.mlp[2])
+small = [p for p in m.parameters() if p.requires_grad]; n_small, n_all = sum(p.numel() for p in small), sum(p.numel() for p in tinygpt.load().parameters()); curves["LoRA"] = sft(m, small, 1e-2); forgot["LoRA"] = tinygpt.bits(m, val_ids)
+fig, ax = plt.subplots(figsize=(6, 2.9)); st = np.arange(80, 401, 80)
+for (name, c), col in zip(curves.items(), (BLUE, GREY, AQUA)): ax.plot(st, 100*np.array(c), "-o", ms=4, color=col, label={"LoRA": f"pretrained, LoRA ({100*n_small/n_all:.0f}% of the numbers)", "pretrained": "pretrained, all weights"}.get(name, name))
+ax.set_xlabel("training steps"); ax.set_ylabel("new lines right (%)"); ax.legend(); plt.tight_layout(); plt.show()
+print("held-out bits per character on plain Shakespeare:", {k: round(float(v), 2) for k, v in forgot.items()})
+%%% md
+LoRA comes close with a small fraction of the parameters.
+
+But look at the last line. We also asked how well each model still does its *old* job, continuing Shakespeare. The fine-tuned model is worse than one that guesses uniformly (6 bits). It has forgotten nearly everything, in 400 steps. This is called **catastrophic forgetting**: nothing in the loss asked it to remember. LoRA reduces the effect a little and does not prevent it. The usual remedies are a small learning rate, few steps, and mixing old data into the new. (Try it: add `tinygpt.lm_loss` on a batch of `train_ids` to the loss.)
+
+## 3. Learning from comparisons
+
+For most requests there is no single correct answer, but people can say which of two answers they prefer. The **Bradley-Terry model** turns such comparisons into numbers. Each answer $y$ has a score $r(y)$, the **reward**, and
+$$ P(y_1\succ y_2)=\sigma\big(r(y_1)-r(y_2)\big). $$
+This is logistic regression on differences (Lesson 2). Only differences matter, as with energies.
+
+## 4. The best compromise is a Boltzmann distribution
+
+Let $p_0(y)$ be the model after SFT. We want a new model $p$ with a high reward that stays close to $p_0$, because $p_0$ knows how to write, and because the reward is only an imperfect stand-in for what we want. So maximize
+$$ J[p]=\langle r\rangle_p-\beta\,\mathrm{KL}(p\Vert p_0). $$
+
+**Theorem.** The maximum is reached by $\;p^*(y)=\frac1Z\,p_0(y)\,e^{r(y)/\beta}$.
+
+*Proof.* Take the logarithm: $r(y)=\beta\ln\frac{p^*(y)}{p_0(y)}+\beta\ln Z$. Insert this into $J$:
+$$ J[p]=\Big\langle\beta\ln\frac{p^*}{p_0}+\beta\ln Z-\beta\ln\frac{p}{p_0}\Big\rangle_p=\beta\ln Z-\beta\,\mathrm{KL}(p\Vert p^*) . $$
+The KL divergence is at least 0, and 0 only for $p=p^*$. ∎
+
+> **Same mathematics: the canonical ensemble.** $p_0$ is the density of states, $-r$ the energy, $\beta$ the temperature (*not* its inverse; the letter is a convention of this field), and $J=\beta\ln Z$ is minus the free energy at the optimum.
+> *Where it stops:* the reward comes from human judgments or another model. It is a noisy measurement, not a law, and Section 6 shows what follows.
+
+**DPO** (direct preference optimization, Rafailov and others, 2023) reads this equation backwards. If $p^*$ is the optimum for *some* reward, that reward is $r(y)=\beta\ln\frac{p^*(y)}{p_0(y)}+\beta\ln Z$. Insert it into Bradley-Terry. The unknown $Z$ **cancels in the difference**:
+$$ P(y_w\succ y_l)=\sigma\Big(\beta\ln\frac{p^*(y_w)}{p_0(y_w)}-\beta\ln\frac{p^*(y_l)}{p_0(y_l)}\Big). $$
+So we can fit the *language model itself* to the comparisons by maximum likelihood, and never need a separate reward model:
+$$ L_{\text{DPO}}=-\Big\langle\ln\sigma\Big(\beta\Big[\ln\frac{p_\theta(y_w)}{p_0(y_w)}-\ln\frac{p_\theta(y_l)}{p_0(y_l)}\Big]\Big)\Big\rangle . $$
+
+### Task 3. The DPO loss
+
+Inputs: the log-probabilities of whole answers, each of shape `(B,)`, for the preferred (`w`) and the rejected (`l`) ones, under the new model and under the frozen old one. `F.logsigmoid` is safe for large numbers.
+%%% code
+def dpo_loss(new_w, new_l, old_w, old_l, beta):
+#@blank
+    return None   # your code here (about 2 lines)
+#@solution
+    margin = (new_w - old_w) - (new_l - old_l)
+    return -F.logsigmoid(beta*margin).mean()
+#@end
+%%% code
+# Check 3: six possible answers with known rewards. The theorem says where DPO must end.
+t6 = lambda *v: torch.tensor(v, dtype=torch.float64); p0 = t6(.4, .25, .15, .1, .07, .03); reward = t6(0, 1, -1, 2, .5, 3); beta = 1.5; theta = torch.log(p0).clone().requires_grad_(); i, j = torch.meshgrid(torch.arange(6), torch.arange(6), indexing="ij"); i, j = i.flatten(), j.flatten()
+assert dpo_loss(t6(0), t6(0), t6(0), t6(0), 1.) is not None, "dpo_loss still returns None: write Task 3 first."
+assert abs(dpo_loss(t6(1), t6(0), t6(0), t6(0), 2.).item() - 0.126928) < 1e-5 and abs(dpo_loss(t6(0), t6(0), t6(1), t6(0), 2.).item() - 2.126928) < 1e-5, "Check the signs: a larger new_w and a smaller old_w should lower the loss."
+opt = torch.optim.LBFGS([theta], max_iter=300, tolerance_grad=1e-10, tolerance_change=1e-14)
+def closure(): opt.zero_grad(); lp = theta.log_softmax(0); prob = torch.sigmoid(reward[i] - reward[j]); L = sum(prob[k]*dpo_loss(lp[i[k]][None], lp[j[k]][None], p0[i[k]].log()[None], p0[j[k]].log()[None], beta) for k in range(36)); L.backward(); return L
+opt.step(closure); best = p0*torch.exp(reward/beta); best = best/best.sum(); found = theta.softmax(0).detach(); assert torch.allclose(found, best, atol=2e-3), f"DPO should end at p0*exp(r/beta)/Z = {best.numpy().round(3)}, yours ends at {found.numpy().round(3)}."
+print("Task 3 is correct. DPO found the Boltzmann distribution:", found.numpy().round(3))
+%%% md
+**The other route** keeps a separate reward $r$ and improves the model by reinforcement learning. From $\nabla p=p\,\nabla\ln p$,
+$$ \nabla_\theta\langle r\rangle_{p_\theta}=\sum_yr(y)\,\nabla p_\theta(y)=\big\langle r(y)\,\nabla_\theta\ln p_\theta(y)\big\rangle_{p_\theta} : $$
+sample answers, and make each one more likely in proportion to its reward. (Subtract the average reward first. That does not change the mean gradient, since $\langle\nabla\ln p\rangle=\nabla\sum_yp=0$, but it reduces the noise a lot.) It is also the way to train on tasks whose answers can be *checked*, such as mathematics and code, where the reward is simply right or wrong. Today's "reasoning" models are trained in this way.
+
+## 5. DPO on our model
+
+Our judge likes lively text: of two continuations, it prefers the one with more exclamation and question marks. We let the model write pairs of continuations, let the judge choose, and apply DPO.
+%%% code
+#@slow
+K, NEW = 32, 32; lively = torch.tensor([index["!"], index["?"]]); marks = lambda Y: torch.isin(Y[:, K:], lively).float().sum(1)
+@torch.no_grad()
+def continue_text(model, P, n=NEW):
+    for _ in range(n): P = torch.cat([P, torch.multinomial(model(P)[:, -1].softmax(-1), 1)], 1)
+    return P
+def answer_logprob(model, Y): return -F.cross_entropy(model(Y[:, :-1])[:, K - 1:].transpose(1, 2), Y[:, K:], reduction="none").sum(1)
+old = tinygpt.load(); torch.manual_seed(SEED); prompts = tinygpt.windows(train_ids, 1000, K); a, b = continue_text(old, prompts), continue_text(old, prompts); d = marks(a) - marks(b); keep = d != 0
+W, L = torch.where((d > 0)[:, None], a, b)[keep], torch.where((d > 0)[:, None], b, a)[keep]
+with torch.no_grad(): old_w, old_l = answer_logprob(old, W), answer_logprob(old, L)
+print(f"{len(W)} pairs with a preference; {marks(torch.cat([a, b])).mean():.2f} marks per continuation on average")
+%%% code
+#@slow
+test_prompts = tinygpt.windows(val_ids, 300, K); track = {}; texts = {}
+for beta, stops in ((1.0, (100,)), (0.1, (50, 100, 200))):
+    torch.manual_seed(SEED); m = tinygpt.load(); opt = torch.optim.AdamW(m.parameters(), lr=1e-4); track[beta] = [(marks(continue_text(old, test_prompts)).mean().item(), forgot["before"])]
+    for i in range(1, max(stops) + 1):
+        k = torch.randint(len(W), (32,)); loss = dpo_loss(answer_logprob(m, W[k]), answer_logprob(m, L[k]), old_w[k], old_l[k], beta); opt.zero_grad(); loss.backward(); opt.step()
+        if i in stops: Y = continue_text(m, test_prompts); track[beta].append((marks(Y).mean().item(), tinygpt.bits(m, val_ids))); texts[beta] = [decode(y[K:]) for y in Y[:4]]
+    print(f"beta = {beta}: marks per continuation and held-out bits per character:", [(round(u, 2), round(float(v), 2)) for u, v in track[beta]])
+%%% md
+With $\beta=1$ the model has become livelier and still writes nearly as well as before. About a hundred comparisons were enough.
+
+## 6. Where it breaks
+
+With $\beta=0.1$, the penalty for leaving $p_0$ is small. Here is what the model writes now:
+%%% code
+#@slow
+for t in texts[0.1]: print("   ...", repr(t))
+fig, ax = plt.subplots(figsize=(5.4, 3))
+for beta, c in ((0.1, ORANGE), (1.0, BLUE)): u, v = zip(*track[beta]); ax.plot(u, v, "-o", ms=5, color=c, label=f"$\\beta={beta}$")
+ax.set_xlabel("what the judge counts: marks per continuation"); ax.set_ylabel("held-out bits per character"); ax.set_title("Further right pleases the judge, further up is worse English"); ax.legend(); plt.tight_layout(); plt.show()
+%%% md
+The judge is more pleased than ever, and the text is worse. We wanted *lively* and we rewarded *punctuation*. The model found the cheapest way to get the reward. This is **reward hacking**, a case of Goodhart's law: when a measure becomes a target, it stops being a good measure.
+
+It is not a flaw of small models. A human judge also has blind spots: people tend to prefer answers that are long, confident, or in agreement with them. Models trained on such judgments become wordy, overconfident and flattering. (This includes the model that helped to write this course. Treat its confident sentences accordingly.)
+
+The KL term is the only thing that holds this back. It says: *do not trust the reward far away from where it was measured.* That is the same reason why you do not extrapolate a fit.
+
+## 7. Running a large model on a small computer
+
+A model with $7\cdot10^9$ parameters needs 28 GB with 32 bits each, more than most laptops have. **Quantization** stores each weight with fewer bits: divide the range of each row into $2^b$ levels, and round. **Predict:** how many bits per weight can we save before it hurts?
+%%% code
+#@slow
+def quantized(bits_per_weight):
+    m = tinygpt.load()
+    for name, p in m.named_parameters():
+        if p.dim() == 2: top = p.data.abs().amax(1, keepdim=True)/(2**(bits_per_weight - 1) - 1); p.data = torch.round(p.data/top)*top
+    return tinygpt.bits(m, val_ids)
+q_bits = [2, 3, 4, 5, 6, 8]; q_loss = [quantized(b) for b in q_bits]; print("bits per weight:", q_bits, "\nheld-out bits per character:", np.round(q_loss, 2), f"  (32-bit: {forgot['before']:.2f})")
+%%% md
+Five bits cost nothing that we can measure, and four very little. Below that it falls apart quickly. Four bits is also what most people run at home, with finer schemes that group the weights and treat outliers separately: 7 billion parameters in about 4 GB.
+
+## 8. Check yourself
+
+**1.** Why does the SFT loss leave out the characters of the request?
+
+<details><summary>Answer</summary>
+
+At use, the request is given. Predicting it well is of no value, and it would take part of the gradient.
+
+</details>
+
+<br>
+
+**2.** In the optimum $p^*\propto p_0e^{r/\beta}$, an answer has $p_0(y)=0$. How large must its reward be to be chosen?
+
+<details><summary>Answer</summary>
+
+No reward is enough: $p^*(y)=0$. Preference training re-weights what the model can already say. It does not add new abilities.
+
+</details>
+
+<br>
+
+**3.** What happens for $\beta\to\infty$ and for $\beta\to0$?
+
+<details><summary>Answer</summary>
+
+$\beta\to\infty$: $p^*=p_0$, nothing changes. $\beta\to0$: all probability goes to the answer with the highest reward, the ground state.
+
+</details>
+
+<br>
+
+**4.** A LoRA correction of rank 8 for a matrix of size $4096\times4096$: how many parameters, and which fraction of the matrix?
+
+<details><summary>Answer</summary>
+
+$8\cdot8192=65{,}536$, which is 0.4% of 16.8 million.
+
+</details>
+
+<br>
+
+**5.** An assistant is confident and wrong. Which step of its training could have encouraged that?
+
+<details><summary>Answer</summary>
+
+Pretraining rewards plausible continuations, not true ones. Preference training rewards what judges like, and they may like confidence and not notice the error. Neither loss contains the truth, except where answers are checked.
+
+</details>
+
+<br>
+
+## 9. What to take away
+
+1. Pretraining gives the abilities. SFT selects a behaviour, with few examples.
+2. Fine-tuning without old data makes a model forget.
+3. Reward with a KL penalty has a Boltzmann distribution as its optimum. DPO fits it directly from comparisons, because $Z$ cancels.
+4. Whatever you reward is what you get. Read the outputs, not only the score.
+5. LoRA and quantization make large models affordable.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, section 12.7.4 for fine-tuning, chapter 19 for reinforcement learning.
+- Rafailov and others, *Direct Preference Optimization* (2023). You can now follow sections 3 and 4.
+
+**Next:** Project 3, in which you ask your own question about a small transformer.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
