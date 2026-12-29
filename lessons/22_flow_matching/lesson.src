@@ -1,0 +1,260 @@
+%%% md
+# Lesson 22. Flow matching and guidance
+
+**The question:** can we go from noise to data without randomness, in few steps, and tell the model what to draw?
+
+Lesson 20 had a deterministic map with an expensive restriction on its layers. Lesson 21 had a simple loss, but random and slow sampling. **Flow matching** combines the good halves: a simple squared error, and sampling by solving an ordinary differential equation.
+
+**You need:** Lessons 20 and 21.
+
+**From last time.** What does a diffusion model produce if it minimizes its training loss *perfectly*?
+
+<details><summary>Answer</summary>
+
+Copies of the training images. New images exist only because the network does not reach the minimum.
+
+</details>
+%%% code
+#@setup torch
+%%% md
+## 1. Moving probability like a fluid
+
+Let every point move with a velocity field, $\dot x=u_t(x)$, and let $p_t$ be the density of the points. Probability is conserved, so it obeys the **continuity equation**, as mass does in a fluid:
+$$ \partial_tp_t=-\nabla\!\cdot(p_t\,u_t). $$
+(It is the Fokker-Planck equation of Lesson 21 without the noise term.)
+
+**Diffusion without noise.** In the Fokker-Planck equation write the noise term as $\frac12g^2\nabla^2p=\nabla\!\cdot\big(\frac12g^2\,p\,\nabla\ln p\big)$. Then
+$$ \partial_tp=-\nabla\!\cdot(fp)+\tfrac12g^2\nabla^2p=-\nabla\!\cdot\Big(p\,\big[f-\tfrac12g^2\,\nabla\ln p\big]\Big). $$
+So the deterministic equation $\dot x=f-\frac12g^2\nabla\ln p_t(x)$ has the *same densities* $p_t$ at every time as the random process. The single paths are quite different. This is the noise-free version promised in Lesson 21, with half of the score term.
+
+Once we see this, we can forget about the diffusion process. All we need is *some* family of densities $p_t$ from noise to data, and *a* velocity field that produces it.
+
+## 2. Flow matching
+
+Take the simplest family. Draw noise $x_0\sim\mathcal N(0,I)$ and a data point $x_1$ independently, and connect them by a straight line:
+$$ x_t=(1-t)\,x_0+t\,x_1,\qquad\dot x_t=x_1-x_0 . $$
+**Careful:** time now runs from noise ($t=0$) to data ($t=1$), opposite to Lesson 21. Both conventions are common.
+
+Let $p_t$ be the density of $x_t$. At $t=1$ we don't know $x_1$, so we can't follow the lines. But:
+
+**Theorem** (Lipman and others, 2022; similar results by two other groups at the same time). The velocity field
+$$ u_t(x)=\mathbb E\big[x_1-x_0\mid x_t=x\big] $$
+generates the densities $p_t$: points that start as noise and follow $\dot x=u_t(x)$ have the density $p_t$ at every $t$, and end up distributed like the data.
+
+*Proof.* Take any smooth test function $\varphi$ that vanishes far away. By the chain rule, and then by averaging in two steps, first over everything that leads to the same $x_t$:
+$$ \frac{d}{dt}\int\varphi\,p_t\,dx=\frac d{dt}\mathbb E[\varphi(x_t)]=\mathbb E\big[\nabla\varphi(x_t)\cdot(x_1-x_0)\big]=\mathbb E\big[\nabla\varphi(x_t)\cdot u_t(x_t)\big]=\int\nabla\varphi\cdot u_t\,p_t\,dx=-\int\varphi\,\nabla\!\cdot(p_tu_t)\,dx . $$
+Since $\varphi$ is arbitrary, $\partial_tp_t=-\nabla\!\cdot(p_tu_t)$. This is the continuity equation for $u_t$. (If $u_t$ is smooth enough, its solution is unique.) ∎
+
+And $u_t$ is again a conditional mean, so a squared error learns it (Lesson 2):
+$$ L=\big\langle\lVert u_\theta(x_t,t)-(x_1-x_0)\rVert^2\big\rangle_{x_0,x_1,t} . $$
+
+### Task 1. The loss
+
+Draw `x0` (noise, like `x1`) and one `t` in $[0,1]$ per example, shape `(B, 1)`. `net(x_t, t, *cond)` returns the velocity; just pass `*cond` along. Return the mean squared error.
+%%% code
+def flow_loss(net, x1, *cond):
+#@blank
+    return None   # your code here (about 3 lines)
+#@solution
+    x0, t = torch.randn_like(x1), torch.rand(len(x1), 1)
+    x_t = (1 - t)*x0 + t*x1
+    return ((net(x_t, t, *cond) - (x1 - x0))**2).mean()
+#@end
+%%% code
+# Check 1: if all data sit at the point 2, then x_t = (1-t) x0 + 2t, so x1 - x0 = (2 - x_t)/(1 - t) is known exactly
+two = torch.full((5000, 3), 2.0); torch.manual_seed(0); out = flow_loss(lambda x, t: (2 - x)/(1 - t), two); assert out is not None, "flow_loss still returns None: write Task 1 first."
+assert out.item() < 1e-4, "For this data set the velocity is known exactly, and the loss should be 0. Check which end is noise."
+assert abs(flow_loss(lambda x, t: 0*x, two).item() - 5) < .2, "With velocity 0 the loss should be the mean of (2 - x0)^2, which is 5."
+seen = []; flow_loss(lambda x, t: seen.append(t) or x, two); assert seen[0].shape == (5000, 1) and seen[0].std() > .25, "Each example needs its own t."
+print("Task 1 is correct.")
+%%% md
+### Task 2. Solve the differential equation
+
+The simplest method, Euler: divide $[0,1]$ into `steps` equal pieces, and in each go $x\leftarrow x+\frac1{\text{steps}}\,u(x,t)$ with $t$ at the *beginning* of the piece. `u(x, t)` expects `t` of shape `(n, 1)`: use `torch.full((len(x), 1), i/steps)`.
+%%% code
+@torch.no_grad()
+def solve(u, x, steps):
+    for i in range(steps):
+#@blank
+        return None   # your code here (1 or 2 lines). Remove this return.
+#@solution
+        x = x + u(x, torch.full((len(x), 1), i/steps))/steps
+#@end
+    return x
+%%% code
+# Check 2
+out = solve(lambda x, t: 2*t, torch.zeros(3, 1), 4); assert out is not None, "solve still returns None: write Task 2 first."
+assert torch.allclose(out, torch.full((3, 1), .75)), "For u = 2t, Euler with 4 steps gives (0 + 0.5 + 1 + 1.5)/4 = 0.75."
+assert torch.allclose(solve(lambda x, t: x, torch.ones(3, 1), 1000), torch.full((3, 1), np.e), atol=2e-3), "For u = x you should get e."
+print("Task 2 is correct.")
+%%% md
+## 3. How many steps?
+
+**Predict:** the lines from $x_0$ to $x_1$ are straight. Is one Euler step enough? Where would all the samples land after one single step?
+%%% code
+#@slow
+class Velocity(nn.Module):
+    def __init__(self, d, h=128, classes=0):
+        super().__init__(); self.register_buffer("w", 2*np.pi*3*torch.randn(16)); self.first, self.last = nn.Linear(d + 32, h), nn.Linear(h, d); self.label = nn.Embedding(classes + 1, 32) if classes else None
+        self.blocks, self.time = nn.ModuleList(nn.Sequential(nn.LayerNorm(h), nn.Linear(h, h), nn.SiLU(), nn.Linear(h, h)) for _ in range(3)), nn.ModuleList(nn.Linear(32, h) for _ in range(3))
+    def forward(self, x, t, c=None):
+        e = torch.cat([torch.sin(t*self.w), torch.cos(t*self.w)], 1); z = self.first(torch.cat([x, e], 1)); e = e if c is None else e + self.label(c)
+        for block, time in zip(self.blocks, self.time): z = z + block(z + time(e))
+        return self.last(z)
+def train(net, draw, steps, batch=256, lr=2e-3):
+    opt = torch.optim.AdamW(net.parameters(), lr=lr); sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    for _ in range(steps): loss = flow_loss(net, *draw(batch)); opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+    return net
+angle = torch.arange(6)*np.pi/3; centres = 3*torch.stack([torch.cos(angle), torch.sin(angle)], 1); blobs = lambda n: (centres[torch.randint(6, (n,))] + .35*torch.randn(n, 2),)
+logp = lambda x: torch.logsumexp(-((x[:, None] - centres)**2).sum(-1)/2/.35**2, 1); limit = torch.quantile(logp(blobs(50000)[0]), .001)
+torch.manual_seed(SEED); net = train(Velocity(2), blobs, 4000); start = torch.randn(5000, 2); outside, ends = {}, {}
+for n in (1, 2, 4, 8, 16, 50, 200): ends[n] = solve(net, start, n); outside[n] = (logp(ends[n]) < limit).float().mean().item()
+print("share of samples outside the blobs:", {k: f"{100*v:.1f}%" for k, v in outside.items()}); centre_dist = ends[1].norm(dim=1).mean().item()
+fig, axes = plt.subplots(1, 4, figsize=(11, 2.9)); x = start[:60].clone(); path = [x]
+for i in range(50): x = x + solve(lambda a, t, i=i: net(a, t + i/50), x, 1)/50; path.append(x)
+path = torch.stack(path); axes[0].plot(path[:, :, 0], path[:, :, 1], color=BLUE, lw=.6); axes[0].scatter(*path[0].T, s=5, color=GREY); axes[0].scatter(*path[-1].T, s=5, color=ORANGE); axes[0].set_title("paths of the flow")
+for ax, n in zip(axes[1:], (1, 4, 50)): ax.scatter(*ends[n][:1500].T, s=1, color=BLUE); ax.set_title(f"{n} step{'s' if n > 1 else ''}")
+for ax in axes: ax.set_xlim(-4.6, 4.6); ax.set_ylim(-4.6, 4.6); ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
+plt.tight_layout(); plt.show()
+%%% md
+**One step fails completely**, and we can calculate how. At $t=0$ we have $x_t=x_0$, which says nothing about $x_1$. So $u_0(x)=\mathbb E[x_1]-x$, and one full step leads to $x+u_0(x)=\mathbb E[x_1]$: *every* sample lands on the mean of the data, here the empty centre.
+
+The straight lines between pairs $(x_0,x_1)$ cross each other. The solutions of $\dot x=u_t(x)$ cannot cross, because at each point and time there is only one velocity: the average. So the real paths first go towards the middle and then bend. The bending is what costs steps. Fifty Euler steps do here what 300 steps did in Lesson 21, and there are ways to straighten the paths further (choosing the pairs cleverly, or training a second network to jump).
+
+**The bridges are back.** About one sample in a hundred ends between the blobs, even with many steps. The flow is a continuous invertible map of a Gaussian, so the theorem of Lesson 20 applies.
+
+**The likelihood** is available too, from the continuity equation. Along a path, $\frac{d}{dt}\ln p_t(x_t)=\partial_t\ln p_t+u_t\cdot\nabla\ln p_t=-\nabla\!\cdot u_t(x_t)$. Integrate the divergence of the network along the path, and you have the change of $\ln p$: the continuous version of the log-determinant.
+
+## 4. Telling the model what to draw
+
+Give the network a label $c$ as an additional input, and train on pairs $(x_1,c)$. Then it learns $\mathbb E[x_1-x_0\mid x_t,c]$ and samples from $p(x\mid c)$. Nothing else changes.
+
+In practice, one goes further. By Bayes' theorem, $\ln p(x\mid c)=\ln p(x)+\ln p(c\mid x)+\text{const}$, so the scores obey
+$$ \nabla\ln p(x\mid c)=\nabla\ln p(x)+\nabla\ln p(c\mid x). $$
+The last term pushes the sample to where the label is recognized. **Classifier-free guidance** (Ho and Salimans, 2022) multiplies it by a factor $w$:
+$$ \nabla\ln p(x)+w\,\big[\nabla\ln p(x\mid c)-\nabla\ln p(x)\big] . $$
+For the straight-line family the velocity depends linearly on the score at each $(x,t)$, so the same formula holds for velocities:
+$$ u^{(w)}=u(x,t,\varnothing)+w\,\big[u(x,t,c)-u(x,t,\varnothing)\big] . $$
+$w=0$ ignores the label, $w=1$ is the honest conditional model, $w>1$ exaggerates. One network provides both velocities: in training, we replace the label by a special "no label" ($\varnothing$, here class 10) 15% of the time.
+
+### Task 3. Guidance
+%%% code
+def guided(net, c, w):
+    none = torch.full_like(c, 10)
+    def u(x, t):
+#@blank
+        return None   # your code here (about 2 lines)
+#@solution
+        free = net(x, t, none)
+        return free + w*(net(x, t, c) - free)
+#@end
+    return u
+%%% code
+# Check 3
+fake = lambda x, t, c: (c[:, None] == 10)*1.0 + (c[:, None] != 10)*3.0 + 0*x; c = torch.tensor([4, 7]); z = torch.zeros(2, 1); assert guided(fake, c, 1.)(z, z) is not None, "guided still returns None: write Task 3 first."
+assert [round(guided(fake, c, w)(z, z)[0].item(), 3) for w in (0., 1., 2.5)] == [1., 3., 6.], "With 1 for 'no label' and 3 for the label, the values for w = 0, 1, 2.5 should be 1, 3, 6."
+print("Task 3 is correct.")
+%%% md
+**Predict:** we ask for each digit 40 times, with $w=0,1,2,4,10$. How do the accuracy (does a classifier see the digit we asked for?) and the variety change?
+%%% code
+#@slow
+from sklearn.datasets import load_digits
+X, y = load_digits(return_X_y=True); X = torch.tensor(X, dtype=torch.float32)/8 - 1; y = torch.tensor(y); torch.manual_seed(SEED); o = torch.randperm(len(X)); X_tr, y_tr = X[o[:1400]], y[o[:1400]]
+clf = nn.Sequential(nn.Linear(64, 128), nn.ReLU(), nn.Linear(128, 10)); opt = torch.optim.AdamW(clf.parameters(), lr=2e-3)
+for _ in range(800): j = torch.randint(1400, (128,)); loss = F.cross_entropy(clf(X_tr[j] + .05*torch.randn(128, 64)), y_tr[j]); opt.zero_grad(); loss.backward(); opt.step()
+def labelled(n): j = torch.randint(1400, (n,)); return X_tr[j], torch.where(torch.rand(n) < .15, 10, y_tr[j])
+dnet = train(Velocity(64, 256, classes=10), labelled, 5000); ask = torch.arange(10).repeat_interleave(40); noise = torch.randn(400, 64); results, pics = {}, {}
+variety = lambda x, c: np.mean([x[c == k].var(0).sum().sqrt().item() for k in range(10)]); real_variety = variety(X_tr, y_tr)
+for w in (0, 1, 2, 4, 10):
+    s = solve(guided(dnet, ask, w), noise, 50); pics[w] = s
+    with torch.no_grad(): right = (clf(s.clamp(-1, 1)).argmax(1) == ask).float().mean().item()
+    results[w] = (right, variety(s.clamp(-1, 1), ask), (s.abs() > 1.15).float().mean().item()); print(f"w = {w:2d}: right digit {100*right:5.1f}%   variety {results[w][1]:.2f}   pixels outside the possible range {100*results[w][2]:.1f}%")
+print(f"variety of the real digits: {real_variety:.2f}")
+fig, axes = plt.subplots(4, 16, figsize=(10, 3))
+for r, w in enumerate((1, 2, 4, 10)):
+    for k in range(16): axes[r, k].imshow(pics[w][120 + k if k < 8 else 280 + k - 8].view(8, 8), cmap="Greys", vmin=-1, vmax=1); axes[r, k].axis("off")
+    axes[r, 0].set_title(f"$w={w}$: asked for 3 and for 7", loc="left", fontsize=9)
+plt.show()
+%%% md
+With $w=0$ the label is ignored, and the right digit appears by chance. With $w=1$ it is nearly always right.
+
+## 5. Where it breaks
+
+Read the table again. With $w=2$ the digits are always right, and the **variety** is smaller than at $w=1$: the unusual sevens are gone. For larger $w$ the pixels leave the range that real data have, and the pictures become harsh. (The variety number then rises again, but only because of this distortion.) Even at $w=1$ the variety is below that of the real digits.
+
+It is tempting to read guidance as "sampling from $p(x)\,p(c\mid x)^w$". This is not correct. The scores are combined at each noise level separately, and the combination is in general not the score of any noised version of that density. Guidance is a useful trick without an exact target.
+
+**For physics this matters.** Generative models are used to simulate detectors, with the particle's energy as the condition $c$. There you need the right *distribution*, including the tails, and not the prettiest example. Use $w=1$, and compare distributions with the full simulation, not pictures.
+
+## 6. Check yourself
+
+**1.** Which of the two equations has the same densities $p_t$ as the noising process: drift $f-g^2\nabla\ln p$ without noise, or $f-\frac12g^2\nabla\ln p$ without noise?
+
+<details><summary>Answer</summary>
+
+The one with one half. The full score term belongs to the reverse process *with* noise.
+
+</details>
+
+<br>
+
+**2.** What does the *minimum* of the flow-matching loss tell you about the data?
+
+<details><summary>Answer</summary>
+
+It is the average variance of $x_1-x_0$ given $x_t$: how ambiguous the pairing is. It is not zero, and a small loss is not the goal. As in diffusion, look at samples and held-out loss.
+
+</details>
+
+<br>
+
+**3.** All data are the single point $a$. What are the paths, and how many Euler steps are needed?
+
+<details><summary>Answer</summary>
+
+$u_t(x)=(a-x)/(1-t)$. The paths are straight lines to $a$ with constant speed. One step is exact.
+
+</details>
+
+<br>
+
+**4.** Why is the class label dropped in part of the training?
+
+<details><summary>Answer</summary>
+
+So that the same network also learns the velocity without a label, which guidance needs.
+
+</details>
+
+<br>
+
+**5.** Which of the models from Lessons 19 to 22 would you use: (a) to sample a known Boltzmann distribution exactly; (b) to generate realistic pictures; (c) to find a two-dimensional map of your data?
+
+<details><summary>Answer</summary>
+
+(a) A normalizing flow with a Metropolis correction, since it gives exact densities of its samples cheaply. (b) Diffusion or flow matching. (c) A VAE with two latent dimensions.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. A probability density can be moved by a velocity field; the continuity equation says how.
+2. The right field is the conditional mean of simple straight-line velocities, learned with a squared error.
+3. Averaged paths bend, so more than one step is needed. A single step lands on the mean.
+4. Guidance trades variety for clarity and has no exact target. For physics, use $w=1$.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapter 18, for diffusion and guidance.
+- Lipman and others, *Flow Matching Guide and Code* (2024), sections 1 to 4.
+
+**Next:** Part V. You turn these tools into measurements.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
