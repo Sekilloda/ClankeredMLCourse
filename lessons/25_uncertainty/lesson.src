@@ -1,0 +1,241 @@
+%%% md
+# Lesson 25. Uncertainty and distribution shift
+
+**The question:** when should you not believe your model?
+
+A prediction without an uncertainty is not a measurement. Networks give a number for *any* input, also for one that looks like nothing they have ever seen. This lesson compares three ways to attach an error bar, from the most principled to the most practical, and then breaks all three.
+
+**You need:** Lessons 2, 4, 5 and 23.
+
+**From last time.** You build a Lorentz-invariant network to recognize events with a certain trigger threshold in the laboratory. What goes wrong?
+
+<details><summary>Answer</summary>
+
+The threshold depends on energies in the laboratory frame, which are not invariant. The network is blind to them.
+
+</details>
+%%% code
+#@setup torch
+truth = lambda x: np.sin(1.6*x) + 0.25*x; noise = lambda x: 0.08 + 0.12*np.abs(x)                         # the noise grows away from 0
+def draw(n, low=-3., high=3.): x = rng.uniform(low, high, n); return x, truth(x) + noise(x)*rng.normal(size=n)
+%%% md
+## 1. Two kinds of "not knowing"
+
+- **Noise:** the outcome itself is uncertain. More data do not help. (Lesson 2: the scatter around the conditional mean.)
+- **Ignorance:** the model has not seen enough data here. More data help.
+
+If the model for a quantity $y$ is itself uncertain, described by parameters $\theta$ with some distribution, the total variance splits:
+$$ \operatorname{Var}(y)=\underbrace{\big\langle\operatorname{Var}(y\mid\theta)\big\rangle_\theta}_{\text{noise}}+\underbrace{\operatorname{Var}_\theta\big(\langle y\mid\theta\rangle\big)}_{\text{ignorance}} . $$
+*Proof.* Let $\mu_\theta=\langle y\mid\theta\rangle$. Then $\langle y^2\rangle-\langle y\rangle^2=\langle\operatorname{Var}(y\mid\theta)+\mu_\theta^2\rangle-\langle\mu_\theta\rangle^2$. ∎
+
+## 2. Gaussian processes
+
+Here the calculation can be done exactly. Put a probability distribution on *functions*: for any points $x_1,\dots,x_n$, let the values $f(x_i)$ be jointly Gaussian with mean 0 and covariance $\langle f(x)f(x')\rangle=k(x,x')$, for example $k=a^2e^{-(x-x')^2/2\ell^2}$: nearby points have similar values. We measure $y_i=f(x_i)+\text{noise}$ with variance $s^2$, and ask for $f_*=f(x_*)$ at a new point.
+
+**Derivation.** $y$ and $f_*$ are jointly Gaussian, with $\langle yy^{\mathsf T}\rangle=K+s^2I=:C$, $\langle yf_*\rangle=k_*$ (the vector $k(x_i,x_*)$), and $\langle f_*^2\rangle=k_{**}$. Consider the combination $u=f_*-k_*^{\mathsf T}C^{-1}y$. It is uncorrelated with $y$: $\langle uy^{\mathsf T}\rangle=k_*^{\mathsf T}-k_*^{\mathsf T}C^{-1}C=0$. For Gaussian variables, uncorrelated means independent. So measuring $y$ tells us nothing about $u$, and $f_*=k_*^{\mathsf T}C^{-1}y+u$ has, given $y$,
+$$ \text{mean}=k_*^{\mathsf T}C^{-1}y,\qquad\text{variance}=\langle u^2\rangle=k_{**}-k_*^{\mathsf T}C^{-1}k_* . \qquad∎ $$
+The variance does not depend on the measured values $y$, only on *where* you measured. Far from all data $k_*\to0$, and the variance returns to $k_{**}$: "I don't know".
+
+> **In the language of your functional analysis course:** $k$ defines a Hilbert space $H$ of functions in which evaluation at a point, $f\mapsto f(x)$, is a bounded linear functional. Its Riesz representative is $k(x,\cdot)$. The posterior mean is the $f\in H$ that minimizes $\frac1{s^2}\sum_i(y_i-f(x_i))^2+\lVert f\rVert_H^2$: ridge regression (Lesson 4) in a function space.
+> *Where it stops:* the random functions drawn from the process are rougher than the elements of $H$. With probability 1 they are *not* in it, if $H$ has infinite dimension.
+
+### Task 1. The posterior
+
+`K` is `(n, n)`, `k_star` is `(n, m)` for `m` new points, `k_ss` is `(m,)`. Return mean and variance, both `(m,)`. Use `np.linalg.solve(C, ...)`; don't compute an inverse.
+%%% code
+kernel = lambda a, b, amp=1.2, ell=0.8: amp**2*np.exp(-(a[:, None] - b)**2/(2*ell**2))
+def gp_posterior(K, k_star, k_ss, y, s2):
+#@blank
+    return None, None   # your code here (about 3 lines)
+#@solution
+    C = K + s2*np.eye(len(y))
+    mean = k_star.T @ np.linalg.solve(C, y)
+    return mean, k_ss - (k_star*np.linalg.solve(C, k_star)).sum(axis=0)
+#@end
+%%% code
+# Check 1
+xa, xb = np.array([0., 1., 2.5]), np.array([0., 50.]); ya = np.array([1., -1., .5]); m_, v_ = gp_posterior(kernel(xa, xa), kernel(xa, xb), np.full(2, 1.44), ya, 1e-8); assert m_ is not None, "gp_posterior still returns None: write Task 1 first."
+assert np.allclose([m_[0], v_[0]], [1, 0], atol=1e-5), "Without noise, the prediction at a measured point must be the measured value, with variance 0."
+assert np.allclose([m_[1], v_[1]], [0, 1.44], atol=1e-5), "Far away the prediction must return to the prior: mean 0, variance k_ss."
+m_, v_ = gp_posterior(np.array([[1.44]]), np.array([[1.44]]), np.array([1.44]), np.array([2.]), .36); assert np.allclose([m_[0], v_[0]], [1.6, .288]), "One measurement: mean = y*k/(k + s2), variance = k*s2/(k + s2)."
+print("Task 1 is correct.")
+%%% md
+## 3. Ensembles
+
+A Gaussian process costs $n^3$ operations, and needs a good kernel. For networks there is a simple and surprisingly good method (Lakshminarayanan and others, 2017): train $M$ networks from different random starts. Each one predicts a mean $\mu_m(x)$ and a variance $\sigma_m^2(x)$, with the Gaussian loss of Lesson 2. Where there are data, the networks agree. Elsewhere, nothing forces them to.
+
+### Task 2. Combine them
+
+`mu` and `var` have shape `(M, n)`. Return the mean and the *total* variance of the ensemble, using the formula of Section 1 with $\theta=m$.
+%%% code
+def combine(mu, var):
+#@blank
+    return None, None   # your code here (1 line)
+#@solution
+    return mu.mean(axis=0), var.mean(axis=0) + mu.var(axis=0)
+#@end
+%%% code
+# Check 2
+out = combine(np.array([[1., 0.], [3., 0.]]), np.array([[.5, 1.], [1.5, 3.]])); assert out[0] is not None, "combine still returns None: write Task 2 first."
+assert np.allclose(out[0], [2, 0]) and np.allclose(out[1], [2, 2]), "First point: noise (0.5 + 1.5)/2 = 1, disagreement 1, total 2. Second: no disagreement, total 2."
+print("Task 2 is correct.")
+%%% code
+#@slow
+x_tr, y_tr = draw(150); x_line = np.linspace(-5, 5, 400); s2 = np.mean(noise(x_tr)**2)
+gp_mean, gp_var = gp_posterior(kernel(x_tr, x_tr), kernel(x_tr, x_line), np.full(400, 1.44), y_tr, s2); gp_sd = np.sqrt(gp_var + s2)
+def fit_net(seed):
+    torch.manual_seed(seed); net = nn.Sequential(nn.Linear(1, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 2)); opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=1e-3); X, Y = torch.tensor(x_tr, dtype=torch.float32)[:, None], torch.tensor(y_tr, dtype=torch.float32)
+    for _ in range(1500): m, lv = net(X/2).T; loss = (.5*lv + .5*(Y - m)**2/lv.exp()).mean(); opt.zero_grad(); loss.backward(); opt.step()
+    return net
+nets = [fit_net(100*SEED + k) for k in range(8)]
+def ensemble(x):
+    with torch.no_grad(): out = np.stack([n(torch.tensor(x, dtype=torch.float32)[:, None]/2).numpy() for n in nets])
+    m, v = combine(out[:, :, 0], np.exp(out[:, :, 1])); return m, np.sqrt(v)
+def gp(x): m, v = gp_posterior(kernel(x_tr, x_tr), kernel(x_tr, x), np.full(len(x), 1.44), y_tr, s2); return m, np.sqrt(v + s2)
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2), sharey=True)
+for ax, (name, f), c in zip(axes, (("Gaussian process", gp), ("ensemble of 8 networks", ensemble)), (PURPLE, BLUE)): m, s = f(x_line); ax.fill_between(x_line, m - 1.645*s, m + 1.645*s, color=c, alpha=.2, lw=0); ax.plot(x_line, m, color=c); ax.plot(x_line, truth(x_line), color=INK, lw=1, ls="--"); ax.plot(x_tr, y_tr, ".", ms=3, color=GREY); ax.set_title(f"{name}, 90% band"); ax.set_ylim(-4, 4); ax.set_xlabel("x")
+plt.tight_layout(); plt.show()
+cover = lambda f, x, y: np.mean(np.abs(y - f(x)[0]) < 1.645*f(x)[1]); x_in, y_in = draw(20000); right, left = draw(20000, 3.5, 5.), draw(20000, -5., -3.5); both = (("GP", gp), ("ensemble", ensemble)); inside, on_left, on_right = [{n: cover(f, *d) for n, f in both} for d in ((x_in, y_in), left, right)]
+for where, c in (("where there were data", inside), ("from -5 to -3.5", on_left), ("from 3.5 to 5", on_right)): print(f"coverage of the 90% band {where:22s}", {k: f"{100*v:.0f}%" for k, v in c.items()})
+%%% md
+Look at the figures. (The dashed line is the truth.)
+
+- The **Gaussian process** assumes the same noise everywhere, which is false here: its band is too wide in the middle and too narrow at the ends. Beyond the data it becomes uncertain, at a rate given by the kernel, *not by the data*.
+- The **ensemble** learned roughly how the noise varies. But even where there are data its band is too narrow: the networks have followed some of the noise, so they underestimate it (Lesson 4). Beyond the data it is a matter of luck. On one side the networks may disagree strongly, which is what we want. On the other they may agree on the same wrong continuation, and the coverage falls to a few percent. Change `SEED` and see which side it is.
+
+Neither has a guarantee. Is there anything that does?
+
+## 4. Conformal prediction: a guarantee without assumptions about the model
+
+Take *any* trained model $\hat f$, good or bad. Keep $n$ examples aside that it has not seen (**calibration set**), and compute how wrong it is on each: $s_i=|y_i-\hat f(x_i)|$. Let $q$ be the $\lceil(n+1)(1-\alpha)\rceil$-th smallest of these numbers. Predict the interval $\hat f(x)\pm q$.
+
+**Theorem.** If the calibration examples and the new example are exchangeable (for instance, drawn independently from the same distribution), then the new $y$ lies in the interval with probability at least $1-\alpha$.
+
+*Proof.* Consider the $n+1$ errors $s_1,\dots,s_n,s_{n+1}$, where the last belongs to the new example. By exchangeability, every ordering is equally likely (assume no ties). So the rank of $s_{n+1}$ among all $n+1$ is uniform on $\{1,\dots,n+1\}$. With $k=\lceil(n+1)(1-\alpha)\rceil$: $s_{n+1}$ is at most the $k$-th smallest of the *other* $n$ exactly if its rank is at most $k$. The probability is $\frac{k}{n+1}\ge1-\alpha$. ∎
+
+No Gaussian, no kernel, no large $n$. Not even a good model: a bad one gets wide intervals.
+
+An improvement: measure errors in units of the model's own $\hat\sigma(x)$, $s_i=|y_i-\hat f(x_i)|/\hat\sigma(x_i)$, and predict $\hat f(x)\pm q\,\hat\sigma(x)$. The same proof applies to any score.
+
+### Task 3. The conformal quantile
+
+Return the $k$-th smallest score with $k=\lceil(n+1)(1-\alpha)\rceil$. If $k>n$, return `np.inf`: with so few examples, only an infinite interval is safe.
+%%% code
+def conformal_quantile(scores, alpha):
+#@blank
+    return None   # your code here (about 3 lines)
+#@solution
+    k = int(np.ceil((len(scores) + 1)*(1 - alpha)))
+    if k > len(scores): return np.inf
+    return np.sort(scores)[k - 1]
+#@end
+%%% code
+# Check 3
+out = conformal_quantile(np.array([3., 1., 2., 5., 4., 7., 6., 9., 8.]), .2); assert out is not None, "conformal_quantile still returns None: write Task 3 first."
+assert out == 8, f"n = 9, alpha = 0.2: k = ceil(10*0.8) = 8, and the 8th smallest score is 8. Yours: {out}"
+assert conformal_quantile(np.arange(5.), .1) == np.inf, "n = 5, alpha = 0.1: k = 6 > 5."
+r_ = np.random.default_rng(0); hit = [abs(r_.normal()) <= conformal_quantile(abs(r_.normal(size=19)), .1) for _ in range(20000)]; assert abs(np.mean(hit) - .9) < .01, "With n = 19 the coverage should be 18/20 = 0.9 exactly."
+print("Task 3 is correct.")
+%%% code
+#@slow
+x_cal, y_cal = draw(500); bad = lambda x: (0*x, np.ones_like(x)); plain = lambda x: (ensemble(x)[0], np.ones_like(x)); conf, width, centre, edge = {}, {}, {}, {}
+for name, f in (("model that always says 0", bad), ("ensemble mean, constant width", plain), ("ensemble with its own sigma", ensemble)):
+    q = conformal_quantile(np.abs(y_cal - f(x_cal)[0])/f(x_cal)[1], .1); ok = np.abs(y_in - f(x_in)[0]) <= q*f(x_in)[1]; conf[name], width[name], centre[name], edge[name] = ok.mean(), (2*q*f(x_in)[1]).mean(), ok[abs(x_in) < .7].mean(), ok[abs(x_in) > 2.3].mean()
+    print(f"{name:32s} coverage {100*conf[name]:.0f}%   average width {width[name]:.2f}   coverage near the centre {100*centre[name]:.0f}%, near the edges {100*edge[name]:.0f}%")
+%%% md
+All three have about 90% coverage, as the theorem promises. Even the model that always says 0. The *widths* are very different, and that is where the quality of the model shows.
+
+**Read the fine print.** The guarantee holds *on average over $x$*. With a constant width, the intervals are too wide in the centre and too narrow at the edges, and the average is right. The version with $\hat\sigma(x)$ is more even, but nobody guarantees that. Note also that the calibration repaired the ensemble's own band, which was too narrow.
+
+## 5. Where it breaks
+
+The proof has one assumption: the new example comes from the same distribution as the calibration examples. **Predict:** what is the coverage just outside, for $x$ from 3.5 to 5 and from $-5$ to $-3.5$?
+%%% code
+#@slow
+shifted = {}
+for name, f in (("constant width", plain), ("own sigma", ensemble)): q = conformal_quantile(np.abs(y_cal - f(x_cal)[0])/f(x_cal)[1], .1); shifted[name] = [np.mean(np.abs(y - f(x)[0]) <= q*f(x)[1]) for x, y in (left, right)]; print(f"'90%' interval, {name:14s}: coverage {100*shifted[name][0]:.0f}% on the left, {100*shifted[name][1]:.0f}% on the right")
+%%% md
+The guarantee is gone. Where the networks happen to disagree, the interval is wide enough; elsewhere it fails almost completely, and the output gives no hint. This is the normal situation in science: we train on simulation and apply to data, train on last year's detector and apply to this year's.
+
+**So test whether the inputs have changed.** You know how: train a classifier to tell the calibration inputs from the new inputs (Lesson 23). If it cannot, with a cross-validated AUC near 0.5, you have no evidence for a shift in $x$. If it can, its odds even tell you *how* to reweight the calibration examples, as long as the two distributions overlap. Where they don't, no method can help, and the honest answer is "I don't know".
+%%% code
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import cross_val_score
+def shift_test(a, b): return cross_val_score(RandomForestClassifier(200, min_samples_leaf=20, random_state=0), np.r_[a, b][:, None], np.r_[np.zeros(len(a)), np.ones(len(b))], cv=5, scoring="roc_auc").mean()
+auc_same, auc_mild, auc_far = shift_test(x_cal, draw(500)[0]), shift_test(x_cal, draw(500, -1., 3.5)[0]), shift_test(x_cal, right[0][:500]); print(f"AUC of the shift detector: same distribution {auc_same:.2f}, partly shifted {auc_mild:.2f}, outside {auc_far:.2f}")
+%%% md
+This test sees only changes of the *inputs*. If the inputs look the same but the relation between $x$ and $y$ has changed, only new labelled data can show it.
+
+## 6. Check yourself
+
+**1.** You average 100 networks instead of 8. Which part of the variance can become smaller?
+
+<details><summary>Answer</summary>
+
+Neither, really. The noise part does not depend on the number of networks. The disagreement between networks is *estimated* more precisely, but does not go to zero. To reduce it, you need more data.
+
+</details>
+
+<br>
+
+**2.** A softmax classifier says "99.9% cat" for a picture of a galaxy. Which kind of uncertainty is missing?
+
+<details><summary>Answer</summary>
+
+Ignorance. The softmax only distributes probability among the classes it knows, given that the picture is of the kind it was trained on.
+
+</details>
+
+<br>
+
+**3.** Why must the calibration examples not be used in training?
+
+<details><summary>Answer</summary>
+
+The model's errors on its own training examples are too small. They are then not exchangeable with the error on a new example.
+
+</details>
+
+<br>
+
+**4.** You want 99% intervals and have 50 calibration examples. What does the theorem give you?
+
+<details><summary>Answer</summary>
+
+$k=\lceil51\cdot0.99\rceil=51>50$: only the infinite interval. You need at least 99 examples.
+
+</details>
+
+<br>
+
+**5.** Where do you learn that a Gaussian process has the wrong length scale $\ell$?
+
+<details><summary>Answer</summary>
+
+From held-out data, or from the likelihood of the training data, $\ln p(y)=-\frac12y^{\mathsf T}C^{-1}y-\frac12\ln\det C-\text{const}$, which can be maximized over $\ell$. Its band beyond the data cannot tell you.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. Separate noise from ignorance. Only the second shrinks with data.
+2. Gaussian processes give exact answers under exact assumptions.
+3. Ensembles are the practical default for networks. Calibrate them, and don't rely on them outside the data.
+4. Conformal intervals have a guaranteed average coverage, for any model, *if* the data come from the same distribution.
+5. Nothing survives a large shift. Test for it.
+
+**The same ground, explained by others**
+- Rasmussen and Williams, *Gaussian Processes for Machine Learning*, chapter 2. Free online.
+- Angelopoulos and Bates, *A Gentle Introduction to Conformal Prediction and Distribution-Free Uncertainty Quantification* (2021), sections 1 and 2.
+
+**Next:** the last lesson. How to read a paper, and find out whether you should believe it.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
