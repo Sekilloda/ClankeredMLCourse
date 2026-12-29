@@ -1,0 +1,288 @@
+%%% md
+# Lesson 15. The transformer
+
+**The question:** which parts make a transformer, and what does each of them do for the result?
+
+You have all the pieces: embeddings (Lesson 13), attention (14), residual connections (12), layer normalization (9), and the MLP (6). Today you put them together, train the result on Shakespeare, and then take it apart again to see which pieces matter.
+
+**You need:** Lessons 9, 12, 13 and 14.
+
+**From last time.** How can you test that a model does not look into the future, without reading its code?
+
+<details><summary>Answer</summary>
+
+Change the later tokens and check that the outputs at earlier positions stay exactly the same.
+
+</details>
+%%% code
+#@setup torch
+text = open("../data/tinyshakespeare.txt").read(); chars = sorted(set(text)); index = {c: i for i, c in enumerate(chars)}; V = len(chars)
+ids = torch.tensor([index[c] for c in text]); cut = int(0.9*len(ids)); train_ids, val_ids = ids[:cut], ids[cut:]      # the same split as in Lesson 13
+%%% md
+## 1. One block
+
+A transformer is a stack of equal **blocks**. Each block has two steps:
+$$ x\leftarrow x+\operatorname{Attention}(\operatorname{Norm}(x)),\qquad x\leftarrow x+\operatorname{MLP}(\operatorname{Norm}(x)) . $$
+
+- **Attention** moves information *between* positions.
+- **The MLP** works at *each* position on its own, with the same weights everywhere. It widens $d$ to $4d$, applies a nonlinearity and goes back to $d$.
+- **The residual connections** give a direct path from input to output. Every step only *adds* something to the vector of each token.
+- **The norms** keep the inputs of each step at a fixed size.
+
+> **Useful picture: splitting a time step.** To evolve a lattice system, one often alternates an interaction step between sites with a step on each site alone. A block does the same.
+> *Where it stops:* the steps here are not small, and each block has its own weights. There is no equation of motion of which this is the discrete version.
+
+**How many parameters?** With $d$ numbers per token, and biases: the matrices for $Q,K,V$ have $3d^2+3d$, the output matrix $d^2+d$, the MLP $(4d^2+4d)+(4d^2+d)$, and the two norms $4d$. Together
+$$ N_{\text{block}}=12d^2+13d . $$
+Two thirds of the weights are in the MLPs, not in the attention. The number of heads does not appear.
+
+### Task 1. The block
+
+Write `forward` with the two lines above. The layers are ready. (We now use PyTorch's fast version of the attention you wrote. `is_causal=True` applies the mask.)
+%%% code
+class Attention(nn.Module):
+    def __init__(self, d, h):
+        super().__init__(); self.h, self.qkv, self.out = h, nn.Linear(d, 3*d), nn.Linear(d, d)
+    def forward(self, x):
+        B, T, d = x.shape; Q, K, W = [a.view(B, T, self.h, d//self.h).transpose(1, 2) for a in self.qkv(x).chunk(3, dim=-1)]
+        return self.out(F.scaled_dot_product_attention(Q, K, W, is_causal=True).transpose(1, 2).reshape(B, T, d))
+
+class Block(nn.Module):
+    def __init__(self, d, h):
+        super().__init__(); self.norm1, self.norm2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.att, self.mlp = Attention(d, h), nn.Sequential(nn.Linear(d, 4*d), nn.GELU(), nn.Linear(4*d, d))
+
+    def forward(self, x):
+#@blank
+        return None   # your code here (2 lines and a return)
+#@solution
+        x = x + self.att(self.norm1(x))
+        x = x + self.mlp(self.norm2(x))
+        return x
+#@end
+%%% code
+# Check 1
+torch.manual_seed(0); b = Block(12, 3); x = torch.randn(2, 6, 12); out = b(x); assert out is not None, "Block.forward still returns None: write Task 1 first."
+assert sum(p.numel() for p in b.parameters()) == 12*12**2 + 13*12
+mid = x + b.att(b.norm1(x)); assert out.shape == x.shape and torch.allclose(out, mid + b.mlp(b.norm2(mid)), atol=1e-6), "The second step must start from the result of the first, and both need the residual connection and the norm."
+print("Task 1 is correct.")
+%%% md
+## 2. The whole model
+
+Embedding plus position vector, then the blocks, then one last norm, then a linear layer to $V$ scores. The first and last parts are the ones you know from Lesson 13.
+
+**Training data for free.** From a stretch of $T+1$ characters we get $T$ predictions at once: characters $1..T$ are the input, characters $2..T+1$ the targets.
+
+### Task 2. The model and its loss
+
+In `forward`, `idx` has shape `(B, T)`. Position vectors: `self.pos(torch.arange(T))`. Return scores of shape `(B, T, V)`. `lm_loss` gets `tokens` of shape `(B, T+1)`; `F.cross_entropy` wants scores `(N, V)` and targets `(N,)`, so use `.flatten(0, 1)` and `.flatten()`.
+%%% code
+class Transformer(nn.Module):
+    def __init__(self, V, T_max=64, d=96, h=3, layers=3, block=Block):
+        super().__init__(); self.T_max = T_max; self.tok, self.pos = nn.Embedding(V, d), nn.Embedding(T_max, d)
+        self.blocks, self.norm, self.head = nn.Sequential(*[block(d, h) for _ in range(layers)]), nn.LayerNorm(d), nn.Linear(d, V)
+        for m in self.modules():
+            if isinstance(m, (nn.Linear, nn.Embedding)): nn.init.normal_(m.weight, 0, 0.02)           # small start values, as in GPT-2
+
+    def forward(self, idx):
+        T = idx.shape[1]
+#@blank
+        return None   # your code here (about 2 lines)
+#@solution
+        x = self.tok(idx) + self.pos(torch.arange(T))
+        return self.head(self.norm(self.blocks(x)))
+#@end
+
+def lm_loss(model, tokens):
+#@blank
+    return None   # your code here (about 2 lines)
+#@solution
+    scores = model(tokens[:, :-1])
+    return F.cross_entropy(scores.flatten(0, 1), tokens[:, 1:].flatten())
+#@end
+%%% code
+# Check 2: the first tests of Lesson 10, and the causality test
+torch.manual_seed(0); m = Transformer(V, T_max=16, d=24, h=2, layers=2); batch = train_ids[torch.randint(10000, (8, 1)) + torch.arange(17)]; out = m(batch[:, :-1])
+assert out is not None, "Transformer.forward still returns None: write Task 2 first."
+assert out.shape == (8, 16, V); loss = lm_loss(m, batch); assert loss is not None, "lm_loss still returns None: write Task 2 first."
+assert abs(loss.item() - np.log(V)) < 0.15, f"At the start the loss should be close to ln V = {np.log(V):.2f}. Yours: {loss.item():.2f}"
+other = batch[:, :-1].clone(); other[:, 10:] = 0; assert torch.allclose(m(other)[:, :10], out[:, :10], atol=1e-5), "Changing the future changed the past."
+swapped = batch[:, :-1].clone(); swapped[:, [0, 1]] = swapped[:, [1, 0]]; different = batch[:, 0] != batch[:, 1]
+fake = lambda x: F.one_hot(x, V).float()*50                                               # a "model" that always predicts a repetition of the current character
+assert abs(lm_loss(fake, torch.tensor([[3, 3, 3, 3]])).item()) < 1e-3 and lm_loss(fake, torch.tensor([[3, 4, 5, 6]])).item() > 10, "The target at each position must be the *next* character."
+no_pos = m.pos.weight.data.clone(); before = m(batch[:, :-1]); m.pos.weight.data += torch.randn_like(no_pos); assert not torch.allclose(before, m(batch[:, :-1])), "The position vectors have no effect."
+print("Task 2 is correct.")
+%%% md
+## 3. Training
+
+The recipe of Lesson 9: AdamW, a warm-up, then a decreasing learning rate, and clipped gradients. This takes a few minutes.
+
+**Predict:** the best table of Lesson 13 reached 2.42 bits per character and the best MLP about 2.33. What will the transformer reach with a similar amount of training?
+
+We count only positions with at least 16 characters before them. The other models also had their full context, so this is the fair comparison.
+%%% code
+#@slow
+def train(model, steps, batch=64, lr=4e-3):
+    opt = torch.optim.AdamW(model.parameters(), lr=lr); sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=0.05)
+    for _ in range(steps):
+        loss = lm_loss(model, train_ids[torch.randint(len(train_ids) - model.T_max - 1, (batch, 1)) + torch.arange(model.T_max + 1)])
+        opt.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sched.step()
+    return model
+@torch.no_grad()
+def bits_by_position(model, data):
+    T = model.T_max; n = min((len(data) - 1)//T, 1700); X, Y = data[:n*T].view(n, T), data[1:n*T + 1].view(n, T)
+    return torch.cat([F.cross_entropy(model(x).transpose(1, 2), y, reduction="none") for x, y in zip(X.split(200), Y.split(200))]).mean(0).numpy()/np.log(2)
+torch.manual_seed(SEED); model = train(Transformer(V), 3000); val_pos, tr_pos = bits_by_position(model, val_ids), bits_by_position(model, train_ids)
+val_bits, tr_bits = val_pos[16:].mean(), tr_pos[16:].mean(); print(f"{sum(p.numel() for p in model.parameters())} parameters: {val_bits:.2f} bits per character on held-out text, {tr_bits:.2f} on training text")
+fig, ax = plt.subplots(figsize=(6, 3.1)); ax.plot(range(1, 65), val_pos, color=BLUE); ax.axhline(2.42, color=GREY, ls="--", lw=1); ax.text(64, 2.45, "best table of Lesson 13", ha="right", fontsize=9, color=GREY)
+ax.set_xlabel("characters of context available"); ax.set_ylabel("bits per character"); ax.set_title("Held-out loss at each position"); plt.tight_layout(); plt.show()
+%%% md
+It wins, but not by a mile. One megabyte of text is very little, and the gap between training and held-out loss shows that we are at its limit already. The advantage of the transformer is that it *keeps improving* with more data and more parameters, where tables and fixed windows stop. That is Lesson 16.
+
+### Task 3. Writing
+
+Generate one character at a time: give the model the last `model.T_max` characters (it has no position vectors for more), take the scores at the *last* position, sample from their softmax, append.
+
+*Shapes:* `idx` is `(1, t)`. `torch.multinomial(p, 1)` with `p` of shape `(1, V)` returns `(1, 1)`. `torch.cat([idx, new], dim=1)` appends.
+%%% code
+@torch.no_grad()
+def generate(model, idx, n):
+    for _ in range(n):
+#@blank
+        return None   # your code here (about 3 lines). Remove this return.
+#@solution
+        scores = model(idx[:, -model.T_max:])[:, -1]
+        new = torch.multinomial(F.softmax(scores, dim=-1), 1)
+        idx = torch.cat([idx, new], dim=1)
+#@end
+    return idx
+%%% code
+# Check 3: a "model" that always continues 0, 1, 2, 3, 4, 0, 1, ...
+class Counter5:
+    T_max = 4
+    def __call__(self, x): assert x.shape[1] <= 4, "Give the model at most model.T_max tokens."; return F.one_hot((x + 1) % 5, 5).float()*100
+out = generate(Counter5(), torch.tensor([[2]]), 9); assert out is not None, "generate still returns None: write Task 3 first."
+assert out.tolist() == [[2, 3, 4, 0, 1, 2, 3, 4, 0, 1]], f"Expected 2 3 4 0 1 2 3 4 0 1, got {out.tolist()[0]}"
+print("Task 3 is correct.")
+%%% code
+#@slow
+torch.manual_seed(1); sample = generate(model, torch.tensor([[index[c] for c in "\nROMEO:"]]), 450)[0]; print("".join(chars[i] for i in sample))
+%%% md
+Compare this with the sample at the end of Lesson 13. Most words are real now, and the lines have a rhythm. Still nothing is *said*.
+
+## 4. Taking it apart
+
+An **ablation** removes one part and leaves everything else unchanged. It is the standard way to argue that a part matters.
+
+**Predict** the order: which of these hurts most? No MLPs, no residual connections, no norms, no position vectors. (Without the MLPs we give the model more layers, so that the number of parameters stays about the same. Otherwise we would be testing two things at once.)
+%%% code
+#@slow
+class NoMLP(Block):
+    def forward(self, x): return x + self.att(self.norm1(x))
+class NoResidual(Block):
+    def forward(self, x): return self.mlp(self.norm2(self.att(self.norm1(x))))
+class NoNorm(Block):
+    def forward(self, x): x = x + self.att(x); return x + self.mlp(x)
+class NoPositions(Transformer):
+    def forward(self, idx): return self.head(self.norm(self.blocks(self.tok(idx))))
+versions = {"complete": lambda: Transformer(V), "no norms": lambda: Transformer(V, block=NoNorm), "no MLPs, 9 layers": lambda: Transformer(V, block=NoMLP, layers=9), "no positions": lambda: NoPositions(V), "no residuals": lambda: Transformer(V, block=NoResidual)}
+abl = {}
+for name, make in versions.items(): torch.manual_seed(SEED); abl[name] = bits_by_position(train(make(), 1000, batch=32, lr=3e-3), val_ids)[16:].mean()
+counts = np.bincount(train_ids.numpy(), minlength=V)/len(train_ids); unigram = -np.log2(counts[val_ids.numpy()]).mean()
+fig, ax = plt.subplots(figsize=(6.4, 2.6)); ax.barh(list(abl)[::-1], list(abl.values())[::-1], color=[GREY]*4 + [BLUE], height=.6)
+for i, v in enumerate(list(abl.values())[::-1]): ax.text(v + .05, i, f"{v:.2f}", va="center", fontsize=9)
+ax.axvline(unigram, color=ORANGE, lw=1, ls="--"); ax.text(unigram + .05, 3.6, "letter\nfrequencies\nonly", color=INK, fontsize=8, va="center"); ax.set_xlim(0, 5.9); ax.set_xlabel("held-out bits per character after a short training"); plt.tight_layout(); plt.show()
+%%% md
+- **Without residual connections** the model learns nothing but the frequencies of the letters. The signal about *which* character is where does not get through the stack, with these start values and this learning rate.
+- **The other parts** each cost a few tenths of a bit.
+
+**Read ablations with care.** This was a short training, one seed and one learning rate, tuned for the complete model. A version without norms might do better with a smaller learning rate, and a version without residuals with other start values. An ablation says "this part matters *in this recipe*".
+
+## 5. Where it breaks
+
+**The window is 64 characters. How much of it is used?** For many held-out windows we keep only the last $k$ characters and replace everything before them with text from somewhere else. Then we measure the loss at the last position.
+%%% code
+#@slow
+@torch.no_grad()
+def loss_with_last(k, n=6000):
+    g = torch.Generator().manual_seed(0); pos = torch.randint(len(val_ids) - 65, (n, 1), generator=g) + torch.arange(65); w = val_ids[pos]; x, y = w[:, :-1].clone(), w[:, -1]
+    x[:, :64 - k] = x[torch.randperm(n, generator=g), :64 - k]; return torch.cat([F.cross_entropy(model(a)[:, -1], b, reduction="none") for a, b in zip(x.split(500), y.split(500))]).mean().item()/np.log(2)
+ks = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]; used = np.array([loss_with_last(k) for k in ks])
+fig, ax = plt.subplots(figsize=(6, 3)); ax.plot(ks, used, "-o", ms=4, color=BLUE); ax.set_xscale("log", base=2); ax.set_xticks([1, 2, 4, 8, 16, 32, 64], [1, 2, 4, 8, 16, 32, 64]); ax.set_xlabel("true characters kept"); ax.set_ylabel("bits per character"); plt.tight_layout(); plt.show()
+print(f"keeping 8: {used[ks.index(8)]:.2f}, keeping 16: {used[ks.index(16)]:.2f}, all 64: {used[-1]:.2f}")
+%%% md
+(With only one true character it does worse than blind guessing, which costs 6 bits: it trusts the false text.) Most of what it knows comes from the last 8 characters or so, about the current word and the one before it. The other 56 together improve the result by only 0.1 to 0.2 bits. **A long window is an offer, not a skill.** To profit from distant text, a model needs enough data to discover that distant text helps. The same is found, at a very different scale, for large models with huge windows: a text that fits into the window is not necessarily used.
+
+## 6. Check yourself
+
+**1.** Where in a transformer do tokens exchange information? Where does the nonlinear processing of each token happen?
+
+<details><summary>Answer</summary>
+
+Tokens exchange information only in the attention layers. The MLP treats each position separately.
+
+</details>
+
+<br>
+
+**2.** You double $d$. How do the parameters of a block change? You double the number of heads. And now?
+
+<details><summary>Answer</summary>
+
+About four times as many ($12d^2$). With more heads: no change, since each head gets a smaller part of the $d$ numbers.
+
+</details>
+
+<br>
+
+**3.** The loss of your new transformer starts at 11 instead of $\ln65\approx4.2$. What do you suspect?
+
+<details><summary>Answer</summary>
+
+Start values that are too large, often in the last layer: the model starts out confident and wrong. PyTorch's default for `nn.Embedding` has standard deviation 1, which is a common cause.
+
+</details>
+
+<br>
+
+**4.** During training the model makes 64 predictions in one pass. Why does writing need one pass per character?
+
+<details><summary>Answer</summary>
+
+In training, all the inputs are known in advance (the true text). In writing, each input depends on the previous output. (Real systems store the keys and values of earlier tokens, so that each pass only processes the newest token. This is the "KV cache".)
+
+</details>
+
+<br>
+
+**5.** A paper removes a component, retrains, and the score falls by 0.2%. What do you want to know?
+
+<details><summary>Answer</summary>
+
+How much the score varies between seeds, and whether the learning rate was tuned again for the reduced model. Lesson 5: a difference means something only next to its uncertainty.
+
+</details>
+
+<br>
+
+## 7. What to take away
+
+1. A block is attention, then an MLP, each with a norm before it and a residual connection around it.
+2. Attention moves information between tokens. The MLP processes each token. Most weights are in the MLP.
+3. Shifted by one, a text provides its own targets.
+4. Residual connections are essential. The rest is worth tenths of a bit here.
+5. A window of a given length does not mean that the model uses all of it.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, sections 12.4 to 12.9.
+- Karpathy, *Let's build GPT* (video, on YouTube), builds almost the same model on the same text.
+
+**Next:** what happens when you make all of this bigger.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
