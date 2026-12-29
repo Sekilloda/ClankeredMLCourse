@@ -1,0 +1,332 @@
+%%% md
+# Lesson 12. Depth and generalization
+
+**The question:** how do networks get very deep, and why do huge ones not simply overfit?
+
+The first half is engineering with a clear explanation: residual connections. The second half is one of the real puzzles of the field. Lesson 4 said that more parameters than data points means trouble. Modern networks have far more, fit their training data perfectly, and work anyway. Part of the answer can be proved.
+
+**You need:** Lessons 4 and 9. Section 5 uses kernels, with a short refresher.
+
+**From last time.** You build invariance under left-right mirroring into a model that reads text in images. Good idea?
+
+<details><summary>Answer</summary>
+
+No. Mirrored text is not the same text (b and d). A false symmetry is a bias that no data removes.
+
+</details>
+%%% code
+#@setup torch
+from sklearn.datasets import load_digits
+digits = load_digits(); order = rng.permutation(len(digits.data)); Xd = torch.tensor(digits.data/16, dtype=torch.float32); td = torch.tensor(digits.target)
+tr, va = torch.from_numpy(order[:900]), torch.from_numpy(order[900:])
+%%% md
+## 1. Residual connections
+
+In Lesson 9 deep plain networks were hard to train even with good initialization, and different inputs became indistinguishable on the way through. The remedy is one plus sign. Instead of $h_{l+1}=F_l(h_l)$, compute
+
+$$ h_{l+1}=h_l+F_l(h_l) . $$
+
+Each block only adds a *correction*. If a block has nothing useful to do, it can output zero and the signal passes unchanged.
+
+**Why the gradient survives.** The Jacobian of a block is $I+J_l$ with $J_l=\partial F_l/\partial h_l$. The backward signal through $K$ blocks is multiplied by
+$$ (I+J_K)\cdots(I+J_1)=I+\sum_lJ_l+\sum_{l>k}J_lJ_k+\dots $$
+A plain network has only the last, longest product, $J_K\cdots J_1$. The residual network has all $2^K$ paths, including the direct one, $I$. Even if every $J_l$ is tiny, the gradient arrives.
+
+> **Same mathematics: Euler's method.** $h_{l+1}=h_l+F_l(h_l)$ is one step of $\dot h=F(h,t)$. A deep residual network looks like a particle moving through a time-dependent force field.
+> *Where it stops:* the steps are not small and neighbouring blocks have unrelated weights, so there need not be any smooth flow behind it. The picture becomes exact in Lessons 21 and 22, where networks really do define a flow.
+
+### Task 1. A residual block
+
+$F(h)=\text{Linear}_2\big(\text{ReLU}(\text{Linear}_1(\text{LayerNorm}(h)))\big)$, all of size `width`. The block returns $h+F(h)$. (This "normalize first" order is the one transformers use.)
+%%% code
+class ResidualBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.first, self.second = nn.LayerNorm(width), nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, h):
+#@blank
+        return None   # your code here
+#@solution
+        return h + self.second(F.relu(self.first(self.norm(h))))
+#@end
+%%% code
+# Check 1
+blk = ResidualBlock(8); h = torch.randn(3, 8); out = blk(h)
+assert out is not None, "ResidualBlock.forward still returns None: write Task 1 first."
+nn.init.zeros_(blk.second.weight); nn.init.zeros_(blk.second.bias)
+assert torch.allclose(blk(h), h), "With the second layer set to zero the block should return its input unchanged."
+nn.init.ones_(blk.second.weight); assert torch.allclose(blk(h) - h, F.relu(blk.first(blk.norm(h))).sum(1, keepdim=True).expand(3, 8), atol=1e-5), "The correction is not second(ReLU(first(norm(h))))."
+print("Task 1 is correct.")
+%%% code
+#@slow
+def plain(K, w=64):
+    layers = [nn.Linear(64, w), nn.ReLU()]
+    for _ in range(2*K): lin = nn.Linear(w, w); nn.init.kaiming_normal_(lin.weight, nonlinearity="relu"); layers += [lin, nn.ReLU()]
+    return nn.Sequential(*layers, nn.Linear(w, 10))
+def residual(K, w=64): return nn.Sequential(nn.Linear(64, w), *[ResidualBlock(w) for _ in range(K)], nn.LayerNorm(w), nn.Linear(w, 10))
+
+def train(model, X=Xd[tr], y=td[tr], epochs=15, lr=1e-3, batch=50, opt=None, track=None):
+    opt = opt or torch.optim.Adam(model.parameters(), lr=lr); out = []
+    for _ in range(epochs):
+        model.train()
+        for i in torch.randperm(len(y)).split(batch): loss = F.cross_entropy(model(X[i]), y[i]); opt.zero_grad(); loss.backward(); opt.step()
+        if track: model.eval(); out.append(track(model))
+    model.eval(); return out
+def acc(model, idx=va, y=td):
+    with torch.no_grad(): return (model(Xd[idx]).argmax(1) == y[idx]).float().mean().item()
+
+depth_acc = {}; print("layers       plain    residual")
+for K in (2, 10, 40):
+    torch.manual_seed(SEED); a, b = plain(K), residual(K); train(a); train(b); depth_acc[K] = (acc(a), acc(b)); print(f"{2*K+2:4d} {100*depth_acc[K][0]:12.1f}% {100*depth_acc[K][1]:9.1f}%")
+%%% md
+82 layers train as easily as 6. (On this small problem depth brings no gain, only the *possibility*.)
+
+## 2. A disturbing experiment
+
+Take a network with many more parameters than training examples. Train it twice: on the digits, and on the digits with **randomly shuffled labels**. **Predict** both training accuracies.
+%%% code
+#@slow
+def wide(w=512): return nn.Sequential(nn.Linear(64, w), nn.ReLU(), nn.Linear(w, w), nn.ReLU(), nn.Linear(w, 10))
+torch.manual_seed(SEED); y_random = td.clone(); y_random[tr] = td[tr][torch.randperm(900)]
+memo = {}
+for name, lab in (("true labels", td), ("shuffled labels", y_random)):
+    m = wide(); train(m, y=lab[tr], epochs=150); memo[name] = (acc(m, tr, lab), acc(m)); print(f"{name:16s} training accuracy {100*memo[name][0]:.1f}%   accuracy on new images {100*memo[name][1]:.1f}%")
+print("parameters:", sum(p.numel() for p in m.parameters()), "  training images: 900")
+%%% md
+The same network, the same optimizer. It *can* memorize pure noise. So its capacity is enough to overfit totally. Yet on true labels it generalizes well. Any argument that looks only at the size of the model family must fail here: the family is the same in both cases. (Zhang and others made this point with large image networks in 2017.)
+
+What differs is *which* of the many perfect fits training arrives at.
+
+## 3. Among all perfect fits, which one?
+
+Here is a case where we can prove the answer. Linear model $\Phi w$ with $n$ examples and $N>n$ features, $\Phi$ of rank $n$. Then infinitely many $w$ fit the data exactly.
+
+**Theorem.** Gradient descent on $\frac1{2n}\lVert\Phi w-y\rVert^2$ from $w_0=0$, with a stable learning rate, converges to the exact fit **with the smallest norm** $\lVert w\rVert$.
+
+**Proof.** *Step 1.* The gradient is $\Phi^\top(\dots)/n$, a combination of the rows of $\Phi$. Starting from 0, every iterate is a sum of such vectors, so $w_t$ always stays in the row space $R=\{\Phi^\top a\}$. *Step 2.* Lesson 3: the modes with $\lambda_k>0$ converge, those with $\lambda_k=0$ do not move. So $w_t$ converges to some $w_\infty\in R$ with $\Phi w_\infty=y$. *Step 3.* Let $w$ be any other exact fit. Then $\Phi(w-w_\infty)=0$, so $w-w_\infty$ is orthogonal to all rows, hence to $w_\infty\in R$. By Pythagoras,
+$$ \lVert w\rVert^2=\lVert w_\infty\rVert^2+\lVert w-w_\infty\rVert^2\ge\lVert w_\infty\rVert^2 . \qquad\blacksquare $$
+
+With $w_\infty=\Phi^\top a$ and $\Phi\Phi^\top a=y$: $\;w_\infty=\Phi^\top(\Phi\Phi^\top)^{-1}y$. **Nobody asked for a small norm. The algorithm prefers it by itself.** This is called **implicit regularization**.
+
+### Task 2. The minimum-norm fit
+
+Return $w_\infty$ using the formula. Solve the $n\times n$ system with `np.linalg.solve`.
+%%% code
+def minimum_norm_fit(Phi, y):
+#@blank
+    return None   # your code here (1 line)
+#@solution
+    return Phi.T @ np.linalg.solve(Phi @ Phi.T, y)
+#@end
+%%% code
+# Check 2: run gradient descent and compare
+Pc, yc = rng.normal(size=(5, 12)), rng.normal(size=5); out = minimum_norm_fit(Pc, yc)
+assert out is not None, "minimum_norm_fit still returns None: write Task 2 first."
+assert out.shape == (12,) and np.allclose(Pc @ out, yc), "It should fit the data exactly, with 12 weights."
+w = np.zeros(12)
+for _ in range(20000): w -= 0.2 * Pc.T @ (Pc @ w - yc) / 5
+assert np.allclose(w, out, atol=1e-4), "Gradient descent from zero ends somewhere else, so yours is not the minimum-norm fit."
+print("Task 2 is correct.")
+%%% md
+## 4. Double descent
+
+Now sweep the number of features $N$ through the number of data points $n$ and far beyond, always taking the minimum-norm least-squares fit. The features are random ReLU units, a network whose first layer is random and fixed. The target is a noisy function of five variables. **Predict** the test error, using Lesson 4 for $N<n$.
+%%% code
+#@slow
+def make(n, noise=0.3):
+    x = rng.normal(size=(n, 5)); return x, np.sin(x[:, 0] + x[:, 1]) + 0.5*x[:, 2] + rng.normal(0, noise, n)
+def random_features(x, W, b): return np.maximum(0, x @ W + b) / np.sqrt(W.shape[1])
+def sweep(n, Ns, repeats=30, lam=0.0):
+    out = []
+    for N in Ns:
+        e = []
+        for _ in range(repeats):
+            x, y = make(n); xt, yt = make(500, 0.0); W, b = rng.normal(size=(5, N)), rng.normal(size=N); P, Pt = random_features(x, W, b), random_features(xt, W, b)
+            w = np.linalg.lstsq(P, y, rcond=1e-10)[0] if lam == 0 else P.T @ np.linalg.solve(P @ P.T + n*lam*np.eye(n), y)       # lstsq gives the minimum-norm fit
+            e.append((np.mean((P @ w - y)**2), np.mean((Pt @ w - yt)**2)))
+        out.append(np.median(e, axis=0))
+    return np.array(out)
+n = 100; Ns = np.array([5, 10, 20, 40, 60, 80, 90, 100, 110, 125, 150, 200, 400, 1000, 3000]); dd, dd_ridge = sweep(n, Ns), sweep(n, Ns, lam=1e-3)
+fig, ax = plt.subplots(figsize=(6.6, 3.5)); ax.loglog(Ns, np.maximum(dd[:, 0], 1e-4), "-o", ms=4, color=ORANGE, label="training error"); ax.loglog(Ns, dd[:, 1], "-o", ms=4, color=BLUE, label="error on new points"); ax.loglog(Ns, dd_ridge[:, 1], "--", color=AQUA, label="new points, with a little ridge")
+ax.axvline(n, color=GREY, lw=1, ls="--"); ax.text(n*1.05, 2e-4, "N = n", color=GREY); ax.set_ylim(1e-4, None); ax.set_xlabel("number of features N"); ax.legend(loc="lower left"); plt.tight_layout(); plt.show()
+%%% md
+Left of the line is Lesson 4: a valley, then a rise. At $N=n$ the error explodes. **Then it comes down again**, and the largest models are at least as good as the best small one. This is **double descent**.
+
+**Why the peak.** At $N=n$ there is exactly *one* fit through all points, and it must follow the noise, however wild that makes it. The noise $\varepsilon$ enters the weights as $\Phi^\top(\Phi\Phi^\top)^{-1}\varepsilon$, with expected squared norm
+$$ \sigma^2\operatorname{tr}\big[(\Phi\Phi^\top)^{-1}\big]=\sigma^2\sum_k\frac1{s_k^2} . $$
+A square random matrix nearly always has some very small singular value $s_k$, and one is enough to blow up the sum.
+
+**Why the descent.** With $N\gg n$ there are many exact fits, and the minimum-norm one is chosen. More features mean more freedom to find a fit with small norm. The rows of $\Phi$ become nearly orthogonal in the extra directions and the small $s_k$ disappear. So "number of parameters" was the wrong measure of complexity. The norm is closer to the truth.
+
+**And ridge removes the peak**, just as Lesson 4 would suggest. Double descent is most dramatic when you do not regularize.
+
+> **What is proven and what is not.** For linear models with random features, the whole curve can be computed exactly for large $n$ and $N$ (Hastie and others 2019, Mei and Montanari 2019). For deep networks, similar curves have been *observed*, mostly with noisy labels (Belkin and others 2018, Nakkiran and others 2019). A complete explanation of why deep networks generalize does not exist.
+
+## 5. Very wide networks become linear
+
+There is a bridge from this linear theory to real networks. Expand a network with parameters $\theta$ around its random start $\theta_0$:
+$$ f(x;\theta)\approx f(x;\theta_0)+\nabla_\theta f(x;\theta_0)\cdot(\theta-\theta_0) . $$
+If this held during all of training, the network would be a linear model with features $\nabla_\theta f(x;\theta_0)$. Follow the predictions on the training set, $u_i=f(x_i;\theta)$, under gradient flow $\dot\theta=-\nabla L$ with $L=\frac1{2n}\sum_i(u_i-y_i)^2$:
+$$ \dot u_i=\nabla_\theta f(x_i)\cdot\dot\theta=-\frac1n\sum_j\underbrace{\nabla_\theta f(x_i)\cdot\nabla_\theta f(x_j)}_{K_{ij}}\,(u_j-y_j) . $$
+
+$K$ is the **neural tangent kernel**. *Refresher on kernels:* a function $K(x,x')$ that is an inner product of features. A model linear in those features can be written with $K$ alone. Its minimum-norm exact fit (Section 3) is $f(x)=\sum_{ij}K(x,x_i)(K^{-1})_{ij}y_j$, and "norm" is the norm of the function in the Hilbert space belonging to $K$.
+
+**Fact (Jacot and others, 2018, stated without proof):** as the width goes to infinity, with suitably scaled weights, $K$ becomes independent of the random start and *does not change during training*. Then the linear theory is exact, and training ends at the minimum-norm fit.
+
+The intuition: with $m$ hidden units each contributing $1/\sqrt m$ to the output, it is enough that each weight moves by about $1/\sqrt m$. In the limit nobody has to move, yet the sum does the job. We can watch that.
+%%% code
+#@slow
+class NTKNet(nn.Module):                                                       # f = v · relu(W x + b) / sqrt(m), with all weights of order 1
+    def __init__(self, m): super().__init__(); self.W, self.b, self.v, self.m = nn.Parameter(torch.randn(1, m)), nn.Parameter(torch.randn(m)), nn.Parameter(torch.randn(m)), m
+    def forward(self, x): return F.relu(x @ self.W + self.b) @ self.v / self.m**0.5
+xs = torch.linspace(-2, 2, 8)[:, None]; ys = torch.sin(2*xs[:, 0]); grid = torch.linspace(-2.5, 2.5, 100)[:, None]
+
+def features_at_start(net, x):                                                   # one row of all parameter derivatives per input
+    return torch.stack([torch.cat([g.flatten() for g in torch.autograd.grad(net(xi[None])[0], net.parameters())]) for xi in x])
+lazy = {}; fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.9), sharey=True)
+for ax, m in zip(axes, (20, 300, 5000)):
+    torch.manual_seed(SEED); net = NTKNet(m); start = [p.detach().clone() for p in net.parameters()]; J, Jg = features_at_start(net, xs), features_at_start(net, grid)
+    with torch.no_grad(): f0, f0g = net(xs), net(grid)
+    K = (J @ J.T).double(); linear = f0g + (Jg.double() @ J.T.double() @ torch.linalg.solve(K, (ys - f0).double())).float()   # prediction WITHOUT training
+    lr = 1.0/torch.linalg.eigvalsh(K)[-1].item()
+    for _ in range(30000):
+        loss = 0.5*((net(xs) - ys)**2).sum(); net.zero_grad(); loss.backward()
+        with torch.no_grad():
+            for p in net.parameters(): p -= lr*p.grad
+    with torch.no_grad(): trained = net(grid)
+    move = (sum(((p - s)**2).sum() for p, s in zip(net.parameters(), start))/sum((s**2).sum() for s in start)).sqrt().item(); lazy[m] = (move, (trained - linear).pow(2).mean().sqrt().item())
+    ax.plot(grid, linear, "--", color=ORANGE, label="linear theory, no training"); ax.plot(grid, trained, color=BLUE, label="trained network"); ax.plot(xs, ys, "o", color=INK, ms=5); ax.set_title(f"width {m}: weights moved {100*move:.1f}%")
+axes[0].legend(fontsize=8); plt.tight_layout(); plt.show()
+print({m: f"moved {100*a:.1f}%, difference from theory {b:.3f}" for m, (a, b) in lazy.items()})
+%%% md
+For the widest network, a formula using only derivatives at the *start* predicts the result of 30,000 training steps.
+
+**How much does this explain?** It proves that there is a regime in which huge networks train to a simple solution and do not overfit wildly. But in this regime the hidden units hardly change, so the network *learns no features*. Real networks do learn features, and usually work better than their own tangent kernel. The theory describes a limit, not the whole phenomenon.
+
+## 6. Explicit regularization for networks
+
+- **Weight decay** and **early stopping** (Lesson 4) and **data augmentation** (Lesson 11) carry over directly.
+- **Dropout:** during training, set each hidden unit to zero with probability $p$ and multiply the others by $1/(1-p)$. In evaluation, use all units.
+
+What does dropout do? For a linear model we can compute it. Let each input be multiplied by an independent $m_{ij}$ equal to $\frac1{1-p}$ with probability $1-p$ and 0 otherwise. Then $\mathbb E[m]=1$ and $\operatorname{Var}[m]=\frac{1}{1-p}-1=\frac p{1-p}$. The prediction $\sum_jm_{ij}X_{ij}w_j$ has mean $(Xw)_i$ and variance $\frac{p}{1-p}\sum_jX_{ij}^2w_j^2$. The expected square is variance plus squared mean:
+
+$$ \mathbb E\Big[\sum_i\big(y_i-\textstyle\sum_jm_{ij}X_{ij}w_j\big)^2\Big]=\lVert y-Xw\rVert^2+\frac p{1-p}\sum_j\Big(\sum_iX_{ij}^2\Big)w_j^2 . $$
+
+**Dropout is ridge regression** with a penalty that adapts to the scale of each input. In networks the correspondence is only a guide.
+
+### Task 3. Check it by simulation
+
+Return the average, over `repeats` random masks, of $\lVert y-(M\odot X)w\rVert^2$.
+%%% code
+def dropout_loss(X, y, w, p, repeats, rng):
+#@blank
+    return None   # your code here (about 3 lines)
+#@solution
+    total = 0
+    for _ in range(repeats):
+        M = (rng.random(X.shape) > p) / (1 - p)
+        total += np.sum((y - (M * X) @ w)**2)
+    return total / repeats
+#@end
+%%% code
+# Check 3
+Xc, wc = rng.normal(size=(10, 4)), rng.normal(size=4); yc = rng.normal(size=10); out = dropout_loss(Xc, yc, wc, 0.3, 40000, rng)
+assert out is not None, "dropout_loss still returns None: write Task 3 first."
+theory = np.sum((yc - Xc @ wc)**2) + 0.3/0.7*np.sum((Xc**2).sum(axis=0)*wc**2)
+assert np.isclose(out, theory, rtol=0.03), f"The formula gives {theory:.3f}, your simulation {out:.3f}. Is the factor 1/(1-p) there?"
+print(f"Task 3 is correct: simulation {out:.3f}, formula {theory:.3f}.")
+%%% md
+## 7. Where it breaks
+
+**Bigger is not always safe.** The peak of double descent sits at $N\approx n$. Fix the model at $N=100$ features and *add data*. **Predict:** can more data make a model worse?
+%%% code
+#@slow
+ns = np.array([20, 40, 60, 80, 90, 100, 110, 125, 150, 200, 400, 1000]); more = np.array([sweep(k, [100])[0, 1] for k in ns])
+fig, ax = plt.subplots(figsize=(6.3, 3)); ax.loglog(ns, more, "-o", ms=4, color=BLUE); ax.axvline(100, color=GREY, lw=1, ls="--"); ax.set_xlabel("training examples n (model fixed at 100 features)"); ax.set_ylabel("error on new points"); plt.tight_layout(); plt.show()
+%%% md
+From 40 to 100 examples the error *rises*. A model that comfortably interpolated 40 points is forced into a tight corner by 100. (With a tuned ridge penalty this does not happen.)
+
+**Noisy labels.** We flip 40% of the training labels to random digits and train the wide network for a long time. **Predict** the accuracy on clean new images over time.
+%%% code
+#@slow
+torch.manual_seed(SEED); y_noisy = td.clone(); flip = tr[torch.rand(900) < 0.4]; y_noisy[flip] = torch.randint(0, 10, (len(flip),)); m = wide()
+curve = np.array(train(m, y=y_noisy[tr], epochs=80, lr=5e-4, track=lambda q: (acc(q, tr, y_noisy), acc(q))))
+fig, ax = plt.subplots(figsize=(6.3, 3)); ax.plot(100*curve[:, 0], color=ORANGE, label="on the noisy training labels"); ax.plot(100*curve[:, 1], color=BLUE, label="on clean new images"); ax.set_xlabel("epoch"); ax.set_ylabel("accuracy (%)"); ax.legend(loc="lower right"); plt.tight_layout(); plt.show()
+print(f"best {100*curve[:, 1].max():.1f}% at epoch {curve[:, 1].argmax()}, final {100*curve[-1, 1]:.1f}%")
+%%% md
+Early on the network learns the pattern that most labels share, and does well on clean images even though 40% of its training labels are random. Then it memorizes the wrong labels too, and gets worse. "Large networks do not overfit" is false as a general statement. Early stopping matters here.
+
+## 8. Check yourself
+
+**1.** Start gradient descent at $w_0\neq0$ in Section 3. Where does it end?
+
+<details><summary>Answer</summary>
+
+The part of $w_0$ orthogonal to the rows never changes. It converges to the exact fit *closest to* $w_0$. For $w_0=0$ this is the minimum-norm fit.
+
+</details>
+
+<br>
+
+**2.** Is double descent an argument against regularization?
+
+<details><summary>Answer</summary>
+
+Rather the opposite. The peak appears because nothing controls the noise. With a tuned penalty the curve is nearly monotonic.
+
+</details>
+
+<br>
+
+**3.** A residual network has 50 blocks. You delete one block after training. What do you expect, compared with deleting a layer of a plain network?
+
+<details><summary>Answer</summary>
+
+A small loss of accuracy: one correction is missing and the direct path still works. In a plain network every layer is the only path, so removing one destroys the output. (This experiment was done by Veit and others, 2016.)
+
+</details>
+
+<br>
+
+**4.** Why does the experiment with shuffled labels rule out explanations based only on the number of parameters?
+
+<details><summary>Answer</summary>
+
+Because the number is the same in both runs, and one generalizes and the other does not. An explanation must involve the data and the training algorithm.
+
+</details>
+
+<br>
+
+**5.** In the tangent-kernel regime, what is the role of the hidden layer?
+
+<details><summary>Answer</summary>
+
+It provides fixed random features. Training only finds the best combination of them. Nothing is learned about which features are useful.
+
+</details>
+
+<br>
+
+## 9. What to take away
+
+1. Residual connections give the gradient a direct path. They make almost any depth trainable.
+2. Large networks can memorize noise, and still generalize on real data.
+3. Gradient descent from zero picks the smallest exact fit, for linear models. That is a theorem.
+4. The error peaks where the model can *just* fit the data, and falls again beyond.
+5. Infinitely wide networks are kernel machines. Real ones also learn features.
+6. Why deep networks generalize is partly understood. Be suspicious of anyone who says otherwise.
+
+**The same ground, explained by others**
+- Prince, *Understanding Deep Learning*, chapters 11 ("Residual networks") and 20 ("Why does deep learning work?"), and section 8.4 on double descent.
+
+**Next:** Project 2, a network looks at magnets. Then Part III: text.
+%%% md
+## Log
+
+- Time taken:
+- Where I got lost:
+- Where I was bored or already knew it:
+- What I don't believe yet:
+- Tasks: too easy, about right, or too hard?
